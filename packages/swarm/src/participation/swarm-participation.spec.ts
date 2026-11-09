@@ -1,7 +1,16 @@
-import { Cause, Effect, Exit } from 'effect'
+import { Cause, Effect, Exit, Layer } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { makeSwarmParticipation } from './swarm-participation'
+import { DockerEngine } from '@deployer/docker'
+import {
+    ClusterNodeRepository,
+    NodeConfigRepository,
+} from '@deployer/node-state'
+
+import { SwarmCluster } from '../cluster/swarm-cluster'
+import { SwarmParticipationDefaultsService } from '../config'
+
+import { SwarmParticipation } from './swarm-participation'
 
 async function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
     const exit = await Effect.runPromiseExit(effect)
@@ -9,10 +18,14 @@ async function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
     throw Cause.squash(exit.cause)
 }
 
+/**
+ * The flow YIELDS its collaborators, so a spec provides them as a Layer — the same shape the module
+ * uses — instead of passing a record of dependencies to a factory.
+ */
 function makeService() {
-    return makeSwarmParticipation({
-        defaults: {},
-        nodeConfig: {
+    const ports = Layer.mergeAll(
+        Layer.succeed(SwarmParticipationDefaultsService, {} as never),
+        Layer.succeed(NodeConfigRepository, {
             find: () =>
                 Effect.succeed({
                     swarmConfig: {
@@ -25,9 +38,9 @@ function makeService() {
                     setupState: 'setup_done',
                     configuredAt: '2026-01-01T00:00:00.000Z',
                 }),
-        } as never,
-        clusterNode: {} as never,
-        cluster: {
+        } as never),
+        Layer.succeed(ClusterNodeRepository, {} as never),
+        Layer.succeed(SwarmCluster, {
             getLocalClusterSnapshot: () =>
                 Effect.succeed({
                     localNode: { swarmRole: 'manager', availability: 'active' },
@@ -39,13 +52,17 @@ function makeService() {
                     worker: 'SWMTKN-worker',
                     manager: 'SWMTKN-manager',
                 }),
-        } as never,
-        docker: {
+        } as never),
+        Layer.succeed(DockerEngine, {
             swarmCluster: {
                 info: () => Effect.succeed({ LocalNodeState: 'active' }),
             },
-        } as never,
-    })
+        } as never)
+    )
+    const service = new SwarmParticipation.live()
+    return {
+        view: () => service.view().pipe(Effect.provide(ports)),
+    }
 }
 
 describe('SwarmParticipation.view', () => {

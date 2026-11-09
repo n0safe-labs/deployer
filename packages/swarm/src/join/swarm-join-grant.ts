@@ -5,21 +5,23 @@ import type {
     SwarmNodePolicy,
 } from '@deployer/contracts-entities'
 
-import {
-    SwarmCluster,
-    type SwarmClusterShape,
-} from '../cluster/swarm-cluster'
-import type { DockerError } from '@deployer/docker'
+import { SwarmCluster } from '../cluster/swarm-cluster'
+import { DockerEngine, type DockerError } from '@deployer/docker'
 
 import { SwarmTimeout, SwarmUnavailable } from '../errors'
 import {
     SwarmJoinConfigService,
     SwarmParticipationDefaultsService,
-    type SwarmJoinConfig,
-    type SwarmParticipationDefaults,
 } from '../config'
 
 import { decideRole, quorumTarget } from './join-decision'
+
+/** What a grant needs from the container, declared once so callers can name it. */
+export type SwarmJoinGrantPorts =
+    | SwarmCluster
+    | DockerEngine
+    | SwarmJoinConfigService
+    | SwarmParticipationDefaultsService
 
 export type SwarmJoinGrantShape = {
     /**
@@ -31,7 +33,7 @@ export type SwarmJoinGrantShape = {
      */
     readonly buildGrant: (
         requested: SwarmNodePolicy | undefined
-    ) => Effect.Effect<MeshSwarmJoinGrant | null>
+    ) => Effect.Effect<MeshSwarmJoinGrant | null, never, SwarmJoinGrantPorts>
     readonly decideRole: typeof decideRole
 }
 
@@ -41,23 +43,8 @@ export type SwarmJoinGrantShape = {
  *
  * A NAMED class: this package emits declarations, and TS4094 forbids private members on an
  * anonymous exported class. All three collaborators are constructor arguments.
- */
-class SwarmJoinGrantImpl implements SwarmJoinGrantShape {
-    private readonly cluster: SwarmClusterShape
-    /** The quorum cap, supplied as data: which variables name it is an app convention. */
-    private readonly config: SwarmJoinConfig
-    private readonly participation: SwarmParticipationDefaults
-
-    constructor(deps: {
-        readonly cluster: SwarmClusterShape
-        readonly config: SwarmJoinConfig
-        readonly participation: SwarmParticipationDefaults
-    }) {
-        this.cluster = deps.cluster
-        this.config = deps.config
-        this.participation = deps.participation
-    }
-
+ */class SwarmJoinGrantImpl implements SwarmJoinGrantShape {
+    /** Module-level helper: the addresses a joiner can actually dial. */
     private reachable(addrs: string[]): string[] {
         return addrs.filter(
             (addr) => !addr.startsWith('127.') && !addr.startsWith('0.0.0.0')
@@ -70,12 +57,14 @@ class SwarmJoinGrantImpl implements SwarmJoinGrantShape {
      * had a mesh address advertises loopback, which no joiner can dial, so it is re-anchored onto the
      * mesh address first.
      */
-    private get controlPlaneAddrs(): Effect.Effect<
+    private controlPlaneAddrs(): Effect.Effect<
         string[],
-        SwarmTimeout | SwarmUnavailable | DockerError
+        SwarmTimeout | SwarmUnavailable | DockerError,
+        SwarmCluster | DockerEngine | SwarmParticipationDefaultsService
     > {
-        const { cluster, participation } = this
         return Effect.gen({ self: this }, function* () {
+            const cluster = yield* SwarmCluster
+            const participation = yield* SwarmParticipationDefaultsService
             const first = this.reachable(yield* cluster.managerAddresses())
             if (first.length > 0) return first
             const mesh = yield* (
@@ -89,7 +78,7 @@ class SwarmJoinGrantImpl implements SwarmJoinGrantShape {
 
     buildGrant(
         requested: SwarmNodePolicy | undefined
-    ): Effect.Effect<MeshSwarmJoinGrant | null> {
+    ): Effect.Effect<MeshSwarmJoinGrant | null, never, SwarmJoinGrantPorts> {
         const inner = this.buildGrantInner(requested)
         return Effect.fn('SwarmJoinGrant.buildGrant')(function* () {
             return yield* inner.pipe(
@@ -99,17 +88,22 @@ class SwarmJoinGrantImpl implements SwarmJoinGrantShape {
                     ).pipe(Effect.as(null))
                 )
             )
-        })()
+        })().pipe(
+            // The failure is swallowed above, so what remains is the requirement channel.
+            Effect.mapError((never: never) => never)
+        )
     }
 
     private buildGrantInner(
         requested: SwarmNodePolicy | undefined
     ): Effect.Effect<
         MeshSwarmJoinGrant | null,
-        SwarmTimeout | SwarmUnavailable | DockerError
+        SwarmTimeout | SwarmUnavailable | DockerError,
+        SwarmJoinGrantPorts
     > {
-        const { cluster, config } = this
         return Effect.gen({ self: this }, function* () {
+                const cluster = yield* SwarmCluster
+                const config = yield* SwarmJoinConfigService
                 const snapshot = yield* cluster.getLocalClusterSnapshot()
                 if (snapshot.localNodeState !== 'active') {
                     yield* Effect.logInfo(
@@ -131,7 +125,7 @@ class SwarmJoinGrantImpl implements SwarmJoinGrantShape {
                     managerCount: snapshot.managerCount,
                     target,
                 })
-                const controlPlaneAddrs = yield* this.controlPlaneAddrs
+                const controlPlaneAddrs = yield* this.controlPlaneAddrs()
                 if (controlPlaneAddrs.length === 0) {
                     yield* Effect.logWarning(
                         'No swarm join grant — no control-plane address could be resolved for the joiner'
@@ -158,23 +152,13 @@ export class SwarmJoinGrant extends Context.Service<
     SwarmJoinGrant,
     SwarmJoinGrantShape
 >()('swarm/SwarmJoinGrant') {
-    static readonly layer: Layer.Layer<
-        SwarmJoinGrant,
-        never,
-        | SwarmCluster
-        | SwarmJoinConfigService
-        | SwarmParticipationDefaultsService
-    > = Layer.effect(
-        SwarmJoinGrant,
-        Effect.gen(function* () {
-            return new SwarmJoinGrant.live({
-                cluster: yield* SwarmCluster,
-                config: yield* SwarmJoinConfigService,
-                participation: yield* SwarmParticipationDefaultsService,
-            })
-        })
-    )
-
-    /** The implementation: it owns the three collaborators. */
+    /** Nothing to wire: each member yields the services it needs. */
+    /** The implementation: it owns every member body. */
     static readonly live = SwarmJoinGrantImpl
+
+    /** Nothing to wire: each member yields the services it needs. */
+    static readonly layer: Layer.Layer<SwarmJoinGrant> = Layer.succeed(
+        SwarmJoinGrant,
+        new SwarmJoinGrant.live()
+    )
 }

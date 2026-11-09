@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common'
 import { Context } from 'effect'
 
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import type { EffectHostShape } from '@deployer/nest-effect'
 import type {
     SwarmClusterShape,
     SwarmParticipationShape,
@@ -31,7 +31,13 @@ export class SwarmBootstrapServiceImpl {
     constructor(
         private readonly cluster: SwarmClusterShape,
         private readonly participation: SwarmParticipationShape,
-        private readonly nodeAgent: NodeAgentLauncherService['Service']
+        private readonly nodeAgent: NodeAgentLauncherService['Service'],
+        /**
+         * The swarm services YIELD their collaborators now, so a call has to run on the app
+         * runtime — the container that registered them. A bare `runPromiseUnwrapped` has an empty
+         * context and would fail with "Service not found".
+         */
+        private readonly host: EffectHostShape
     ) {}
 
     /**
@@ -52,7 +58,7 @@ export class SwarmBootstrapServiceImpl {
                 this.logger.log(
                     `Joining an existing cluster (${String(mode.remoteAddrs.length)} addr(s))`
                 )
-                await runPromiseUnwrapped(
+                await this.host.runUnwrapped(
                     this.cluster.joinCluster({
                         joinToken: mode.joinToken,
                         remoteAddrs: mode.remoteAddrs,
@@ -69,7 +75,7 @@ export class SwarmBootstrapServiceImpl {
                 this.logger.log(
                     `Ensuring a cluster exists on this node (bound to ${mesh ?? nodeAddress}${mesh === null ? ' — resolved interface address, no mesh' : ''})`
                 )
-                await runPromiseUnwrapped(
+                await this.host.runUnwrapped(
                     this.cluster.ensureCluster(
                         swarmInitOptions(mesh, nodeAddress)
                     )
@@ -80,7 +86,7 @@ export class SwarmBootstrapServiceImpl {
             // the engine is in a cluster — joining alone only sets membership,
             // leaving the node unlabelled and therefore excluded by the platform's
             // placement constraints.
-            const snapshot = await runPromiseUnwrapped(
+            const snapshot = await this.host.runUnwrapped(
                 this.participation.converge()
             )
             const local = snapshot.localNode

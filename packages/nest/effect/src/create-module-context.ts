@@ -6,8 +6,15 @@ import {
     type Type,
 } from '@nestjs/common'
 
-import type { Ambient } from '@deployer/effect-core'
+import {
+    isEffectLayer,
+    type Ambient,
+    type AnyEffectLayer,
+    type EffectLayerRequirements,
+    type EffectLayerSuccess,
+} from '@deployer/effect-core'
 
+import { effectLayerProviders } from './effect-layer-providers'
 import {
     effectContextFor,
     type EffectContext,
@@ -32,11 +39,29 @@ export const ExportsOf = Symbol('module/exports')
 /** The symbol a module's whole subtree stores under: every service in its container. */
 export const AllServicesOf = Symbol('module/all-services')
 
-/** Services a provider list contributes: only `Context.Service` tokens count. */
+/**
+ * A module's metadata, plus the Effect-layer definitions its `providers`/`exports` may carry.
+ *
+ * A definition is one value standing for a whole set of services, so the plain `ModuleMetadata`
+ * shape cannot describe it: `providers: [SwarmLayer]` is not a `Provider`, and `exports: [SwarmLayer]`
+ * is not an export token. `createModuleContext` expands a definition into real providers at runtime
+ * and reads the same definition here to compute what the module provides.
+ */
+type ProviderEntry = NonNullable<ModuleMetadata['providers']>[number] | AnyEffectLayer
+type ExportEntry = NonNullable<ModuleMetadata['exports']>[number] | AnyEffectLayer
+
+export type EffectModuleMetadata = Omit<ModuleMetadata, 'providers' | 'exports'> & {
+    readonly providers?: readonly ProviderEntry[]
+    readonly exports?: readonly ExportEntry[]
+}
+
+/** Services a provider list contributes: a definition contributes everything it builds. */
 type ProviderServices<P> = P extends readonly (infer E)[]
-    ? E extends { readonly provide: infer Token }
-        ? IdentifierOf<Token>
-        : IdentifierOf<E>
+    ? E extends AnyEffectLayer
+        ? EffectLayerSuccess<E>
+        : E extends { readonly provide: infer Token }
+          ? IdentifierOf<Token>
+          : IdentifierOf<E>
     : never
 
 /**
@@ -45,14 +70,16 @@ type ProviderServices<P> = P extends readonly (infer E)[]
  * Nest's rules, in order: a `{ provide, useValue }` entry exports that token; a module entry exports **its** exports;
  * a bare `Context.Service` class exports itself. Anything else (a plain class, a helper) contributes nothing.
  */
-type ExportedEntry<E> = E extends { readonly provide: infer Token }
-    ? IdentifierOf<Token>
-    : E extends { readonly [ExportsOf]: infer X }
-      ? X
-      : IdentifierOf<E>
+type ExportedEntry<E> = E extends AnyEffectLayer
+    ? EffectLayerSuccess<E>
+    : E extends { readonly provide: infer Token }
+      ? IdentifierOf<Token>
+      : E extends { readonly [ExportsOf]: infer X }
+        ? X
+        : IdentifierOf<E>
 
 /** What a module exports to whoever imports it. */
-type ExportedServices<M extends ModuleMetadata> =
+type ExportedServices<M extends EffectModuleMetadata> =
     M['exports'] extends readonly (infer E)[] ? ExportedEntry<E> : never
 
 /** What importing a module grants: exactly its exports, never its private providers. */
@@ -93,11 +120,11 @@ type ExtraServices<S> = S extends readonly (infer E)[]
     : never
 
 /** What the module provides itself. */
-type OwnServices<M extends ModuleMetadata, S extends readonly unknown[]> =
+type OwnServices<M extends EffectModuleMetadata, S extends readonly unknown[]> =
     ProviderServices<M['providers']> | ExtraServices<S>
 
 /** This module's own contribution to the global set, if it is declared global. */
-type OwnGlobalServices<M extends ModuleMetadata, O> = O extends {
+type OwnGlobalServices<M extends EffectModuleMetadata, O> = O extends {
     readonly global: true
 }
     ? ExportedServices<M>
@@ -110,7 +137,7 @@ type OwnGlobalServices<M extends ModuleMetadata, O> = O extends {
  * providers and a non-exported provider of an import are all out of reach.
  */
 export type VisibleServices<
-    M extends ModuleMetadata,
+    M extends EffectModuleMetadata,
     S extends readonly unknown[] = [],
 > = OwnServices<M, S> | ImportedServices<M['imports']>
 
@@ -137,7 +164,7 @@ type ControllerRequirement<C, Visible> =
 
 /** Every controller of the module that cannot resolve what it uses. */
 type LocalUnmet<
-    M extends ModuleMetadata,
+    M extends EffectModuleMetadata,
     Visible,
 > = M['controllers'] extends readonly (infer C)[]
     ? ControllerRequirement<C, Visible>
@@ -150,9 +177,28 @@ type LocalUnmet<
  * a globally-provided service exactly as it does for a controller. `useClass`/`useFactory` entries return a value whose
  * shape the type system cannot see, so they contribute nothing.
  */
-type ProviderRequirementEntry<E, Visible> = E extends {
-    readonly provide: infer Token
-}
+type ProviderRequirementEntry<E, Visible> = E extends AnyEffectLayer
+    ? // (a) CONSTRUCTION: what the layer needs to be BUILT, checked with no `Ambient` subtraction —
+      //     `CurrentActor`, `Correlation` and `HttpRequest` exist per request and never at build time, so
+      //     a layer that needs one is an error rather than something a boundary would supply.
+      | (Exclude<EffectLayerRequirements<E>, Visible> extends infer Missing
+            ? [Missing] extends [never]
+                ? never
+                : [E, Missing]
+            : never)
+      // (b) CALL TIME: every service it builds has collaborators too, and those are checked exactly like
+      //     a `{ provide }` entry's, which is what keeps `yield*` inside a method honest.
+      | (Exclude<
+            NonNullable<Collaborators<E['provides'][number]>>,
+            Visible | Record<string, never> | Ambient
+        > extends infer Missing
+            ? [Missing] extends [never]
+                ? never
+                : [E, Missing]
+            : never)
+    : E extends {
+          readonly provide: infer Token
+      }
     ? Token extends AnyService
         ? Exclude<
               NonNullable<Collaborators<Token>>,
@@ -176,7 +222,7 @@ type ProviderRequirementEntry<E, Visible> = E extends {
 
 /** Every provider of the module whose shape cannot resolve a collaborator it yields. */
 type ProviderUnmet<
-    M extends ModuleMetadata,
+    M extends EffectModuleMetadata,
     Visible,
 > = M['providers'] extends readonly (infer E)[]
     ? ProviderRequirementEntry<E, Visible>
@@ -188,7 +234,7 @@ type ProviderUnmet<
  * Nothing is ever subtracted by an importer — Nest gives a module only its own providers and its imports' exports.
  */
 export type RequirementsOf<
-    M extends ModuleMetadata,
+    M extends EffectModuleMetadata,
     S extends readonly unknown[] = [],
 > =
     | LocalUnmet<M, VisibleServices<M, S>>
@@ -202,7 +248,7 @@ export type RequirementsOf<
  * its whole subtree and its requirements **as types**. Nothing is stored at runtime.
  */
 export type RequirementModule<
-    M extends ModuleMetadata = ModuleMetadata,
+    M extends EffectModuleMetadata = ModuleMetadata,
     S extends readonly unknown[] = [],
     O = object,
 > = Type & {
@@ -324,6 +370,61 @@ export function declareModule<
 }
 
 /**
+ * Turns config a module cannot express as `Provider[]` into the providers Nest takes.
+ *
+ * Two kinds of entry are not Nest-shaped:
+ *
+ * - a `Context.Service` used bare in `providers` — registered as itself, which is what makes it
+ *   resolvable as a dependency;
+ * - an `EffectLayer` definition — EXPANDED into one holder plus one provider per service it builds.
+ *
+ * `exports: [Definition]` becomes the definition's services, because Nest exports tokens, not layers.
+ *
+ * Both mistakes that would otherwise fail at boot are rejected here, at module definition time, where
+ * the stack still names the module: exporting a definition the module does not provide (only an owner
+ * may export it — an importer re-exports the module), and listing the same definition twice (which
+ * would register two holders and two builds under one token).
+ */
+function expandMetadata(metadata: EffectModuleMetadata): ModuleMetadata {
+    const entries = metadata.providers ?? []
+    const definitions = new Set<AnyEffectLayer>()
+
+    for (const entry of entries) {
+        if (!isEffectLayer(entry)) continue
+        if (definitions.has(entry)) {
+            throw new Error(
+                `${entry.name}: the same effect layer is registered twice in one module. Register it once; import the module that owns it where another consumer needs it.`
+            )
+        }
+        definitions.add(entry)
+    }
+
+    for (const entry of metadata.exports ?? []) {
+        if (isEffectLayer(entry) && !definitions.has(entry)) {
+            throw new Error(
+                `${entry.name}: a module may only export an effect layer it provides. Import the module that owns it instead.`
+            )
+        }
+    }
+
+    // Both arms are widened to `unknown` deliberately: this is the boundary between a metadata shape
+    // that admits definitions and Nest's own `Provider`/`exports` types, and the entries that are not
+    // definitions pass through untouched.
+    const providers: readonly unknown[] = entries.flatMap(
+        (entry): readonly unknown[] =>
+            isEffectLayer(entry)
+                ? effectLayerProviders(entry).providers
+                : [entry]
+    )
+    const exports: readonly unknown[] = (metadata.exports ?? []).flatMap(
+        (entry): readonly unknown[] =>
+            isEffectLayer(entry) ? entry.provides : [entry]
+    )
+
+    return { ...metadata, providers, exports } as unknown as ModuleMetadata
+}
+
+/**
  * The base of a module that owns Effect services and declares requirements.
  *
  * Same metadata as `@Module`, plus four derived facts:
@@ -334,7 +435,7 @@ export function declareModule<
  * - `[AllServicesOf]` — its subtree, which is the container the runtime builds.
  */
 export function createModuleContext<
-    const M extends ModuleMetadata,
+    const M extends EffectModuleMetadata,
     const S extends readonly (ServiceKey | EffectContext<unknown>)[] = [],
 >(metadata: M, ..._services: S): RequirementModule<M, S> {
     /** Nest reads the decorator; the symbols are type-only and are attached by the cast below. */
@@ -343,7 +444,7 @@ export function createModuleContext<
             effectContextFor<VisibleServices<M, S>>()
     }
 
-    Module(metadata)(EffectContextModule)
+    Module(expandMetadata(metadata))(EffectContextModule)
 
     return EffectContextModule as unknown as RequirementModule<M, S>
 }
@@ -356,7 +457,7 @@ export function createModuleContext<
  * then fails at runtime, because `EffectRuntime` reads `Module.isGlobal` to scope a request context.
  */
 export function createGlobalModule<
-    const M extends ModuleMetadata,
+    const M extends EffectModuleMetadata,
     const S extends readonly (ServiceKey | EffectContext<unknown>)[] = [],
 >(
     metadata: M,

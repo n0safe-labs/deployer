@@ -14,9 +14,12 @@ import { SwarmCoreModule } from '@deployer/shared/core/modules/swarm/swarm.modul
 import {
     SwarmCluster,
     SwarmFleet,
+    SwarmJoinConfigService,
     SwarmParticipation,
+    SwarmParticipationDefaultsService,
     type SwarmClusterShape,
     type SwarmFleetShape,
+    type SwarmParticipationShape,
 } from '@deployer/swarm'
 
 import {
@@ -24,6 +27,7 @@ import {
     ClusterNodeRepoPort,
     NodeInventoryPort,
     SwarmClusterPort,
+    dischargeEngine,
     SwarmFleetPort,
     SwarmParticipationPort,
 } from './cluster.ports'
@@ -40,12 +44,34 @@ import { ClusterService } from './services/cluster.service'
  * by `serviceLifecycle`. Its streams are RxJS, which stays the streaming surface.
  */
 export class ClusterModule extends createModuleContext({
+    // `SwarmCoreModule` exports the config tags the swarm services now yield too, which is what the
+    // cluster ports forward.
     imports: [SwarmCoreModule, EnvModule],
     controllers: [ClusterController],
     providers: [
-        { provide: SwarmClusterPort, useExisting: SwarmCluster },
-        { provide: SwarmFleetPort, useExisting: SwarmFleet },
-        { provide: SwarmParticipationPort, useExisting: SwarmParticipation },
+        // Wrapped, not aliased: the swarm shapes YIELD `DockerEngine` per call, so the port binds
+        // the engine the container already holds. `useExisting` would forward the requirement to every
+        // caller of the port, which is what made the shapes unassignable to their own tags.
+        {
+            provide: SwarmClusterPort,
+            inject: [SwarmCluster, DockerEngine],
+            useFactory: (cluster: SwarmClusterShape, engine: DockerEngineShape) =>
+                dischargeEngine(cluster, engine),
+        },
+        {
+            provide: SwarmFleetPort,
+            inject: [SwarmFleet, DockerEngine],
+            useFactory: (fleet: SwarmFleetShape, engine: DockerEngineShape) =>
+                dischargeEngine(fleet, engine),
+        },
+        {
+            provide: SwarmParticipationPort,
+            inject: [SwarmParticipation, DockerEngine],
+            useFactory: (
+                participation: SwarmParticipationShape,
+                engine: DockerEngineShape
+            ) => dischargeEngine(participation, engine),
+        },
         { provide: ClusterNodeRepoPort, useExisting: ClusterNodeRepository },
         {
             provide: NodeInventoryPort,

@@ -1,11 +1,18 @@
-import { Cause, Effect, Exit } from 'effect'
+import { Cause, Effect, Exit, Layer } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
+
+import { DockerEngine } from '@deployer/docker'
 
 import { decideRole } from './join-decision'
 import { SwarmJoinGrant } from './swarm-join-grant'
 
-import type { SwarmClusterShape } from '../cluster/swarm-cluster'
-import type { SwarmJoinConfig, SwarmParticipationDefaults } from '../config'
+import { SwarmCluster, type SwarmClusterShape } from '../cluster/swarm-cluster'
+import {
+    SwarmJoinConfigService,
+    SwarmParticipationDefaultsService,
+    type SwarmJoinConfig,
+    type SwarmParticipationDefaults,
+} from '../config'
 
 async function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
     const exit = await Effect.runPromiseExit(effect)
@@ -66,12 +73,19 @@ function makeService(
                 : overrides.meshAddress
         ),
     }
+    /** The grant yields its collaborators, so a spec provides them as a Layer. */
+    const ports = Layer.mergeAll(
+        Layer.succeed(SwarmCluster, cluster as unknown as SwarmClusterShape),
+        Layer.succeed(SwarmJoinConfigService, config),
+        Layer.succeed(SwarmParticipationDefaultsService, participation),
+        Layer.succeed(DockerEngine, {} as never)
+    )
+    const grant = new SwarmJoinGrant.live()
     return {
-        service: new SwarmJoinGrant.live({
-            cluster: cluster as unknown as SwarmClusterShape,
-            config,
-            participation,
-        }),
+        service: {
+            buildGrant: (requested?: Parameters<typeof grant.buildGrant>[0]) =>
+                grant.buildGrant(requested).pipe(Effect.provide(ports)),
+        },
         cluster,
     }
 }

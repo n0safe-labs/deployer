@@ -14,6 +14,14 @@ import {
 import { RemoteInitializationService } from './remote-initialization.service'
 import { SetupStepTracker } from './setup-step-tracker'
 
+import { DockerEngine } from '@deployer/docker'
+import { ClusterNodeRepository } from '@deployer/node-state'
+import {
+    SwarmBootPolicyService,
+    SwarmParticipation,
+    SwarmParticipationDefaultsService,
+} from '@deployer/swarm'
+
 import { ApiEnvironment } from '../../../../config/env/env.module'
 import type { EnvService } from '../../../../config/env/env.module'
 import type { ClientContext, ClientLink } from '@orpc/client'
@@ -47,7 +55,14 @@ function serviceWith(
         } as unknown as NodeConfigRepositoryShape),
         Layer.succeed(SwarmBootstrap, {} as SwarmBootstrapShape),
         Layer.succeed(SwarmCluster, {} as SwarmClusterShape),
-        Layer.succeed(ApiEnvironment, { get: noop } as unknown as EnvService)
+        Layer.succeed(ApiEnvironment, { get: noop } as unknown as EnvService),
+        // The swarm services yield their own collaborators, so the flow's requirement carries
+        // these even when the fake swarm service never reaches them.
+        Layer.succeed(SwarmBootPolicyService, { convergeOnBoot: true }),
+        Layer.succeed(SwarmParticipationDefaultsService, {} as never),
+        Layer.succeed(SwarmParticipation, {} as never),
+        Layer.succeed(ClusterNodeRepository, {} as never),
+        Layer.succeed(DockerEngine, {} as never)
     )
 
     return {

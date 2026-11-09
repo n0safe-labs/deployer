@@ -1,6 +1,19 @@
 import { Context, Effect, Layer } from 'effect'
 
-import { SwarmParticipation } from '../participation/swarm-participation'
+import { DockerEngine } from '@deployer/docker'
+
+import { SwarmBootPolicyService } from '../config'
+import {
+    SwarmParticipation,
+    type SwarmParticipationPorts,
+} from '../participation/swarm-participation'
+
+/** What a bootstrap needs: participation, plus whatever participation itself yields. */
+export type SwarmBootstrapPorts =
+    | SwarmParticipation
+    | SwarmParticipationPorts
+    | SwarmBootPolicyService
+    | DockerEngine
 
 export type SwarmBootstrapShape = {
     /**
@@ -14,7 +27,7 @@ export type SwarmBootstrapShape = {
      */
     readonly converge: (
         trigger: 'boot' | 'setup'
-    ) => Effect.Effect<void, never, SwarmParticipation>
+    ) => Effect.Effect<void, never, SwarmBootstrapPorts>
     /**
      * Converges at boot when this app may and setup is done; otherwise says why it did not. Whether THIS
      * app converges at boot depends on who owns the cluster decision: the API must re-converge on restart
@@ -22,7 +35,7 @@ export type SwarmBootstrapShape = {
      * operator-driven flow and would otherwise touch the engine on every restart before anything was
      * triggered, then converge a second time from the trigger itself.
      */
-    readonly onBoot: Effect.Effect<void, never, SwarmParticipation>
+    readonly onBoot: Effect.Effect<void, never, SwarmBootstrapPorts>
 }
 
 /**
@@ -36,15 +49,10 @@ export type SwarmBootstrapShape = {
  * a field: it is yielded inside each member, so it comes from the runtime that runs the work.
  */
 class SwarmBootstrapImpl implements SwarmBootstrapShape {
-    private readonly convergeOnBoot: boolean
-
-    constructor(convergeOnBoot: boolean) {
-        this.convergeOnBoot = convergeOnBoot
-    }
 
     converge(
         trigger: 'boot' | 'setup'
-    ): Effect.Effect<void, never, SwarmParticipation> {
+    ): Effect.Effect<void, never, SwarmBootstrapPorts> {
         return Effect.fn('SwarmBootstrap.converge')(function* () {
             const participation = yield* SwarmParticipation
             yield* participation.converge().pipe(
@@ -71,9 +79,11 @@ class SwarmBootstrapImpl implements SwarmBootstrapShape {
         })()
     }
 
-    get onBoot(): Effect.Effect<void, never, SwarmParticipation> {
-        const { convergeOnBoot } = this
-        return Effect.gen({ self: this }, function* () {
+    get onBoot(): Effect.Effect<void, never, SwarmBootstrapPorts> {
+        return Effect.fn('SwarmBootstrap.onBoot')(function* (
+            self: SwarmBootstrapImpl
+        ) {
+            const { convergeOnBoot } = yield* SwarmBootPolicyService
             if (!convergeOnBoot) {
                 return yield* Effect.logInfo(
                     'Swarm boot convergence is disabled for this app — the cluster is converged by its own flow, not at startup'
@@ -88,8 +98,8 @@ class SwarmBootstrapImpl implements SwarmBootstrapShape {
                     'Swarm convergence deferred until setup — the cluster entry mode (create vs join) and role policy are decided during setup'
                 )
             }
-            yield* this.converge('boot')
-        })
+            yield* self.converge('boot')
+        }).call(this, this)
     }
 }
 
@@ -105,18 +115,16 @@ export class SwarmBootstrap extends Context.Service<
     SwarmBootstrapShape
 >()('swarm/SwarmBootstrap') {
     /**
-     * The `Layer` no longer needs `SwarmParticipation`: the service resolves it per call. Only the
-     * per-instance flag is supplied here.
+     * Nothing to wire. The boot policy is a service (`SwarmBootPolicyService`), so "does this app
+     * converge at boot" is answered by the container that decided it, not by whoever built the service.
      */
-    static readonly layer = (options: {
-        readonly convergeOnBoot: boolean
-    }): Layer.Layer<SwarmBootstrap> =>
-        Layer.succeed(
-            SwarmBootstrap,
-            new SwarmBootstrap.live(options.convergeOnBoot)
-        )
-
-    /** The implementation: it owns both collaborators. */
+    /** The implementation: it owns every member body. */
     static readonly live = SwarmBootstrapImpl
+
+    /** Nothing to wire: each member yields the services it needs. */
+    static readonly layer: Layer.Layer<SwarmBootstrap> = Layer.succeed(
+        SwarmBootstrap,
+        new SwarmBootstrap.live()
+    )
 }
 

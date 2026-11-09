@@ -13,31 +13,32 @@ export {
 } from './errors'
 
 export {
+    SwarmBootPolicyService,
     SwarmElectionConfigService,
+    SwarmHostHooksService,
     SwarmJoinConfigService,
     SwarmParticipationDefaultsService,
 } from './config'
+export type { SwarmHostHooks } from './config'
 export type {
     SwarmElectionConfig,
     SwarmJoinConfig,
     SwarmParticipationDefaults,
 } from './config'
+export type { SwarmBootstrapPorts } from './bootstrap/swarm-bootstrap'
+export type { SwarmJoinGrantPorts } from './join/swarm-join-grant'
+export type { SwarmLeadershipPorts } from './election/swarm-leadership'
+export type { SwarmParticipationPorts } from './participation/swarm-participation'
 
-export { makeSwarmServices } from './compose'
-export type {
-    SwarmServices,
-    SwarmServicesDeps,
-    SwarmServicesOptions,
-} from './compose'
+export { SwarmLayer } from './swarm.layer'
 
 export { SwarmCluster } from './cluster/swarm-cluster'
 export type { SwarmClusterShape } from './cluster/swarm-cluster'
-export { makeSwarmFleet, SwarmFleet } from './fleet/swarm-fleet'
+export { SwarmFleet } from './fleet/swarm-fleet'
 export type { SwarmFleetShape } from './fleet/swarm-fleet'
 export { SwarmBootstrap } from './bootstrap/swarm-bootstrap'
 export type { SwarmBootstrapShape } from './bootstrap/swarm-bootstrap'
 export {
-    makeSwarmParticipation,
     SwarmParticipation,
 } from './participation/swarm-participation'
 export type {
@@ -64,10 +65,12 @@ export type {
 } from './placement/node-placement'
 
 export {
-    makeSwarmLeadership,
     MASTER_CHANGED_EVENT,
+    SwarmElectionLive,
     SwarmLeadership,
+    SwarmLifecycle,
 } from './election/swarm-leadership'
+export type { SwarmLifecycleShape } from './election/swarm-leadership'
 export type {
     ClusterMetricsProvider,
     LeadershipEventSink,

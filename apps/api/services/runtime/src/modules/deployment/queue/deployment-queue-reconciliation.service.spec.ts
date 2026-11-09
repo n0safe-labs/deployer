@@ -1,3 +1,4 @@
+import { DockerEngine } from '@deployer/docker'
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -80,7 +81,11 @@ describe('DeploymentQueueReconciliationService', () => {
         })
 
         const reconciled = await Effect.runPromise(
-            service.reconcileOrphanedInFlightDeployments()
+            Effect.provideService(
+                service.reconcileOrphanedInFlightDeployments(),
+                DockerEngine,
+                {} as never
+            )
         )
 
         expect(reconciled).toEqual(['deployment-a', 'deployment-b'])
@@ -120,7 +125,11 @@ describe('DeploymentQueueReconciliationService', () => {
         )
 
         const reconciled = await Effect.runPromise(
-            service.reconcileOrphanedInFlightDeployments()
+            Effect.provideService(
+                service.reconcileOrphanedInFlightDeployments(),
+                DockerEngine,
+                {} as never
+            )
         )
 
         expect(reconciled).toEqual([])
@@ -130,7 +139,11 @@ describe('DeploymentQueueReconciliationService', () => {
 
     it('reconciles nothing when there are no building rows', async () => {
         const reconciled = await Effect.runPromise(
-            service.reconcileOrphanedInFlightDeployments()
+            Effect.provideService(
+                service.reconcileOrphanedInFlightDeployments(),
+                DockerEngine,
+                {} as never
+            )
         )
         expect(reconciled).toEqual([])
         expect(repository.updateStatus).not.toHaveBeenCalled()

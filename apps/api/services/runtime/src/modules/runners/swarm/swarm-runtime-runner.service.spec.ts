@@ -13,7 +13,10 @@ import { provideTo, run } from '../testing'
 import { computeTaskStateCheck } from './swarm-runner.helpers'
 import { SwarmRuntimeRunner } from './swarm-runtime-runner.service'
 
-import type { RuntimeExecutionInput } from '../runtime-runner.interface'
+import type {
+    RuntimeExecutionInput,
+    RuntimeExecutionResult,
+} from '../runtime-runner.interface'
 
 const baseInput: RuntimeExecutionInput = {
     deployment: {
@@ -140,7 +143,15 @@ describe('SwarmRuntimeRunner', () => {
     })
 
     it('creates the service when it does not exist and waits for running tasks', async () => {
-        const result = await run(service.executeRuntime(baseInput))
+        const result = await run(
+            Effect.provideService(
+                service.executeRuntime(
+                    baseInput
+                ) as Effect.Effect<RuntimeExecutionResult, unknown, DockerEngine>,
+                DockerEngine,
+                {} as never
+            )
+        )
 
         expect(clusterService.assertClusterReady).toHaveBeenCalled()
         expect(swarmServices.inspect).toHaveBeenCalledWith(
@@ -209,7 +220,15 @@ describe('SwarmRuntimeRunner', () => {
     it('updates the service in place when it already exists', async () => {
         swarmServices.inspect.mockReturnValue(Effect.succeed(serviceSummary))
 
-        const result = await run(service.executeRuntime(baseInput))
+        const result = await run(
+            Effect.provideService(
+                service.executeRuntime(
+                    baseInput
+                ) as Effect.Effect<RuntimeExecutionResult, unknown, DockerEngine>,
+                DockerEngine,
+                {} as never
+            )
+        )
 
         expect(swarmServices.update).toHaveBeenCalledWith(
             'deployer-service-1-deployme',

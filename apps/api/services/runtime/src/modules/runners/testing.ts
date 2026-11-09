@@ -1,7 +1,12 @@
 import { Cause, Effect, Exit } from 'effect'
 
-/** Run an Effect and reject with the ORIGINAL failure, so `rejects` assertions read the real error. */
-export async function run<A>(effect: Effect.Effect<A, unknown>): Promise<A> {
+/**
+ * Run an Effect and reject with the ORIGINAL failure, so `rejects` assertions read the real error.
+ *
+ * Takes an effect whose requirement is already `never`: a spec supplies whatever the service yields
+ * through `provideTo`, so nothing is left open here.
+ */
+export async function run<A>(effect: Effect.Effect<A, unknown, never>): Promise<A> {
     const exit = await Effect.runPromiseExit(effect)
     if (Exit.isSuccess(exit)) return exit.value
     throw Cause.squash(exit.cause)
@@ -17,9 +22,7 @@ export async function run<A>(effect: Effect.Effect<A, unknown>): Promise<A> {
  */
 export function provideTo<T extends object>(
     service: T,
-    provide: (
-        effect: Effect.Effect<unknown, unknown>
-    ) => Effect.Effect<unknown, unknown>
+    provide: (effect: Effect.Effect<unknown, unknown>) => Effect.Effect<unknown, unknown>
 ): {
     [K in keyof T]: T[K] extends (
         ...args: infer A

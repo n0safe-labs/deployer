@@ -17,7 +17,7 @@ import type {
     SwarmConfigView,
     SwarmParticipationInput,
 } from '@deployer/contracts-entities'
-import { resolveSwarmNodeRole } from '@deployer/docker'
+import { DockerEngine, resolveSwarmNodeRole } from '@deployer/docker'
 import {
     runPromiseUnwrapped,
     runSyncUnwrapped,
@@ -25,6 +25,10 @@ import {
 import { type ClusterMasterView } from '@deployer/fleet-contracts'
 import { clusterNodeInventoryRowSchema } from '@deployer/fleet-contracts'
 import type { ClusterNodesRow } from '@deployer/nest-schema/local'
+import {
+    SwarmJoinConfigService,
+    SwarmParticipationDefaultsService,
+} from '@deployer/swarm'
 import {
     ingressFromLabels,
     platformRoleFromLabels,
@@ -43,6 +47,8 @@ import {
 } from '../cluster.ports'
 
 type NodeInventoryRow = ReturnType<typeof clusterNodeInventoryRowSchema.parse>
+
+/**
 
 /**
  * Every call goes to a swarm service or a node repository, so a use case fails with whatever that

@@ -2,7 +2,15 @@ import { Context, Effect, Layer, ManagedRuntime } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ServiceLifecycleRunner, type ServiceLifecycleShape } from '@deployer/nest-effect'
-import { SwarmBootstrap } from '@deployer/swarm'
+import { ClusterNodeRepository } from '@deployer/node-state'
+import {
+    SwarmBootPolicyService,
+    SwarmBootstrap,
+    SwarmCluster,
+    type SwarmBootstrapPorts,
+    SwarmParticipationDefaultsService,
+} from '@deployer/swarm'
+import { DockerEngine } from '@deployer/docker'
 
 import {
     SwarmParticipation,
@@ -40,7 +48,13 @@ describe('SwarmBootstrap.onBoot through the lifecycle runner', () => {
         // Exactly what a module does: register the provider under its Effect key.
         const layer = Layer.mergeAll(
             Layer.succeed(SwarmParticipation, participation),
-            Layer.succeed(SwarmBootstrap, new SwarmBootstrap.live(true))
+            Layer.succeed(SwarmBootstrap, new SwarmBootstrap.live()),
+            // What the REAL participation would additionally yield.
+            Layer.succeed(SwarmBootPolicyService, { convergeOnBoot: true }),
+            Layer.succeed(SwarmParticipationDefaultsService, {} as never),
+            Layer.succeed(ClusterNodeRepository, {} as never),
+            Layer.succeed(SwarmCluster, {} as never),
+            Layer.succeed(DockerEngine, {} as never)
         )
         const runtime = ManagedRuntime.make(layer)
 
@@ -58,11 +72,11 @@ describe('SwarmBootstrap.onBoot through the lifecycle runner', () => {
         }
 
         // The shape the app declares: onModuleInit yields SwarmParticipation.
-        const lifecycle: ServiceLifecycleShape<SwarmParticipation> = {
-            onModuleInit: () => new SwarmBootstrap.live(true).onBoot,
+        const lifecycle: ServiceLifecycleShape<SwarmBootstrapPorts> = {
+            onModuleInit: () => new SwarmBootstrap.live().onBoot,
         }
 
-        const runner = new ServiceLifecycleRunner<SwarmParticipation>(
+        const runner = new ServiceLifecycleRunner<SwarmBootstrapPorts>(
             'test/SwarmLifecycle',
             lifecycle,
             host as never

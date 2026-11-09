@@ -1,7 +1,6 @@
 import {
     Inject,
     Injectable,
-    Optional,
     type InjectionToken,
     type OnApplicationShutdown,
 } from '@nestjs/common'
@@ -9,14 +8,13 @@ import { DiscoveryService, ModulesContainer } from '@nestjs/core'
 import {
     Cause,
     Context,
-    type Effect,
+    Effect,
     Exit,
-    Layer,
+    Scope,
     ManagedRuntime,
 } from 'effect'
 
 import { collectEffectLayer } from './collect-effect-layer'
-import { EFFECT_RUNTIME_LAYERS } from './effect-runtime.token'
 
 import type { InstanceWrapper } from '@nestjs/core/injector/instance-wrapper'
 import type { Module as NestModuleRef } from '@nestjs/core/injector/module'
@@ -38,13 +36,28 @@ export class EffectRuntime implements OnApplicationShutdown {
         { context: Context.Context<unknown>; tokens: Set<InjectionToken> }
     >()
 
+    /**
+     * Layer scopes adopted by `effectLayerProviders`, in BUILD order.
+     *
+     * Build order is a topological order — a holder's `inject` waits for its requirements — so closing
+     * this list in reverse releases dependents before their dependencies.
+     */
+    private readonly layerScopes: { name: string; scope: Scope.Closeable }[] = []
+
     constructor(
         @Inject(DiscoveryService) private readonly discovery: DiscoveryService,
-        @Inject(ModulesContainer) private readonly modules: ModulesContainer,
-        @Optional()
-        @Inject(EFFECT_RUNTIME_LAYERS)
-        private readonly layers: readonly unknown[] = []
+        @Inject(ModulesContainer) private readonly modules: ModulesContainer
     ) {}
+
+    /**
+     * Hands a built layer's scope to the runtime, which closes it at shutdown.
+     *
+     * Returns the handle to nobody: disposal is process-wide, and a module-scoped owner would have to
+     * know the build order across modules, which only the runtime sees.
+     */
+    adoptLayerScope(name: string, scope: Scope.Closeable): void {
+        this.layerScopes.push({ name, scope })
+    }
 
     /**
      * The app-wide Effect context.
@@ -66,11 +79,6 @@ export class EffectRuntime implements OnApplicationShutdown {
      * composed app-wide and cannot be attributed to one module.
      */
     contextFor(controller: unknown): Context.Context<unknown> {
-        if (this.layers.length > 0) {
-            // ponytail: contributed Layers are app-wide; scope them per module when a service actually needs it.
-            return this.appContext()
-        }
-
         const owner = this.ownerOf(controller)
         return owner === undefined
             ? (Context.empty() as Context.Context<unknown>)
@@ -145,6 +153,21 @@ export class EffectRuntime implements OnApplicationShutdown {
     }
 
     async onApplicationShutdown(): Promise<void> {
+        // Layers first, newest to oldest: lifecycle fibers were already interrupted in
+        // `onModuleDestroy`, an earlier phase, so nothing is using these resources now.
+        for (const { name, scope } of [...this.layerScopes].reverse()) {
+            const exit = await Effect.runPromiseExit(Scope.close(scope, Exit.void))
+            if (Exit.isFailure(exit)) {
+                // Shutdown never throws: a failed finalizer is reported, not fatal.
+                await Effect.runPromise(
+                    Effect.logWarning(
+                        `Effect layer ${name} did not close cleanly: ${String(Cause.squash(exit.cause))}`
+                    )
+                )
+            }
+        }
+        this.layerScopes.length = 0
+
         await this.runtime?.dispose()
         this.runtime = undefined
         this.scopes.clear()
@@ -239,10 +262,6 @@ export class EffectRuntime implements OnApplicationShutdown {
         return exported
     }
 
-    private appContext(): Context.Context<unknown> {
-        return this.runtimeFor().context() as unknown as Context.Context<unknown>
-    }
-
     private runtimeFor(): ManagedRuntime.ManagedRuntime<unknown, never> {
         if (this.runtime !== undefined) return this.runtime
 
@@ -252,30 +271,10 @@ export class EffectRuntime implements OnApplicationShutdown {
             return ManagedRuntime.make(collected.layer)
         }
 
-        this.runtime = ManagedRuntime.make(this.layer(collected.layer))
+        this.runtime = ManagedRuntime.make(collected.layer)
         return this.runtime
     }
 
-    /**
-     * The discovered providers, plus any Layer the app contributed.
-     *
-     * A contributed Layer may depend on a discovered service (for example an
-     * event bus that needs the stream pool), so it is built *over* the collected
-     * layer rather than merged beside it.
-     */
-    private layer(discovered: Layer.Layer<unknown>): Layer.Layer<unknown> {
-        if (this.layers.length === 0) {
-            return discovered
-        }
-
-        const contributed = (
-            this.layers as readonly Layer.Layer<unknown, never, unknown>[]
-        ).reduce<Layer.Layer<unknown, never, unknown>>(
-            (acc, layer) => Layer.merge(acc, layer),
-            Layer.empty as unknown as Layer.Layer<unknown, never, unknown>
-        )
-        return Layer.provideMerge(contributed, discovered)
-    }
 }
 
 /** A token as a human reads it: the class name, the string, or the Effect key. */

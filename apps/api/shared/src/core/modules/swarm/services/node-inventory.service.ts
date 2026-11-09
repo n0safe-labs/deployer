@@ -9,6 +9,7 @@
 
 import { Context, Effect } from 'effect'
 
+import { DockerEngine } from '@deployer/docker'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import {
     toEngineNodeRow,
@@ -31,12 +32,12 @@ type SyncFailure =
           ReturnType<ClusterNodeInventoryRepositoryShape['upsertFromEngine']>
       >
 
-export type NodeInventoryServiceShape = ServiceLifecycleShape & {
+export type NodeInventoryServiceShape = ServiceLifecycleShape<DockerEngine> & {
     /**
      * One sync pass: engine nodes → upsert each → mark vanished as down. Resolves the number of nodes persisted (0 outside an
      * active swarm). Public for tests.
      */
-    readonly syncOnce: () => Effect.Effect<number, SyncFailure>
+    readonly syncOnce: () => Effect.Effect<number, SyncFailure, DockerEngine>
 }
 
 export class NodeInventoryService extends Context.Service<
@@ -91,7 +92,7 @@ export class NodeInventoryService extends Context.Service<
             )
         }
 
-        syncOnce(): Effect.Effect<number, SyncFailure> {
+        syncOnce(): Effect.Effect<number, SyncFailure, DockerEngine> {
             const { cluster, inventory } = this
             return Effect.gen({ self: this }, function* () {
                 // Cluster gate: nothing to inventory outside an active swarm.
@@ -123,7 +124,7 @@ export class NodeInventoryService extends Context.Service<
             return Effect.forkDetach(this.enroll()).pipe(Effect.asVoid)
         }
 
-        run(): Effect.Effect<never> {
+        run(): Effect.Effect<never, never, DockerEngine> {
             const { intervalMs, startDelayMs } = this
             return Effect.gen({ self: this }, function* () {
                 yield* Effect.sleep(startDelayMs)

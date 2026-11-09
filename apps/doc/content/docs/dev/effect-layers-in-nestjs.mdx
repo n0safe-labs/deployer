@@ -1,0 +1,152 @@
+---
+title: Effect Layers as Nest Modules
+description: One package value, one module entry — module-scoped layers, checked yield*, and working Nest DI at the same time.
+order: 21
+---
+
+A framework-free package exposes **one value** — `SwarmLayer`. A Nest module registers it on **one
+line**, and four properties hold at once:
+
+1. **One entry point.** `providers: [SwarmLayer]`.
+2. **Module scope.** The layer is built once per *owning* module, inside its own `Scope`, and its
+   finalizers run at shutdown in reverse dependency order.
+3. **`yield*` is checked.** A handler that yields a service its module cannot see fails to compile.
+   So does a layer that needs, *to be built*, a service its module cannot see.
+4. **Nest DI works.** `@Inject(SwarmCluster)` returns **the same instance** that `yield* SwarmCluster`
+   resolves.
+
+## The package side: `defineEffectLayer`
+
+Types are erased at runtime, and a host needs the service keys as **values** — the ones to register,
+and the ones to inject so construction happens in dependency order. That is what the two tuples are.
+
+```ts
+// packages/swarm/src/swarm.layer.ts
+export const SwarmLayer = defineEffectLayer({
+    name: 'Swarm',
+    layer: SwarmLive,
+    provides: [SwarmCluster, SwarmFleet, SwarmParticipation, SwarmJoinGrant,
+               SwarmBootstrap, SwarmLeadership, SwarmLifecycle],
+    requires: [DockerEngine, NodeConfigRepository, ClusterNodeRepository,
+               SwarmElectionConfigService, SwarmParticipationDefaultsService,
+               SwarmHostHooksService, SwarmBootPolicyService],
+})
+```
+
+`provides` must equal `Layer.Success<layer>` and `requires` must equal `Layer.Services<layer>`, both
+checked in **both directions**. A missing or extra key is a compile error naming what differs, so the
+metadata cannot drift from the layer it describes. Let the compiler settle the lists: write them,
+build, and read the `missing`/`extra` fields it prints.
+
+### `mergeAll` does not satisfy siblings
+
+```ts
+// ❌ fails at runtime: "Service not found: SwarmCluster"
+Layer.mergeAll(SwarmFleet.layer, SwarmParticipation.layer)
+
+// ✅ built once, available to the others, and kept in the result
+Layer.mergeAll(SwarmFleet.layer, SwarmParticipation.layer)
+    .pipe(Layer.provideMerge(SwarmCluster.layer))
+```
+
+`mergeAll` composes layers *beside* each other and never discharges a sibling's requirement.
+`provideMerge` builds one and feeds it to the rest while keeping it.
+
+## The module side
+
+```ts
+export class SwarmCoreModule extends createModuleContext({
+    imports: [NodeStateModule, EnvModule, MeshNodeModule],
+    providers: [
+        SwarmLayer,
+        { provide: SwarmElectionConfigService, inject: [EnvService], useFactory: … },
+        { provide: SwarmHostHooksService, useValue: { convergeOnBoot: true, … } },
+        serviceLifecycle(SwarmLifecycle),
+    ],
+    exports: [SwarmCluster, SwarmFleet, SwarmParticipation, SwarmJoinGrant,
+              SwarmBootstrap, SwarmLeadership],
+}) {}
+```
+
+`createModuleContext` expands a definition into:
+
+- **one holder** `{ provide: Symbol('effect-layer:Swarm'), inject: [EffectRuntime, ...requires] }`,
+  which builds the layer over the injected context in a fresh `Scope`;
+- **one provider per service**, reading its instance out of the built context.
+
+For a plain `@Module` or a dynamic module, call `effectLayerProviders(SwarmLayer)` yourself.
+
+`exports: [SwarmLayer]` exports everything it provides. Exporting a definition the module does **not**
+provide throws at definition time — only the owner may export it; an importer re-exports the module.
+
+## Scope and lifetime
+
+The scope is the **owning** module, shared by everything that imports it — that is Nest's semantics,
+and here it is load-bearing: `SwarmCoreModule` is imported by three modules, so per-importer instances
+would start **three election loops**.
+
+Finalizers close on `app.close()`, newest first. Build order is a topological order (a holder's
+`inject` waits for its requirements), so reverse order releases dependents before dependencies.
+Lifecycle fibers stop earlier, in `onModuleDestroy`, so nothing is using the resources when they close.
+
+## What the compiler checks
+
+- **Handler `yield*`** — unchanged: a module's context is its own providers plus its imports' exports.
+- **Call-time collaborators** of a layer's services — the same rule as any `{ provide }` entry.
+- **Construction requirements** — what the layer needs to be built. `Ambient`
+  (`CurrentActor | Correlation | HttpRequest`) is **not** subtracted: those exist per request and never
+  at build time, so a layer that needs one is an error. Globally-provided services (for example
+  `DockerEngine` from the docker module) are subtracted at the root, so no import is needed.
+
+A real error looks like:
+
+```text
+Type 'typeof SwarmCoreModule' is not assignable to … & Missing<[EffectLayer<…, 'Swarm', …>, DockerEngine]>
+```
+
+## What Nest checks at boot
+
+A requirement the module cannot see fails with Nest's own message, naming the token:
+
+```text
+Nest can't resolve dependencies of the Symbol(effect-layer:EngineNeeding) (?). …
+```
+
+## Long-running work
+
+Do **not** `forkScoped` at construction when ordering against Nest's lifecycle matters. Expose a
+lifecycle service and bind it with `serviceLifecycle`:
+
+```ts
+export type SwarmLifecycleShape = {
+    readonly onModuleInit: () => Effect.Effect<void, unknown, SwarmBootstrapPorts>
+    readonly run: () => Effect.Effect<void, unknown, SwarmLeadershipPorts>
+}
+```
+
+`SwarmElectionLive` builds `SwarmLeadership` **and** `SwarmLifecycle` from one instance (the election
+state is per-instance) and forks nothing. The host's runner converges first, then starts the loop —
+the order the platform needs. `SwarmLeadership.layer` still exists for non-Nest hosts; it forks at
+construction, so it is the wrong choice when ordering matters.
+
+## Removed: `EffectRuntimeModule.forRoot({ layers })`
+
+It existed and was used by no app. It is gone because:
+
+- the list was `readonly unknown[]`, so nothing was type-checked;
+- `contextFor` collapsed to app-wide as soon as any layer was contributed, deleting module scoping;
+- `appContext()` returned a `Promise` cast to a `Context`.
+
+A process-wide layer now goes in a `createGlobalModule({ providers: [XLayer], exports: [XLayer] })` —
+the same mechanism, with the checks intact.
+
+## Pitfalls
+
+- **A built context holds internal keys** (`effect/Layer/CurrentMemoMap`). Never assert
+  `context.size === provides.length`; check presence with `Context.getOption`.
+- **Nest `await`s whatever a factory returns.** A service instance that answers `then` (a careless
+  `Proxy`) hangs the boot. `serviceOver` already returns `undefined` for `then`.
+- **The same definition in two modules is two instances.** `collectEffectLayer` keeps the first for the
+  app runtime, so register once and import the owner.
+- **`NoInfer` in the check means an inline layer expression infers `any`.** Annotate the layer
+  (`const l: Layer.Layer<A> = …`) so `provides`/`requires` are checked against a concrete type.

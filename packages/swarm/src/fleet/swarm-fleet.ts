@@ -8,7 +8,6 @@ import {
 } from '@deployer/contracts-entities'
 import {
     DockerEngine,
-    type DockerEngineShape,
     type DockerError,
 } from '@deployer/docker'
 
@@ -18,13 +17,14 @@ export type SwarmFleetShape = {
     /** Every swarm service with its desired and running task counts. */
     readonly listServices: () => Effect.Effect<
         SwarmServiceRuntime[],
-        DockerError
+        DockerError,
+        DockerEngine
     >
     /** Swarm tasks, optionally narrowed to a service and/or a node (swarm NodeID). */
     readonly listTasks: (filter?: {
         serviceId?: string
         nodeId?: string
-    }) => Effect.Effect<SwarmTaskRuntime[], DockerError>
+    }) => Effect.Effect<SwarmTaskRuntime[], DockerError, DockerEngine>
     /**
      * One node's resources: the global services plus replicated ones with a task there, its tasks, and,
      * only when the node is the engine this API answers for (`dockerScope: "local"`), that engine's own
@@ -32,25 +32,17 @@ export type SwarmFleetShape = {
      */
     readonly getNodeResources: (
         nodeId: string
-    ) => Effect.Effect<SwarmNodeResources, DockerError>
+    ) => Effect.Effect<SwarmNodeResources, DockerError, DockerEngine>
 }
 
-/** Mesh-wide fleet aggregation for the `cluster` contract: services are cluster objects, tasks carry the slot and node. */
-export class SwarmFleet extends Context.Service<SwarmFleet, SwarmFleetShape>()(
-    'swarm/SwarmFleet'
-) {
-    static readonly layer: Layer.Layer<SwarmFleet, never, DockerEngine> =
-        Layer.effect(
-            SwarmFleet,
-            Effect.gen(function* () {
-                return makeSwarmFleet(yield* DockerEngine)
-            })
-        )
-}
-
-export function makeSwarmFleet(docker: DockerEngineShape): SwarmFleetShape {
-    return {
-        listServices: Effect.fn('SwarmFleet.listServices')(function* () {
+class SwarmFleetImpl implements SwarmFleetShape {
+    listServices(): Effect.Effect<
+        SwarmServiceRuntime[],
+        DockerError,
+        DockerEngine
+    > {
+        return Effect.fn('SwarmFleet.listServices')(function* () {
+            const docker = yield* DockerEngine
             const [services, tasks] = yield* Effect.all(
                 [
                     docker.swarmServices.list(),
@@ -61,9 +53,15 @@ export function makeSwarmFleet(docker: DockerEngineShape): SwarmFleetShape {
                 { concurrency: 'unbounded' }
             )
             return services.map((service) => toServiceRuntime(service, tasks))
-        }),
+        })()
+    }
 
-        listTasks: Effect.fn('SwarmFleet.listTasks')(function* (filter = {}) {
+    listTasks(filter: {
+        serviceId?: string
+        nodeId?: string
+    } = {}): Effect.Effect<SwarmTaskRuntime[], DockerError, DockerEngine> {
+        return Effect.fn('SwarmFleet.listTasks')(function* () {
+            const docker = yield* DockerEngine
             const [tasks, services] = yield* Effect.all(
                 [
                     docker.swarmServices.listAllTasks({
@@ -84,10 +82,14 @@ export function makeSwarmFleet(docker: DockerEngineShape): SwarmFleetShape {
             return tasks.map((task) =>
                 toTaskRuntime(task, byId.get(task.ServiceID))
             )
-        }),
+        })()
+    }
 
-        getNodeResources: Effect.fn('SwarmFleet.getNodeResources')(
-            function* (nodeId) {
+    getNodeResources(
+        nodeId: string
+    ): Effect.Effect<SwarmNodeResources, DockerError, DockerEngine> {
+        return Effect.fn('SwarmFleet.getNodeResources')(function* () {
+            const docker = yield* DockerEngine
                 const [info, services, tasks] = yield* Effect.all(
                     [
                         docker.swarmCluster.info(),
@@ -162,7 +164,19 @@ export function makeSwarmFleet(docker: DockerEngineShape): SwarmFleetShape {
                         mountpoint: volume.Mountpoint ?? '',
                     })),
                 })
-            }
-        ),
+        })()
     }
+}
+
+/** Mesh-wide fleet aggregation for the `cluster` contract: services are cluster objects, tasks carry the slot and node. */
+export class SwarmFleet extends Context.Service<SwarmFleet, SwarmFleetShape>()(
+    'swarm/SwarmFleet'
+) {
+    static readonly live = SwarmFleetImpl
+
+    /** Nothing to wire: each member yields the engine it needs. */
+    static readonly layer: Layer.Layer<SwarmFleet> = Layer.succeed(
+        SwarmFleet,
+        new SwarmFleet.live()
+    )
 }

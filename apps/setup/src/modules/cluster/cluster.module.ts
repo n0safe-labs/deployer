@@ -9,6 +9,7 @@ import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import { nodeDoorFromEnv } from '@deployer/mesh-client'
 import {
     createModuleContext,
+    EffectHost,
     serviceLifecycle,
     type ServiceLifecycleShape,
 } from '@deployer/nest-effect'
@@ -19,15 +20,23 @@ import {
     type NodeConfigRepositoryShape,
 } from '@deployer/node-state'
 import {
-    makeSwarmServices,
     SwarmBootstrap,
+    SwarmBootPolicyService,
     SwarmCluster,
+    SwarmElectionConfigService,
     SwarmFleet,
+    SwarmJoinConfigService,
     SwarmJoinGrant,
     SwarmLeadership,
     SwarmParticipation,
-    type SwarmServices,
-    type SwarmServicesOptions,
+    SwarmParticipationDefaultsService,
+    type SwarmBootstrapPorts,
+    type SwarmBootstrapShape,
+    type SwarmElectionConfig,
+    type SwarmJoinConfig,
+    type SwarmLeadershipPorts,
+    type SwarmLeadershipShape,
+    type SwarmParticipationDefaults,
 } from '@deployer/swarm'
 
 import { NodeStateModule } from '@/config/database/node-state.module'
@@ -51,83 +60,91 @@ import {
     SwarmBootstrapService,
 } from './services/swarm-bootstrap.service'
 
-const SWARM_SERVICES = Symbol('SWARM_SERVICES')
-
 /**
  * The swarm services' process-lifetime work, declared as a lifecycle in the shape: the boot convergence (a no-op
  * here: setup founds the cluster from its own flow) runs in `onModuleInit`, and the election loop is `run`, which the
  * runner forks after `onModuleInit` and interrupts on shutdown.
  */
-export type SwarmLifecycleShape = ServiceLifecycleShape<SwarmParticipation>
+export type SwarmLifecycleShape = ServiceLifecycleShape<
+    | SwarmBootstrapPorts
+    | SwarmLeadershipPorts
+>
 
 export class SwarmLifecycle extends Context.Service<
     SwarmLifecycle,
     SwarmLifecycleShape
 >()('setup/SwarmLifecycle') {}
 
-/** Provides each swarm Effect service under its own tag, all built once over one engine and one repository set. */
+/**
+ * Every swarm service under its own tag.
+ *
+ * No composition root any more: each service is stateless on construction and yields its
+ * collaborators per call, so "one engine, one repository set" is guaranteed by the container rather
+ * than by a factory that had to hand the same instances around. What this module still supplies is
+ * the CONFIG — as services, because that is what the swarm package now yields.
+ */
 const swarmProviders = (config: {
     inject: (InjectionToken | OptionalFactoryDependency)[]
-    options: (...deps: never[]) => SwarmServicesOptions
+    configs: (...deps: never[]) => {
+        readonly election: SwarmElectionConfig
+        readonly join: SwarmJoinConfig
+        readonly participation: SwarmParticipationDefaults
+        readonly convergeOnBoot: boolean
+    }
 }): Provider[] => [
     {
-        provide: SWARM_SERVICES,
-        useFactory: (
-            docker: DockerEngineShape,
-            nodeConfig: NodeConfigRepositoryShape,
-            clusterNode: ClusterNodeRepositoryShape,
-            ...deps: never[]
-        ) =>
-            makeSwarmServices(
-                { docker, nodeConfig, clusterNode },
-                config.options(...deps)
-            ),
-        inject: [
-            DockerEngine,
-            NodeConfigRepository,
-            ClusterNodeRepository,
-            ...config.inject,
-        ],
+        provide: SwarmElectionConfigService,
+        useFactory: (...deps: never[]) => config.configs(...deps).election,
+        inject: config.inject,
     },
     {
-        provide: SwarmCluster,
-        useFactory: (s: SwarmServices) => s.cluster,
-        inject: [SWARM_SERVICES],
+        provide: SwarmJoinConfigService,
+        useFactory: (...deps: never[]) => config.configs(...deps).join,
+        inject: config.inject,
     },
     {
-        provide: SwarmFleet,
-        useFactory: (s: SwarmServices) => s.fleet,
-        inject: [SWARM_SERVICES],
+        provide: SwarmParticipationDefaultsService,
+        useFactory: (...deps: never[]) =>
+            config.configs(...deps).participation,
+        inject: config.inject,
     },
     {
-        provide: SwarmParticipation,
-        useFactory: (s: SwarmServices) => s.participation,
-        inject: [SWARM_SERVICES],
+        provide: SwarmBootPolicyService,
+        useFactory: (...deps: never[]) => ({
+            convergeOnBoot: config.configs(...deps).convergeOnBoot,
+        }),
+        inject: config.inject,
     },
-    {
-        provide: SwarmJoinGrant,
-        useFactory: (s: SwarmServices) => s.joinGrant,
-        inject: [SWARM_SERVICES],
-    },
-    {
-        provide: SwarmBootstrap,
-        useFactory: (s: SwarmServices) => s.bootstrap,
-        inject: [SWARM_SERVICES],
-    },
+    // Setup does not run the election loop, so the hooks stay empty and the service is still
+    // registered — its `layer` would otherwise be the only thing able to build it.
     {
         provide: SwarmLeadership,
-        useFactory: (s: SwarmServices) => s.leadership,
-        inject: [SWARM_SERVICES],
+        useFactory: () =>
+            new SwarmLeadership.live({
+                metricsProvider: null,
+                eventSink: null,
+            }),
     },
+    { provide: SwarmCluster, useFactory: () => new SwarmCluster.live() },
+    { provide: SwarmFleet, useFactory: () => new SwarmFleet.live() },
+    {
+        provide: SwarmParticipation,
+        useFactory: () => new SwarmParticipation.live(),
+    },
+    { provide: SwarmJoinGrant, useFactory: () => new SwarmJoinGrant.live() },
+    { provide: SwarmBootstrap, useFactory: () => new SwarmBootstrap.live() },
     {
         provide: SwarmLifecycle,
-        useFactory: (services: SwarmServices): SwarmLifecycleShape => ({
-            // `onBoot` yields `SwarmParticipation`; the runner executes it on the app runtime,
-            // which resolves the tag from the container the module registered.
-            onModuleInit: () => services.bootstrap.onBoot,
-            run: () => services.leadership.run,
+        useFactory: (
+            bootstrap: SwarmBootstrapShape,
+            leadership: SwarmLeadershipShape
+        ): SwarmLifecycleShape => ({
+            // `onBoot` yields its collaborators; the runner executes it on the app runtime, which
+            // resolves the tags from the container this module registered.
+            onModuleInit: () => bootstrap.onBoot,
+            run: () => leadership.evaluateNow(),
         }),
-        inject: [SWARM_SERVICES],
+        inject: [SwarmBootstrap, SwarmLeadership],
     },
     serviceLifecycle(SwarmLifecycle),
 ]
@@ -178,7 +195,7 @@ export class SetupClusterModule extends createModuleContext({
     providers: [
         ...swarmProviders({
             inject: [EnvService],
-            options: (env: EnvService): SwarmServicesOptions => ({
+            configs: (env: EnvService) => ({
                 election: {
                     // Setup does not run the election loop — it only founds or joins.
                     // The values are still required by the contract, so they are passed
@@ -196,8 +213,6 @@ export class SetupClusterModule extends createModuleContext({
                 // The address Swarm binds is this node's mesh address, read from its mesh
                 // agent when needed (the agent derives it from its own key). No env key
                 // names it; with no mesh yet, the package binds loopback.
-                metricsProvider: null,
-                eventSink: null,
                 participation: {
                     meshAddress: Effect.promise(() => nodeAgentAddress(env)),
                 },
@@ -232,6 +247,7 @@ export class SetupClusterModule extends createModuleContext({
                 SwarmCluster,
                 SwarmParticipation,
                 NodeAgentLauncherService,
+                EffectHost,
             ],
         },
         {

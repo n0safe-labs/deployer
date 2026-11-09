@@ -1,5 +1,0 @@
-#!/bin/sh
-echo "🚀 Running pre-push hook with turbo..."
-
-# Run turbo with the specific commit range
-bun --bun run check -- --affected

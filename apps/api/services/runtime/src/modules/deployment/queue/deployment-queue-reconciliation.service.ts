@@ -1,5 +1,6 @@
 import { Cause, Context, Effect } from 'effect'
 
+import { DockerEngine } from '@deployer/docker'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { SwarmClusterShape } from '@deployer/swarm'
 
@@ -31,16 +32,20 @@ const ORPHAN_SCAN_LIMIT = 500
  *   - This keeps the system truthful: no zombie `building` rows, failed state
  *     is user-visible, and nothing degrades silently.
  */
-export type DeploymentQueueReconciliationShape = ServiceLifecycleShape & {
+// The reconciliation asks the swarm whether a deployment's service survived, and the swarm shape
+// yields `DockerEngine`, so the lifecycle and the public member both carry it.
+export type DeploymentQueueReconciliationShape =
+    ServiceLifecycleShape<DockerEngine> & {
     /**
      * Mark every `building` deployment row as failed (or adopted, when its Swarm service survived).
      * Resolves to the ids of reconciled deployments; fails with whatever the repository refused with.
      */
-    readonly reconcileOrphanedInFlightDeployments: () => Effect.Effect<
-        string[],
-        unknown
-    >
-}
+        readonly reconcileOrphanedInFlightDeployments: () => Effect.Effect<
+            string[],
+            unknown,
+            DockerEngine
+        >
+    }
 
 export class DeploymentQueueReconciliation extends Context.Service<
     DeploymentQueueReconciliation,
@@ -74,7 +79,7 @@ export function makeDeploymentQueueReconciliation(
      */
     const hasLiveSwarmService = (
         deploymentId: string
-    ): Effect.Effect<boolean> =>
+    ): Effect.Effect<boolean, never, DockerEngine> =>
         swarm === undefined
             ? Effect.succeed(false)
             : Effect.gen(function* () {
@@ -86,7 +91,8 @@ export function makeDeploymentQueueReconciliation(
 
     const reconcileOrphanedInFlightDeployments = (): Effect.Effect<
         string[],
-        unknown
+        unknown,
+        DockerEngine
     > =>
         Effect.gen(function* () {
             const page = yield* attempt(() =>

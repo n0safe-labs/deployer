@@ -16,7 +16,11 @@ import {
 } from '@deployer/mesh-client'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import { NodeConfigRepository } from '@deployer/node-state'
-import { SwarmBootstrap, SwarmCluster } from '@deployer/swarm'
+import {
+    SwarmBootstrap,
+    SwarmCluster,
+    type SwarmBootstrapPorts,
+} from '@deployer/swarm'
 
 import {
     DEPLOYER_VERSION,
@@ -78,6 +82,7 @@ export class RemoteJoinRejected extends Data.TaggedError('RemoteJoinRejected')<{
 export type RemoteInitializationPorts =
     | NodeConfigRepository
     | SwarmBootstrap
+    | SwarmBootstrapPorts
     | SwarmCluster
     | ApiEnvironment
 

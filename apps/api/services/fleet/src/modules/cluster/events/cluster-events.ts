@@ -6,7 +6,10 @@ import type {
     SwarmServiceRuntime,
     SwarmTaskRuntime,
 } from '@deployer/contracts-entities'
-import type { DockerEngineShape } from '@deployer/docker'
+import {
+    DockerEngine,
+    type DockerEngineShape,
+} from '@deployer/docker'
 import {
     clusterNodeInventoryRowSchema,
     type ClusterMasterView,
@@ -37,7 +40,9 @@ const RECONNECT_DELAY = '5 seconds'
  * here by an Effect service whose lifetime (the first load, the event subscription, its reconnection) is declared in its
  * shape and run by the lifecycle runner.
  */
-export type ClusterEventsShape = ServiceLifecycleShape & {
+// The hub's lifecycle yields `DockerEngine` (its refresh reaches the swarm services), so the
+// lifecycle shape is parameterised by it.
+export type ClusterEventsShape = ServiceLifecycleShape<DockerEngine> & {
     /** The snapshot now, and again on every swarm event. */
     readonly observeSnapshot: () => Observable<ClusterSnapshot>
     /** The node inventory (every node, or only the active ones). */
@@ -116,7 +121,7 @@ export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsS
          * runs on every Docker event that was a continuous error stream that buried real failures. So only the inventory is
          * refreshed.
          */
-        private refreshAll(): Effect.Effect<void> {
+        private refreshAll(): Effect.Effect<void, never, DockerEngine> {
             const { docker, cluster, fleet } = this.deps
             const subjects = {
                 snapshot: this.snapshotSubject,
@@ -166,7 +171,7 @@ export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsS
         }
 
         /** One subscription to the engine's events: a refresh per burst of swarm events, until the stream ends or fails. */
-        private watch(): Effect.Effect<void, unknown> {
+        private watch(): Effect.Effect<void, unknown, DockerEngine> {
             const { docker } = this.deps
             const refresh = this.refreshAll()
             return Effect.clockWith((clock) =>
@@ -191,7 +196,7 @@ export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsS
         }
 
         /** Once, before the app serves: the first state, so a subscriber never waits for the first event. */
-        onModuleInit(): Effect.Effect<void> {
+        onModuleInit(): Effect.Effect<void, never, DockerEngine> {
             return this.refreshAll()
         }
 
@@ -199,7 +204,7 @@ export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsS
          * For the life of the app, interrupted at shutdown (which releases the engine connection): subscribe, and when the
          * stream ends or fails, say so and look again after a pause.
          */
-        run(): Effect.Effect<void, unknown> {
+        run(): Effect.Effect<void, unknown, DockerEngine> {
             const watch = this.watch()
             return Effect.logInfo('Subscribing to the Docker engine event stream for cluster events').pipe(
                 Effect.andThen(

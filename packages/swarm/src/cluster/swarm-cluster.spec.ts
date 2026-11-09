@@ -1,7 +1,15 @@
 import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
+
 import { SwarmCluster } from './swarm-cluster'
+
+/** The cluster yields its engine now, so a spec provides it — the same act the app runtime does. */
+const withEngine = <A, E>(
+    effect: Effect.Effect<A, E, DockerEngine>,
+    engine: DockerEngineShape
+): Effect.Effect<A, E> => Effect.provideService(effect, DockerEngine, engine)
 
 async function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
     const exit = await Effect.runPromiseExit(effect)
@@ -41,11 +49,19 @@ function docker(state: string, extra: Record<string, unknown> = {}) {
 describe('SwarmCluster', () => {
     it('passes the readiness gate only for an active engine', async () => {
         await expect(
-            run(new SwarmCluster.live(docker('active').engine).assertClusterReady())
+            run(
+                withEngine(
+                    new SwarmCluster.live().assertClusterReady(),
+                    docker('active').engine
+                )
+            )
         ).resolves.toBeUndefined()
         await expect(
             run(
-                new SwarmCluster.live(docker('inactive').engine).assertClusterReady()
+                withEngine(
+                    new SwarmCluster.live().assertClusterReady(),
+                    docker('inactive').engine
+                )
             )
         ).rejects.toMatchObject({ _tag: 'SwarmUnavailable' })
     })
@@ -54,9 +70,12 @@ describe('SwarmCluster', () => {
         const { engine, init } = docker('inactive')
 
         await run(
-            new SwarmCluster.live(engine).ensureCluster({
-                AdvertiseAddr: '1.2.3.4:2377',
-            })
+            withEngine(
+                new SwarmCluster.live().ensureCluster({
+                    AdvertiseAddr: '1.2.3.4:2377',
+                }),
+                engine
+            )
         )
 
         expect(init).toHaveBeenCalledWith({ AdvertiseAddr: '1.2.3.4:2377' })
@@ -66,7 +85,7 @@ describe('SwarmCluster', () => {
         const { engine } = docker('inactive')
 
         const snapshot = await run(
-            new SwarmCluster.live(engine).getLocalClusterSnapshot()
+            withEngine(new SwarmCluster.live().getLocalClusterSnapshot(), engine)
         )
 
         expect(snapshot).toEqual(
@@ -119,12 +138,14 @@ describe('SwarmCluster', () => {
             swarmServices: { list: () => Effect.succeed([]) },
         } as never
 
-        const cluster = new SwarmCluster.live(engine)
-        const snapshot = await run(cluster.getLocalClusterSnapshot())
+        const cluster = new SwarmCluster.live()
+        const snapshot = await run(
+            withEngine(cluster.getLocalClusterSnapshot(), engine)
+        )
 
         expect('joinTokens' in snapshot).toBe(false)
         expect(JSON.stringify(snapshot)).not.toContain('SWMTKN')
-        expect(await run(cluster.getJoinTokens())).toEqual({
+        expect(await run(withEngine(cluster.getJoinTokens(), engine))).toEqual({
             worker: 'SWMTKN-work',
             manager: 'SWMTKN-manage',
         })
@@ -149,7 +170,12 @@ describe('SwarmCluster', () => {
         } as never
 
         await expect(
-            run(new SwarmCluster.live(engine).reanchorLoneCluster('100.88.0.1'))
+            run(
+                withEngine(
+                    new SwarmCluster.live().reanchorLoneCluster('100.88.0.1'),
+                    engine
+                )
+            )
         ).rejects.toMatchObject({ _tag: 'SwarmUnavailable' })
     })
 })

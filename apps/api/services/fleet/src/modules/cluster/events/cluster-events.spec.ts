@@ -1,4 +1,6 @@
 import { Effect, Fiber, Stream } from 'effect'
+
+import { DockerEngine } from '@deployer/docker'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ClusterEvents, type ClusterEventsDeps } from './cluster-events'
@@ -65,7 +67,7 @@ function hubWith(options: Options = {}) {
         },
         pool: { observePooledStream: (_key: string, factory: () => unknown) => factory() },
     } as unknown as ClusterEventsDeps
-    return { hub: new ClusterEvents.live(deps), calls }
+    return { hub: new ClusterEvents.live(deps), calls, docker: deps.docker }
 }
 
 const latest = <T>(source: { subscribe: (next: (value: T) => void) => { unsubscribe: () => void } }): T | undefined => {
@@ -76,11 +78,21 @@ const latest = <T>(source: { subscribe: (next: (value: T) => void) => { unsubscr
     return value
 }
 
+/**
+ * The hub yields `DockerEngine` (its `readNodes` reaches the swarm services), so every run provides
+ * the fake engine the hub was built over — the same act the app runtime does.
+ */
+const runWithEngine = <A, E>(
+    effect: Effect.Effect<A, E, DockerEngine>,
+    docker: unknown
+): Effect.Effect<A, E> =>
+    Effect.provideService(effect, DockerEngine, docker as never)
+
 describe('ClusterEvents', () => {
     it('loads the whole state once at start, so a subscriber never waits for the first event', async () => {
-        const { hub, calls } = hubWith()
+        const { hub, calls, docker } = hubWith()
 
-        await Effect.runPromise(hub.onModuleInit())
+        await Effect.runPromise(runWithEngine(hub.onModuleInit(), docker))
 
         expect(calls).toMatchObject({ snapshot: 1, services: 1, tasks: 1 })
         expect(latest(hub.observeSnapshot())).toMatchObject({ clusterId: 'c' })
@@ -89,25 +101,25 @@ describe('ClusterEvents', () => {
     })
 
     it('on a node that is not in a swarm, refreshes the inventory and nothing else', async () => {
-        const { hub, calls } = hubWith({ active: false })
+        const { hub, calls, docker } = hubWith({ active: false })
 
-        await Effect.runPromise(hub.onModuleInit())
+        await Effect.runPromise(runWithEngine(hub.onModuleInit(), docker))
 
         expect(calls).toMatchObject({ snapshot: 0, services: 0, tasks: 0, inventory: 1 })
         expect(latest(hub.observeNodes(true))?.map((row) => row.nodeId)).toEqual(['n1', 'n2'])
     })
 
     it('offers every node, or only the active ones', async () => {
-        const { hub } = hubWith()
-        await Effect.runPromise(hub.onModuleInit())
+        const { hub, docker } = hubWith()
+        await Effect.runPromise(runWithEngine(hub.onModuleInit(), docker))
 
         expect(latest(hub.observeNodes(true))?.map((row) => row.nodeId)).toEqual(['n1', 'n2'])
         expect(latest(hub.observeNodes(false))?.map((row) => row.nodeId)).toEqual(['n1'])
     })
 
     it('narrows tasks to a service and/or a node', async () => {
-        const { hub } = hubWith()
-        await Effect.runPromise(hub.onModuleInit())
+        const { hub, docker } = hubWith()
+        await Effect.runPromise(runWithEngine(hub.onModuleInit(), docker))
 
         expect(latest(hub.observeTasks())?.map((task) => task.id)).toEqual(['t1', 't2', 't3'])
         expect(latest(hub.observeTasks('s1'))?.map((task) => task.id)).toEqual(['t1', 't3'])
@@ -116,14 +128,14 @@ describe('ClusterEvents', () => {
 
     it('keeps the previous state when a refresh half-fails, and still updates what it could read', async () => {
         let failing = false
-        const { hub } = hubWith({
+        const { hub, docker } = hubWith({
             snapshot: () =>
                 failing ? Effect.fail(new Error('engine busy')) : Effect.succeed(snapshot({ nodeId: 'n1' })),
         })
-        await Effect.runPromise(hub.onModuleInit())
+        await Effect.runPromise(runWithEngine(hub.onModuleInit(), docker))
 
         failing = true
-        await Effect.runPromise(hub.onModuleInit())
+        await Effect.runPromise(runWithEngine(hub.onModuleInit(), docker))
 
         // The snapshot read failed, so the old snapshot stays; services and tasks were still read.
         expect(latest(hub.observeSnapshot())).toMatchObject({ clusterId: 'c' })
@@ -133,7 +145,7 @@ describe('ClusterEvents', () => {
     it('refreshes once per burst of swarm events, and ignores events that are not about the swarm', async () => {
         vi.useFakeTimers()
         try {
-            const { hub, calls } = hubWith({
+            const { hub, calls, docker } = hubWith({
                 events: [
                     { Type: 'service', Action: 'update' },
                     { Type: 'task', Action: 'start' },
@@ -142,7 +154,7 @@ describe('ClusterEvents', () => {
                 ],
             })
 
-            const fiber = Effect.runFork(hub.run())
+            const fiber = Effect.runFork(runWithEngine(hub.run(), docker))
             await vi.advanceTimersByTimeAsync(700)
 
             // Three swarm events inside one window: one refresh. The container event counts for nothing.
@@ -175,7 +187,9 @@ describe('ClusterEvents', () => {
             } as unknown as ClusterEventsDeps
             const reconnecting = new ClusterEvents.live(deps)
 
-            const fiber = Effect.runFork(reconnecting.run())
+            const fiber = Effect.runFork(
+                runWithEngine(reconnecting.run(), deps.docker)
+            )
             await vi.advanceTimersByTimeAsync(11_000)
             await Effect.runPromise(Fiber.interrupt(fiber))
 

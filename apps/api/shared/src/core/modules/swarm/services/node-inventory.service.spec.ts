@@ -1,3 +1,4 @@
+import { DockerEngine } from '@deployer/docker'
 import { Effect } from 'effect'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
@@ -71,10 +72,16 @@ describe('NodeInventoryService', () => {
         )
     })
 
-    const sync = () => Effect.runPromise(service.syncOnce())
+    const withEngine = <A, E>(
+        effect: Effect.Effect<A, E, DockerEngine | never>
+    ) =>
+        Effect.provideService(effect, DockerEngine, {} as never)
+    const sync = () => Effect.runPromise(withEngine(service.syncOnce()))
 
     it('enrolls the local node globally at init + on every sync (FK fix)', async () => {
-        await Effect.runPromise(service.onModuleInit?.() ?? Effect.void)
+        await Effect.runPromise(
+            withEngine(service.onModuleInit?.() ?? Effect.void)
+        )
         await sync()
         // The detached enrollment at start runs on its own fiber: give it its turn.
         await new Promise((resolve) => setTimeout(resolve, 0))
@@ -116,7 +123,7 @@ describe('NodeInventoryService', () => {
         )
 
         await expect(
-            Effect.runPromise(Effect.flip(service.syncOnce()))
+            Effect.runPromise(Effect.flip(withEngine(service.syncOnce())))
         ).resolves.toMatchObject({ message: 'engine unreachable' })
     })
 

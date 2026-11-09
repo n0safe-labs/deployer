@@ -74,7 +74,7 @@ export type SwarmRuntimeRunnerShape =
 
 const withSwarmServices = <A>(
     use: (runner: BuiltSwarmRunner) => Effect.Effect<A, unknown>
-) =>
+): Effect.Effect<A, unknown, SwarmRunnerServices> =>
     Effect.gen(function* () {
         const docker = yield* DockerEngine
         const cluster = yield* SwarmCluster
@@ -109,8 +109,10 @@ function buildSwarmRunner(ports: {
 }) {
     const { docker, cluster, env } = ports
 
+    // `assertClusterReady` is evaluated on every call, and the cluster shape yields `DockerEngine`;
+    // the runner already HOLDS the engine, so it is supplied here rather than pushed to every caller.
     const assertClusterReady = Effect.suspend(() =>
-        cluster.assertClusterReady()
+        Effect.provideService(cluster.assertClusterReady(), DockerEngine, docker)
     )
 
     const removeService = Effect.fn('SwarmRuntimeRunner.removeService')(

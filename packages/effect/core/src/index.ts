@@ -23,3 +23,13 @@ export {
 } from './bind-services'
 export { runPromiseUnwrapped, runSyncUnwrapped } from './run-sync'
 export { provideTo, serviceOver, type Over } from './service-over'
+export {
+    defineEffectLayer,
+    isEffectLayer,
+    EffectLayerTypeId,
+    type AnyEffectLayer,
+    type AnyServiceKey,
+    type EffectLayer,
+    type EffectLayerRequirements,
+    type EffectLayerSuccess,
+} from './effect-layer'

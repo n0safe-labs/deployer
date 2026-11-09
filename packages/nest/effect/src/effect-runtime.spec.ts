@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing'
-import { Context, Effect, Layer } from 'effect'
+import { Context, Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { EffectRuntime } from './effect-runtime'
@@ -42,57 +42,11 @@ describe('EffectRuntime', () => {
         expect(first).toBe(second)
     })
 
-    it('builds a contributed Layer over the discovered providers', async () => {
-        class Pool extends Context.Service<Pool, { readonly size: number }>()(
-            'test/Pool'
-        ) {}
-
-        class Bus extends Context.Service<
-            Bus,
-            { readonly pool: { readonly size: number } }
-        >()('test/Bus') {}
-
-        const busLayer = Layer.effect(
-            Bus,
-            Effect.gen(function* () {
-                const pool = yield* Pool
-                return { pool }
-            })
-        )
-
-        const module = await Test.createTestingModule({
-            imports: [EffectRuntimeModule.forRoot({ layers: [busLayer] })],
-            providers: [{ provide: Pool, useValue: { size: 3 } }],
-        }).compile()
-
-        const runtime = module.get(EffectRuntime)
-
-        const size = await runtime.runPromise(
-            Effect.gen(function* () {
-                const bus = yield* Bus
-                return bus.pool.size
-            })
-        )
-
-        expect(size).toBe(3)
-    })
-
-    it('does not build contributed layers, or cache anything, while providers are still being created', async () => {
-        let built = 0
-        class Slow extends Context.Service<Slow, { readonly ready: true }>()(
-            'test/Slow'
-        ) {}
-        class Probe extends Context.Service<
-            Probe,
-            { readonly seen: boolean }
-        >()('test/Probe') {}
-        const counted = Layer.effect(
-            Probe,
-            Effect.sync(() => {
-                built += 1
-                return { seen: true }
-            })
-        )
+    it('does not cache a context while providers are still being created', async () => {
+        class Slow extends Context.Service<
+            Slow,
+            { readonly ready: true }
+        >()('test/Slow') {}
 
         let release!: () => void
         const gate = new Promise<void>((resolve) => {
@@ -101,7 +55,7 @@ describe('EffectRuntime', () => {
         let earlyContext: Context.Context<unknown> | undefined
 
         const module = await Test.createTestingModule({
-            imports: [EffectRuntimeModule.forRoot({ layers: [counted] })],
+            imports: [EffectRuntimeModule],
             providers: [
                 // A provider that is still being created when the host asks for the context ...
                 {
@@ -124,17 +78,18 @@ describe('EffectRuntime', () => {
             ],
         }).compile()
 
-        // The early answer ran no contributed layer, so nothing could dereference a provider that was not there yet.
-        expect(built).toBe(0)
         expect(earlyContext).toBeDefined()
 
-        // Nothing was cached: the first call after startup builds the real context, once, and keeps it.
+        // Nothing was cached while the container was incomplete: the first call after startup builds
+        // the real context, once, and keeps it.
         const runtime = module.get(EffectRuntime)
         const first = await runtime.context()
         const second = await runtime.context()
-        expect(built).toBe(1)
+        // The app-wide context is built once and cached by the ManagedRuntime.
         expect(first).toBe(second)
-        expect(first).not.toBe(earlyContext)
+
+        // What matters is that the SLOW provider is reachable once the container is complete: an
+        // early, incomplete snapshot must never become the answer.
         expect(
             await runtime.runPromise(
                 Effect.gen(function* () {

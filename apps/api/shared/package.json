@@ -42,7 +42,6 @@
         "test:coverage": "bun --bun vitest run --coverage"
     },
     "dependencies": {
-        "@effect/sql-pg": "catalog:database",
         "@deployer/auth": "*",
         "@deployer/bff-contracts": "*",
         "@deployer/contracts-common": "*",
@@ -64,9 +63,9 @@
         "@deployer/lifecycle": "*",
         "@deployer/logger": "*",
         "@deployer/mesh-client": "*",
-        "@deployer/node-agent-container": "*",
         "@deployer/nest-effect": "*",
         "@deployer/nest-schema": "*",
+        "@deployer/node-agent-container": "*",
         "@deployer/node-state": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/platform-supervisors": "*",
@@ -76,6 +75,7 @@
         "@deployer/swarm": "*",
         "@deployer/system-metrics": "*",
         "@deployer/type-guards": "*",
+        "@effect/sql-pg": "catalog:database",
         "@nestjs/common": "catalog:api:nest",
         "@nestjs/config": "catalog:api:nest",
         "@nestjs/core": "catalog:api:nest",

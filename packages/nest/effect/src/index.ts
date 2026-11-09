@@ -9,6 +9,14 @@ export {
     type EffectHostShape,
 } from './effect-host'
 export { EffectRuntimeModule } from './effect-runtime.module'
+export {
+    effectLayerProviders,
+    layerHolderToken,
+    LayerRequirementsOf,
+    type EffectLayerHandle,
+    type LayerHolderProvider,
+    type LayerServiceProvider,
+} from './effect-layer-providers'
 export { effectContextFor, type EffectContext } from './orpc-effect-context'
 export {
     AllServicesOf,

@@ -443,6 +443,7 @@
         "@deployer/mesh-client": "*",
         "@deployer/nest-effect": "*",
         "@deployer/nest-schema": "*",
+        "@deployer/nest-swarm": "*",
         "@deployer/node-agent-container": "*",
         "@deployer/node-state": "*",
         "@deployer/orpc-utils": "*",
@@ -1500,6 +1501,37 @@
       },
       "peerDependencies": {
         "@nestjs/common": "catalog:api:nest",
+      },
+    },
+    "packages/nest/swarm": {
+      "name": "@deployer/nest-swarm",
+      "version": "0.0.0",
+      "dependencies": {
+        "@deployer/docker": "*",
+        "@deployer/nest-effect": "*",
+        "@deployer/node-state": "*",
+        "@deployer/swarm": "*",
+        "@nestjs/common": "catalog:api:nest",
+        "@nestjs/core": "catalog:api:nest",
+        "effect": "catalog:effect",
+        "reflect-metadata": "catalog:api:nest",
+      },
+      "devDependencies": {
+        "@deployer/config-eslint": "*",
+        "@deployer/config-prettier": "*",
+        "@deployer/config-typescript": "*",
+        "@deployer/config-vitest": "*",
+        "@deployer/pkg-build": "*",
+        "@types/node": "catalog:build",
+        "chokidar": "catalog:build",
+        "eslint": "catalog:linting",
+        "rimraf": "catalog:build",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing",
+      },
+      "peerDependencies": {
+        "@nestjs/common": "catalog:api:nest",
+        "@nestjs/core": "catalog:api:nest",
       },
     },
     "packages/node-state": {
@@ -2619,6 +2651,8 @@
     "@deployer/nest-mesh": ["@deployer/nest-mesh@workspace:packages/nest/mesh"],
 
     "@deployer/nest-schema": ["@deployer/nest-schema@workspace:packages/nest/schema"],
+
+    "@deployer/nest-swarm": ["@deployer/nest-swarm@workspace:packages/nest/swarm"],
 
     "@deployer/node-agent-container": ["@deployer/node-agent-container@workspace:packages/node/agent-container"],
 

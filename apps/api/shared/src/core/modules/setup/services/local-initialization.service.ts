@@ -46,7 +46,7 @@ import {
 import {
     SwarmBootstrap,
     SwarmCluster,
-    SwarmParticipation,
+    type SwarmBootstrapPorts,
 } from '@deployer/swarm'
 
 import {
@@ -133,7 +133,7 @@ export type LocalInitializationPorts =
     | ApiEnvironment
     | NodeConfigRepository
     | SwarmBootstrap
-    | SwarmParticipation
+    | SwarmBootstrapPorts
     | SwarmCluster
     | SupervisorOrchestrator
 

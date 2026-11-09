@@ -14,7 +14,6 @@ import {
 import {
     DockerEngine,
     resolveSwarmNodeRole,
-    type DockerEngineShape,
     type DockerError,
 } from '@deployer/docker'
 import {
@@ -23,17 +22,12 @@ import {
     platformRoleForPolicy,
     withIngress,
     withPlatformRole,
-    type ClusterNodeRepositoryShape,
     type LocalDatabaseError,
-    type NodeConfigRepositoryShape,
     type NodeStateConflict,
 } from '@deployer/node-state'
 
-import { SwarmCluster, type SwarmClusterShape } from '../cluster/swarm-cluster'
-import {
-    SwarmParticipationDefaultsService,
-    type SwarmParticipationDefaults,
-} from '../config'
+import { SwarmCluster } from '../cluster/swarm-cluster'
+import { SwarmParticipationDefaultsService } from '../config'
 import {
     SwarmInvalid,
     type SwarmTimeout,
@@ -51,14 +45,27 @@ export type ParticipationError =
     | LocalDatabaseError
     | NodeStateConflict
 
+/** What the swarm decision layer needs from the container. */
+export type SwarmParticipationPorts =
+    | SwarmParticipationDefaultsService
+    | NodeConfigRepository
+    | ClusterNodeRepository
+    | SwarmCluster
+    | DockerEngine
+
 export type SwarmParticipationShape = {
     /** Persisted choice (setup wizard / cluster UI), else the first-run defaults, else the schema defaults. */
     readonly effectiveConfig: () => Effect.Effect<
         SwarmParticipationConfig,
-        LocalDatabaseError
+        LocalDatabaseError,
+        SwarmParticipationDefaultsService | NodeConfigRepository
     >
     /** True once setup completed: the swarm decision is made at setup. */
-    readonly setupDone: () => Effect.Effect<boolean, LocalDatabaseError>
+    readonly setupDone: () => Effect.Effect<
+        boolean,
+        LocalDatabaseError,
+        NodeConfigRepository
+    >
     /**
      * Converges the local engine to the participation config, then applies the node policy. Idempotent:
      * an engine that is already active only has the policy re-applied and the snapshot persisted.
@@ -67,95 +74,91 @@ export type SwarmParticipationShape = {
      * policy only (a live cluster is never torn down); `join` joins, and a missing token or address is a
      * loud failure, never a silent `swarm init`; `create` founds a new cluster.
      */
-    readonly converge: () => Effect.Effect<ClusterSnapshot, ParticipationError>
+    readonly converge: () => Effect.Effect<
+        ClusterSnapshot,
+        ParticipationError,
+        SwarmParticipationPorts
+    >
     /** This node's mesh address, or null when it has none yet. Never fails. */
-    readonly meshAddress: () => Effect.Effect<string | null>
+    readonly meshAddress: () => Effect.Effect<
+        string | null,
+        never,
+        SwarmParticipationDefaultsService
+    >
     /** Persists a participation change and converges at once when the platform is already set up. */
     readonly applyConfig: (
         input: SwarmParticipationInput
-    ) => Effect.Effect<SwarmConfigView, ParticipationError>
+    ) => Effect.Effect<
+        SwarmConfigView,
+        ParticipationError,
+        SwarmParticipationPorts
+    >
     /** The read-model the UI renders. */
-    readonly view: () => Effect.Effect<SwarmConfigView, LocalDatabaseError>
+    readonly view: () => Effect.Effect<
+        SwarmConfigView,
+        LocalDatabaseError,
+        SwarmParticipationPorts
+    >
 }
-
-/** The swarm DECISION layer: how THIS node participates in the cluster, decided at setup and editable later. */
-export class SwarmParticipation extends Context.Service<
-    SwarmParticipation,
-    SwarmParticipationShape
->()('swarm/SwarmParticipation') {
-    static readonly layer: Layer.Layer<
-        SwarmParticipation,
-        never,
-        | SwarmParticipationDefaultsService
-        | NodeConfigRepository
-        | ClusterNodeRepository
-        | SwarmCluster
-        | DockerEngine
-    > = Layer.effect(
-        SwarmParticipation,
-        Effect.gen(function* () {
-            return makeSwarmParticipation({
-                defaults: yield* SwarmParticipationDefaultsService,
-                nodeConfig: yield* NodeConfigRepository,
-                clusterNode: yield* ClusterNodeRepository,
-                cluster: yield* SwarmCluster,
-                docker: yield* DockerEngine,
+/**
+ * The one implementation: every member body lives here.
+ *
+ * NO constructor — the defaults, both repositories, the cluster view and the engine are all
+ * collaborators, so each method yields the ones it needs and Effect merges the requirement channels.
+ */
+class SwarmParticipationImpl implements SwarmParticipationShape {
+    effectiveConfig(): Effect.Effect<
+        SwarmParticipationConfig,
+        LocalDatabaseError,
+        SwarmParticipationDefaultsService | NodeConfigRepository
+    > {
+        return Effect.gen(function* () {
+            const defaults = yield* SwarmParticipationDefaultsService
+            const nodeConfig = yield* NodeConfigRepository
+            const row = yield* nodeConfig.find()
+            const persisted = row?.swarmConfig ?? null
+            return swarmParticipationSchema.parse({
+                mode: persisted?.mode ?? defaults.mode ?? 'create',
+                policy: persisted?.policy ?? defaults.policy ?? 'auto',
+                advertiseAddr:
+                    persisted?.advertiseAddr ?? defaults.advertiseAddr ?? null,
+                joinToken: persisted?.joinToken ?? defaults.joinToken ?? null,
+                joinAddrs:
+                    persisted && persisted.joinAddrs.length > 0
+                        ? persisted.joinAddrs
+                        : (defaults.joinAddrs ?? []),
             })
         })
-    )
-}
+    }
 
-const roleNoun = (role: string, cfg: SwarmParticipationConfig): string => {
-    if (cfg.policy === 'worker' || role === 'worker') return 'worker'
-    return role === 'manager' ? 'manager' : 'node'
-}
-
-export function makeSwarmParticipation(deps: {
-    readonly defaults: SwarmParticipationDefaults
-    readonly nodeConfig: NodeConfigRepositoryShape
-    readonly clusterNode: ClusterNodeRepositoryShape
-    readonly cluster: SwarmClusterShape
-    readonly docker: DockerEngineShape
-}): SwarmParticipationShape {
-    const { defaults, nodeConfig, clusterNode, cluster, docker } = deps
-
-    const effectiveConfig: SwarmParticipationShape['effectiveConfig'] = () =>
-        nodeConfig.find().pipe(
-            Effect.map((row) => {
-                const persisted = row?.swarmConfig ?? null
-                return swarmParticipationSchema.parse({
-                    mode: persisted?.mode ?? defaults.mode ?? 'create',
-                    policy: persisted?.policy ?? defaults.policy ?? 'auto',
-                    advertiseAddr:
-                        persisted?.advertiseAddr ??
-                        defaults.advertiseAddr ??
-                        null,
-                    joinToken:
-                        persisted?.joinToken ?? defaults.joinToken ?? null,
-                    joinAddrs:
-                        persisted && persisted.joinAddrs.length > 0
-                            ? persisted.joinAddrs
-                            : (defaults.joinAddrs ?? []),
-                })
-            })
-        )
-
-    const setupDone: SwarmParticipationShape['setupDone'] = () =>
-        nodeConfig
-            .find()
-            .pipe(
-                Effect.map(
-                    (config) =>
-                        config?.setupState === 'setup_done' &&
-                        Boolean(config.configuredAt)
-                )
+    setupDone(): Effect.Effect<
+        boolean,
+        LocalDatabaseError,
+        NodeConfigRepository
+    > {
+        return Effect.gen(function* () {
+            const nodeConfig = yield* NodeConfigRepository
+            const config = yield* nodeConfig.find()
+            return (
+                config?.setupState === 'setup_done' &&
+                Boolean(config.configuredAt)
             )
+        })
+    }
 
-    const meshAddress: SwarmParticipationShape['meshAddress'] = () =>
-        (defaults.meshAddress ?? Effect.succeed(null)).pipe(
-            Effect.map((address) => address ?? null),
-            Effect.catch(() => Effect.succeed(null))
-        )
+    meshAddress(): Effect.Effect<
+        string | null,
+        never,
+        SwarmParticipationDefaultsService
+    > {
+        return Effect.gen(function* () {
+            const defaults = yield* SwarmParticipationDefaultsService
+            return yield* (defaults.meshAddress ?? Effect.succeed(null)).pipe(
+                Effect.map((address) => address ?? null),
+                Effect.catch(() => Effect.succeed(null))
+            )
+        })
+    }
 
     /**
      * Init options bound to the mesh. With a mesh address, Swarm listens, advertises and carries VXLAN
@@ -163,27 +166,32 @@ export function makeSwarmParticipation(deps: {
      * no mesh yet) everything binds loopback: reachable from this node, unreachable from anywhere else,
      * and re-anchored onto the mesh the first time a joiner needs it.
      */
-    const initOptions = (
-        cfg: SwarmParticipationConfig
-    ): Effect.Effect<SwarmInitOptions> =>
-        meshAddress().pipe(
-            Effect.map((mesh) => ({
+    private initOptions(cfg: SwarmParticipationConfig): Effect.Effect<
+        SwarmInitOptions,
+        never,
+        SwarmParticipationDefaultsService
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const defaults = yield* SwarmParticipationDefaultsService
+            const mesh = yield* this.meshAddress()
+            return {
                 ListenAddr: `${mesh ?? '127.0.0.1'}:2377`,
                 AdvertiseAddr: `${cfg.advertiseAddr ?? defaults.advertiseAddr ?? mesh ?? '127.0.0.1'}:2377`,
                 ...(mesh === null ? {} : { DataPathAddr: mesh }),
-            }))
-        )
+            }
+        })
+    }
 
     /**
      * The policy actually applied, defending two invariants even for legacy or env-derived configs:
      * a node that FOUNDED the cluster is its only manager, so `worker` would leave the swarm with no
      * manager (clamped to `auto`), and a cluster whose only manager is this node can never be drained.
      */
-    const policyFor = (
+    private policyFor(
         cfg: SwarmParticipationConfig,
         snapshot: ClusterSnapshot
-    ): Effect.Effect<Policy> =>
-        Effect.gen(function* () {
+    ): Effect.Effect<Policy> {
+        return Effect.gen(function* () {
             if (cfg.mode === 'create' && cfg.policy === 'worker') {
                 yield* Effect.logWarning(
                     "Swarm policy 'worker' is impossible for a founding node (it would leave the new cluster with no manager) — using 'auto' instead"
@@ -198,13 +206,15 @@ export function makeSwarmParticipation(deps: {
             }
             return cfg.policy
         })
+    }
 
-    /** Role (manager/worker), availability (active for mixed/worker, drain for a dedicated master) and the ingress label on managers. */
-    const applyPolicy = (
+    /** Role, availability (active for mixed/worker, drain for a dedicated master) and the ingress label. */
+    private applyPolicy(
         snapshot: ClusterSnapshot,
         policy: Policy
-    ): Effect.Effect<void> =>
-        Effect.gen(function* () {
+    ): Effect.Effect<void, never, DockerEngine> {
+        return Effect.gen(function* () {
+            const docker = yield* DockerEngine
             const engineNodeId = snapshot.localNode.nodeId
             if (engineNodeId === 'unknown' || engineNodeId === '') {
                 return yield* Effect.logWarning(
@@ -213,19 +223,10 @@ export function makeSwarmParticipation(deps: {
             }
             const desired =
                 policy === 'worker'
-                    ? {
-                          role: 'worker' as const,
-                          availability: 'active' as const,
-                      }
+                    ? { role: 'worker' as const, availability: 'active' as const }
                     : policy === 'manager'
-                      ? {
-                            role: 'manager' as const,
-                            availability: 'drain' as const,
-                        }
-                      : {
-                            role: 'manager' as const,
-                            availability: 'active' as const,
-                        }
+                      ? { role: 'manager' as const, availability: 'drain' as const }
+                      : { role: 'manager' as const, availability: 'active' as const }
 
             const node = yield* docker.swarmNodes.inspect(engineNodeId)
             const currentRole = resolveSwarmNodeRole(node)
@@ -270,9 +271,16 @@ export function makeSwarmParticipation(deps: {
                 )
             )
         )
+    }
 
-    const persistSnapshot = (snapshot: ClusterSnapshot): Effect.Effect<void> =>
-        Effect.gen(function* () {
+    private persistSnapshot(snapshot: ClusterSnapshot): Effect.Effect<
+        void,
+        never,
+        SwarmCluster | DockerEngine | ClusterNodeRepository
+    > {
+        return Effect.gen(function* () {
+            const cluster = yield* SwarmCluster
+            const clusterNode = yield* ClusterNodeRepository
             // Tokens stay server-side: read from the engine, never from the response-shaped snapshot.
             const joinTokens = yield* cluster
                 .getJoinTokens()
@@ -290,9 +298,15 @@ export function makeSwarmParticipation(deps: {
                 )
             )
         )
+    }
 
-    const joinExisting = (cfg: SwarmParticipationConfig) =>
-        Effect.gen(function* () {
+    private joinExisting(cfg: SwarmParticipationConfig): Effect.Effect<
+        ClusterSnapshot,
+        ParticipationError,
+        SwarmCluster | DockerEngine | SwarmParticipationDefaultsService
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const cluster = yield* SwarmCluster
             yield* Effect.logInfo(
                 `Swarm participation: joining existing cluster at ${cfg.joinAddrs.join(', ') || 'configured addrs'} (policy=${cfg.policy})`
             )
@@ -313,166 +327,214 @@ export function makeSwarmParticipation(deps: {
             yield* cluster.joinCluster({
                 joinToken: cfg.joinToken,
                 remoteAddrs: cfg.joinAddrs,
-                meshAddress: yield* meshAddress(),
+                meshAddress: yield* this.meshAddress(),
             })
             return yield* cluster.waitForActiveCluster()
         })
+    }
 
-    const createNew = (cfg: SwarmParticipationConfig) =>
-        Effect.gen(function* () {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- `Effect.gen({ self: this })` binds it
+    private createNew(cfg: SwarmParticipationConfig): Effect.Effect<
+        ClusterSnapshot,
+        ParticipationError,
+        SwarmCluster | DockerEngine | SwarmParticipationDefaultsService
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const cluster = yield* SwarmCluster
             yield* Effect.logInfo(
                 `Swarm participation: creating a new cluster (policy=${cfg.policy})`
             )
-            return yield* cluster.ensureCluster(yield* initOptions(cfg))
+            // `Effect.gen({ self: this })` binds `this` for this body, which is what the rule cannot
+            // see: the callback is never detached from its object.
+            return yield* cluster.ensureCluster(yield* this.initOptions(cfg))
         })
-
-    const converge: SwarmParticipationShape['converge'] = Effect.fn(
-        'SwarmParticipation.converge'
-    )(function* () {
-        const cfg = yield* effectiveConfig()
-        if (defaults.swarmManaged === false) {
-            yield* Effect.logInfo(
-                'Swarm convergence skipped — the deployment owns every platform service (no swarm in this profile)'
-            )
-            return yield* cluster.getLocalClusterSnapshot()
-        }
-        const info = yield* docker.swarmCluster.info()
-        if (info.LocalNodeState === 'active') {
-            // The active cluster is a LONE node the platform auto-founded at boot (one node, one manager),
-            // which is safe to leave when the operator actually wants to join a fleet.
-            const current = yield* cluster.getLocalClusterSnapshot()
-            const loneAutoFounded =
-                current.nodeCount <= 1 && current.managerCount <= 1
-            if (cfg.mode === 'join' && loneAutoFounded) {
-                yield* Effect.logWarning(
-                    "Swarm participation switched to 'join' — leaving the lone auto-founded cluster before joining the target one"
-                )
-                yield* docker.swarmCluster.leave(true)
-            } else {
-                yield* applyPolicy(current, yield* policyFor(cfg, current))
-                yield* persistSnapshot(current)
-                return current
-            }
-        }
-        const snapshot =
-            cfg.mode === 'join'
-                ? yield* joinExisting(cfg)
-                : yield* createNew(cfg)
-        yield* applyPolicy(snapshot, yield* policyFor(cfg, snapshot))
-        yield* persistSnapshot(snapshot)
-        return snapshot
-    })
-
-    const resolveNote = (
-        cfg: SwarmParticipationConfig,
-        done: boolean,
-        active: boolean,
-        role: string
-    ): string => {
-        if (!done)
-            return 'Setup is not complete — the swarm decision is made during setup. Until then, platforms services are not scheduled on this node.'
-        if (!active)
-            return 'Setup complete, but the engine is not swarm-active yet. Convergence runs on boot — or trigger it from this panel.'
-        const policyLabel =
-            cfg.policy === 'auto'
-                ? 'mixed master + worker'
-                : cfg.policy === 'manager'
-                  ? 'dedicated master (drained)'
-                  : 'worker'
-        return `Engine active — this node is a ${roleNoun(role, cfg)} (${policyLabel}).`
     }
 
-    const view: SwarmParticipationShape['view'] = Effect.fn(
-        'SwarmParticipation.view'
-    )(function* () {
-        const cfg = yield* effectiveConfig()
-        const done = yield* setupDone()
-        const info = yield* docker.swarmCluster
-            .info()
-            .pipe(Effect.catch(() => Effect.succeed(null)))
-        const active = info?.LocalNodeState === 'active'
-        let role = 'none'
-        let availability = ''
-        let nodeCount = 0
-        let managerCount = 0
-        if (active) {
-            const snapshot = yield* cluster
-                .getLocalClusterSnapshot()
-                .pipe(Effect.catch(() => Effect.succeed(null)))
-            role = snapshot?.localNode.swarmRole ?? 'none'
-            availability = snapshot?.localNode.availability ?? 'active'
-            nodeCount = snapshot?.nodeCount ?? 0
-            managerCount = snapshot?.managerCount ?? 0
-        }
-        return swarmConfigViewSchema.parse({
-            // The persisted join token is a cluster-admin secret: never echoed, only applied server-side.
-            participation: { ...cfg, joinToken: null },
-            setupDone: done,
-            engineState: info?.LocalNodeState ?? 'unknown',
-            role,
-            availability,
-            nodeCount,
-            managerCount,
-            resolveNote: resolveNote(cfg, done, active, role),
-            policies: POLICY_DOCUMENTS,
-        })
-    })
-
-    const applyConfig: SwarmParticipationShape['applyConfig'] = Effect.fn(
-        'SwarmParticipation.applyConfig'
-    )(function* (input) {
-        const parsed = swarmParticipationInputSchema.parse(input)
-        const current = yield* effectiveConfig()
-        const merged = swarmParticipationSchema.parse({
-            mode: parsed.mode ?? current.mode,
-            policy: parsed.policy ?? current.policy,
-            advertiseAddr: parsed.advertiseAddr ?? current.advertiseAddr,
-            joinToken: parsed.joinToken ?? current.joinToken,
-            joinAddrs:
-                parsed.joinAddrs.length > 0
-                    ? parsed.joinAddrs
-                    : current.joinAddrs,
-        })
-        const issues = swarmParticipationIssues(merged)
-        if (issues.length > 0)
-            return yield* Effect.fail(
-                new SwarmInvalid({
-                    reason: issues.map((issue) => issue.message).join(' '),
-                })
+    converge(): Effect.Effect<
+        ClusterSnapshot,
+        ParticipationError,
+        SwarmParticipationPorts
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const defaults = yield* SwarmParticipationDefaultsService
+            const cluster = yield* SwarmCluster
+            const docker = yield* DockerEngine
+            const cfg = yield* this.effectiveConfig()
+            if (defaults.swarmManaged === false) {
+                yield* Effect.logInfo(
+                    'Swarm convergence skipped — the deployment owns every platform service (no swarm in this profile)'
+                )
+                return yield* cluster.getLocalClusterSnapshot()
+            }
+            const info = yield* docker.swarmCluster.info()
+            if (info.LocalNodeState === 'active') {
+                // The active cluster is a LONE node the platform auto-founded at boot (one node, one
+                // manager), which is safe to leave when the operator actually wants to join a fleet.
+                const current = yield* cluster.getLocalClusterSnapshot()
+                const loneAutoFounded =
+                    current.nodeCount <= 1 && current.managerCount <= 1
+                if (cfg.mode === 'join' && loneAutoFounded) {
+                    yield* Effect.logWarning(
+                        "Swarm participation switched to 'join' — leaving the lone auto-founded cluster before joining the target one"
+                    )
+                    yield* docker.swarmCluster.leave(true)
+                } else {
+                    yield* this.applyPolicy(
+                        current,
+                        yield* this.policyFor(cfg, current)
+                    )
+                    yield* this.persistSnapshot(current)
+                    return current
+                }
+            }
+            const snapshot =
+                cfg.mode === 'join'
+                    ? yield* this.joinExisting(cfg)
+                    : yield* this.createNew(cfg)
+            yield* this.applyPolicy(
+                snapshot,
+                yield* this.policyFor(cfg, snapshot)
             )
-
-        const existing = yield* nodeConfig.find()
-        yield* nodeConfig.upsert({
-            ...(existing ?? {
-                nodeId: 'pending',
-                strategy: 'local' as const,
-                updatedAt: new Date().toISOString(),
-                setupState: 'not_started' as const,
-            }),
-            swarmConfig: merged,
+            yield* this.persistSnapshot(snapshot)
+            return snapshot
         })
-        if (yield* setupDone()) {
-            yield* converge().pipe(
-                Effect.catch((error) =>
-                    Effect.logWarning(
-                        `Swarm convergence after config change failed: ${error.message}`
+    }
+
+    view(): Effect.Effect<
+        SwarmConfigView,
+        LocalDatabaseError,
+        SwarmParticipationPorts
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const cluster = yield* SwarmCluster
+            const docker = yield* DockerEngine
+            const cfg = yield* this.effectiveConfig()
+            const done = yield* this.setupDone()
+            const info = yield* docker.swarmCluster
+                .info()
+                .pipe(Effect.catch(() => Effect.succeed(null)))
+            const active = info?.LocalNodeState === 'active'
+            let role = 'none'
+            let availability = ''
+            let nodeCount = 0
+            let managerCount = 0
+            if (active) {
+                const snapshot = yield* cluster
+                    .getLocalClusterSnapshot()
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
+                role = snapshot?.localNode.swarmRole ?? 'none'
+                availability = snapshot?.localNode.availability ?? 'active'
+                nodeCount = snapshot?.nodeCount ?? 0
+                managerCount = snapshot?.managerCount ?? 0
+            }
+            return swarmConfigViewSchema.parse({
+                // The persisted join token is a cluster-admin secret: never echoed, applied server-side.
+                participation: { ...cfg, joinToken: null },
+                setupDone: done,
+                engineState: info?.LocalNodeState ?? 'unknown',
+                role,
+                availability,
+                nodeCount,
+                managerCount,
+                resolveNote: resolveNote(cfg, done, active, role),
+                policies: POLICY_DOCUMENTS,
+            })
+        })
+    }
+
+    applyConfig(
+        input: SwarmParticipationInput
+    ): Effect.Effect<
+        SwarmConfigView,
+        ParticipationError,
+        SwarmParticipationPorts
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const nodeConfig = yield* NodeConfigRepository
+            const parsed = swarmParticipationInputSchema.parse(input)
+            const current = yield* this.effectiveConfig()
+            const merged = swarmParticipationSchema.parse({
+                mode: parsed.mode ?? current.mode,
+                policy: parsed.policy ?? current.policy,
+                advertiseAddr: parsed.advertiseAddr ?? current.advertiseAddr,
+                joinToken: parsed.joinToken ?? current.joinToken,
+                joinAddrs:
+                    parsed.joinAddrs.length > 0
+                        ? parsed.joinAddrs
+                        : current.joinAddrs,
+            })
+            const issues = swarmParticipationIssues(merged)
+            if (issues.length > 0)
+                return yield* Effect.fail(
+                    new SwarmInvalid({
+                        reason: issues.map((issue) => issue.message).join(' '),
+                    })
+                )
+
+            const existing = yield* nodeConfig.find()
+            yield* nodeConfig.upsert({
+                ...(existing ?? {
+                    nodeId: 'pending',
+                    strategy: 'local' as const,
+                    updatedAt: new Date().toISOString(),
+                    setupState: 'not_started' as const,
+                }),
+                swarmConfig: merged,
+            })
+            if (yield* this.setupDone()) {
+                yield* this.converge().pipe(
+                    Effect.catch((error) =>
+                        Effect.logWarning(
+                            `Swarm convergence after config change failed: ${error.message}`
+                        )
                     )
                 )
-            )
-        } else {
-            yield* Effect.logInfo(
-                'Swarm config persisted — convergence deferred until setup completes'
-            )
-        }
-        return yield* view()
-    })
-
-    return {
-        effectiveConfig,
-        setupDone,
-        converge,
-        meshAddress,
-        applyConfig,
-        view,
+            } else {
+                yield* Effect.logInfo(
+                    'Swarm config persisted — convergence deferred until setup completes'
+                )
+            }
+            return yield* this.view()
+        })
     }
+}
+
+const roleNoun = (role: string, cfg: SwarmParticipationConfig): string => {
+    if (cfg.policy === 'worker' || role === 'worker') return 'worker'
+    return role === 'manager' ? 'manager' : 'node'
+}
+
+/** The panel's one-line explanation, from the persisted config plus the live engine state. */
+const resolveNote = (
+    cfg: SwarmParticipationConfig,
+    done: boolean,
+    active: boolean,
+    role: string
+): string => {
+    if (!done)
+        return 'Setup is not complete — the swarm decision is made during setup. Until then, platforms services are not scheduled on this node.'
+    if (!active)
+        return 'Setup complete, but the engine is not swarm-active yet. Convergence runs on boot — or trigger it from this panel.'
+    const policyLabel =
+        cfg.policy === 'auto'
+            ? 'mixed master + worker'
+            : cfg.policy === 'manager'
+              ? 'dedicated master (drained)'
+              : 'worker'
+    return `Engine active — this node is a ${roleNoun(role, cfg)} (${policyLabel}).`
+}
+
+/** The swarm DECISION layer: how THIS node participates in the cluster, decided at setup and editable later. */
+export class SwarmParticipation extends Context.Service<
+    SwarmParticipation,
+    SwarmParticipationShape
+>()('swarm/SwarmParticipation') {
+    /** The implementation: it owns every member body and yields its collaborators. */
+    static readonly live = SwarmParticipationImpl
+
+    /** Nothing to wire: each method yields the services it needs. */
+    static readonly layer: Layer.Layer<SwarmParticipation> = Layer.succeed(
+        SwarmParticipation,
+        new SwarmParticipation.live()
+    )
 }

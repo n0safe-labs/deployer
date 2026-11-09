@@ -1,13 +1,13 @@
-import { Cause, Effect, Exit } from 'effect'
+import { Cause, Effect, Exit, Layer } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import {
-    makeSwarmLeadership,
-    type ClusterMetricsProvider,
-} from './swarm-leadership'
+import { DockerEngine } from '@deployer/docker'
+import { ClusterNodeRepository } from '@deployer/node-state'
 
-import type { SwarmClusterShape } from '../cluster/swarm-cluster'
-import type { SwarmElectionConfig } from '../config'
+import { SwarmLeadership, type ClusterMetricsProvider } from './swarm-leadership'
+
+import { SwarmCluster, type SwarmClusterShape } from '../cluster/swarm-cluster'
+import { SwarmElectionConfigService, type SwarmElectionConfig } from '../config'
 
 async function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
     const exit = await Effect.runPromiseExit(effect)
@@ -68,14 +68,25 @@ function build(options: {
     const metricsProvider: ClusterMetricsProvider = {
         getCandidateMetrics: () => Effect.succeed(options.metrics ?? []),
     }
-    const leadership = makeSwarmLeadership({
-        cluster,
-        clusterNode: clusterNode as never,
-        config,
+    const leadership = new SwarmLeadership.live({
         metricsProvider,
         eventSink: { notifyMasterChanged },
     })
-    return { leadership, clusterNode, notifyMasterChanged }
+    /** The leadership yields its collaborators, so a spec provides them as a Layer. */
+    const ports = Layer.mergeAll(
+        Layer.succeed(SwarmCluster, cluster),
+        Layer.succeed(ClusterNodeRepository, clusterNode as never),
+        Layer.succeed(SwarmElectionConfigService, config),
+        Layer.succeed(DockerEngine, {} as never)
+    )
+    return {
+        leadership: {
+            evaluateNow: () =>
+                leadership.evaluateNow().pipe(Effect.provide(ports)),
+        },
+        clusterNode,
+        notifyMasterChanged,
+    }
 }
 
 describe('SwarmLeadership.evaluateNow', () => {

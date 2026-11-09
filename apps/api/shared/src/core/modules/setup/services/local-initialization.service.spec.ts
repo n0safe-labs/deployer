@@ -11,11 +11,14 @@ import type { NodeConfigRepositoryShape } from '@deployer/node-state'
 import { SupervisorOrchestrator } from '@deployer/supervision'
 import type { SupervisorOrchestratorShape } from '@deployer/supervision'
 import {
+    SwarmBootPolicyService,
     SwarmBootstrap,
     SwarmCluster,
     SwarmParticipation,
+    SwarmParticipationDefaultsService,
     type SwarmParticipationShape,
 } from '@deployer/swarm'
+import { ClusterNodeRepository } from '@deployer/node-state'
 import type { SwarmBootstrapShape } from '@deployer/swarm'
 import type { SwarmClusterShape } from '@deployer/swarm'
 
@@ -150,7 +153,12 @@ function makeServiceWith(services: Provided, steps: Partial<LocalInitializationS
             {} as unknown as SwarmParticipationShape
         ),
         Layer.succeed(SwarmCluster, services.swarmCluster),
-        Layer.succeed(SupervisorOrchestrator, services.supervisors)
+        Layer.succeed(SupervisorOrchestrator, services.supervisors),
+        // The swarm services yield their own collaborators, so the flow's requirement carries
+        // these even when the fake swarm service above never reaches them.
+        Layer.succeed(SwarmBootPolicyService, { convergeOnBoot: true }),
+        Layer.succeed(SwarmParticipationDefaultsService, {} as never),
+        Layer.succeed(ClusterNodeRepository, {} as never)
     )
     return {
         initialize: (
