@@ -1,0 +1,10 @@
+{
+    "extends": "../../tooling/typescript/config/base.json",
+    "compilerOptions": {
+        // No emit: this package is consumed as raw TypeScript (see AGENTS.md).
+        "noEmit": true,
+        "types": ["node"]
+    },
+    "include": ["src/**/*.ts"],
+    "exclude": ["node_modules", "**/*.spec.ts"]
+}

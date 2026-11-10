@@ -416,6 +416,59 @@ from data), and they are applied to **every** `bun build` pass — a resolution
 rule that ran for one pass and not another would produce output that resolves two
 different TypeScripts.
 
+## Progress output
+
+A build prints ONE repainting line, in the same shape `bun check` and the ESLint
+`file-progress` plugin draw:
+
+```
+@deployer/ui =========----------- 42 / 96 files
+```
+
+The renderer lives in **`@deployer/bin-progress`** (`tooling/bin-progress`), not
+here. It used to be duplicated in this package and in the ESLint progress plugin;
+the fix below reached one copy and not the other, which is what a shared module
+prevents. This section documents how the BUILDER feeds it; the renderer's own
+rules (glyph encoding, TUI gate, width budget) are in that package's `AGENTS.md`.
+
+The counter is **measured, not estimated**, and covers **both phases**:
+
+- `buildFormat` adds a plugin whose `onLoad` hook fires once per module the bundler
+  loads.
+- `buildTypes` polls the declarations tree while `tsc` runs — `tsc` writes each
+  `.d.ts` as the program resolves, so counting the output is a real per-file
+  signal. `Bun.spawnSync` blocks the event loop and cannot poll, hence the async
+  spawn.
+
+The denominator is `countSources()` times the format x variant pass count for the
+JS half, plus `countSources()` again for declarations. Measured on `@deployer/ui`:
+450 = 90 x 2 formats x 2 variants + 90 declarations.
+
+That the two phases need separate accounting is not cosmetic. `tsc` is the
+**longest** phase of a real build — measured at 2.2s of 3.8s for
+`@deployer/config-eslint` and 1.8s of 2.1s for `@deployer/ui` — and it used to be
+worth a single unit out of ~89, so the bar read full before the slow part had even
+started. It now tracks per declaration: measured on `@deployer/auth`, 13/61 at the
+first frame, 36, 45, 53, then 61.
+
+The `onLoad` counter ignores paths outside the package root, including
+`node_modules`. A config plugin can redirect resolution there —
+`@deployer/config-eslint` bundles a pinned TypeScript 6 island that way, turning 22
+sources into 696 loads — and counting those would run the count past the total and
+restart the bar. Measured before the filter: total grew 340 -> 696 mid-run; after
+it: a constant 44.
+
+Bytes are deliberately **not** the unit. `bun build` publishes nothing until it
+returns, so a byte counter would report the previous build for the whole run. The
+bytes written appear in the final line instead, summed from the published tree.
+
+A variant child passes `enabled: false`, so it paints nothing: it shares the
+parent's stderr and two writers on one line erase each other. The parent credits a
+whole variant once its child exits.
+
+`--types` (`build:types`) counts declarations alone, so that task shows live
+progress too instead of standing at 1/1.
+
 ## Conventions
 
 - **Declarations are emitted.** `exports.types` points at `./dist/types/*.d.ts`

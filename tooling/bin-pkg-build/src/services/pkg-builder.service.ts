@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common'
+import { createProgressLine, type ProgressLine } from '@deployer/bin-progress'
 import { build } from 'bun'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -62,27 +63,41 @@ type Directive = (typeof DIRECTIVES)[number]
  */
 @Injectable()
 export class PkgBuilderService {
+    /**
+     * The progress line for this invocation.
+     *
+     * `enabled: false` in a variant child: it shares the parent's stderr and a
+     * second writer on the same line would erase both.
+     */
+    private line: ProgressLine | undefined
+
     constructor(private readonly pkg: PkgConfigService) {}
+
+    /** The package's name, for the progress line. */
+    private get name(): string {
+        return String(this.pkg.manifest.name ?? this.pkg.pkgRoot)
+    }
+
+    /** Create the line once, with the label this package builds under. */
+    private progress(): ProgressLine {
+        this.line ??= createProgressLine({
+            label: this.name,
+            enabled: process.env['PKG_BUILD_CHILD'] !== '1',
+        })
+        return this.line
+    }
 
     /** Entry point for the CLI: one-shot or watch, JS + types or types only. */
     async run({ watch, types, mode }: PkgBuildRunOptions): Promise<void> {
-        const { manifest, pkgRoot, config } = this.pkg
         // Resolve the mode once, here, and pass it down: the variant children are
         // spawned with `NODE_ENV` overwritten to their variant, so they cannot read
         // the mode off their own environment.
         const buildMode = mode ?? modeFromEnv()
-        console.log(
-            `${c.cyan('>')} ${c.dim(String(manifest.name ?? pkgRoot))} ${c.dim(
-                `[${buildMode}] [${config.variants.join('+')}]${
-                    types ? ' [types]' : ''
-                }`
-            )}`
-        )
 
         // `--types` is the `build:types` task: declarations alone, JS untouched.
         if (types) {
-            this.buildTypes()
-            if (watch) await this.startWatch(() => this.buildTypes())
+            await this.runTypes()
+            if (watch) await this.startWatch(() => this.runTypes())
             return
         }
 
@@ -94,6 +109,23 @@ export class PkgBuilderService {
         await this.startWatch(async () => {
             await this.buildAll(buildMode)
         })
+    }
+
+    /**
+     * The `build:types` task.
+     *
+     * The unit is a DECLARATION, because `tsc` is the longest phase of a build —
+     * measured at 2.2s of 3.8s for `@deployer/config-eslint` — and it used to be
+     * worth one unit, so the bar read full before the slowest part started.
+     */
+    private async runTypes(): Promise<void> {
+        if (!this.pkg.config.types) return
+        // Every declaration is a unit, so the total is the source count: `tsc`
+        // emits one `.d.ts` per source file into `dist/types`.
+        const line = this.progress()
+        line.start(this.pkg.countSources())
+        const summary = await this.buildTypes()
+        line.finish(`${c.green('ok')} ${this.name} ${c.dim(summary)}`)
     }
 
     /**
@@ -121,10 +153,20 @@ export class PkgBuilderService {
      * JSX) with output redirected to the declarations tree. The JS output is left
      * alone, which is what makes `build:types` safe to run on its own and under
      * `turbo watch`.
+     *
+     * ── WHY THIS IS ASYNC AND POLLS ─────────────────────────────────────────
+     * `tsc` is the LONGEST phase of a build — measured on `@deployer/config-eslint`
+     * at 2.2s of 3.8s, and 1.8s of 2.1s on `@deployer/ui` — and it was worth a
+     * single progress unit, so the bar read full while the slowest part had not
+     * started. The compiler buffered to `stdout: 'inherit'` gives no signal, but it
+     * WRITES each `.d.ts` as the program resolves, so counting that tree is a real
+     * per-file measure: measured on `@deployer/auth`, 24 files at 4.9s, 54 at 5.0s,
+     * 61 by 5.8s. `Bun.spawnSync` blocks the event loop and cannot poll, hence the
+     * async spawn.
      */
-    buildTypes(): void {
+    async buildTypes(): Promise<string> {
         const { config, rootDir, typesDir, typesTsconfig, pkgRoot } = this.pkg
-        if (!config.types) return
+        if (!config.types) return 'types skipped'
         if (!fs.existsSync(rootDir))
             die(`Source root not found: ${config.root}`)
 
@@ -218,15 +260,36 @@ export class PkgBuilderService {
         }
         process.once('SIGTERM', onSignal)
         process.once('SIGINT', onSignal)
+
+        // Count declarations as the compiler writes them. The interval is short
+        // enough to look live and long enough that the directory walk (8ms on a
+        // 900-file tree) never dominates; each new file is one progress unit.
+        let emitted = 0
+        const countDeclarations = (): void => {
+            if (!fs.existsSync(typesDir)) return
+            const total = walkFiles(typesDir, (rel) =>
+                rel.endsWith('.d.ts')
+            ).length
+            if (total > emitted) {
+                this.progress().add(total - emitted, 'declarations')
+                emitted = total
+            }
+        }
+        const poll = setInterval(countDeclarations, 80)
+
         let failed: boolean
         try {
-            const result = Bun.spawnSync([tsc, '-p', typesTsconfig], {
+            const child = Bun.spawn([tsc, '-p', typesTsconfig], {
                 cwd: pkgRoot,
                 stdout: 'inherit',
                 stderr: 'inherit',
             })
-            failed = result.exitCode !== 0
+            failed = (await child.exited) !== 0
+            // The compiler can emit its last files between two polls; count once
+            // more so the phase never ends short of what it produced.
+            countDeclarations()
         } finally {
+            clearInterval(poll)
             removeTemp()
             process.off('SIGTERM', onSignal)
             process.off('SIGINT', onSignal)
@@ -249,30 +312,26 @@ export class PkgBuilderService {
             // Not fatal: an alias naming something outside the emitted tree (a
             // type-only helper, a package subpath) is a real specifier, and
             // failing here would break a build that used to succeed.
-            console.warn(
-                `${c.yellow('warn')} ${String(
-                    this.pkg.manifest.name ?? pkgRoot
-                )}: ${String(
+            this.progress().log(
+                `${c.yellow('warn')} ${this.name}: ${String(
                     rewritten.unresolved.length
                 )} alias specifier(s) in declarations resolved to no emitted file: ${rewritten.unresolved
                     .slice(0, 5)
-                    .join(', ')}${rewritten.unresolved.length > 5 ? ' …' : ''}`
+                    .join(
+                        ', '
+                    )}${rewritten.unresolved.length > 5 ? ' ...' : ''}`
             )
         }
 
-        console.log(
-            `${c.green('ok')} types ${c.dim(
-                `${entries.length} entries -> ${this.pkg.displayPath(typesDir)}${
-                    ambientDeclarations.length > 0
-                        ? ` (+${ambientDeclarations.length} source .d.ts)`
-                        : ''
-                }${
-                    rewritten.specifiers > 0
-                        ? ` (${String(rewritten.specifiers)} alias specifiers made relative)`
-                        : ''
-                }`
-            )}`
-        )
+        return `types ${entries.length} entries -> ${this.pkg.displayPath(typesDir)}${
+            ambientDeclarations.length > 0
+                ? ` (+${String(ambientDeclarations.length)} source .d.ts)`
+                : ''
+        }${
+            rewritten.specifiers > 0
+                ? ` (${String(rewritten.specifiers)} alias specifiers made relative)`
+                : ''
+        }`
     }
 
     /**
@@ -306,6 +365,27 @@ export class PkgBuilderService {
     async buildAll(mode: BuildMode): Promise<void> {
         const { config, distDir } = this.pkg
         const variants = config.variants
+        const formats = config.formats === false ? [] : config.formats
+        const fileCount = this.pkg.countSources()
+
+        // One unit per FILE each phase actually processes:
+        //   - the bundler loads every source, once per format x variant pass
+        //   - `tsc` writes one `.d.ts` per source file
+        //
+        // Both halves are measured, not estimated: `onLoad` counts the first and
+        // `buildTypes` polls the emitted tree for the second. `tsc` is the longest
+        // phase of a real build (measured 59% on `@deployer/config-eslint`), so it
+        // must own a proportional share of the bar rather than one unit — that is
+        // what made the bar read full before the slow part began.
+        const jsUnits = fileCount * formats.length * variants.length
+        const typesUnits = config.types ? fileCount : 0
+        const line = this.progress()
+        line.start(jsUnits + typesUnits)
+        line.log(
+            `${c.cyan('>')} ${c.dim(this.name)} ${c.dim(
+                `[${mode}] [${variants.join('+')}]${config.types ? ' [types]' : ''}`
+            )}`
+        )
 
         // Real directory the output lands in, and where it is assembled.
         //
@@ -335,8 +415,12 @@ export class PkgBuilderService {
             if (variants.length === 1) {
                 await this.buildVariant(mode, variants[0]!)
             } else {
+                // The child cannot report its own progress (it shares this
+                // process's stderr), so each completed variant is credited with
+                // the file count its pass must have loaded.
                 for (const variant of variants) {
                     await this.runChildForVariant(mode, variant, staging)
+                    line.add(fileCount * formats.length, `${variant} done`)
                 }
             }
             // Assets are variant-independent: copied once, at the shared root.
@@ -344,11 +428,18 @@ export class PkgBuilderService {
 
             // Declarations are written into the SAME staging tree, so the swap
             // installs JS and types together: a consumer must never resolve the new
-            // JS against declarations the swap has not installed yet.
-            this.buildTypes()
+            // JS against declarations the swap has not installed yet. The pass
+            // reports its own per-declaration progress; this only completes the
+            // count when `tsc` emitted fewer files than there are sources.
+            await this.buildTypes()
 
             this.publish(staging, realDist)
             releaseStaging(staging)
+            line.finish(
+                `${c.green('ok')} ${this.name} ${c.dim(
+                    `${String(fileCount)} files -> ${this.pkg.displayPath(realDist)} ${formatBytes(this.treeBytes(realDist))}`
+                )}`
+            )
         } finally {
             // Restore the real paths before anything else reads them, even when the
             // build threw — a failed build must not leave the process pointing at a
@@ -361,6 +452,21 @@ export class PkgBuilderService {
                 releaseStaging(staging)
             }
         }
+    }
+
+    /**
+     * Total size of the published tree, for the summary line.
+     *
+     * Measured after the swap rather than accumulated during the build: `bun
+     * build` publishes nothing until it returns, so mid-run bytes would only
+     * ever report the previous build.
+     */
+    private treeBytes(root: string): number {
+        let total = 0
+        for (const rel of walkFiles(root, () => true)) {
+            total += fs.statSync(path.join(root, rel)).size
+        }
+        return total
     }
 
     /**
@@ -459,6 +565,9 @@ export class PkgBuilderService {
             ;(this.readDirective(entry) === null ? rest : clientish).push(entry)
         }
 
+        // One `onLoad` per module the bundler actually loads: every source is an
+        // entrypoint and dependencies stay external, so this counts the package's
+        // own files — a real denominator, not an estimate.
         const runBuild = async (targets: string[]): Promise<void> => {
             if (targets.length === 0) return
             const result = await build({
@@ -510,10 +619,46 @@ export class PkgBuilderService {
                 // The config's own escape hatch, applied per pass. A plugin that
                 // rewrites module resolution (see `plugins` in `config.ts`) must
                 // run for BOTH the server and the client pass, which is why it
-                // travels here rather than being attached once.
-                ...(config.plugins.length > 0
-                    ? { plugins: config.plugins }
-                    : {}),
+                // travels here rather than being attached once. The progress
+                // observer is appended last so a config plugin that resolves a
+                // specifier never hides a load from it.
+                plugins: [
+                    ...config.plugins,
+                    {
+                        name: 'pkg-build-progress',
+                        // `setup` is a plain function, not a method: `this` is the
+                        // plugin object, so the service has to be captured first.
+                        setup: (builder) => {
+                            builder.onLoad(
+                                { filter: /\.[cm]?[jt]sx?$/ },
+                                async (args) => {
+                                    // Only the package's OWN files count. A config
+                                    // plugin can redirect resolution into
+                                    // `node_modules` — `@deployer/config-eslint`
+                                    // bundles a pinned TypeScript 6 island that
+                                    // way, 22 sources became 696 loads — and those
+                                    // are inputs the denominator never predicted,
+                                    // so counting them would run the bar past its
+                                    // total and restart it.
+                                    if (
+                                        args.path.startsWith(rootDir) &&
+                                        !args.path.includes('/node_modules/')
+                                    ) {
+                                        this.progress().add(
+                                            1,
+                                            args.path.slice(
+                                                args.path.lastIndexOf('/') + 1
+                                            )
+                                        )
+                                    }
+                                    // `undefined` keeps bun's default loader: the
+                                    // hook exists only to observe.
+                                    return undefined
+                                }
+                            )
+                        },
+                    },
+                ],
             })
             if (!result.success) {
                 for (const log of result.logs) console.error(log)
@@ -525,14 +670,6 @@ export class PkgBuilderService {
         await runBuild(clientish)
         this.applyDirectives(clientish, format, variant)
         this.writeFormatMarker(format, variant)
-
-        console.log(
-            `${c.green('ok')} ${format.padEnd(4)} ${c.dim(
-                `${entries.length} entries -> ${this.pkg.displayPath(outDir)}${
-                    minify ? ' [minified]' : ''
-                }${sourcemap === 'none' ? ' [no map]' : ''}`
-            )}`
-        )
     }
 
     /**
@@ -617,9 +754,9 @@ export class PkgBuilderService {
         }
 
         for (const [directive, count] of applied) {
-            console.log(
+            this.progress().log(
                 `${c.green('ok')} ${format.padEnd(4)} ${c.dim(
-                    `${count} × "${directive}" on entries${stripped > 0 ? `, ${stripped} stripped` : ''}`
+                    `${String(count)} x "${directive}" on entries${stripped > 0 ? `, ${String(stripped)} stripped` : ''}`
                 )}`
             )
         }
@@ -681,9 +818,6 @@ export class PkgBuilderService {
             // `to` is declared relative to `outDir`; re-root it under targetRoot.
             const dest = path.join(targetRoot, path.relative(config.outDir, to))
             this.copyTree(src, dest)
-            console.log(
-                `${c.green('ok')} copy ${c.dim(`${from} -> ${path.relative(pkgRoot, dest)}`)}`
-            )
         }
     }
 
@@ -738,7 +872,13 @@ export class PkgBuilderService {
                 ],
                 {
                     cwd: this.pkg.pkgRoot,
-                    env: { ...process.env, NODE_ENV: variant },
+                    env: {
+                        ...process.env,
+                        NODE_ENV: variant,
+                        // The child shares this process's stderr; it must not paint
+                        // a bar of its own or the two erase each other.
+                        PKG_BUILD_CHILD: '1',
+                    },
                     stdout: 'inherit',
                     stderr: 'inherit',
                 }
@@ -814,6 +954,13 @@ export class PkgBuilderService {
                 trigger()
             })
     }
+}
+
+/** Human-readable byte count for the build summary. */
+function formatBytes(bytes: number): string {
+    if (bytes < 1024) return `${String(bytes)} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} kB`
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 /**

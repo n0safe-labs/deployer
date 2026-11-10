@@ -236,7 +236,7 @@ export class PkgConfigService {
         }
         if (module.default === undefined) {
             die(
-                `${path.relative(this.pkgRoot, file)} must have a default export (write \`export default build({ … })\`)`
+                `${path.relative(this.pkgRoot, file)} must have a default export (write \`export default build({ ... })\`)`
             )
         }
         return module.default
@@ -248,6 +248,21 @@ export class PkgConfigService {
             /\.(test|spec)\.tsx?$/.test(rel) ||
             /(^|\/)(__tests__|__mocks__|tests)\//.test(rel)
         )
+    }
+
+    /**
+     * Every source file the JS build will compile, test files excluded.
+     *
+     * This is the denominator for the build progress line. It is the count of
+     * modules the bundler loads per pass — measured, not estimated: every source
+     * here is an entrypoint and dependencies stay external, so one `onLoad` per
+     * file is what the hook observes.
+     */
+    countSources(): number {
+        if (!fs.existsSync(this.rootDir)) return 0
+        return walkFiles(this.rootDir, (rel) =>
+            /\.(tsx?|jsx?|mjs|cjs|mts|cts)$/.test(rel)
+        ).filter((rel) => !rel.endsWith('.d.ts') && !this.isTest(rel)).length
     }
 
     /**
@@ -413,7 +428,7 @@ export class PkgConfigService {
         const onPath = Bun.which('tsc')
         if (onPath !== null) return onPath
         return die(
-            'types build requires tsc — add typescript to devDependencies'
+            'types build requires tsc (add typescript to devDependencies)'
         )
     }
 

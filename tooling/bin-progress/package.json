@@ -1,0 +1,26 @@
+{
+    "name": "@deployer/bin-progress",
+    "version": "1.0.0",
+    "private": true,
+    "description": "One repainting progress line for CLIs \u2014 the same bar shape as `bun check`, safe under turbo's TUI, and a single place for the glyph handling every consumer needs.",
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./src/index.ts",
+            "import": "./src/index.ts",
+            "default": "./src/index.ts"
+        }
+    },
+    "scripts": {
+        "format": "bun fmt .",
+        "format:check": "bun fmt --check .",
+        "type-check": "bun check --no-script",
+        "test": "bun --bun x vitest run",
+        "test:watch": "bun --bun vitest"
+    },
+    "devDependencies": {
+        "@types/node": "catalog:build",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing"
+    }
+}

@@ -25,6 +25,7 @@
         "test:watch": "bun --bun vitest"
     },
     "dependencies": {
+        "@deployer/bin-progress": "*",
         "@nestjs/common": "catalog:api:nest",
         "@nestjs/core": "catalog:api:nest",
         "chokidar": "catalog:build",
