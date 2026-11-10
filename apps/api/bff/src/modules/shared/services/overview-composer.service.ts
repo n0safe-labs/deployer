@@ -1,18 +1,18 @@
-import { ServiceNotFoundError } from '../errors/service-not-found.error'
+import { Context, Effect } from 'effect'
+
+import { serviceNotFound } from '../errors/service-not-found.error'
 
 import {
     optional,
-    ScreenReadService,
+    type ScreenReadServiceShape,
     type Section,
 } from './screen-read.service'
 
 import type { Stat } from '../screen-shapes'
 import type {
-    DeploymentRow,
     ProjectOverview,
     ProjectRow,
     ServiceRow,
-    ServiceWithStatus,
 } from '../types/project-overview'
 
 /** The labels the stat strip renders, so the wording has a single owner. */
@@ -40,8 +40,8 @@ const STAT_LABELS: Record<string, string> = {
  * That is the cost of the boundary — and the reason the fan-outs below are issued in
  * PARALLEL and scoped to the page rather than per row.
  */
-export class OverviewComposerService {
-    constructor(private readonly reads: ScreenReadService) {}
+class OverviewComposerServiceImpl {
+    constructor(private readonly reads: ScreenReadServiceShape) {}
 
     /**
      * One page of projects, each with its service and deployment roll-up.
@@ -52,40 +52,40 @@ export class OverviewComposerService {
      * list slow in exactly the case (a full page) where it is most visible. Issuing
      * them together bounds the cost to roughly one round trip's latency.
      */
-    async projectOverviews(input: {
+    projectOverviews(input: {
         limit: number
         offset: number
         search?: string
-    }): Promise<{
-        items: ProjectOverview[]
-        total: number
-        hasMore: boolean
-        sections: Section[]
-    }> {
-        const page = await this.reads.listProjects(input)
-        if (page.data.length === 0) {
+    }) {
+        return Effect.gen({ self: this }, function* () {
+            const reads = this.reads
+            const page = yield* reads.listProjects(input)
+            if (page.data.length === 0) {
+                return {
+                    items: [] as ProjectOverview[],
+                    total: page.meta.total,
+                    hasMore: page.meta.hasMore,
+                    sections: [{ name: 'projects', ok: true }] as Section[],
+                }
+            }
+
+            // The projects leg succeeded (we have a page). The two legs per project are
+            // recorded INSIDE the roll-up, which returns a partial row instead of failing;
+            // one unreadable project must not blank the list.
+            const sections: Section[] = [{ name: 'projects', ok: true }]
+            const items = yield* Effect.all(
+                page.data.map((project) =>
+                    this.rollUpProject(project, sections)
+                )
+            )
+
             return {
-                items: [],
+                items,
                 total: page.meta.total,
                 hasMore: page.meta.hasMore,
-                sections: [{ name: 'projects', ok: true }],
+                sections,
             }
-        }
-
-        // The projects leg succeeded (we have a page). The two legs per project are
-        // recorded INSIDE the roll-up, which returns a partial row instead of throwing;
-        // one unreadable project must not blank the list.
-        const sections: Section[] = [{ name: 'projects', ok: true }]
-        const items = await Promise.all(
-            page.data.map((project) => this.rollUpProject(project, sections))
-        )
-
-        return {
-            items,
-            total: page.meta.total,
-            hasMore: page.meta.hasMore,
-            sections,
-        }
+        })
     }
 
     /**
@@ -96,36 +96,36 @@ export class OverviewComposerService {
      * ONE dead dependency into twenty failures in the payload, which reads as a
      * platform-wide outage rather than a single unreadable service.
      */
-    private async rollUpProject(
-        project: ProjectRow,
-        sections: Section[]
-    ): Promise<ProjectOverview> {
-        const [services, deployments] = await Promise.all([
-            settle('services', sections, () =>
-                this.reads.listProjectServices(project.id)
-            ),
-            settle('deployments', sections, () =>
-                this.reads.listDeployments({ projectId: project.id }, 50)
-            ),
-        ])
+    private rollUpProject(project: ProjectRow, sections: Section[]) {
+        return Effect.gen({ self: this }, function* () {
+            const reads = this.reads
+            const [services, deployments] = yield* Effect.all([
+                settle('services', sections, () =>
+                    reads.listProjectServices(project.id)
+                ),
+                settle('deployments', sections, () =>
+                    reads.listDeployments({ projectId: project.id }, 50)
+                ),
+            ])
 
-        const rows = deployments?.data ?? []
-        const succeeded = rows.filter(
-            (deployment) => deployment.status === 'success'
-        ).length
-        // The list sorts `createdAt desc`, so the first row IS the latest. Reading it
-        // rather than sorting again keeps one definition of "latest".
-        const latest = rows[0] ?? null
+            const rows = deployments?.data ?? []
+            const succeeded = rows.filter(
+                (deployment) => deployment.status === 'success'
+            ).length
+            // The list sorts `createdAt desc`, so the first row IS the latest. Reading it
+            // rather than sorting again keeps one definition of "latest".
+            const latest = rows[0] ?? null
 
-        return {
-            project,
-            serviceCount: services?.meta.total ?? 0,
-            // `meta.total` is the true count; `rows.length` is the page. Using the total
-            // is what makes the card say "42 deployments" rather than "50".
-            deploymentCount: deployments?.meta.total ?? rows.length,
-            lastDeployedAt: latest?.createdAt ?? null,
-            healthRatio: rows.length === 0 ? null : succeeded / rows.length,
-        }
+            return {
+                project,
+                serviceCount: services?.meta.total ?? 0,
+                // `meta.total` is the true count; `rows.length` is the page. Using the total
+                // is what makes the card say "42 deployments" rather than "50".
+                deploymentCount: deployments?.meta.total ?? rows.length,
+                lastDeployedAt: latest?.createdAt ?? null,
+                healthRatio: rows.length === 0 ? null : succeeded / rows.length,
+            }
+        })
     }
 
     /**
@@ -137,129 +137,122 @@ export class OverviewComposerService {
      * of the project's zone), so the project's own domain list cannot answer this —
      * the service's own is the only correct source.
      */
-    async serviceRollUps(projectId: string): Promise<{
-        services: ServiceWithStatus[]
-        domains: string[]
-        sections: Section[]
-    }> {
-        const sections: Section[] = []
+    serviceRollUps(projectId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const reads = this.reads
+            const sections: Section[] = []
 
-        const [servicesPage, domains] = await Promise.all([
-            settle('services', sections, () =>
-                this.reads.listProjectServices(projectId)
-            ),
-            settle('domains', sections, () =>
-                this.reads.listProjectDomains(projectId)
-            ),
-        ])
+            const [servicesPage, domains] = yield* Effect.all([
+                settle('services', sections, () =>
+                    reads.listProjectServices(projectId)
+                ),
+                settle('domains', sections, () =>
+                    reads.listProjectDomains(projectId)
+                ),
+            ])
 
-        const services = await Promise.all(
-            (servicesPage?.data ?? []).map((service) =>
-                this.rollUpService(service)
+            const services = yield* Effect.all(
+                (servicesPage?.data ?? []).map((service) =>
+                    this.rollUpService(service)
+                )
             )
-        )
 
-        return {
-            services,
-            domains: (domains ?? []).map((domain) => domain.domain),
-            sections,
-        }
+            return {
+                services,
+                domains: (domains ?? []).map((domain) => domain.domain),
+                sections,
+            }
+        })
     }
 
     /** One service's status: its latest deployment and its hostname. */
-    private async rollUpService(
-        service: ServiceRow
-    ): Promise<ServiceWithStatus> {
-        // Discarded: a service row that could not be enriched is still a real service and
-        // must appear, so this reports the gaps as nulls instead of failing the screen.
-        const ignored: Section[] = []
+    private rollUpService(service: ServiceRow) {
+        return Effect.gen({ self: this }, function* () {
+            const reads = this.reads
+            // Discarded: a service row that could not be enriched is still a real service and
+            // must appear, so this reports the gaps as nulls instead of failing the screen.
+            const ignored: Section[] = []
 
-        const [deployments, serviceDomains] = await Promise.all([
-            settle('deployments', ignored, () =>
-                this.reads.listDeployments({ serviceId: service.id }, 1)
-            ),
-            settle('serviceDomains', ignored, () =>
-                this.reads.listServiceDomains(service.id)
-            ),
-        ])
+            const [deployments, serviceDomains] = yield* Effect.all([
+                settle('deployments', ignored, () =>
+                    reads.listDeployments({ serviceId: service.id }, 1)
+                ),
+                settle('serviceDomains', ignored, () =>
+                    reads.listServiceDomains(service.id)
+                ),
+            ])
 
-        const latest = deployments?.data[0] ?? null
-        // The primary mapping wins; otherwise the first is the best available answer, which
-        // beats showing nothing for a service that demonstrably has a hostname.
-        const primary =
-            serviceDomains?.find((mapping) => mapping.isPrimary) ??
-            serviceDomains?.[0] ??
-            null
+            const latest = deployments?.data[0] ?? null
+            // The primary mapping wins; otherwise the first is the best available answer, which
+            // beats showing nothing for a service that demonstrably has a hostname.
+            const primary =
+                serviceDomains?.find((mapping) => mapping.isPrimary) ??
+                serviceDomains?.[0] ??
+                null
 
-        return {
-            service,
-            lastDeploymentStatus: latest?.status ?? null,
-            lastDeployedAt: latest?.createdAt ?? null,
-            primaryDomain: primary?.fullUrl ?? null,
-        }
+            return {
+                service,
+                lastDeploymentStatus: latest?.status ?? null,
+                lastDeployedAt: latest?.createdAt ?? null,
+                primaryDomain: primary?.fullUrl ?? null,
+            }
+        })
     }
 
     /**
      * One service's detail: the service, its latest and recent deployments, its domain.
      *
-     * `NonNullable<...>` because the method THROWS on a missing service (below), so a
+     * `NonNullable<...>` because the effect FAILS on a missing service (below), so a
      * caller that gets a result never has to handle null. `crud.findById` answers null
-     * as its own "not found" signal; converting it here is what makes the contract's
+     * as its own "not found" signal; failing here is what makes the contract's
      * non-null `service` field honest rather than a cast.
      */
-    async serviceDetail(serviceId: string): Promise<{
-        service: NonNullable<
-            Awaited<ReturnType<ScreenReadService['findService']>>
-        >
-        projectId: string | null
-        lastDeployment: DeploymentRow | null
-        recentDeployments: DeploymentRow[]
-        primaryDomain: string | null
-        stats: Stat[]
-        sections: Section[]
-    }> {
-        const sections: Section[] = []
+    serviceDetail(serviceId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const reads = this.reads
+            const sections: Section[] = []
 
-        const service = await this.reads.findService(serviceId)
-        if (service === null) {
-            // The service's findById answers null rather than 404, so the BFF decides. A
-            // missing service is a 404 by the time it reaches the front, but that mapping
-            // belongs to the controller — a data-access method returning null is honest.
-            throw new ServiceNotFoundError(serviceId)
-        }
+            const service = yield* reads.findService(serviceId)
+            if (service === null) {
+                // The service's findById answers null rather than 404, so the BFF decides. A
+                // missing service is a 404 by the time it reaches the front; the error carries
+                // `kind: 'not_found'`, and the boundary maps it — no catch, no rethrow.
+                return yield* Effect.fail(serviceNotFound(serviceId))
+            }
 
-        const [deployments, serviceDomains] = await Promise.all([
-            settle('deployments', sections, () =>
-                this.reads.listDeployments({ serviceId }, 10)
-            ),
-            settle('serviceDomains', sections, () =>
-                this.reads.listServiceDomains(serviceId)
-            ),
-        ])
+            const [deployments, serviceDomains] = yield* Effect.all([
+                settle('deployments', sections, () =>
+                    reads.listDeployments({ serviceId }, 10)
+                ),
+                settle('serviceDomains', sections, () =>
+                    reads.listServiceDomains(serviceId)
+                ),
+            ])
 
-        const rows = deployments?.data ?? []
-        const primary =
-            serviceDomains?.find((mapping) => mapping.isPrimary) ??
-            serviceDomains?.[0] ??
-            null
+            const rows = deployments?.data ?? []
+            const primary =
+                serviceDomains?.find((mapping) => mapping.isPrimary) ??
+                serviceDomains?.[0] ??
+                null
 
-        return {
-            service,
-            projectId: service.projectId,
-            lastDeployment: rows[0] ?? null,
-            recentDeployments: rows,
-            primaryDomain: primary?.fullUrl ?? null,
-            stats: this.buildStats({
-                deployments: rows.length,
-                succeeded: rows.filter(
-                    (deployment) => deployment.status === 'success'
-                ).length,
-                failed: rows.filter(
-                    (deployment) => deployment.status === 'failed'
-                ).length,
-            }),
-            sections,
-        }
+            return {
+                service,
+                projectId: service.projectId,
+                lastDeployment: rows[0] ?? null,
+                recentDeployments: rows,
+                primaryDomain: primary?.fullUrl ?? null,
+                stats: this.buildStats({
+                    deployments: rows.length,
+                    succeeded: rows.filter(
+                        (deployment) => deployment.status === 'success'
+                    ).length,
+                    failed: rows.filter(
+                        (deployment) => deployment.status === 'failed'
+                    ).length,
+                }),
+                sections,
+            }
+        })
     }
 
     /**
@@ -279,14 +272,28 @@ export class OverviewComposerService {
 }
 
 /**
+ * The shape IS the implementation, derived rather than restated, so the join cannot
+ * drift from the reads it joins.
+ */
+export type OverviewComposerServiceShape = OverviewComposerServiceImpl
+
+/** A `Context.Service`, so a procedure `yield*`s it instead of taking it in a constructor. */
+export class OverviewComposerService extends Context.Service<
+    OverviewComposerService,
+    OverviewComposerServiceShape
+>()('bff/OverviewComposerService') {
+    static readonly live = OverviewComposerServiceImpl
+}
+
+/**
  * `optional`, but recording ONE section per source name.
  *
- * ── WHY THE TYPE IS TAKEN FROM THE CALLBACK ─────────────────────────────────
- * The return type is `Awaited<ReturnType<F>> | null` rather than a plain `T`. A bare
- * generic collapses to its constraint at the call site (`{}`, then `object`) because
- * nothing anchors it — `Promise.all` sees two callbacks whose types are inferred
- * together and gives up. Reading the type OFF the callback keeps each result exactly
- * as the client typed it.
+ * ── WHY THE TYPE IS TAKEN FROM THE EFFECT ───────────────────────────────────
+ * The return type is `Effect.Success<F> | null` rather than a bare `T`. A bare generic
+ * collapses to its constraint at the call site (`{}`, then `object`) because nothing
+ * anchors it — `Effect.all` sees several effects whose types are inferred together and
+ * gives up. Reading the type OFF the effect keeps each result exactly as the client
+ * typed it.
  *
  * ── WHY DEDUPED ─────────────────────────────────────────────────────────────
  * A page of 20 projects reads `services` 20 times. Recording each would report the
@@ -294,28 +301,29 @@ export class OverviewComposerService {
  * platform-wide outage. The first outcome per name is the fact; the rest is noise.
  *
  * ── WHY THE FIRST OUTCOME AND NOT THE LAST ──────────────────────────────────
- * Sources are read in parallel, so "the last one" is whichever resolved last — not a
+ * Sources are read in parallel, so "the last one" is whichever finished last — not a
  * fact about the platform. The first is stable, and it preserves a failure that a
  * later success would otherwise erase.
  */
-async function settle<F extends () => Promise<unknown>>(
+function settle<A, E, R>(
     name: string,
     sections: Section[],
-    fn: F
-): Promise<Awaited<ReturnType<F>> | null> {
+    fn: () => Effect.Effect<A, E, R>
+): Effect.Effect<A | null, never, R> {
     // A scratch list, so `optional`'s bookkeeping never touches the shared one. Merging
     // afterwards is what makes dedupe a decision THIS function makes, rather than
     // something it undoes from a helper that recorded unconditionally.
     const scratch: Section[] = []
-    const value = await optional(scratch, name, fn as () => Promise<unknown>)
-
-    const outcome = scratch[0]
-    if (
-        outcome !== undefined &&
-        !sections.some((section) => section.name === name)
-    ) {
-        sections.push(outcome)
-    }
-
-    return value as Awaited<ReturnType<F>> | null
+    return optional(scratch, name, fn()).pipe(
+        Effect.map((value) => {
+            const outcome = scratch[0]
+            if (
+                outcome !== undefined &&
+                !sections.some((section) => section.name === name)
+            ) {
+                sections.push(outcome)
+            }
+            return value
+        })
+    )
 }

@@ -1,6 +1,7 @@
 import { collectContractLeaves, resolveAtPath } from './contract-leaves'
 import { ServiceClientBinder } from './types'
 
+import type { EffectClient } from '@orpc/effect'
 import type { ContractRouterClient, RouterContract } from '@orpc/contract'
 
 /**
@@ -57,8 +58,22 @@ export abstract class BaseClient<T extends RouterContract = RouterContract> {
      */
     declare readonly raw: ContractRouterClient<T>
 
+    /**
+     * The same procedures, returning `Effect`s instead of Promises.
+     *
+     * ── WHY THIS LIVES ON THE BASE ──────────────────────────────────────────────
+     * Every subclass would otherwise re-derive it (`createEffectClient(this.raw)`),
+     * and each derivation is a place to pass the wrong client. One accessor here means
+     * `identity.effect.findById(...)` for every client, typed by the same contract as
+     * `identity.raw` — and the binder caches the pair, so the accessor costs nothing
+     * per read.
+     */
+    get effect(): EffectClient<ContractRouterClient<T>> {
+        return this.binder.bindEffect(this.service, this.contract)
+    }
+
     protected constructor(
-        binder: ServiceClientBinder,
+        private readonly binder: ServiceClientBinder,
         options: { service: string; contract: T }
     ) {
         this.service = options.service

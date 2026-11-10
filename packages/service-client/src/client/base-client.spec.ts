@@ -56,6 +56,9 @@ function makeBinder(client: unknown): ServiceClientBinder {
             bound.raw = client
             return bound as unknown as ServiceClient<never>
         },
+        // `effect` is derived from the same bound client, so the fixture reuses it:
+        // `createEffectClient` is a pass-through over the procedures at runtime.
+        bindEffect: () => client as never,
     }
 }
 
@@ -145,6 +148,7 @@ describe('BaseClient', () => {
                     bound.raw = bound
                     return bound as unknown as ServiceClient<never>
                 },
+                bindEffect: () => ({}) as never,
             }
 
             class ProbeClient extends BaseClient {
@@ -205,6 +209,7 @@ describe('BaseClient', () => {
             // yet; the missing alias is simply absent.
             const binder: ServiceClientBinder = {
                 bind: () => ({ raw: {} }) as unknown as ServiceClient<never>,
+                bindEffect: () => ({}) as never,
             }
 
             class SparseClient extends BaseClient {

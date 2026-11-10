@@ -6,7 +6,10 @@ import { RuntimeClient } from '@/clients/runtime/runtime.client'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { OverviewComposerService } from '../shared/services/overview-composer.service'
-import { ScreenReadService } from '../shared/services/screen-read.service'
+import {
+    ScreenReadService,
+    type ScreenReadServiceShape,
+} from '../shared/services/screen-read.service'
 
 import { OrchestrationController } from './controllers/orchestration.controller'
 import { AnalyticsReadService } from './services/analytics-read.service'
@@ -25,8 +28,9 @@ import { AnalyticsReadService } from './services/analytics-read.service'
  */
 export class OrchestrationModule extends createModuleContext({
     controllers: [OrchestrationController],
-    // Plain classes over the Promise clients (whose credentials come from the request's `service-auth-context`), built by the
-    // module: nothing here has a lifetime or a Nest role.
+    // Every reader is a `Context.Service` tag, so each provider binds the TAG to an
+    // instance of its `.live` implementation. The tag is what a procedure `yield*`s; the
+    // instance is what that tag resolves to. Nothing here has a lifetime or a Nest role.
     providers: [
         {
             provide: ScreenReadService,
@@ -34,19 +38,19 @@ export class OrchestrationModule extends createModuleContext({
                 identity: IdentityClient,
                 projects: ProjectClient,
                 runtime: RuntimeClient
-            ) => new ScreenReadService(identity, projects, runtime),
+            ) => new ScreenReadService.live(identity, projects, runtime),
             inject: [IdentityClient, ProjectClient, RuntimeClient],
         },
         {
             provide: OverviewComposerService,
-            useFactory: (reads: ScreenReadService) =>
-                new OverviewComposerService(reads),
+            useFactory: (reads: ScreenReadServiceShape) =>
+                new OverviewComposerService.live(reads),
             inject: [ScreenReadService],
         },
         {
             provide: AnalyticsReadService,
             useFactory: (registry: ServiceClientRegistry) =>
-                new AnalyticsReadService(registry),
+                new AnalyticsReadService.live(registry),
             inject: [ServiceClientRegistry],
         },
     ],

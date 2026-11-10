@@ -1,3 +1,4 @@
+import type { EffectClient } from '@orpc/effect'
 import type { ContractRouterClient, RouterContract } from '@orpc/contract'
 
 /** A callable member of a client — an oRPC procedure, or a nested router. */
@@ -89,4 +90,19 @@ export type ServiceClientBinder = {
         service: string,
         contract: T
     ): ServiceClient<T>
+
+    /**
+     * The same client with every procedure returning an `Effect` instead of a Promise.
+     *
+     * ── WHY THE BINDER EXPOSES BOTH ─────────────────────────────────────────────
+     * A caller inside an `Effect.gen` cannot `await`, and wrapping each call in
+     * `Effect.tryPromise` by hand loses the contract's typed error channel. The
+     * `Effect` form keeps it: a failed call lands in the effect's error channel with
+     * the error type the contract declares, and interrupting the effect aborts the
+     * request.
+     */
+    bindEffect<T extends RouterContract>(
+        service: string,
+        contract: T
+    ): EffectClient<ContractRouterClient<T>>
 }

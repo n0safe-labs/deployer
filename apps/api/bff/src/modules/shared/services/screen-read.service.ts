@@ -1,3 +1,5 @@
+import { Context, Effect } from 'effect'
+
 import { IdentityClient } from '@/clients/identity/identity.client'
 import { ProjectClient } from '@/clients/project/project.client'
 import { RuntimeClient } from '@/clients/runtime/runtime.client'
@@ -10,7 +12,7 @@ export type Section = {
 }
 
 /**
- * Read `fn`, or `null` when it fails, recording the outcome for the payload.
+ * Read an effect, or `null` when it fails, recording the outcome for the payload.
  *
  * ── WHY PARTIAL FAILURE MUST NOT BE TOTAL ───────────────────────────────────
  * The dashboard reads four sources. If analytics is down and this rethrows, the
@@ -22,24 +24,31 @@ export type Section = {
  * A metric that is unavailable and a metric that is genuinely zero are different
  * facts. Defaulting to `0` renders a healthy-looking dashboard for a service that
  * is down.
+ *
+ * ── WHY THE FAILURE IS FOLDED, NOT DISCARDED ────────────────────────────────
+ * The error channel becomes `never` so a caller needs no error type, while the
+ * REASON lands in `sections`. That record is the payload's answer to "which source
+ * is missing"; a silent `null` would leave the screen unable to say.
  */
-export async function optional<T>(
+export function optional<A, E, R>(
     sections: Section[],
     name: string,
-    fn: () => Promise<T>
-): Promise<T | null> {
-    try {
-        const value = await fn()
-        sections.push({ name, ok: true })
-        return value
-    } catch (error: unknown) {
-        sections.push({
-            name,
-            ok: false,
-            reason: error instanceof Error ? error.message : String(error),
-        })
-        return null
-    }
+    effect: Effect.Effect<A, E, R>
+): Effect.Effect<A | null, never, R> {
+    return Effect.matchEffect(effect, {
+        onFailure: (error) => {
+            sections.push({
+                name,
+                ok: false,
+                reason: error instanceof Error ? error.message : String(error),
+            })
+            return Effect.succeed(null)
+        },
+        onSuccess: (value) => {
+            sections.push({ name, ok: true })
+            return Effect.succeed(value)
+        },
+    })
 }
 
 /**
@@ -51,17 +60,34 @@ export async function optional<T>(
  * builder expects `{ query: { limit, offset, filter, sortBy } }` with filters shaped
  * `{ field: { operator, value } }`. That is easy to get subtly wrong in a way that
  * still compiles and silently returns UNFILTERED rows, so it is written once here.
+ *
+ * ── WHY THE READS ARE `Effect`s, NOT PROMISES ───────────────────────────────
+ * The callers are `.effect()` procedures, and a Promise-returning read would force
+ * `await` into every generator — which is the bridge that made these controllers
+ * keep a runtime just to unwrap one call. `client.effect` is the same contract with
+ * the procedure's typed error in the error channel, so a failed read composes with
+ * `Effect.all`, `optional` and interruption instead of escaping as a rejection.
+ *
+ * ── WHY IT IS A `Context.Service` ───────────────────────────────────────────
+ * A procedure `yield*`s it instead of taking it in a constructor, so the requirement
+ * is part of the procedure's `R` and the module's provider set is what satisfies it.
+ * The shape is the class itself: the reads ARE the interface, and restating them in a
+ * separate type is one more place for the two to drift.
  */
-export class ScreenReadService {
+class ScreenReadServiceImpl {
     constructor(
-        private readonly identity: IdentityClient,
-        private readonly projects: ProjectClient,
-        private readonly runtime: RuntimeClient
-    ) {}
+            private readonly identity: IdentityClient,
+            private readonly projects: ProjectClient,
+            private readonly runtime: RuntimeClient
+        ) {}
 
     /** Projects, paginated. `meta` carries `total` and `hasMore`. */
-    listProjects(input: { limit: number; offset: number; search?: string }) {
-        return this.projects.raw.project.list({
+    listProjects(input: {
+        limit: number
+        offset: number
+        search?: string
+    }) {
+        return this.projects.effect.project.list({
             query: {
                 limit: input.limit,
                 offset: input.offset,
@@ -81,12 +107,14 @@ export class ScreenReadService {
 
     /** One project with its stats, or null when it does not exist. */
     findProject(projectId: string) {
-        return this.projects.raw.project.findById({ params: { id: projectId } })
+        return this.projects.effect.project.findById({
+            params: { id: projectId },
+        })
     }
 
-    /** Every service of a project. `service` is its own router (`serviceContract.crud.list`). */
+    /** Every service of a project. `service` is its own router. */
     listProjectServices(projectId: string) {
-        return this.projects.raw.service.crud.list({
+        return this.projects.effect.service.crud.list({
             query: {
                 limit: 100,
                 offset: 0,
@@ -99,7 +127,7 @@ export class ScreenReadService {
 
     /** One service by id. */
     findService(serviceId: string) {
-        return this.projects.raw.service.crud.findById({
+        return this.projects.effect.service.crud.findById({
             params: { id: serviceId },
         })
     }
@@ -109,10 +137,11 @@ export class ScreenReadService {
         filter: { projectId?: string; serviceId?: string },
         limit: number
     ) {
-        const field = filter.projectId !== undefined ? 'projectId' : 'serviceId'
+        const field =
+            filter.projectId !== undefined ? 'projectId' : 'serviceId'
         const value = filter.projectId ?? filter.serviceId
 
-        return this.runtime.raw.deployment.list({
+        return this.runtime.effect.deployment.list({
             query: {
                 limit,
                 offset: 0,
@@ -129,20 +158,36 @@ export class ScreenReadService {
 
     /** The domains attached to a project. */
     listProjectDomains(projectId: string) {
-        return this.projects.listProjectDomains({
+        return this.projects.effect.domain.listProjectDomains({
             params: { projectId },
         })
     }
 
     /** The domains attached to one service, which is where its hostname lives. */
     listServiceDomains(serviceId: string) {
-        return this.projects.listServiceDomains({
+        return this.projects.effect.domain.listServiceDomains({
             params: { serviceId },
         })
     }
 
     /** The operator's own record, for the shell and the dashboard header. */
     findOperator(userId: string) {
-        return this.identity.findById({ params: { id: userId } })
+        return this.identity.effect.user.findById({ params: { id: userId } })
     }
+}
+
+/**
+ * The shape IS the implementation, derived rather than restated.
+ *
+ * A hand-written shape would have to re-type eight contract outputs, and the first
+ * to drift would silently widen to `unknown`.
+ */
+export type ScreenReadServiceShape = ScreenReadServiceImpl
+
+/** A `Context.Service`, so a procedure `yield*`s it instead of taking it in a constructor. */
+export class ScreenReadService extends Context.Service<
+    ScreenReadService,
+    ScreenReadServiceShape
+>()('bff/ScreenReadService') {
+    static readonly live = ScreenReadServiceImpl
 }

@@ -1,4 +1,5 @@
-import { Controller, Logger } from '@nestjs/common'
+import { Effect, Option } from 'effect'
+import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import {
@@ -14,13 +15,13 @@ import { procedure } from '@deployer/nest-effect'
 
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
 
-import { ServiceNotFoundError } from '../../shared/errors/service-not-found.error'
 import { OverviewComposerService } from '../../shared/services/overview-composer.service'
 import {
     ScreenReadService,
     type Section,
     optional,
 } from '../../shared/services/screen-read.service'
+import type { DeploymentRow } from '../../shared/types/project-overview'
 import { AnalyticsReadService } from '../services/analytics-read.service'
 
 /**
@@ -38,17 +39,17 @@ import { AnalyticsReadService } from '../services/analytics-read.service'
  * place the URL is written, and the one that drifts silently is the decorator —
  * `@Implement` maps the procedure the contract declares, so the decorator only has
  * to be empty for that mapping to be exact.
+ *
+ * ── WHY THERE IS NO CONSTRUCTOR ─────────────────────────────────────────────
+ * Every collaborator is a `Context.Service`, so each handler `yield*`s the ones it
+ * needs. A constructor would take them eagerly, which means a controller instance
+ * per dependency graph, `useFactory` wiring in the module, and a service that
+ * cannot be swapped in a test without rebuilding the module. The `yield*` form makes
+ * the requirement part of the procedure's `R`, and the module's provider set is what
+ * satisfies it.
  */
 @Controller()
 export class OrchestrationController {
-    private readonly logger = new Logger(OrchestrationController.name)
-
-    constructor(
-        private readonly reads: ScreenReadService,
-        private readonly composer: OverviewComposerService,
-        private readonly analytics: AnalyticsReadService
-    ) {}
-
     /**
      * The operator's landing page, composed from five reads.
      *
@@ -59,31 +60,39 @@ export class OrchestrationController {
     dashboardOverview() {
         return procedure(bffDashboardOverviewContract)
             .use(requireAuth())
-            .handler(async ({ context }) => {
+            .effect(function* ({ context }) {
+                const reads = yield* ScreenReadService
+                const composer = yield* OverviewComposerService
+                const analytics = yield* AnalyticsReadService
+
                 const userId = context.auth.requireAuth().user.id
                 const sections: Section[] = []
 
                 // Parallel: these four are independent, so a sequential fan-out would add
                 // four latencies where one would do.
-                const [operator, projects] = await Promise.all([
-                    optional(sections, 'operator', () =>
-                        this.reads.findOperator(userId)
-                    ),
-                    optional(sections, 'projects', () =>
-                        this.composer.projectOverviews({ limit: 5, offset: 0 })
-                    ),
-                ])
+                const [operator, projects] = yield* Effect.all(
+                    [
+                        optional(
+                            sections,
+                            'operator',
+                            reads.findOperator(userId)
+                        ),
+                        optional(
+                            sections,
+                            'projects',
+                            composer.projectOverviews({ limit: 5, offset: 0 })
+                        ),
+                    ] as const
+                )
 
                 const overviews = projects?.items ?? []
-                const deploymentRows = await this.reads
-                    .listDeployments({}, 10)
-                    .then((page) => page.data)
-                    .catch(
-                        () =>
-                            [] as Awaited<
-                                ReturnType<typeof this.reads.listDeployments>
-                            >['data']
-                    )
+                // A dead runtime must not blank the landing page: the deployments leg is
+                // its own source, so an empty page is the honest degradation.
+                const deploymentRows: readonly DeploymentRow[] =
+                    (yield* Effect.orElseSucceed(
+                        reads.listDeployments({}, 10),
+                        (): { data: DeploymentRow[] } => ({ data: [] })
+                    )).data
 
                 // ── THE HOST METRICS COME FROM ANALYTICS, NOT FROM NOWHERE ─────────
                 // This used to be a hardcoded `{ available: false, cpu: null, … }` with a
@@ -96,10 +105,9 @@ export class OrchestrationController {
                 // Declaring them unavailable made the landing page disagree with the very
                 // data it could reach, so the panel read "no data source" on a machine that
                 // was reporting its CPU.
-                const realtime = await this.analytics
-                    .overview('1h')
-                    .then((data) => data.realtime)
-                    .catch(() => null)
+                const realtime = Option.getOrNull(
+                    yield* Effect.option(analytics.overview('1h'))
+                )?.realtime ?? null
                 const hostMetrics =
                     realtime?.dataSource === 'docker'
                         ? {
@@ -130,7 +138,7 @@ export class OrchestrationController {
                         name: operator?.name ?? 'Operator',
                         email: operator?.email ?? '',
                     },
-                    stats: this.composer.buildStats({
+                    stats: composer.buildStats({
                         projects: projects?.total ?? 0,
                         services: overviews.reduce(
                             (sum, row) => sum + row.serviceCount,
@@ -161,8 +169,10 @@ export class OrchestrationController {
     listProjectOverviews() {
         return procedure(bffListProjectOverviewsContract)
             .use(requireAuth())
-            .handler(async ({ input }) => {
-                const result = await this.composer.projectOverviews({
+            .effect(function* ({ input }) {
+                const composer = yield* OverviewComposerService
+
+                const result = yield* composer.projectOverviews({
                     limit: input.query?.limit ?? 20,
                     offset: input.query?.offset ?? 0,
                     search: input.query?.search,
@@ -187,16 +197,19 @@ export class OrchestrationController {
     projectDetail() {
         return procedure(bffProjectDetailContract)
             .use(requireAuth())
-            .handler(async ({ input, errors }) => {
+            .effect(function* ({ input, errors }) {
+                const reads = yield* ScreenReadService
+                const composer = yield* OverviewComposerService
+
                 const projectId = input.params.projectId
-                const project = await this.reads.findProject(projectId)
+                const project = yield* reads.findProject(projectId)
                 if (project === null) {
                     // The service answers `null` for an unknown project; the BFF is what turns
                     // that into the 404 the front branches on.
-                    throw errors.NOT_FOUND()
+                    return yield* Effect.fail(errors.NOT_FOUND())
                 }
 
-                const rollUps = await this.composer.serviceRollUps(projectId)
+                const rollUps = yield* composer.serviceRollUps(projectId)
                 const succeeded = rollUps.services.filter(
                     (row) => row.lastDeploymentStatus === 'success'
                 ).length
@@ -205,7 +218,7 @@ export class OrchestrationController {
                     project,
                     services: rollUps.services,
                     domains: rollUps.domains,
-                    stats: this.composer.buildStats({
+                    stats: composer.buildStats({
                         services: rollUps.services.length,
                         succeeded,
                         failed: rollUps.services.filter(
@@ -222,24 +235,22 @@ export class OrchestrationController {
     serviceDetail() {
         return procedure(bffServiceDetailContract)
             .use(requireAuth())
-            .handler(async ({ input, errors }) => {
-                try {
-                    const detail = await this.composer.serviceDetail(
-                        input.params.serviceId
-                    )
-                    return {
-                        service: detail.service,
-                        projectId: detail.projectId,
-                        lastDeployment: detail.lastDeployment,
-                        recentDeployments: detail.recentDeployments,
-                        primaryDomain: detail.primaryDomain,
-                        stats: detail.stats,
-                    }
-                } catch (error: unknown) {
-                    if (error instanceof ServiceNotFoundError) {
-                        throw errors.NOT_FOUND()
-                    }
-                    throw error
+            .effect(function* ({ input }) {
+                const composer = yield* OverviewComposerService
+
+                // A missing service FAILS the effect with `kind: 'not_found'`, which the
+                // boundary maps to a 404 — so there is nothing to catch and rethrow here.
+                const detail = yield* composer.serviceDetail(
+                    input.params.serviceId
+                )
+
+                return {
+                    service: detail.service,
+                    projectId: detail.projectId,
+                    lastDeployment: detail.lastDeployment,
+                    recentDeployments: detail.recentDeployments,
+                    primaryDomain: detail.primaryDomain,
+                    stats: detail.stats,
                 }
             })
     }
@@ -256,12 +267,16 @@ export class OrchestrationController {
     analyticsOverview() {
         return procedure(bffAnalyticsOverviewContract)
             .use(requireAuth())
-            .handler(async ({ input }) => {
+            .effect(function* ({ input }) {
+                const analytics = yield* AnalyticsReadService
+
                 const timeRange = input.query.timeRange
                 const sections: Section[] = []
 
-                const data = await optional(sections, 'analytics', () =>
-                    this.analytics.overview(timeRange)
+                const data = yield* optional(
+                    sections,
+                    'analytics',
+                    analytics.overview(timeRange)
                 )
 
                 return {
@@ -294,16 +309,19 @@ export class OrchestrationController {
     accountOverview() {
         return procedure(bffAccountOverviewContract)
             .use(requireAuth())
-            .handler(async ({ context, errors }) => {
+            .effect(function* ({ context, errors }) {
+                const reads = yield* ScreenReadService
+                const composer = yield* OverviewComposerService
+
                 // The session proves the user EXISTS (the BFF resolved it), so `null` here
                 // means the identity service could not answer — not that the caller is
                 // unknown. Either way there is no profile to return, and a NOT_FOUND is the
                 // honest response rather than a fabricated one.
-                const user = await this.reads.findOperator(
+                const user = yield* reads.findOperator(
                     context.auth.requireAuth().user.id
                 )
                 if (user === null) {
-                    throw errors.NOT_FOUND()
+                    return yield* Effect.fail(errors.NOT_FOUND())
                 }
 
                 return {
@@ -311,7 +329,7 @@ export class OrchestrationController {
                     // Counting notifications would need a push-service read; 0 is the honest
                     // answer until the shell actually renders the badge.
                     notificationCount: 0,
-                    stats: this.composer.buildStats({}),
+                    stats: composer.buildStats({}),
                 }
             })
     }
@@ -321,20 +339,28 @@ export class OrchestrationController {
     fleetOverview() {
         return procedure(bffFleetOverviewContract)
             .use(requireAuth())
-            .handler(async () => {
+            .effect(function* () {
+                const reads = yield* ScreenReadService
+                const composer = yield* OverviewComposerService
+
                 const sections: Section[] = []
 
-                const projects = await optional(sections, 'projects', () =>
-                    this.reads.listProjects({ limit: 100, offset: 0 })
+                const projects = yield* optional(
+                    sections,
+                    'projects',
+                    reads.listProjects({ limit: 100, offset: 0 })
                 )
 
-                const perProject = await Promise.all(
+                const perProject = yield* Effect.all(
                     (projects?.data ?? []).map((project) =>
-                        this.composer.serviceRollUps(project.id).catch(() => ({
-                            services: [],
-                            domains: [],
-                            sections: [],
-                        }))
+                        Effect.orElseSucceed(
+                            composer.serviceRollUps(project.id),
+                            () => ({
+                                services: [],
+                                domains: [],
+                                sections: [],
+                            })
+                        )
                     )
                 )
 
@@ -345,7 +371,7 @@ export class OrchestrationController {
 
                 return {
                     services,
-                    stats: this.composer.buildStats({
+                    stats: composer.buildStats({
                         services: services.length,
                         succeeded,
                         failed: services.filter(

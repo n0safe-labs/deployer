@@ -9,8 +9,6 @@ import { NodeConfigRepository } from '@deployer/node-state'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
 
 import { publicAccess } from '@/core/modules/auth/orpc/middlewares'
-import { EgressService } from '@/core/modules/egress/egress.service'
-import { ReachabilityService } from '@/core/modules/reachability/services/reachability.service'
 import { InitializationService } from '@/core/modules/setup/services/initialization.service'
 import { NodeConfigNotFound } from '@/core/modules/setup/setup.errors'
 
@@ -153,9 +151,15 @@ export class SetupController {
     listPostSetupHints() {
         return procedure(setupContract.listPostSetupHints)
             .use(publicAccess())
-            .handler(() => ({
-                hintIds: ['scanning' as const, 'notifications' as const],
-            }))
+            .effect(function* () {
+                // A constant, but still an Effect: `.effect()` is the ONE handler form, so
+                // a reader never has to ask which kind a procedure is. The `yield*` is what
+                // makes the body a generator — `.effect()` takes no non-generator form.
+                yield* Effect.void
+                return {
+                    hintIds: ['scanning' as const, 'notifications' as const],
+                }
+            })
     }
 
     /**

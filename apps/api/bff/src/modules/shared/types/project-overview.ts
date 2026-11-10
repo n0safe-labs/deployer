@@ -1,15 +1,26 @@
-import type { ScreenReadService } from '../services/screen-read.service'
-// Derived from the reads themselves rather than re-declared: the entity schemas are
-// the contract's, and a second local copy would drift the moment a field is added.
-export type ProjectRow = Awaited<
-    ReturnType<ScreenReadService['listProjects']>
->['data'][number]
-export type ServiceRow = Awaited<
-    ReturnType<ScreenReadService['listProjectServices']>
->['data'][number]
-export type DeploymentRow = Awaited<
-    ReturnType<ScreenReadService['listDeployments']>
->['data'][number]
+import type { Stat } from '../screen-shapes'
+import type { ScreenReadServiceShape } from '../services/screen-read.service'
+
+import type { Effect } from 'effect'
+
+/**
+ * The reads' own types, unwrapped.
+ *
+ * ── WHY `Effect.Success` AND NOT `Awaited` ──────────────────────────────────
+ * A read returns an `Effect`, and `Awaited<Effect<…>>` is the `Effect` itself — the
+ * client's output is inside the success channel, so `['data']` on an `Awaited` read
+ * is an index into nothing. `Effect.Success` is the unwrap, which is what keeps these
+ * row types the CONTRACT's types instead of a second local copy that drifts the
+ * moment a field is added.
+ */
+type ReadOutput<K extends keyof ScreenReadServiceShape> =
+    ScreenReadServiceShape[K] extends (...args: never[]) => infer F
+        ? Effect.Success<F>
+        : never
+
+export type ProjectRow = ReadOutput<'listProjects'>['data'][number]
+export type ServiceRow = ReadOutput<'listProjectServices'>['data'][number]
+export type DeploymentRow = ReadOutput<'listDeployments'>['data'][number]
 
 /** A project plus its roll-up, which no single service holds. */
 export type ProjectOverview = {
@@ -20,10 +31,4 @@ export type ProjectOverview = {
     healthRatio: number | null
 }
 
-/** A service plus the deployment facts a project row shows beside it. */
-export type ServiceWithStatus = {
-    service: ServiceRow
-    lastDeploymentStatus: string | null
-    lastDeployedAt: string | null
-    primaryDomain: string | null
-}
+export type { Stat }

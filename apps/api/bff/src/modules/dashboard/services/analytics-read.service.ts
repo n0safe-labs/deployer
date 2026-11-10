@@ -1,3 +1,5 @@
+import { Context, Effect } from 'effect'
+
 import { analyticsContract } from '@deployer/identity-contracts'
 
 import { ServiceClientRegistry } from '../../../clients/service-registry'
@@ -10,7 +12,7 @@ import { ServiceClientRegistry } from '../../../clients/service-registry'
  * its own clients would put the `clientFor(name, contract)` pairing in every screen,
  * and with it the chance of naming the wrong contract for a service.
  */
-export class AnalyticsReadService {
+class AnalyticsReadServiceImpl {
     constructor(private readonly clients: ServiceClientRegistry) {}
 
     /**
@@ -22,39 +24,67 @@ export class AnalyticsReadService {
      * all. Passing `timeRange` to them would be a parameter their schema does not
      * declare, so each call carries the window its own contract accepts.
      */
-    async overview(timeRange: string) {
-        const analytics = this.clients.for('identity', analyticsContract)
-        const window = { timeRange: timeRange as never }
+    overview(timeRange: string) {
+        return Effect.gen({ self: this }, function* () {
+            const analytics = this.clients.effectFor(
+                'identity',
+                analyticsContract
+            )
+            const window = { timeRange: timeRange as never }
 
-        const [
-            activity,
-            apiUsage,
-            application,
-            database,
-            deployments,
-            deploymentUsage,
-            realtime,
-            resources,
-        ] = await Promise.all([
-            analytics.getActivitySummary({ query: {} }),
-            analytics.getApiUsage({ query: window }),
-            analytics.getApplicationMetrics({ query: window }),
-            analytics.getDatabaseMetrics({ query: window }),
-            analytics.getDeploymentMetrics({ query: window }),
-            analytics.getDeploymentUsage({ query: window }),
-            analytics.getRealTimeMetrics({ query: {} }),
-            analytics.getResourceMetrics({ query: window }),
-        ])
+            const [
+                activity,
+                apiUsage,
+                application,
+                database,
+                deployments,
+                deploymentUsage,
+                realtime,
+                resources,
+            ] = yield* Effect.all([
+                analytics.getActivitySummary({ query: {} }),
+                analytics.getApiUsage({ query: window }),
+                analytics.getApplicationMetrics({ query: window }),
+                analytics.getDatabaseMetrics({ query: window }),
+                analytics.getDeploymentMetrics({ query: window }),
+                analytics.getDeploymentUsage({ query: window }),
+                analytics.getRealTimeMetrics({ query: {} }),
+                analytics.getResourceMetrics({ query: window }),
+            ])
 
-        return {
-            activity,
-            apiUsage,
-            application,
-            database,
-            deployments,
-            deploymentUsage,
-            realtime,
-            resources,
-        }
+            return {
+                activity,
+                apiUsage,
+                application,
+                database,
+                deployments,
+                deploymentUsage,
+                realtime,
+                resources,
+            }
+        })
     }
+}
+
+/**
+ * The shape IS the implementation, derived rather than restated.
+ *
+ * A hand-written shape would have to re-type eight contract outputs, and the first
+ * one to drift would silently widen to `unknown` — which is exactly how the callers
+ * lost `realtime.system` when this was declared as `Record<string, unknown>`.
+ */
+export type AnalyticsReadServiceShape = AnalyticsReadServiceImpl
+
+/**
+ * A `Context.Service`, so a procedure `yield*`s it instead of taking it in a constructor.
+ *
+ * The eight reads were `await Promise.all([...])`; they are now `Effect.all`, which keeps the same
+ * parallelism and adds interruption — a cancelled request stops all eight instead of letting them finish
+ * into a dropped response.
+ */
+export class AnalyticsReadService extends Context.Service<
+    AnalyticsReadService,
+    AnalyticsReadServiceShape
+>()('bff/AnalyticsReadService') {
+    static readonly live = AnalyticsReadServiceImpl
 }
