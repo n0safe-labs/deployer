@@ -1,28 +1,19 @@
 import * as crypto from 'node:crypto'
 
-import { Controller, Inject } from '@nestjs/common'
+import { Effect } from 'effect'
+import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 import { Client } from 'pg'
 
-import { runPromiseUnwrapped } from '@deployer/effect-core'
 import { meshContract } from '@deployer/fleet-contracts'
 import { procedure } from '@deployer/nest-effect'
-import {
-    NodeConfigRepository,
-    type NodeConfigRepositoryShape,
-} from '@deployer/node-state'
-import {
-    SystemMetrics,
-    type SystemMetricsShape,
-} from '@deployer/system-metrics'
+import { NodeConfigRepository } from '@deployer/node-state'
+import { SystemMetrics } from '@deployer/system-metrics'
 
-import { EnvService } from '../../../../config/env/env.module'
+import { ApiEnvironment } from '../../../../config/env/env.service'
 import { DEPLOYER_VERSION } from '../../../utils/deployer-version'
 import { requireAuth } from '../../auth/orpc/middlewares'
-import {
-    CoreEventSyncService,
-    type CoreEventSyncServiceShape,
-} from '../../events/services/core-event-sync.service'
+import { CoreEventSyncService } from '../../events/services/core-event-sync.service'
 
 /**
  * Mesh Controller — what is left of the old mesh control plane: the ping, the node's metrics, the event streams and the
@@ -34,69 +25,16 @@ import {
  */
 @Controller()
 export class MeshController {
-    constructor(
-        @Inject(CoreEventSyncService)
-        private readonly coreEventSyncService: CoreEventSyncServiceShape,
-        @Inject(SystemMetrics)
-        private readonly systemMetrics: SystemMetricsShape,
-        private readonly envService: EnvService,
-        @Inject(NodeConfigRepository)
-        private readonly nodeConfigRepository: NodeConfigRepositoryShape
-    ) {}
-
-    /**
-     * What this node says about itself. The platform measures nothing else: the version is the build's, and the node's
-     * id is the one setup persisted (an unconfigured node has none, so it gets a throwaway one for this answer).
-     */
-    private localNodeInfo() {
-        return {
-            nodeId: crypto.randomUUID(),
-            version: DEPLOYER_VERSION,
-            region: null,
-            zone: null,
-            roles: null,
-            routingMode: null,
-            consistencyMode: null,
-            lifecycleState: null,
-            startedAt: null,
-            lastSeenAt: null,
-        }
-    }
-
-    /** A key `EnvService` types as `string` but answers `undefined` for when unset at runtime. */
-    private optionalEnv(
-        key: 'APP_URL' | 'NEXT_PUBLIC_APP_URL'
-    ): string | undefined {
-        return this.envService.get(key)
-    }
-
-    private resolveAdvertisedHost(): string | null {
-        const appUrl = this.optionalEnv('APP_URL')?.trim() ?? ''
-        const candidate =
-            appUrl.length > 0
-                ? appUrl
-                : (this.optionalEnv('NEXT_PUBLIC_APP_URL')?.trim() ?? '')
-        if (candidate.length === 0) {
-            return null
-        }
-        try {
-            const parsed = new URL(candidate)
-            return parsed.toString()
-        } catch {
-            return null
-        }
-    }
-
     // ─── PUBLIC: ping (unauthenticated) ───────────────────────────────────
 
     @Implement(meshContract.ping)
     ping() {
-        return procedure(meshContract.ping).handler(() => {
-            const localNode = this.localNodeInfo()
+        return procedure(meshContract.ping).effect(function* () {
+            const localNode = localNodeInfo()
             return {
                 ok: true as const,
                 version: localNode.version,
-                advertisedHost: this.resolveAdvertisedHost(),
+                advertisedHost: yield* resolveAdvertisedHost(),
             }
         })
     }
@@ -107,8 +45,9 @@ export class MeshController {
     getNodeMetrics() {
         return procedure(meshContract.getNodeMetrics)
             .use(requireAuth())
-            .handler(async () => {
-                return runPromiseUnwrapped(this.systemMetrics.snapshot())
+            .effect(function* () {
+                const metrics = yield* SystemMetrics
+                return yield* metrics.snapshot()
             })
     }
 
@@ -152,11 +91,10 @@ export class MeshController {
     getNodeConfig() {
         return procedure(meshContract.getNodeConfig)
             .use(requireAuth())
-            .handler(async () => {
-                const row = await runPromiseUnwrapped(
-                    this.nodeConfigRepository.find()
-                )
-                const localNode = this.localNodeInfo()
+            .effect(function* () {
+                const repository = yield* NodeConfigRepository
+                const row = yield* repository.find()
+                const localNode = localNodeInfo()
 
                 return {
                     nodeId: row?.nodeId ?? localNode.nodeId,
@@ -182,13 +120,11 @@ export class MeshController {
     updateNodeConfig() {
         return procedure(meshContract.updateNodeConfig)
             .use(requireAuth())
-            .handler(async ({ input }) => {
+            .effect(function* ({ input }) {
+                const repository = yield* NodeConfigRepository
                 const now = new Date().toISOString()
-                const existing = await runPromiseUnwrapped(
-                    this.nodeConfigRepository.find()
-                )
-                const updated = await runPromiseUnwrapped(
-                    this.nodeConfigRepository.upsert({
+                const existing = yield* repository.find()
+                const updated = yield* repository.upsert({
                         nodeId:
                             input.nodeId ??
                             existing?.nodeId ??
@@ -211,9 +147,8 @@ export class MeshController {
                         peerServiceTokenExpiresAt:
                             existing?.peerServiceTokenExpiresAt ?? null,
                     })
-                )
 
-                const localNode = this.localNodeInfo()
+                const localNode = localNodeInfo()
 
                 return {
                     success: true,
@@ -242,53 +177,120 @@ export class MeshController {
     testNodeConfigDb() {
         return procedure(meshContract.testNodeConfigDb)
             .use(requireAuth())
-            .handler(async ({ input }) => {
+            .effect(function* ({ input }) {
                 const client = new Client({
                     connectionString: input.databaseUrl,
                     connectionTimeoutMillis: 5_000,
                 })
 
-                try {
-                    await client.connect()
-                    const result = await client.query<{ exists: boolean }>(
-                        `SELECT EXISTS (
-                            SELECT 1 FROM information_schema.tables
-                            WHERE table_schema = 'public' AND table_name = 'user'
-                        ) AS exists`
-                    )
-                    const tableExists = result.rows[0]?.exists ?? false
-                    if (!tableExists) {
+                // The driver is Promise-based and is NOT an Effect service, so `tryPromise`
+                // is what carries its rejection into the effect's error channel. The handler
+                // answers `{ connected: false, error }` rather than failing: an unreachable
+                // database is the ANSWER this procedure exists to report, not an error of it.
+                return yield* Effect.tryPromise({
+                    try: async () => {
+                        await client.connect()
+                        const result = await client.query<{ exists: boolean }>(
+                            `SELECT EXISTS (
+                                SELECT 1 FROM information_schema.tables
+                                WHERE table_schema = 'public' AND table_name = 'user'
+                            ) AS exists`
+                        )
+                        const tableExists = result.rows[0]?.exists ?? false
+                        if (!tableExists) {
+                            return {
+                                connected: true,
+                                isNewDatabase: true,
+                                error: null,
+                            }
+                        }
+                        const countResult = await client.query<{
+                            count: string
+                        }>(`SELECT COUNT(*) FROM "user" LIMIT 1`)
+                        const userCount = parseInt(
+                            countResult.rows[0]?.count ?? '0',
+                            10
+                        )
                         return {
                             connected: true,
-                            isNewDatabase: true,
+                            isNewDatabase: userCount === 0,
                             error: null,
                         }
-                    }
-                    const countResult = await client.query<{ count: string }>(
-                        `SELECT COUNT(*) FROM "user" LIMIT 1`
-                    )
-                    const userCount = parseInt(
-                        countResult.rows[0]?.count ?? '0',
-                        10
-                    )
-                    return {
-                        connected: true,
-                        isNewDatabase: userCount === 0,
-                        error: null,
-                    }
-                } catch (error) {
-                    const message =
+                    },
+                    catch: (error) =>
                         error instanceof Error
-                            ? error.message
-                            : 'Unknown connection error'
-                    return {
-                        connected: false,
-                        isNewDatabase: null,
-                        error: message,
-                    }
-                } finally {
-                    await client.end().catch(() => undefined)
-                }
+                            ? error
+                            : new Error('Unknown connection error'),
+                }).pipe(
+                    Effect.catch((error) =>
+                        Effect.succeed({
+                            connected: false,
+                            isNewDatabase: null,
+                            error: error.message,
+                        })
+                    ),
+                    // `ensuring` runs on success, failure AND interruption, which is what
+                    // `finally` was doing — and it also runs when the request is cancelled.
+                    Effect.ensuring(
+                        Effect.promise(() =>
+                            client.end().catch(() => undefined)
+                        )
+                    )
+                )
             })
     }
+}
+
+/**
+ * A key `ApiEnvironment` types as `string` but answers `undefined` at runtime when unset.
+ *
+ * Module-level so the `ping` generator can `yield*` it: the environment is an Effect
+ * service, and a controller that held it would be the constructor injection this removes.
+ */
+function resolveAdvertisedHost(): Effect.Effect<string | null, never, ApiEnvironment> {
+    return Effect.gen(function* () {
+        const env = yield* ApiEnvironment
+        // `APP_URL` is `.optional()` in the schema (a node behind a tunnel has none);
+        // `NEXT_PUBLIC_APP_URL` is NOT — it has a local fallback, so it is always a string
+        // and needs no guard. Treating the two alike is what made the lint read a dead
+        // `??` on both.
+        const appUrl = env.get('APP_URL')?.trim() ?? ''
+        const candidate =
+            appUrl.length > 0 ? appUrl : env.get('NEXT_PUBLIC_APP_URL').trim()
+        if (candidate.length === 0) {
+            return null
+        }
+        try {
+            // Parsed, not merely trusted: `APP_URL` is operator-supplied, and handing a
+            // malformed value to a peer would fail far from the cause.
+            return new URL(candidate).toString()
+        } catch {
+            return null
+        }
+    })
+}
+
+/**
+ * What this node says about itself. The platform measures nothing else: the version is
+ * the build's, and the node's id is one setup persisted (an unconfigured node has none,
+ * so it gets a throwaway one for this answer).
+ *
+ * Module-level because the handlers are generators: a `this` method would be unreachable
+ * from a `function*` that the builder calls unbound.
+ */
+function localNodeInfo() {
+
+        return {
+            nodeId: crypto.randomUUID(),
+            version: DEPLOYER_VERSION,
+            region: null,
+            zone: null,
+            roles: null,
+            routingMode: null,
+            consistencyMode: null,
+            lifecycleState: null,
+            startedAt: null,
+            lastSeenAt: null,
+        }
+    
 }
