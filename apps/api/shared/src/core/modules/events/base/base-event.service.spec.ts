@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, Fiber, Stream } from 'effect'
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import * as z from 'zod/v4'
 
@@ -116,17 +116,27 @@ describe('BaseEventService persistence retry', () => {
 
         const svc = new TinyBatchTestService()
         const received: string[] = []
-        const sub = svc
-            .subscribe$('progress', { taskId: 'live' })
-            .subscribe((e) => {
-                received.push(e.step)
-            })
+
+        // The stream is a `Stream` now, so it is consumed on a fiber with a collector — the same
+        // shape an application uses, instead of the RxJS `.subscribe()` the API no longer returns.
+        const fiber = Effect.runFork(
+            svc
+                .subscribe$('progress', { taskId: 'live' })
+                .pipe(
+                    Stream.take(2),
+                    Stream.runForEach((e) =>
+                        Effect.sync(() => {
+                            received.push(e.step)
+                        })
+                    )
+                )
+        )
 
         svc.emit('progress', { taskId: 'live' }, { step: 'a', seq: 1 })
         svc.emit('progress', { taskId: 'live' }, { step: 'b', seq: 2 })
 
+        await Effect.runPromise(Fiber.join(fiber))
         expect(received).toEqual(['a', 'b'])
-        sub.unsubscribe()
         svc.dispose()
     })
 })

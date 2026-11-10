@@ -1,27 +1,34 @@
-import { Context } from 'effect'
-import { Observable, ReplaySubject, type Subscription } from 'rxjs'
+import { Context, Effect, Stream } from 'effect'
 
-type StreamPoolEntry<T> = {
-    subject: ReplaySubject<T>
-    upstreamSubscription: Subscription
-    subscriberCount: number
-}
-
+/**
+ * One upstream per key, shared by every subscriber.
+ *
+ * ── WHY THIS IS A STREAM NOW ────────────────────────────────────────────────
+ * The previous implementation hand-rolled reference counting over a `ReplaySubject`: create an entry on
+ * the first subscriber, replay `bufferSize` values to late ones, unsubscribe the upstream when the last
+ * leaves. `Stream.share` does all of that, and the failure modes the hand-rolled version had fall out of
+ * it: the upstream is finalised when its scope closes, a failure interrupts instead of being copied onto
+ * a subject already deleted from the map, and there is no window where `subscriberCount` disagrees with
+ * the live subscriptions.
+ *
+ * The map stays because the KEY is the application's: `Stream.share` shares one stream VALUE across its
+ * consumers, it does not know that two `streamFactory()` calls with the same key mean one upstream. That
+ * is the only thing this service adds.
+ */
 export type ObservePooledStreamOptions = {
+    /** How many values a late subscriber receives. `Stream.share`'s `replay`. */
     bufferSize?: number
+    /** Renders a failure for the log. */
     onError?: (error: unknown) => string
 }
 
 export type CoreEventStreamPoolServiceShape = {
-    /**
-     * One upstream per key, shared by every subscriber: the last `bufferSize` values replay to a late subscriber, and the
-     * upstream is released when the last subscriber leaves. (A streaming surface: RxJS stays the contract.)
-     */
-    readonly observePooledStream: <T>(
+    /** The shared stream for `streamKey`, built on first use. */
+    readonly observePooledStream: <T, E, R>(
         streamKey: string,
-        streamFactory: () => Observable<T>,
+        streamFactory: () => Stream.Stream<T, E, R>,
         options?: ObservePooledStreamOptions
-    ) => Observable<T>
+    ) => Stream.Stream<T, E, R>
 }
 
 const defaultErrorMessage = (error: unknown): string =>
@@ -34,80 +41,49 @@ export function makeCoreEventStreamPoolService(
         },
     }
 ): CoreEventStreamPoolServiceShape {
-    const streamPool = new Map<string, StreamPoolEntry<unknown>>()
-
-    const getOrCreateEntry = <T>(
-        streamKey: string,
-        streamFactory: () => Observable<T>,
-        options?: ObservePooledStreamOptions
-    ): StreamPoolEntry<T> => {
-        const existing = streamPool.get(streamKey)
-        if (existing) return existing as StreamPoolEntry<T>
-
-        const subject = new ReplaySubject<T>(
-            Math.max(1, options?.bufferSize ?? 1)
-        )
-        const upstreamSubscription = streamFactory().subscribe({
-            next: (value) => {
-                subject.next(value)
-            },
-            error: (error) => {
-                const message = options?.onError
-                    ? options.onError(error)
-                    : defaultErrorMessage(error)
-                log.warn(`Pooled stream '${streamKey}' failed: ${message}`)
-                subject.error(error)
-                streamPool.delete(streamKey)
-            },
-            complete: () => {
-                subject.complete()
-                streamPool.delete(streamKey)
-            },
-        })
-
-        const createdEntry: StreamPoolEntry<T> = {
-            subject,
-            upstreamSubscription,
-            subscriberCount: 0,
-        }
-        streamPool.set(streamKey, createdEntry as StreamPoolEntry<unknown>)
-        return createdEntry
-    }
-
-    const releaseEntry = (streamKey: string): void => {
-        const entry = streamPool.get(streamKey)
-        if (!entry) return
-
-        entry.subscriberCount = Math.max(0, entry.subscriberCount - 1)
-        if (entry.subscriberCount > 0) return
-
-        entry.upstreamSubscription.unsubscribe()
-        entry.subject.complete()
-        streamPool.delete(streamKey)
-    }
+    /** The shared stream per key: subscribing twice to ONE `Stream` value gives two consumers of one upstream. */
+    const pooled = new Map<string, Stream.Stream<unknown, unknown, unknown>>()
 
     return {
-        observePooledStream: <T>(
+        observePooledStream: <T, E, R>(
             streamKey: string,
-            streamFactory: () => Observable<T>,
-            options?: ObservePooledStreamOptions
-        ) =>
-            new Observable<T>((subscriber) => {
-                const entry = getOrCreateEntry(
-                    streamKey,
-                    streamFactory,
-                    options
+            streamFactory: () => Stream.Stream<T, E, R>,
+            options: ObservePooledStreamOptions = {}
+        ): Stream.Stream<T, E, R> => {
+            const existing = pooled.get(streamKey)
+            if (existing !== undefined) {
+                return existing as Stream.Stream<T, E, R>
+            }
+
+            // `Stream.share` returns an EFFECT that yields the shared stream, because the upstream needs a
+            // scope to live in. `Stream.unwrap` supplies that scope per consumer run, which is what makes
+            // the upstream start on the first subscriber and stop when the last one leaves.
+            const shared = Stream.unwrap(
+                Stream.share(
+                    streamFactory().pipe(
+                        Stream.tapError((error) =>
+                            Effect.sync(() => {
+                                const message = options.onError
+                                    ? options.onError(error)
+                                    : defaultErrorMessage(error)
+                                log.warn(
+                                    `Pooled stream '${streamKey}' failed: ${message}`
+                                )
+                            })
+                        )
+                    ),
+                    {
+                        // What a late subscriber receives; `bufferSize` was the old name for it.
+                        replay: Math.max(1, options.bufferSize ?? 1),
+                        // Unbounded: a slow consumer must not make the pool drop events it has to replay.
+                        capacity: Number.MAX_SAFE_INTEGER,
+                    }
                 )
-                entry.subscriberCount += 1
+            ) as Stream.Stream<unknown, unknown, unknown>
 
-                const downstreamSubscription =
-                    entry.subject.subscribe(subscriber)
-
-                return () => {
-                    downstreamSubscription.unsubscribe()
-                    releaseEntry(streamKey)
-                }
-            }),
+            pooled.set(streamKey, shared)
+            return shared as Stream.Stream<T, E, R>
+        },
     }
 }
 

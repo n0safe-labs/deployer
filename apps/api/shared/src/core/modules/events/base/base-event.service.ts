@@ -1,7 +1,5 @@
 import { Logger } from '@nestjs/common'
-import { Effect, Stream } from 'effect'
-import { EMPTY, merge, Observable, Subject } from 'rxjs'
-import { filter as rxFilter, map } from 'rxjs/operators'
+import { Effect, PubSub, Stream } from 'effect'
 
 import { runPromiseUnwrapped } from '@deployer/effect-core'
 import {
@@ -18,7 +16,6 @@ import type {
 } from '@deployer/events'
 import { isRecord } from '@deployer/type-guards'
 
-import { observableToAsyncIterable } from './observable.utils'
 
 export const BASE_EVENT_SERVICE_SYMBOL = Symbol.for('core.events.base-service')
 
@@ -60,11 +57,25 @@ export type AnyEventEmission<T extends EventContract> = {
  * Event subscription tracking
  */
 
+/**
+ * One event key's fan-out.
+ *
+ * A `PubSub` replaces the `Subject`: it is the Effect equivalent (many subscribers, one producer) and
+ * `Stream.fromPubSub` exposes it as a `Stream`. `publishUnsafe` keeps `emit` synchronous, which is what
+ * its callers and the journal's ordering depend on.
+ *
+ * `subscriberCount` still has to be tracked here because it decides when the entry is released — a
+ * `PubSub` reports its own subscriber count only from inside a Scope, and the map must stay synchronous.
+ */
 type EventSubscriptionData<T> = {
     eventName: string
-    subject: Subject<T>
+    pubsub: PubSub.PubSub<T>
     subscriberCount: number
 }
+
+/** A PubSub that needs no scope to make: `unbounded` is an Effect, but its construction cannot fail. */
+const makePubSub = <T>(): PubSub.PubSub<T> =>
+    Effect.runSync(PubSub.unbounded<T>())
 
 export type { PersistedEventLog }
 
@@ -243,7 +254,7 @@ export abstract class BaseEventService<
         eventName: K,
         input: EventInput<TContracts[K]>,
         options?: ReplayOptions
-    ): Observable<EventOutput<TContracts[K]>> {
+    ): Stream.Stream<EventOutput<TContracts[K]>> {
         const contract = this.contracts[eventName]
         if (!contract) {
             throw new Error(
@@ -264,7 +275,7 @@ export abstract class BaseEventService<
         if (!subscription) {
             subscription = {
                 eventName: fullEventName,
-                subject: new Subject<EventOutput<TContracts[K]>>(),
+                pubsub: makePubSub<EventOutput<TContracts[K]>>(),
                 subscriberCount: 0,
             }
             this.events.set(
@@ -273,49 +284,65 @@ export abstract class BaseEventService<
             )
         }
 
-        subscription.subscriberCount += 1
-
         const replayLimit = options?.replayLimit ?? this.durableReplayLimit
         const includePersisted = options?.includePersisted ?? true
         const afterSequence = options?.afterSequence
 
-        return new Observable<EventOutput<TContracts[K]>>((subscriber) => {
-            void runPromiseUnwrapped(
-                this.journal.replayByKey(String(eventName), fullEventName, {
-                    limit: replayLimit,
-                    includePersisted,
-                    ...(afterSequence == null ? {} : { afterSequence }),
+        const entry = subscription
+
+        // Replay first, then the live fan-out — the order the journal guarantees and the previous
+        // Observable preserved by subscribing after the replay promise resolved.
+        return Stream.concat(
+            Stream.fromEffect(
+                this.journal
+                    .replayByKey(String(eventName), fullEventName, {
+                        limit: replayLimit,
+                        includePersisted,
+                        ...(afterSequence == null
+                            ? {}
+                            : { afterSequence }),
+                    })
+                    .pipe(
+                        Effect.map((replayed) =>
+                            replayed.map(
+                                (item) =>
+                                    item.output as EventOutput<
+                                        TContracts[K]
+                                    >
+                            )
+                        )
+                    )
+            ).pipe(Stream.flatMap((items) => Stream.fromIterable(items))),
+            Stream.fromPubSub(entry.pubsub)
+        ).pipe(
+            // Acquire on start, release on end OR interruption: the count then describes exactly the
+            // subscriptions that are running, which is what `getSubscriberCount` reports.
+            Stream.ensuring(
+                Effect.sync(() => {
+                    const current = this.events.get(fullEventName)
+                    if (current === undefined) return
+                    current.subscriberCount = Math.max(
+                        0,
+                        current.subscriberCount - 1
+                    )
+                    if (current.subscriberCount === 0) {
+                        this.events.delete(fullEventName)
+                    }
                 })
-            ).then((replayed) => {
-                for (const item of replayed) {
-                    subscriber.next(item.output as EventOutput<TContracts[K]>)
-                }
-            })
-
-            const internalSubscription =
-                subscription.subject.subscribe(subscriber)
-            return () => {
-                internalSubscription.unsubscribe()
-
-                const current = this.events.get(fullEventName)
-                if (!current) {
-                    return
-                }
-
-                current.subscriberCount = Math.max(
-                    0,
-                    current.subscriberCount - 1
-                )
-                if (current.subscriberCount === 0) {
-                    this.events.delete(fullEventName)
-                }
-            }
-        })
+            ),
+            Stream.tap(() => Effect.void),
+            Stream.onStart(
+                Effect.sync(() => {
+                    const current = this.events.get(fullEventName)
+                    if (current !== undefined) current.subscriberCount += 1
+                })
+            )
+        )
     }
 
     subscribeAny$<K extends keyof TContracts>(
         eventName: K
-    ): Observable<AnyEventEmission<TContracts[K]>> {
+    ): Stream.Stream<AnyEventEmission<TContracts[K]>> {
         const contract = this.contracts[eventName]
         if (!contract) {
             throw new Error(
@@ -329,7 +356,7 @@ export abstract class BaseEventService<
         if (!subscription) {
             subscription = {
                 eventName: eventKey,
-                subject: new Subject<AnyEventEmission<TContracts[K]>>(),
+                pubsub: makePubSub<AnyEventEmission<TContracts[K]>>(),
                 subscriberCount: 0,
             }
             this.anyEventSubscriptions.set(
@@ -338,33 +365,35 @@ export abstract class BaseEventService<
             )
         }
 
-        subscription.subscriberCount += 1
 
-        return new Observable<AnyEventEmission<TContracts[K]>>((subscriber) => {
-            const internalSubscription =
-                subscription.subject.subscribe(subscriber)
-            return () => {
-                internalSubscription.unsubscribe()
+        const entry = subscription
 
-                const current = this.anyEventSubscriptions.get(eventKey)
-                if (!current) {
-                    return
-                }
-
-                current.subscriberCount = Math.max(
-                    0,
-                    current.subscriberCount - 1
-                )
-                if (current.subscriberCount === 0) {
-                    this.anyEventSubscriptions.delete(eventKey)
-                }
-            }
-        })
+        return Stream.fromPubSub(entry.pubsub).pipe(
+            Stream.onStart(
+                Effect.sync(() => {
+                    const current = this.anyEventSubscriptions.get(eventKey)
+                    if (current !== undefined) current.subscriberCount += 1
+                })
+            ),
+            Stream.ensuring(
+                Effect.sync(() => {
+                    const current = this.anyEventSubscriptions.get(eventKey)
+                    if (current === undefined) return
+                    current.subscriberCount = Math.max(
+                        0,
+                        current.subscriberCount - 1
+                    )
+                    if (current.subscriberCount === 0) {
+                        this.anyEventSubscriptions.delete(eventKey)
+                    }
+                })
+            )
+        )
     }
 
     observeAnyByName$(
         eventName: string
-    ): Observable<AnyEventEmission<EventContract>> {
+    ): Stream.Stream<AnyEventEmission<EventContract>> {
         if (!Object.prototype.hasOwnProperty.call(this.contracts, eventName)) {
             throw new Error(`Contract not found for event: ${eventName}`)
         }
@@ -384,16 +413,71 @@ export abstract class BaseEventService<
         input: EventInput<TContracts[K]>,
         options?: ReplayOptions
     ): EventSubscription<TContracts[K]> {
-        const stream$ = this.subscribe$(eventName, input, options)
-        return observableToAsyncIterable(stream$)[
+        const stream = this.subscribe$(eventName, input, options)
+        const iterator = Stream.toAsyncIterable(stream)[
             Symbol.asyncIterator
-        ]() as EventSubscription<TContracts[K]>
+        ]() as EventSubscription<TContracts[K]> & {
+            return?: () => Promise<IteratorResult<unknown>>
+        }
+
+        // The iterator IS the subscription: it holds one seat from the moment it exists, and gives it
+        // back when the caller returns it. `subscribe$` alone is lazy and cannot know that.
+        this.adjustSubscriberCount(eventName, input, +1)
+
+        const originalReturn = iterator.return?.bind(iterator)
+        iterator.return = async () => {
+            this.adjustSubscriberCount(eventName, input, -1)
+            return originalReturn === undefined
+                ? { value: undefined, done: true }
+                : await originalReturn()
+        }
+
+        return iterator
+    }
+
+    /** Moves one seat on an event key, creating or releasing the entry as the count crosses zero. */
+    private adjustSubscriberCount<K extends keyof TContracts>(
+        eventName: K,
+        input: EventInput<TContracts[K]>,
+        delta: 1 | -1
+    ): void {
+        const contract = this.contracts[eventName]
+        if (!contract) return
+
+        const fullEventName = this.buildFullEventName(
+            String(eventName),
+            contract.input.parse(input) as EventInput<TContracts[K]>
+        )
+
+        const existing = this.events.get(fullEventName)
+        if (existing === undefined) {
+            if (delta < 0) return
+            const created: EventSubscriptionData<EventOutput<TContracts[K]>> =
+                {
+                    eventName: fullEventName,
+                    pubsub: makePubSub<EventOutput<TContracts[K]>>(),
+                    subscriberCount: 1,
+                }
+            this.events.set(
+                fullEventName,
+                created as unknown as EventSubscriptionData<unknown>
+            )
+            return
+        }
+
+        existing.subscriberCount = Math.max(
+            0,
+            existing.subscriberCount + delta
+        )
+        if (existing.subscriberCount === 0 && delta < 0) {
+            this.events.delete(fullEventName)
+        }
     }
 
     queryByInput$<K extends keyof TContracts>(
         eventName: K,
         options?: QueryByInputOptions<EventInput<TContracts[K]>>
-    ): Observable<AnyEventEmission<TContracts[K]>> {
+    ): Stream.Stream<AnyEventEmission<TContracts[K]>> {
         const contract = this.contracts[eventName]
         if (!contract) {
             throw new Error(
@@ -404,40 +488,40 @@ export abstract class BaseEventService<
         const replayLimit = options?.replayLimit ?? this.durableReplayLimit
         const includePersisted = options?.includePersisted ?? true
 
-        return new Observable<AnyEventEmission<TContracts[K]>>((subscriber) => {
-            void runPromiseUnwrapped(
-                this.journal.replayByName(String(eventName), {
-                    limit: replayLimit,
-                    includePersisted,
-                })
-            ).then((replayed) => {
-                for (const item of replayed) {
-                    const parsedInput = contract.input.parse(
-                        item.input
-                    ) as EventInput<TContracts[K]>
-                    if (!this.matchesInput(parsedInput, options)) {
-                        continue
-                    }
-                    subscriber.next({
-                        input: parsedInput,
-                        output: item.output as EventOutput<TContracts[K]>,
+        return Stream.concat(
+            Stream.fromEffect(
+                this.journal
+                    .replayByName(String(eventName), {
+                        limit: replayLimit,
+                        includePersisted,
                     })
-                }
-            })
-
-            const subscription = this.subscribeAny$(eventName).subscribe(
-                (event) => {
-                    if (!this.matchesInput(event.input, options)) {
-                        return
-                    }
-                    subscriber.next(event)
-                }
+                    .pipe(
+                        Effect.map((replayed) =>
+                            replayed.flatMap((item) => {
+                                const parsedInput = contract.input.parse(
+                                    item.input
+                                ) as EventInput<TContracts[K]>
+                                return this.matchesInput(parsedInput, options)
+                                    ? [
+                                          {
+                                              input: parsedInput,
+                                              output:
+                                                  item.output as EventOutput<
+                                                      TContracts[K]
+                                                  >,
+                                          },
+                                      ]
+                                    : []
+                            })
+                        )
+                    )
+            ).pipe(Stream.flatMap((items) => Stream.fromIterable(items))),
+            this.subscribeAny$(eventName).pipe(
+                Stream.filter((event) =>
+                    this.matchesInput(event.input, options)
+                )
             )
-
-            return () => {
-                subscription.unsubscribe()
-            }
-        })
+        )
     }
 
     /**
@@ -522,23 +606,24 @@ export abstract class BaseEventService<
 
         const subscription = this.events.get(fullEventName)
         if (subscription) {
-            const typedSubject = subscription.subject as Subject<
-                EventOutput<TContracts[K]>
-            >
-            typedSubject.next(validatedOutput)
+            PubSub.publishUnsafe(
+                subscription.pubsub as PubSub.PubSub<
+                    EventOutput<TContracts[K]>
+                >,
+                validatedOutput
+            )
         }
 
         const anySubscription = this.anyEventSubscriptions.get(
             String(eventName)
         )
         if (anySubscription) {
-            const anyTypedSubject = anySubscription.subject as Subject<
-                AnyEventEmission<TContracts[K]>
-            >
-            anyTypedSubject.next({
-                input: validatedInput,
-                output: validatedOutput,
-            })
+            PubSub.publishUnsafe(
+                anySubscription.pubsub as PubSub.PubSub<
+                    AnyEventEmission<TContracts[K]>
+                >,
+                { input: validatedInput, output: validatedOutput }
+            )
         }
     }
 
@@ -709,7 +794,9 @@ export abstract class BaseEventService<
 
         const subscription = this.events.get(fullEventName)
         if (subscription) {
-            subscription.subject.complete()
+            // A PubSub is shut down rather than completed: that ends every live Stream.fromPubSub and
+            // releases its subscribers, which is what `complete()` did for the Subject.
+            Effect.runSync(PubSub.shutdown(subscription.pubsub))
             this.events.delete(fullEventName)
         }
     }
@@ -727,12 +814,12 @@ export abstract class BaseEventService<
     clearAll(): void {
         // Clear all subscriptions
         for (const subscription of this.events.values()) {
-            subscription.subject.complete()
+            Effect.runSync(PubSub.shutdown(subscription.pubsub))
         }
         this.events.clear()
 
         for (const subscription of this.anyEventSubscriptions.values()) {
-            subscription.subject.complete()
+            Effect.runSync(PubSub.shutdown(subscription.pubsub))
         }
         this.anyEventSubscriptions.clear()
         Effect.runSync(this.journal.clear)
@@ -941,8 +1028,8 @@ export class BaseEventMergeBuilder {
         return this
     }
 
-    toObservable(): Observable<MergedDomainEventEnvelope> {
-        const streams: Observable<MergedDomainEventEnvelope>[] = []
+    toStream(): Stream.Stream<MergedDomainEventEnvelope> {
+        const streams: Stream.Stream<MergedDomainEventEnvelope>[] = []
 
         for (const selection of this.selections.values()) {
             const eventNames = selection.eventNames
@@ -952,7 +1039,7 @@ export class BaseEventMergeBuilder {
             for (const eventName of eventNames) {
                 streams.push(
                     selection.service.observeAnyByName$(eventName).pipe(
-                        map((event) => ({
+                        Stream.map((event) => ({
                             namespace: selection.service.namespace,
                             domainServiceName:
                                 selection.service.domainServiceName,
@@ -968,19 +1055,19 @@ export class BaseEventMergeBuilder {
         }
 
         if (streams.length === 0) {
-            return EMPTY
+            return Stream.empty
         }
 
-        let merged$ = merge(...streams)
+        let merged = Stream.mergeAll(streams, { concurrency: 'unbounded' })
         for (const predicate of this.predicates) {
-            merged$ = merged$.pipe(rxFilter(predicate))
+            merged = merged.pipe(Stream.filter(predicate))
         }
 
-        return merged$
+        return merged
     }
 
     toAsyncIterable(): AsyncIterableIterator<MergedDomainEventEnvelope> {
-        return observableToAsyncIterable(this.toObservable())[
+        return Stream.toAsyncIterable(this.toStream())[
             Symbol.asyncIterator
         ]() as AsyncIterableIterator<MergedDomainEventEnvelope>
     }

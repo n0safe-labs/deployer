@@ -1,16 +1,8 @@
 import { lookup } from 'node:dns/promises'
 
 import { Logger } from '@nestjs/common'
-import { Context, Effect } from 'effect'
+import { Context, Deferred, Effect, Schedule, Stream } from 'effect'
 import { Pool } from 'pg'
-import {
-    ReplaySubject,
-    firstValueFrom,
-    interval,
-    map,
-    merge,
-    type Observable,
-} from 'rxjs'
 
 import type {
     SetupInitializeInput,
@@ -173,7 +165,7 @@ export type InitializationServiceShape = ServiceLifecycleShape & {
      * The progress stream, with replay of recent events and a heartbeat merged in (so a quiet window is distinguishable
      * from a dead socket). Safe to call before `triggerInitialize`. A streaming surface: RxJS stays the contract.
      */
-    readonly getInitializeStream: () => Observable<SetupStreamEvent>
+    readonly getInitializeStream: () => Stream.Stream<SetupStreamEvent>
     /** Resolves once setup completed (immediately for a node that already is). */
     readonly waitForSetup: () => Effect.Effect<SetupCompletionStatus>
 }
@@ -220,7 +212,7 @@ export function makeInitializationService(
         host,
     } = ports
     const logger = new Logger('InitializationService')
-    const completedSubject = new ReplaySubject<SetupCompletionStatus>(1)
+    const completed = Effect.runSync(Deferred.make<SetupCompletionStatus>())
 
     /** Track whether an initialization is currently running. */
     let initializationPromise: Promise<void> | null = null
@@ -469,16 +461,21 @@ export function makeInitializationService(
      * heartbeat carries no state, and recording one every few seconds would evict
      * real events from the replay buffer that a reconnecting client depends on.
      */
-    function getInitializeStream(): Observable<SetupStreamEvent> {
-        return merge(
-            setupEventService.observeProgress$(),
-            interval(HEARTBEAT_INTERVAL_MS).pipe(
-                map(() => ({
+    function getInitializeStream(): Stream.Stream<SetupStreamEvent> {
+        const heartbeat = Stream.fromEffectSchedule(
+            Effect.sync(
+                (): SetupStreamEvent => ({
                     type: 'heartbeat' as const,
                     seq: 0,
                     ts: new Date().toISOString(),
-                }))
-            )
+                })
+            ),
+            Schedule.spaced(HEARTBEAT_INTERVAL_MS)
+        )
+
+        return Stream.mergeAll(
+            [setupEventService.observeProgress$(), heartbeat],
+            { concurrency: 'unbounded' }
         )
     }
 
@@ -550,7 +547,7 @@ export function makeInitializationService(
     }
 
     function waitForSetup(): Promise<SetupCompletionStatus> {
-        return firstValueFrom(completedSubject.asObservable())
+        return Effect.runPromise(Deferred.await(completed))
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────────
@@ -643,8 +640,8 @@ export function makeInitializationService(
         lifecycle.markMeshConnectedNow(true)
         lifecycle.markReadyNow()
 
-        completedSubject.next(status)
-        completedSubject.complete()
+        // A Deferred settles once: the second call is a no-op, which is what `complete()` gave us.
+        Effect.runSync(Deferred.succeed(completed, status))
     }
 
     return {

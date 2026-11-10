@@ -484,9 +484,10 @@ describe('Startup Flow Integration', { timeout: 30_000 }, () => {
             expect(second.accepted).toBe(false)
         })
 
-        it('getInitializeStream returns an Observable', () => {
+        it('getInitializeStream returns a Stream', () => {
             const stream = service.getInitializeStream()
-            expect(stream).toBeInstanceOf(Observable)
+            // An Effect Stream is a plain object whose only key is `channel`; there is no `_tag`.
+            expect(stream).toHaveProperty('channel')
         })
     })
 

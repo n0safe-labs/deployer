@@ -1,10 +1,8 @@
-import { EMPTY, merge } from 'rxjs'
-import { filter as rxFilter } from 'rxjs/operators'
+import { Stream } from 'effect'
 
 import { type ObservePooledStreamOptions } from './core-event-stream-pool.service'
 
 import type { CoreEventStreamPoolServiceShape } from './core-event-stream-pool.service'
-import type { Observable } from 'rxjs'
 
 export const BASE_DOMAIN_STREAM_SERVICE_SYMBOL = Symbol.for(
     'core.events.domain-stream-service'
@@ -103,11 +101,11 @@ export abstract class AbstractDomainEventStreamService {
         AbstractDomainEventStreamService.serviceRegistry.clear()
     }
 
-    protected observeDomainPooledStream<T>(
+    protected observeDomainPooledStream<T, E, R>(
         streamKey: string,
-        streamFactory: () => Observable<T>,
+        streamFactory: () => Stream.Stream<T, E, R>,
         options?: Omit<ObservePooledStreamOptions, 'onError'>
-    ): Observable<T> {
+    ): Stream.Stream<T, E, R> {
         return this.streamPool.observePooledStream(
             this.buildDomainStreamKey(streamKey),
             streamFactory,
@@ -146,7 +144,7 @@ export class DomainStreamMergeBuilder<TValue> {
     private readonly predicates: ((value: TValue) => boolean)[] = []
     private activeSelectionKeys: string[] = []
     private streamFactory:
-        | ((service: AbstractDomainEventStreamService) => Observable<TValue>)
+        | ((service: AbstractDomainEventStreamService) => Stream.Stream<TValue>)
         | null = null
 
     fromService(service: AbstractDomainEventStreamService): this {
@@ -226,7 +224,7 @@ export class DomainStreamMergeBuilder<TValue> {
     usingFactory(
         factory: (
             service: AbstractDomainEventStreamService
-        ) => Observable<TValue>
+        ) => Stream.Stream<TValue>
     ): this {
         this.streamFactory = factory
         return this
@@ -237,15 +235,15 @@ export class DomainStreamMergeBuilder<TValue> {
         return this
     }
 
-    toObservable(): Observable<TValue> {
+    toStream(): Stream.Stream<TValue> {
         if (!this.streamFactory) {
             throw new Error(
-                'Merge builder requires .usingFactory(...) before .toObservable()'
+                'Merge builder requires .usingFactory(...) before .toStream()'
             )
         }
 
         const selectionKeys = this.resolveSelectionKeys()
-        const streams: Observable<TValue>[] = []
+        const streams: Stream.Stream<TValue>[] = []
 
         for (const key of selectionKeys) {
             const selection = this.selections.get(key)
@@ -257,15 +255,15 @@ export class DomainStreamMergeBuilder<TValue> {
         }
 
         if (streams.length === 0) {
-            return EMPTY
+            return Stream.empty
         }
 
-        let merged$ = merge(...streams)
+        let merged = Stream.mergeAll(streams, { concurrency: 'unbounded' })
         for (const predicate of this.predicates) {
-            merged$ = merged$.pipe(rxFilter(predicate))
+            merged = merged.pipe(Stream.filter(predicate))
         }
 
-        return merged$
+        return merged
     }
 
     private resolveSelectionKeys(): string[] {

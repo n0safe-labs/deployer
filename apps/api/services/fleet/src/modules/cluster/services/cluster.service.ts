@@ -5,7 +5,6 @@
  */
 
 import { Context, Effect, Schedule, Stream } from 'effect'
-import { streamToObservable } from '@deployer/orpc-utils'
 import { Observable } from 'rxjs'
 
 import type {
@@ -117,7 +116,7 @@ export type ClusterServiceShape = {
         nodeId: string
     ) =>
         Effect.Effect<
-            Observable<SwarmNodeResources>,
+            Stream.Stream<SwarmNodeResources, unknown, SwarmPortNeeds>,
             never,
             SwarmFleetPort | SwarmPortNeeds
         >
@@ -227,15 +226,12 @@ export class ClusterService extends Context.Service<
 
                 // One fiber per subscriber, scheduled by Effect instead of `setInterval`: the cadence
                 // stops when the fiber interrupts, and no context has to be re-supplied per poll.
-                const context = yield* Effect.context<SwarmPortNeeds>()
-                return streamToObservable(
-                    Stream.provideContext(
-                        Stream.fromEffectSchedule(
-                            fleet.getNodeResources(nodeId),
-                            Schedule.spaced(NODE_RESOURCES_POLL)
-                        ),
-                        context
-                    )
+                //
+                // Returned as a Stream, not converted here: the procedure boundary turns a returned
+                // Stream into whatever the contract declares, so no service writes that conversion.
+                return Stream.fromEffectSchedule(
+                    fleet.getNodeResources(nodeId),
+                    Schedule.spaced(NODE_RESOURCES_POLL)
                 )
             })
         }

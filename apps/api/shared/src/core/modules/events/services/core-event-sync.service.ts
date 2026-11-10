@@ -1,24 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { Context, Effect } from 'effect'
-import {
-    EMPTY,
-    Observable,
-    combineLatest,
-    defer,
-    firstValueFrom,
-    from,
-    merge,
-    throwError,
-} from 'rxjs'
-import {
-    filter as rxFilter,
-    map,
-    mergeMap,
-    startWith,
-    tap as rxTap,
-    toArray,
-} from 'rxjs/operators'
+import { Context, Effect, Option, Stream } from 'effect'
 
 import type {
     CoreEventStreamDefinition,
@@ -56,7 +38,7 @@ export type CoreEventAdapterInput = {
 
 export type CoreEventNamespaceAdapter = (
     input: CoreEventAdapterInput
-) => Observable<CoreEventAdapterEvent>
+) => Stream.Stream<CoreEventAdapterEvent>
 
 type ContractsOf<TService extends BaseEventService> =
     TService extends BaseEventService<infer TContracts extends EventContracts>
@@ -152,15 +134,15 @@ export type ServiceQuerySelectManyInput<
 
 type ServiceQuerySourceInternal = {
     alias: string
-    stream$: Observable<CoreSyncedEventEnvelope>
+    stream$: Stream.Stream<CoreSyncedEventEnvelope>
 }
 
 export class CoreEventServiceQueryBuilder<TRow extends CoreEventQueryRow> {
-    private stream$: Observable<TRow>
+    private stream$: Stream.Stream<TRow>
 
     constructor(private readonly fromSource: ServiceQuerySourceInternal) {
         this.stream$ = this.fromSource.stream$.pipe(
-            map(
+            Stream.map(
                 (event) =>
                     ({
                         [this.fromSource.alias]: event,
@@ -198,44 +180,39 @@ export class CoreEventServiceQueryBuilder<TRow extends CoreEventQueryRow> {
             input.mapPayload
         )
 
-        const rightWithLeftSeed$ =
+        // A left join seeds the right side with `null`, so the first left emission already joins.
+        const rightWithLeftSeed$: Stream.Stream<
+            SelectedServiceEnvelope<TService, K> | null
+        > =
             input.type === 'left'
-                ? right$.pipe(
-                      startWith(
-                          null as SelectedServiceEnvelope<TService, K> | null
-                      )
-                  )
+                ? Stream.concat(Stream.succeed(null), right$)
                 : right$
 
-        const next$ = combineLatest([this.stream$, rightWithLeftSeed$]).pipe(
-            map(([row, right]) => {
+        // `zipLatest` is the `combineLatest` equivalent: every emission from either side pairs with the
+        // other side's most recent value.
+        type JoinedRow = TRow &
+            Record<
+                AliasForService<TService, TAlias>,
+                SelectedServiceEnvelope<TService, K> | null
+            >
+
+        const next$: Stream.Stream<JoinedRow> = Stream.zipLatest(
+            this.stream$,
+            rightWithLeftSeed$
+        ).pipe(
+            Stream.map(([row, right]): JoinedRow | null => {
                 if (right === null) {
-                    return {
-                        ...row,
-                        [alias]: null,
-                    }
+                    return { ...row, [alias]: null } as JoinedRow
                 }
-
-                if (!input.on(row, right)) {
-                    return null
-                }
-
-                return {
-                    ...row,
-                    [alias]: right,
-                }
+                return input.on(row, right)
+                    ? ({ ...row, [alias]: right } as JoinedRow)
+                    : null
             }),
-            rxFilter(
-                (value): value is NonNullable<typeof value> => value !== null
-            )
+            Stream.filter((joined): joined is JoinedRow => joined !== null)
         )
 
         const builder = this as unknown as CoreEventServiceQueryBuilder<
-            TRow &
-                Record<
-                    AliasForService<TService, TAlias>,
-                    SelectedServiceEnvelope<TService, K> | null
-                >
+            JoinedRow
         >
         builder.stream$ = next$
         return builder
@@ -255,7 +232,7 @@ export class CoreEventServiceQueryBuilder<TRow extends CoreEventQueryRow> {
     }
 
     filterRow(predicate: (row: TRow) => boolean): this {
-        this.stream$ = this.stream$.pipe(rxFilter(predicate))
+        this.stream$ = this.stream$.pipe(Stream.filter(predicate))
         return this
     }
 
@@ -263,12 +240,14 @@ export class CoreEventServiceQueryBuilder<TRow extends CoreEventQueryRow> {
         mapper: (row: TRow) => TNext
     ): CoreEventServiceQueryBuilder<TNext> {
         const builder = this as unknown as CoreEventServiceQueryBuilder<TNext>
-        builder.stream$ = this.stream$.pipe(map(mapper))
+        builder.stream$ = this.stream$.pipe(Stream.map(mapper))
         return builder
     }
 
     tapRow(effect: (row: TRow) => void): this {
-        this.stream$ = this.stream$.pipe(rxTap(effect))
+        this.stream$ = this.stream$.pipe(
+            Stream.tap((row) => Effect.sync(() => effect(row)))
+        )
         return this
     }
 
@@ -295,7 +274,7 @@ export class CoreEventServiceQueryBuilder<TRow extends CoreEventQueryRow> {
         ) => boolean
     ): this {
         this.stream$ = this.stream$.pipe(
-            rxFilter((row) =>
+            Stream.filter((row) =>
                 this.rowEnvelopes(row).some((envelope) => {
                     if (!hasInputValue(envelope)) {
                         return false
@@ -317,7 +296,7 @@ export class CoreEventServiceQueryBuilder<TRow extends CoreEventQueryRow> {
         ) => boolean
     ): this {
         this.stream$ = this.stream$.pipe(
-            rxFilter((row) =>
+            Stream.filter((row) =>
                 this.rowEnvelopes(row).some((envelope) =>
                     predicate(envelope.payload, envelope)
                 )
@@ -333,7 +312,7 @@ export class CoreEventServiceQueryBuilder<TRow extends CoreEventQueryRow> {
         ) => boolean
     ): this {
         this.stream$ = this.stream$.pipe(
-            rxFilter((row) =>
+            Stream.filter((row) =>
                 this.rowEnvelopes(row).some((envelope) =>
                     predicate(envelope.eventName, envelope)
                 )
@@ -349,7 +328,7 @@ export class CoreEventServiceQueryBuilder<TRow extends CoreEventQueryRow> {
         ) => boolean
     ): this {
         this.stream$ = this.stream$.pipe(
-            rxFilter((row) =>
+            Stream.filter((row) =>
                 this.rowEnvelopes(row).some((envelope) =>
                     predicate(envelope.namespace, envelope)
                 )
@@ -365,7 +344,7 @@ export class CoreEventServiceQueryBuilder<TRow extends CoreEventQueryRow> {
         }
 
         this.stream$ = this.stream$.pipe(
-            rxFilter((row) =>
+            Stream.filter((row) =>
                 buildFuzzyHaystack(row, fields).includes(normalized)
             )
         )
@@ -378,7 +357,7 @@ export class CoreEventServiceQueryBuilder<TRow extends CoreEventQueryRow> {
         )
     }
 
-    execute(): Observable<TRow> {
+    execute(): Stream.Stream<TRow> {
         return this.stream$
     }
 }
@@ -466,10 +445,10 @@ export class CoreEventSyncQueryBuilder<
         return this
     }
 
-    execute(): Observable<TRow> {
-        return defer(() => from(this.resolveRows())).pipe(
-            mergeMap((rows) => from(rows))
-        )
+    execute(): Stream.Stream<TRow> {
+        return Stream.fromEffect(
+            Effect.promise(() => this.resolveRows())
+        ).pipe(Stream.flatMap((rows) => Stream.fromIterable(rows)))
     }
 
     private async resolveRows(): Promise<TRow[]> {
@@ -698,7 +677,14 @@ export type CoreEventSyncServiceShape = {
         id: string
         replay: boolean
         replayLimit?: number
-    }) => Observable<CoreSyncedEventEnvelope>
+    }) => Stream.Stream<
+        CoreSyncedEventEnvelope,
+        | CoreEventStreamNotFound
+        | CoreEventStreamInactive
+        | CoreEventNamespaceUnregistered
+        | CoreEventCollectionFailed
+        | StorageFailure
+    >
     /** Every event of a namespace, collected (a virtual definition: nothing is stored). */
     readonly collectNamespaceEvents: (
         source: CoreEventQueryNamespaceInput,
@@ -740,27 +726,21 @@ const toVirtualDefinition = (
 
 const withEnvelope = (
     definition: CoreEventStreamDefinition,
-    source: Observable<CoreEventAdapterEvent>
-): Observable<CoreSyncedEventEnvelope> =>
-    defer(() => {
-        let sequence = 0
-
-        return source.pipe(
-            map((event) => {
-                sequence += 1
-
-                return {
-                    streamId: definition.id,
-                    namespace: definition.namespace,
-                    eventName: event.eventName,
-                    payload: event.payload,
-                    sequence,
-                    replayed: event.replayed,
-                    emittedAt: event.emittedAt ?? new Date().toISOString(),
-                } satisfies CoreSyncedEventEnvelope
-            })
-        )
-    })
+    source: Stream.Stream<CoreEventAdapterEvent>
+): Stream.Stream<CoreSyncedEventEnvelope> =>
+    Stream.map(
+        Stream.zipWithIndex(source),
+        ([event, index]): CoreSyncedEventEnvelope => ({
+            streamId: definition.id,
+            namespace: definition.namespace,
+            eventName: event.eventName,
+            payload: event.payload,
+            // Sequences are 1-based on the wire; `zipWithIndex` is 0-based.
+            sequence: index + 1,
+            replayed: event.replayed,
+            emittedAt: event.emittedAt ?? new Date().toISOString(),
+        })
+    )
 
 export function makeCoreEventSyncService({
     repository,
@@ -801,8 +781,10 @@ export function makeCoreEventSyncService({
                     defaultSubscriptionsFromFilters<TService>(definition)
 
                 if (subscriptions instanceof CoreEventStreamFiltersInvalid)
-                    return throwError(() => subscriptions)
-                if (subscriptions.length === 0) return EMPTY
+                    // A filters error is a REGISTRATION mistake, not a subscriber-visible failure:
+                    // surface it synchronously, as the Observable version did through `throwError`.
+                    throw subscriptions
+                if (subscriptions.length === 0) return Stream.empty
 
                 const streams = subscriptions.map((selection) =>
                     eventService
@@ -811,7 +793,7 @@ export function makeCoreEventSyncService({
                             selection.input as never
                         )
                         .pipe(
-                            map((value) => {
+                            Stream.map((value) => {
                                 const eventName =
                                     typeof selection.mapEventName === 'function'
                                         ? selection.mapEventName(
@@ -837,7 +819,7 @@ export function makeCoreEventSyncService({
                         )
                 )
 
-                return merge(...streams)
+                return Stream.mergeAll(streams, { concurrency: 'unbounded' })
             }
 
             namespaceAdapters.set(namespace, adapter)
@@ -877,7 +859,7 @@ export function makeCoreEventSyncService({
 
             return new CoreEventServiceQueryBuilder({
                 alias,
-                stream$: merge(...sources),
+                stream$: Stream.mergeAll(sources, { concurrency: 'unbounded' }),
             }) as never
         },
 
@@ -902,23 +884,24 @@ export function makeCoreEventSyncService({
         getStreamById,
 
         streamSync: (input) =>
-            defer(() => from(Effect.runPromise(getStreamById(input.id)))).pipe(
-                mergeMap((definition) => {
+            Stream.fromEffect(getStreamById(input.id)).pipe(
+                Stream.flatMap((definition): Stream.Stream<
+                    CoreSyncedEventEnvelope,
+                    | CoreEventStreamInactive
+                    | CoreEventNamespaceUnregistered
+                    | CoreEventCollectionFailed
+                > => {
                     if (!definition.isActive)
-                        return throwError(
-                            () =>
-                                new CoreEventStreamInactive({
-                                    id: definition.id,
-                                })
+                        return Stream.fail(
+                            new CoreEventStreamInactive({ id: definition.id })
                         )
 
                     const adapter = namespaceAdapters.get(definition.namespace)
                     if (!adapter)
-                        return throwError(
-                            () =>
-                                new CoreEventNamespaceUnregistered({
-                                    namespace: definition.namespace,
-                                })
+                        return Stream.fail(
+                            new CoreEventNamespaceUnregistered({
+                                namespace: definition.namespace,
+                            })
                         )
 
                     const replayLimit = input.replayLimit ?? 1
@@ -934,6 +917,8 @@ export function makeCoreEventSyncService({
 
                     if (input.replay) return streamFactory()
 
+                    // The pool takes the widest channel because it cannot know the producer's; here the
+                    // producer is `withEnvelope`, whose only failures are the domain ones declared above.
                     return streamPool.observePooledStream(
                         `${STREAM_DOMAIN}:core-event-sync-live:${definition.id}`,
                         streamFactory,
@@ -943,7 +928,7 @@ export function makeCoreEventSyncService({
                                     ? error.message
                                     : String(error),
                         }
-                    )
+                    ) as Stream.Stream<CoreSyncedEventEnvelope>
                 })
             ),
 
@@ -968,14 +953,15 @@ export function makeCoreEventSyncService({
                         replayLimit: replayLimit ?? 1,
                     })
 
-                    return Effect.tryPromise({
-                        try: () =>
-                            firstValueFrom(
-                                withEnvelope(definition, stream).pipe(toArray())
-                            ),
-                        catch: (cause) =>
-                            new CoreEventCollectionFailed({ cause }),
-                    })
+                    return Stream.runCollect(
+                        withEnvelope(definition, stream)
+                    ).pipe(
+                        Effect.mapError(
+                            (cause) => new CoreEventCollectionFailed({ cause })
+                        ),
+                        // `runCollect` yields a Chunk; the shape promises an array.
+                        Effect.map((chunk) => [...chunk])
+                    )
                 }
             ),
     }
@@ -997,22 +983,24 @@ function selectedServiceObservable<
     input: EventInput<ContractsOf<TService>[K]> | undefined,
     mapEventName?: string | ((eventName: K) => string),
     mapPayload?: (payload: EventOutput<ContractsOf<TService>[K]>) => unknown
-): Observable<SelectedServiceEnvelope<TService, K>> {
+): Stream.Stream<SelectedServiceEnvelope<TService, K>> {
     type SelectedSourceValue = {
         input: EventInput<ContractsOf<TService>[K]>
         output: EventOutput<ContractsOf<TService>[K]>
     }
 
-    const source$: Observable<SelectedSourceValue> =
+    const source$: Stream.Stream<SelectedSourceValue> =
         input === undefined
             ? service.subscribeAny$(eventName).pipe(
-                  map((value: SelectedSourceValue): SelectedSourceValue => ({
-                      input: value.input,
-                      output: value.output,
-                  }))
+                  Stream.map(
+                      (value: SelectedSourceValue): SelectedSourceValue => ({
+                          input: value.input,
+                          output: value.output,
+                      })
+                  )
               )
             : service.subscribe$(eventName, input).pipe(
-                  map(
+                  Stream.map(
                       (
                           value: EventOutput<ContractsOf<TService>[K]>
                       ): SelectedSourceValue => ({
@@ -1023,7 +1011,8 @@ function selectedServiceObservable<
               )
 
     return source$.pipe(
-        map((value, index) => {
+        Stream.zipWithIndex,
+        Stream.map(([value, index]) => {
             const resolvedEventName =
                 typeof mapEventName === 'function'
                     ? mapEventName(eventName)

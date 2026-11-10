@@ -88,9 +88,17 @@ export type OutputSchemaProxySchema<
     TData extends AnySchema | DetailedOutput,
 > = PluginOutputProxySchema<TP, TData>
 
+/**
+ * A streamed output whose PRODUCER may be either shape.
+ *
+ * The input half is `Observable<TIn> | Stream<TIn>` and the output half stays `Observable<TOut>`. That
+ * asymmetry is the whole point: the handler (input) may return an Effect `Stream` — the procedure boundary
+ * converts it — while the CLIENT (output) keeps receiving an `Observable`, because the browser cannot take
+ * `effect` as a dependency. One contract, two hosts, no conversion written at a call site.
+ */
 type ObservableContractSchema<TSchema extends AnySchema> =
     TSchema extends Schema<infer TIn, infer TOut>
-        ? Schema<Observable<TIn>, Observable<TOut>>
+        ? Schema<Observable<TIn> | Stream.Stream<TIn>, Observable<TOut>>
         : AnySchema
 
 /**

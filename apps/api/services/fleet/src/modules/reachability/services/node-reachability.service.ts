@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Stream } from 'effect'
 import { Observable } from 'rxjs'
 
 import type { RequirementsOf } from '@deployer/effect-core'
@@ -300,16 +300,20 @@ export class NodeReachabilityService extends Context.Service<
                 return yield* attemptSync(
                     () =>
                         new Observable<AccessPointState>((subscriber) => {
-                            const sub = accessPoint
-                                .watchAccessPoint()
-                                .subscribe({
-                                    next: (state) => {
-                                        subscriber.next(state)
-                                    },
-                                    error: (err) => {
-                                        subscriber.error(err)
-                                    },
-                                })
+                            // `watchAccessPoint()` is a Stream now; the surface this method serves is
+                            // still an Observable, so it is run on a fiber and torn down with the subscriber.
+                            const fiber = Effect.runFork(
+                                Stream.runForEach(
+                                    accessPoint.watchAccessPoint(),
+                                    (state) =>
+                                        Effect.sync(() => {
+                                            subscriber.next(state)
+                                        })
+                                )
+                            )
+                            const sub = {
+                                unsubscribe: () => fiber.interruptUnsafe(),
+                            }
                             return () => {
                                 sub.unsubscribe()
                             }

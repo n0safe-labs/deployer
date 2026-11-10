@@ -8,7 +8,7 @@ import { isRecord } from '@deployer/type-guards'
 import { BaseEventService } from './base-event.service'
 
 import type { CoreEventStreamPoolServiceShape } from './core-event-stream-pool.service'
-import type { Observable } from 'rxjs'
+import type { Stream } from 'effect'
 
 export type PooledEventObserveOptions = {
     replayLimit?: number
@@ -34,7 +34,7 @@ export abstract class BasePooledEventService<
         eventName: K,
         input: EventInput<TContracts[K]>,
         options?: PooledEventObserveOptions
-    ): Observable<EventOutput<TContracts[K]>> {
+    ): Stream.Stream<EventOutput<TContracts[K]>> {
         const replayLimit = options?.replayLimit
         const includePersisted = options?.includePersisted ?? true
         const afterSequence = options?.afterSequence

@@ -15,7 +15,6 @@ import {
     type NodeAgentSnapshot,
 } from '@deployer/contracts-entities'
 import { domainError, runPromiseUnwrapped } from '@deployer/effect-core'
-import { streamToObservable } from '@deployer/orpc-utils'
 
 import { FleetInvalid } from '../../core/fleet.errors'
 
@@ -137,7 +136,7 @@ export type MeshViewShape = {
     /** The swarm now, and again each time it differs from what was last sent. */
     readonly topology: (
         pollMs?: number
-    ) => Effect.Effect<Observable<NodeAgentSnapshot>, never, MeshAgent>
+    ) => Effect.Effect<Stream.Stream<NodeAgentSnapshot>, never, MeshAgent>
     readonly lookup: (
         input: NodeAgentLookupInput
     ) => Effect.Effect<NodeAgentLookupResult, MeshAgentCallFailed, MeshAgent>
@@ -213,7 +212,7 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
                     Stream.catchCause(() => Stream.empty)
                 )
 
-                return streamToObservable(polled)
+                return polled
             })
         }
 

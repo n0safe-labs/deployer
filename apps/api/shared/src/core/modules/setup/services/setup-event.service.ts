@@ -1,4 +1,4 @@
-import { Observable } from 'rxjs'
+import type { Stream } from 'effect'
 import * as z from 'zod/v4'
 
 import { setupStreamEventSchema } from '@deployer/contracts-entities'
@@ -50,7 +50,7 @@ export class SetupEventService extends BasePooledEventService<
      * make a reconnect depend on the database being up — exactly the window in
      * which it might not be.
      */
-    observeProgress$(): Observable<SetupStreamEvent> {
+    observeProgress$(): Stream.Stream<SetupStreamEvent> {
         return this.subscribe$(
             'progress',
             {},

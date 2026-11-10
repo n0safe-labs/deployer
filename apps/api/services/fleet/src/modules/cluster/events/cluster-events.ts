@@ -1,5 +1,4 @@
-import { Context, Effect, Exit, Stream } from 'effect'
-import { BehaviorSubject, type Observable, filter, map } from 'rxjs'
+import { Context, Effect, Exit, PubSub, Stream } from 'effect'
 
 import type {
     ClusterSnapshot,
@@ -33,6 +32,36 @@ const REFRESH_WINDOW = '500 millis'
 const RECONNECT_DELAY = '5 seconds'
 
 /**
+ * A `BehaviorSubject` in Effect terms: the latest value plus a Stream of every value after it.
+ *
+ * `BehaviorSubject` was five lines of RxJS that the hub only ever used three ways — read `latest`, push a
+ * new value, and observe. A `PubSub` covers the observing and this tiny holder covers the rest, which keeps
+ * the hub itself free of RxJS without inventing a state-management abstraction.
+ */
+class Latest<T> {
+    /**
+     * `replay: 1` IS the BehaviorSubject behaviour: a subscriber that arrives late still receives the
+     * most recent value, so the hub's "a subscriber never waits for the first event" guarantee holds
+     * without a separate replay step.
+     */
+    private readonly pubsub = Effect.runSync(
+        PubSub.unbounded<T>({ replay: 1 })
+    )
+
+    constructor(initial: T) {
+        Effect.runSync(PubSub.publish(this.pubsub, initial))
+    }
+
+    set(next: T): void {
+        Effect.runSync(PubSub.publish(this.pubsub, next))
+    }
+
+    get stream(): Stream.Stream<T> {
+        return Stream.fromPubSub(this.pubsub)
+    }
+}
+
+/**
  * The cluster page's live state, as streams.
  *
  * It subscribes to Docker's own event stream (not a poll) and keeps the swarm's snapshot, nodes, master, services and tasks
@@ -44,14 +73,19 @@ const RECONNECT_DELAY = '5 seconds'
 // lifecycle shape is parameterised by it.
 export type ClusterEventsShape = ServiceLifecycleShape<DockerEngine> & {
     /** The snapshot now, and again on every swarm event. */
-    readonly observeSnapshot: () => Observable<ClusterSnapshot>
+    readonly observeSnapshot: () => Stream.Stream<ClusterSnapshot>
     /** The node inventory (every node, or only the active ones). */
-    readonly observeNodes: (includeDown: boolean) => Observable<ClusterNodeInventoryRow[]>
+    readonly observeNodes: (
+        includeDown: boolean
+    ) => Stream.Stream<ClusterNodeInventoryRow[]>
     /** The platform master: the node the mesh elected, with its term. */
-    readonly observeMaster: () => Observable<ClusterMasterView>
-    readonly observeServices: () => Observable<SwarmServiceRuntime[]>
+    readonly observeMaster: () => Stream.Stream<ClusterMasterView>
+    readonly observeServices: () => Stream.Stream<SwarmServiceRuntime[]>
     /** Tasks, optionally narrowed to one service and/or one node. */
-    readonly observeTasks: (serviceId?: string, nodeId?: string) => Observable<SwarmTaskRuntime[]>
+    readonly observeTasks: (
+        serviceId?: string,
+        nodeId?: string
+    ) => Stream.Stream<SwarmTaskRuntime[]>
 }
 
 export type ClusterEventsDeps = {
@@ -75,18 +109,23 @@ export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsS
     'fleet/ClusterEvents'
 ) {
     static readonly live = class ClusterEventsImpl implements ClusterEventsShape {
-        private readonly snapshotSubject = new BehaviorSubject<ClusterSnapshot | null>(null)
-        private readonly nodesSubject = new BehaviorSubject<ClusterNodeInventoryRow[]>([])
-        private readonly masterSubject = new BehaviorSubject<ClusterMasterView>(null)
-        private readonly servicesSubject = new BehaviorSubject<SwarmServiceRuntime[]>([])
-        private readonly tasksSubject = new BehaviorSubject<SwarmTaskRuntime[]>([])
+        private readonly snapshotSubject = new Latest<ClusterSnapshot | null>(null)
+        private readonly nodesSubject = new Latest<ClusterNodeInventoryRow[]>([])
+        private readonly masterSubject = new Latest<ClusterMasterView>(null)
+        private readonly servicesSubject = new Latest<SwarmServiceRuntime[]>([])
+        private readonly tasksSubject = new Latest<SwarmTaskRuntime[]>([])
 
         constructor(private readonly deps: ClusterEventsDeps) {}
 
-        private pooled<T>(key: string, factory: () => Observable<T>): Observable<T> {
-            return this.deps.pool.observePooledStream(`${STREAM_DOMAIN}:${key}`, factory, {
-                onError: describe,
-            })
+        private pooled<T, E, R>(
+            key: string,
+            factory: () => Stream.Stream<T, E, R>
+        ): Stream.Stream<T, E, R> {
+            return this.deps.pool.observePooledStream(
+                `${STREAM_DOMAIN}:${key}`,
+                factory,
+                { onError: describe }
+            )
         }
 
         /**
@@ -133,7 +172,7 @@ export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsS
             const readNodes = this.readNodes()
             return Effect.gen(function* () {
                 if (!(yield* docker.swarmCluster.isActive())) {
-                    subjects.nodes.next(yield* readNodes)
+                    subjects.nodes.set(yield* readNodes)
                     return
                 }
 
@@ -146,15 +185,15 @@ export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsS
                     ],
                     { concurrency: 'unbounded' }
                 )
-                if (Exit.isSuccess(snapshot)) subjects.snapshot.next(snapshot.value)
-                if (Exit.isSuccess(services)) subjects.services.next(services.value)
-                if (Exit.isSuccess(tasks)) subjects.tasks.next(tasks.value)
+                if (Exit.isSuccess(snapshot)) subjects.snapshot.set(snapshot.value)
+                if (Exit.isSuccess(services)) subjects.services.set(services.value)
+                if (Exit.isSuccess(tasks)) subjects.tasks.set(tasks.value)
 
-                subjects.nodes.next(yield* readNodes)
+                subjects.nodes.set(yield* readNodes)
 
                 // The master is derived from the snapshot.
                 if (Exit.isSuccess(snapshot) && snapshot.value.master) {
-                    subjects.master.next({
+                    subjects.master.set({
                         nodeId: snapshot.value.master.nodeId,
                         term: snapshot.value.master.term,
                         electedAt: snapshot.value.master.electedAt,
@@ -220,36 +259,49 @@ export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsS
             )
         }
 
-        observeSnapshot(): Observable<ClusterSnapshot> {
+        observeSnapshot(): Stream.Stream<ClusterSnapshot> {
             return this.pooled('snapshot', () =>
-                this.snapshotSubject.pipe(filter((s): s is ClusterSnapshot => s !== null))
+                this.snapshotSubject.stream.pipe(
+                    Stream.filter((s): s is ClusterSnapshot => s !== null)
+                )
             )
         }
 
-        observeNodes(includeDown: boolean): Observable<ClusterNodeInventoryRow[]> {
+        observeNodes(
+            includeDown: boolean
+        ): Stream.Stream<ClusterNodeInventoryRow[]> {
             return this.pooled(`nodes:${String(includeDown)}`, () =>
-                this.nodesSubject.pipe(
-                    map((rows) => (includeDown ? rows : rows.filter((row) => row.state === 'active')))
+                this.nodesSubject.stream.pipe(
+                    Stream.map((rows) =>
+                        includeDown
+                            ? rows
+                            : rows.filter((row) => row.state === 'active')
+                    )
                 )
             )
         }
 
-        observeMaster(): Observable<ClusterMasterView> {
+        observeMaster(): Stream.Stream<ClusterMasterView> {
             return this.pooled('master', () =>
-                this.masterSubject.pipe(
-                    filter((m): m is NonNullable<ClusterMasterView> => m !== null)
+                this.masterSubject.stream.pipe(
+                    Stream.filter(
+                        (m): m is NonNullable<ClusterMasterView> => m !== null
+                    )
                 )
             )
         }
 
-        observeServices(): Observable<SwarmServiceRuntime[]> {
-            return this.pooled('services', () => this.servicesSubject.asObservable())
+        observeServices(): Stream.Stream<SwarmServiceRuntime[]> {
+            return this.pooled('services', () => this.servicesSubject.stream)
         }
 
-        observeTasks(serviceId?: string, nodeId?: string): Observable<SwarmTaskRuntime[]> {
+        observeTasks(
+            serviceId?: string,
+            nodeId?: string
+        ): Stream.Stream<SwarmTaskRuntime[]> {
             return this.pooled(`tasks:${serviceId ?? '*'}:${nodeId ?? '*'}`, () =>
-                this.tasksSubject.pipe(
-                    map((tasks) =>
+                this.tasksSubject.stream.pipe(
+                    Stream.map((tasks) =>
                         tasks.filter(
                             (task) =>
                                 (serviceId === undefined || serviceId === '' || task.serviceId === serviceId) &&

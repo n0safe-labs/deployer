@@ -1,6 +1,4 @@
-import { Effect } from 'effect'
-import { firstValueFrom, from } from 'rxjs'
-import { map as rxMap, take, toArray } from 'rxjs/operators'
+import { Effect, Fiber, Stream } from 'effect'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import z from 'zod/v4'
 
@@ -50,6 +48,20 @@ class DxEventService extends BaseEventService<typeof dxContracts, 'dx'> {
         super('dx', dxContracts)
     }
 }
+
+
+/** The first value a Stream emits — the `firstValueFrom(...take(1))` idiom. */
+const firstOf = <A, E>(stream: Stream.Stream<A, E>): Promise<A> =>
+    Effect.runPromise(Stream.runHead(stream)).then((option) => {
+        if (option._tag === 'None') {
+            throw new Error('stream completed without emitting')
+        }
+        return option.value
+    })
+
+/** Every value a Stream emits — the `firstValueFrom(...toArray())` idiom. */
+const allOf = <A, E>(stream: Stream.Stream<A, E>): Promise<A[]> =>
+    Effect.runPromise(Stream.runCollect(stream)).then((chunk) => [...chunk])
 
 describe('CoreEventSyncService', () => {
     let service: CoreEventSyncServiceShape
@@ -125,13 +137,13 @@ describe('CoreEventSyncService', () => {
         service
             .namespace('deployment')
             .fromAdapter(() => {
-                return from([
+                return Stream.make(
                     {
                         eventName: 'statusChanged',
                         payload: { deploymentId: 'd-1' },
                         replayed: true,
-                    },
-                ])
+                    }
+            )
             })
             .register()
             .pipe(Effect.runSync)
@@ -142,7 +154,7 @@ describe('CoreEventSyncService', () => {
             replayLimit: 10,
         })
 
-        const first = await firstValueFrom(stream$.pipe(take(1)))
+        const first = await firstOf(stream$)
 
         expect(first).toMatchObject({
             streamId: definition.id,
@@ -162,13 +174,13 @@ describe('CoreEventSyncService', () => {
             .namespace('deployment')
             .fromAdapter(({ replayLimit }) => {
                 capturedReplayLimit = replayLimit
-                return from([
+                return Stream.make(
                     {
                         eventName: 'statusChanged',
                         payload: { deploymentId: 'd-1' },
                         replayed: true,
-                    },
-                ])
+                    }
+            )
             })
             .register()
             .pipe(Effect.runSync)
@@ -178,14 +190,14 @@ describe('CoreEventSyncService', () => {
             replay: true,
         })
 
-        await firstValueFrom(stream$.pipe(take(1)))
+        await firstOf(stream$)
 
         expect(capturedReplayLimit).toBe(1)
     })
 
     it('should support fluent namespace query with inner join', async () => {
         service.registerNamespaceAdapter('deployment', () => {
-            return from([
+            return Stream.make(
                 {
                     eventName: 'deployment.updated',
                     payload: { deploymentId: 'dep-1', status: 'success' },
@@ -195,21 +207,21 @@ describe('CoreEventSyncService', () => {
                     eventName: 'deployment.updated',
                     payload: { deploymentId: 'dep-2', status: 'failed' },
                     replayed: true,
-                },
-            ])
+                }
+        )
         })
 
         service.registerNamespaceAdapter('traefik', () => {
-            return from([
+            return Stream.make(
                 {
                     eventName: 'route.synced',
                     payload: { deploymentId: 'dep-1', host: 'app.example.com' },
                     replayed: true,
-                },
-            ])
+                }
+        )
         })
 
-        const rows = await firstValueFrom(
+        const rows = await allOf(
             service
                 .query({ namespace: 'deployment', alias: 'd' })
                 .join({
@@ -230,7 +242,6 @@ describe('CoreEventSyncService', () => {
                 .replay(true)
                 .replayLimit(20)
                 .execute()
-                .pipe(toArray())
         )
 
         expect(rows).toHaveLength(1)
@@ -246,7 +257,7 @@ describe('CoreEventSyncService', () => {
 
     it('should support fluent namespace query with left join', async () => {
         service.registerNamespaceAdapter('deployment', () => {
-            return from([
+            return Stream.make(
                 {
                     eventName: 'deployment.updated',
                     payload: { deploymentId: 'dep-1' },
@@ -256,21 +267,21 @@ describe('CoreEventSyncService', () => {
                     eventName: 'deployment.updated',
                     payload: { deploymentId: 'dep-2' },
                     replayed: true,
-                },
-            ])
+                }
+        )
         })
 
         service.registerNamespaceAdapter('traefik', () => {
-            return from([
+            return Stream.make(
                 {
                     eventName: 'route.synced',
                     payload: { deploymentId: 'dep-1' },
                     replayed: true,
-                },
-            ])
+                }
+        )
         })
 
-        const rows = await firstValueFrom(
+        const rows = await allOf(
             service
                 .query({ namespace: 'deployment', alias: 'd' })
                 .join({
@@ -289,7 +300,6 @@ describe('CoreEventSyncService', () => {
                     },
                 })
                 .execute()
-                .pipe(toArray())
         )
 
         expect(rows).toHaveLength(2)
@@ -324,7 +334,7 @@ describe('CoreEventSyncService', () => {
             replay: false,
         })
 
-        const pending = firstValueFrom(stream$.pipe(take(1)))
+        const pending = firstOf(stream$)
 
         typedService.emit(
             'statusChanged',
@@ -344,7 +354,7 @@ describe('CoreEventSyncService', () => {
         const deploymentEvents = new TypedDeploymentEventService()
         const routeEvents = new TypedDeploymentEventService()
 
-        const rowsPromise = firstValueFrom(
+        const rowsPromise = firstOf(
             service
                 .select({
                     service: deploymentEvents,
@@ -365,7 +375,6 @@ describe('CoreEventSyncService', () => {
                     },
                 })
                 .execute()
-                .pipe(take(1))
         )
 
         setTimeout(() => {
@@ -398,7 +407,7 @@ describe('CoreEventSyncService', () => {
             })
             .execute()
 
-        const pending = firstValueFrom(result$.pipe(take(1)))
+        const pending = firstOf(result$)
 
         typedService.emit(
             'statusChanged',
@@ -413,7 +422,7 @@ describe('CoreEventSyncService', () => {
     it('should support multi-event selectMany + fuzzy query in same fluent API', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const logPending = firstValueFrom(
+        const logPending = firstOf(
             service
                 .selectMany({
                     service: typedService,
@@ -430,7 +439,6 @@ describe('CoreEventSyncService', () => {
                 })
                 .whereFuzzy('route synced')
                 .execute()
-                .pipe(take(1))
         )
 
         typedService.emit(
@@ -454,7 +462,7 @@ describe('CoreEventSyncService', () => {
     it('should allow fuzzy search on selection input', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const pending = firstValueFrom(
+        const pending = firstOf(
             service
                 .select({
                     service: typedService,
@@ -463,7 +471,6 @@ describe('CoreEventSyncService', () => {
                 })
                 .whereFuzzy('dep-input-fuzzy-42')
                 .execute()
-                .pipe(take(1))
         )
 
         typedService.emit(
@@ -480,7 +487,7 @@ describe('CoreEventSyncService', () => {
     it('should support case-insensitive whereFuzzy matching', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const pending = firstValueFrom(
+        const pending = firstOf(
             service
                 .select({
                     service: typedService,
@@ -489,7 +496,6 @@ describe('CoreEventSyncService', () => {
                 })
                 .whereFuzzy('ROUTE SYNCED')
                 .execute()
-                .pipe(take(1))
         )
 
         typedService.emit(
@@ -505,7 +511,7 @@ describe('CoreEventSyncService', () => {
     it('should keep stream unchanged when whereFuzzy query is blank', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const pending = firstValueFrom(
+        const pending = firstOf(
             service
                 .select({
                     service: typedService,
@@ -514,7 +520,6 @@ describe('CoreEventSyncService', () => {
                 })
                 .whereFuzzy('   ')
                 .execute()
-                .pipe(take(1))
         )
 
         typedService.emit(
@@ -530,7 +535,7 @@ describe('CoreEventSyncService', () => {
     it('should filter specifically on payload with wherePayloadFuzzy', async () => {
         const dxService = new DxEventService()
 
-        const pending = firstValueFrom(
+        const pending = firstOf(
             service
                 .select({
                     service: dxService,
@@ -539,7 +544,6 @@ describe('CoreEventSyncService', () => {
                 })
                 .wherePayloadFuzzy('payload-target')
                 .execute()
-                .pipe(take(1))
         )
 
         dxService.emit(
@@ -560,7 +564,7 @@ describe('CoreEventSyncService', () => {
     it('should filter specifically on input with whereInputFuzzy', async () => {
         const dxService = new DxEventService()
 
-        const pending = firstValueFrom(
+        const pending = firstOf(
             service
                 .select({
                     service: dxService,
@@ -569,7 +573,6 @@ describe('CoreEventSyncService', () => {
                 })
                 .whereInputFuzzy('needle-input')
                 .execute()
-                .pipe(take(1))
         )
 
         dxService.emit(
@@ -585,7 +588,7 @@ describe('CoreEventSyncService', () => {
     it('should filter specifically on mapped event name with whereEventNameFuzzy', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const pending = firstValueFrom(
+        const pending = firstOf(
             service
                 .select({
                     service: typedService,
@@ -595,7 +598,6 @@ describe('CoreEventSyncService', () => {
                 })
                 .whereEventNameFuzzy('log.custom')
                 .execute()
-                .pipe(take(1))
         )
 
         typedService.emit(
@@ -611,7 +613,7 @@ describe('CoreEventSyncService', () => {
     it('should filter specifically on namespace with whereNamespaceFuzzy', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const pending = firstValueFrom(
+        const pending = firstOf(
             service
                 .select({
                     service: typedService,
@@ -620,7 +622,6 @@ describe('CoreEventSyncService', () => {
                 })
                 .whereNamespaceFuzzy('deploy')
                 .execute()
-                .pipe(take(1))
         )
 
         typedService.emit(
@@ -636,7 +637,7 @@ describe('CoreEventSyncService', () => {
     it('should support selectMany with explicit alias in the fluent API', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const pending = firstValueFrom(
+        const pending = firstOf(
             service
                 .selectMany({
                     alias: 'evt',
@@ -654,7 +655,6 @@ describe('CoreEventSyncService', () => {
                 })
                 .whereEventNameFuzzy('logAppended')
                 .execute()
-                .pipe(take(1))
         )
 
         typedService.emit(
@@ -676,7 +676,7 @@ describe('CoreEventSyncService', () => {
     it('should allow select without input and match via fuzzy on emitted input', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const pending = firstValueFrom(
+        const pending = firstOf(
             service
                 .select({
                     service: typedService,
@@ -684,7 +684,6 @@ describe('CoreEventSyncService', () => {
                 })
                 .whereInputFuzzy('dep-optional-1')
                 .execute()
-                .pipe(take(1))
         )
 
         typedService.emit(
@@ -701,7 +700,7 @@ describe('CoreEventSyncService', () => {
     it('should allow selectMany without input and receive both event types', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const statusPending = firstValueFrom(
+        const statusPending = firstOf(
             service
                 .selectMany({
                     service: typedService,
@@ -712,10 +711,9 @@ describe('CoreEventSyncService', () => {
                 })
                 .whereEventName((eventName) => eventName === 'statusChanged')
                 .execute()
-                .pipe(take(1))
         )
 
-        const logPending = firstValueFrom(
+        const logPending = firstOf(
             service
                 .selectMany({
                     service: typedService,
@@ -726,8 +724,12 @@ describe('CoreEventSyncService', () => {
                 })
                 .whereEventName((eventName) => eventName === 'logAppended')
                 .execute()
-                .pipe(take(1))
         )
+
+        // A Stream attaches on its first pull, so give both fibers a turn before emitting. One macrotask
+        // is not enough under parallel test load; two turns is stable and still fast.
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        await new Promise((resolve) => setTimeout(resolve, 10))
 
         typedService.emit(
             'statusChanged',
@@ -760,7 +762,7 @@ describe('CoreEventSyncService', () => {
     it('should support typed wherePayload callback helper', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const pending = firstValueFrom(
+        const pending = firstOf(
             service
                 .select({
                     service: typedService,
@@ -771,7 +773,6 @@ describe('CoreEventSyncService', () => {
                     return (payload as { status?: string }).status === 'success'
                 })
                 .execute()
-                .pipe(take(1))
         )
 
         typedService.emit(
@@ -792,7 +793,7 @@ describe('CoreEventSyncService', () => {
     it('should support typed whereInput callback helper', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const pending = firstValueFrom(
+        const pending = firstOf(
             service
                 .select({
                     service: typedService,
@@ -805,7 +806,6 @@ describe('CoreEventSyncService', () => {
                     )
                 })
                 .execute()
-                .pipe(take(1))
         )
 
         typedService.emit(
@@ -828,7 +828,7 @@ describe('CoreEventSyncService', () => {
     it('should support row-level callback helpers filterRow and mapRow', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const pending = firstValueFrom(
+        const pending = firstOf(
             service
                 .select({
                     service: typedService,
@@ -842,7 +842,6 @@ describe('CoreEventSyncService', () => {
                     mirror: row.deployment,
                 }))
                 .execute()
-                .pipe(take(1))
         )
 
         typedService.emit(
@@ -858,7 +857,7 @@ describe('CoreEventSyncService', () => {
     it('should support where alias callback helper', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const pending = firstValueFrom(
+        const pending = firstOf(
             service
                 .select({
                     service: typedService,
@@ -866,7 +865,6 @@ describe('CoreEventSyncService', () => {
                 })
                 .where((row) => row.deployment.eventName === 'statusChanged')
                 .execute()
-                .pipe(take(1))
         )
 
         typedService.emit(
@@ -882,18 +880,14 @@ describe('CoreEventSyncService', () => {
     it('should allow post-build RxJS pipeline handling', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const statusPending = firstValueFrom(
+        const statusPending = firstOf(
             service
                 .select({
                     service: typedService,
                     eventName: 'statusChanged',
                 })
                 .execute()
-                .pipe(
-                    rxMap((row) => row.deployment.payload.status),
-                    take(1)
-                )
-        )
+        ).then((row) => row.deployment.payload.status)
 
         typedService.emit(
             'statusChanged',

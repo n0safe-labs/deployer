@@ -23,7 +23,7 @@ import { ReachabilityService } from './reachability.service'
 import type { PublicAccessPointEvent } from '../events/public-access-point-event.contracts'
 import type { PublicAccessPointEventService } from '../events/public-access-point-event.service'
 import type { ReachabilityDependencyFailure } from '../reachability.errors'
-import type { Observable } from 'rxjs'
+import type { Stream } from 'effect'
 
 /** The relay this service writes to: a Nest-owned pooled event service, so it is handed over at construction. */
 type AccessPointRelay = Pick<
@@ -43,7 +43,7 @@ export type PublicAccessPointServiceShape = {
         | EgressService
     >
     /** Every state push on the global access-point relay. */
-    readonly watchAccessPoint: () => Observable<PublicAccessPointEvent>
+    readonly watchAccessPoint: () => Stream.Stream<PublicAccessPointEvent>
 }
 
 /**
@@ -74,7 +74,7 @@ export class PublicAccessPointService extends Context.Service<
             })
         }
 
-        watchAccessPoint(): Observable<PublicAccessPointEvent> {
+        watchAccessPoint(): Stream.Stream<PublicAccessPointEvent> {
             return this.relay.watchAccessPoint$()
         }
     }

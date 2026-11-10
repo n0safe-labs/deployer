@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { Effect, Stream } from 'effect'
 import * as z from 'zod'
 
 import { contractBuilder } from '@deployer/events'
@@ -81,17 +82,25 @@ describe('BaseEventService (RxJS internals)', () => {
 
         const received: { input: { id: string }; output: { value: string } }[] =
             []
-        const subscription = service
-            .queryByInput$('changed', {
-                includePersisted: false,
-                fuzzy: 'abc',
-                replayLimit: 20,
-            })
-            .subscribe((event) => {
-                received.push(event)
-            })
 
-        await new Promise((resolve) => setTimeout(resolve, 0))
+        // `queryByInput$` returns a Stream: consume it on a fiber and join once it has what the test
+        // asserts, instead of keeping an RxJS subscription alive on a timer.
+        await Effect.runPromise(
+            service
+                .queryByInput$('changed', {
+                    includePersisted: false,
+                    fuzzy: 'abc',
+                    replayLimit: 20,
+                })
+                .pipe(
+                    Stream.take(1),
+                    Stream.runForEach((event) =>
+                        Effect.sync(() => {
+                            received.push(event)
+                        })
+                    )
+                )
+        )
 
         expect(received).toEqual([
             {
@@ -99,7 +108,5 @@ describe('BaseEventService (RxJS internals)', () => {
                 output: { value: 'first' },
             },
         ])
-
-        subscription.unsubscribe()
     })
 })

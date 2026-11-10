@@ -91,10 +91,6 @@ export {
 } from './observable/contract-plugin'
 export { withLinkPlugins } from './observable/link-plugins'
 export {
-    streamToObservable,
-    streamWithContext,
-} from './observable/stream-to-observable'
-export {
     isStreamedProcedure,
     streamLinkPlugin,
     streamTransform,

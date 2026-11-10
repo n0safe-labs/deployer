@@ -70,12 +70,15 @@ function hubWith(options: Options = {}) {
     return { hub: new ClusterEvents.live(deps), calls, docker: deps.docker }
 }
 
-const latest = <T>(source: { subscribe: (next: (value: T) => void) => { unsubscribe: () => void } }): T | undefined => {
-    let value: T | undefined
-    source.subscribe((next) => {
-        value = next
-    }).unsubscribe()
-    return value
+/**
+ * The first value a stream emits, read synchronously.
+ *
+ * `Stream.runHead` is an Effect, so it is run and its `Option` unwrapped; the hub's streams all begin with
+ * their current state, which is what a `BehaviorSubject` used to replay.
+ */
+const latest = <T>(source: Stream.Stream<T>): T | undefined => {
+    const option = Effect.runSync(Stream.runHead(source))
+    return option._tag === 'Some' ? option.value : undefined
 }
 
 /**

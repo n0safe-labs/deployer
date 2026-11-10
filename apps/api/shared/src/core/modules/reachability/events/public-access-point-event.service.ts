@@ -10,7 +10,7 @@
  * The contract output is a ZOD DISCRIMINATED UNION on `kind` — one perfectly
  * structured schema for the whole flow.
  */
-import { Observable } from 'rxjs'
+import type { Stream } from 'effect'
 
 import { BasePooledEventService } from '../../events/base/index'
 import { type CoreEventStreamPoolServiceShape } from '../../events/base/index'
@@ -42,7 +42,7 @@ export class PublicAccessPointEventService extends BasePooledEventService<Public
     }
 
     /** Observe the global access-point stream (scoped to the node). */
-    watchAccessPoint$(): Observable<PublicAccessPointEvent> {
+    watchAccessPoint$(): Stream.Stream<PublicAccessPointEvent> {
         return this.observePooledEvent$(
             'accessPointUpdated',
             { scope: ACCESS_POINT_EVENT_SCOPE },

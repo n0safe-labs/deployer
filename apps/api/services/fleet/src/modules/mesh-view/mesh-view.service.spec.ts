@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit } from 'effect'
+import { Cause, Effect, Exit, Stream } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@deployer/effect-core'
@@ -168,14 +168,20 @@ describe('MeshView', () => {
         const topology = await Effect.runPromise(service.topology(1000))
         const seen: number[] = []
 
-        const subscription = topology.subscribe((snapshot) => seen.push(snapshot.nodes.length))
+        // The producer is a Stream now: run it on a fiber and interrupt that fiber to unsubscribe —
+        // the same lifecycle the Observable's `unsubscribe()` expressed.
+        const fiber = Effect.runFork(
+            Stream.runForEach(topology, (snapshot) =>
+                Effect.sync(() => seen.push(snapshot.nodes.length))
+            )
+        )
         await vi.advanceTimersByTimeAsync(2500)
         expect(seen).toEqual([2])
         answers['roster.view'] = { ...view, agents: [] }
         await vi.advanceTimersByTimeAsync(1000)
         expect(seen).toEqual([2, 1])
 
-        subscription.unsubscribe()
+        fiber.interruptUnsafe()
         vi.useRealTimers()
     })
 })

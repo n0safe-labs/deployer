@@ -3,7 +3,7 @@
  *
  * Extends BaseEventService to inherit its event infrastructure:
  *   - Zod schema validation at emission time (via EventContract)
- *   - Subject-based Observable for subscriptions
+ *   - Stream-based fan-out for subscriptions
  *   - Durable event buffering (via BaseEventService)
  *   - Automatic service registry (via BaseEventService)
  *
@@ -20,7 +20,7 @@
  *   dbTrigger.onValue(event => { ... });
  */
 
-import { type Observable, type Subscription } from 'rxjs'
+import { Effect, type Fiber, Stream } from 'effect'
 import z from 'zod/v4'
 
 import { contractBuilder } from '@deployer/events'
@@ -39,7 +39,7 @@ export type TriggerPayload<TSchema extends z.ZodType> = z.output<TSchema>
  * Wraps the event system's emit/subscribe$ for trigger-specific use:
  *   - emit(value)     → internal call to super's 3-arg emit
  *   - onValue()       → subscribe to emissions
- *   - asObservable()  → Observable of emissions
+ *   - stream          → Stream of emissions
  *   - complete()      → marks completion
  *   - waitFor()       → Promise for the first emission
  */
@@ -211,37 +211,36 @@ export class BaseTriggerService<
     }
 
     /**
-     * Subscribe to all emissions.
+     * Run a callback for every emission, on a fiber.
+     *
+     * Was an RxJS `Subscription`; the fiber IS the subscription now, and interrupting it is how a caller
+     * stops listening — the same contract, without a second subscription type in the codebase.
      */
-    onValue(next: (value: z.output<TSchema>) => void): Subscription {
-        return this.subscribe$('emit', {}).subscribe({ next })
+    onValue(
+        next: (value: z.output<TSchema>) => void
+    ): Fiber.Fiber<void> {
+        return Effect.runFork(
+            Stream.runForEach(this.subscribe$('emit', {}), (value) =>
+                Effect.sync(() => next(value))
+            )
+        )
     }
 
-    /**
-     * Get the Observable of all emissions.
-     */
-    get asObservable(): Observable<z.output<TSchema>> {
+    /** The stream of all emissions. */
+    get stream(): Stream.Stream<z.output<TSchema>> {
         return this.subscribe$('emit', {})
     }
 
     /**
-     * Returns a Promise that resolves when complete() is called,
-     * returning all emitted values in order.
+     * Every value emitted before the stream ends.
+     *
+     * The completion signal is the stream's own end, so this no longer needs a `complete()` callback to
+     * resolve: it settles when the producer stops.
      */
     async toArray(): Promise<z.output<TSchema>[]> {
-        const values: z.output<TSchema>[] = []
-        return new Promise<z.output<TSchema>[]>((resolve, reject) => {
-            this.subscribe$('emit', {}).subscribe({
-                next: (v: z.output<TSchema>) => {
-                    values.push(v)
-                },
-                error: (err: Error) => {
-                    reject(err)
-                },
-                complete: () => {
-                    resolve(values)
-                },
-            })
-        })
+        const chunk = await Effect.runPromise(
+            Stream.runCollect(this.subscribe$('emit', {}))
+        )
+        return [...chunk]
     }
 }

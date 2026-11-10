@@ -138,22 +138,15 @@ export class MeshController {
     subscribeEventStream() {
         return procedure(meshContract.subscribeEventStream)
             .use(requireAuth())
-            .handler(({ input }) => {
-                return this.coreEventSyncService.streamSync({
+            .effect(function* ({ input }) {
+                const service = yield* CoreEventSyncService
+                return service.streamSync({
                     id: input.params.id,
                     replay: input.query.replay,
                     replayLimit: input.query.replayLimit,
                 })
             })
     }
-
-    // ─── PUBLIC: resources (requireAuth) ──────────────────────────────────
-
-    // ─── PUBLIC: enrollment grants (requireAuth — admin actor) ────────────
-
-    // ─── PUBLIC: trust keyring + strict mode (requireAuth) ────────────────
-
-    // ─── PUBLIC: node configuration (requireAuth) ─────────────────────────
 
     @Implement(meshContract.getNodeConfig)
     getNodeConfig() {
