@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Effect, Fiber, Stream } from 'effect'
-import { eventIterator } from '@orpc/contract'
-import { oc } from '@orpc/contract'
-import { z } from 'zod'
+import { eventIterator, oc } from '@orpc/contract'
+import * as z from 'zod'
 
 import {
     STREAM_DETAILS_SYMBOL,

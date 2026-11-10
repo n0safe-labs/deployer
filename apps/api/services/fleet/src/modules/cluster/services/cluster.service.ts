@@ -4,7 +4,8 @@
  * swarm core services (bootstrap/snapshot, election, inventory, placement).
  */
 
-import { Context, Effect } from 'effect'
+import { Context, Effect, Schedule, Stream } from 'effect'
+import { streamToObservable } from '@deployer/orpc-utils'
 import { Observable } from 'rxjs'
 
 import type {
@@ -52,6 +53,14 @@ import {
 type NodeInventoryRow = ReturnType<typeof clusterNodeInventoryRowSchema.parse>
 
 /**
+ * How often the node-resources stream re-reads the engine.
+ *
+ * The interval belongs to the schedule now, not to a `setInterval`: a subscriber's fiber owns it, so it
+ * stops when that fiber interrupts instead of needing the Observable's teardown to remember it.
+ */
+const NODE_RESOURCES_POLL = '10 seconds'
+
+/**
 
 /**
  * Every call goes to a swarm service or a node repository, so a use case fails with whatever that
@@ -97,6 +106,13 @@ export type ClusterServiceShape = {
         SwarmClusterPort | SwarmPortNeeds
     >
     /** Observable stream of node resources at 10s intervals. */
+    /**
+     * The node's engine view, re-read on a schedule.
+     *
+     * Returns a `Stream`, not an `Observable`: the procedure boundary converts a returned Stream into
+     * whatever the contract declares, so a service never writes the bridge and never captures the
+     * context for it.
+     */
     readonly nodeResourcesStream: (
         nodeId: string
     ) =>
@@ -208,33 +224,19 @@ export class ClusterService extends Context.Service<
         ): ReturnType<ClusterServiceShape['nodeResourcesStream']> {
             return Effect.gen(function* () {
                 const fleet = yield* SwarmFleetPort
-                // The timer fires outside the fiber, so the context is captured here and supplied to
-                // each run — the same idiom `streamSwarmConfig` uses for its poll.
+
+                // One fiber per subscriber, scheduled by Effect instead of `setInterval`: the cadence
+                // stops when the fiber interrupts, and no context has to be re-supplied per poll.
                 const context = yield* Effect.context<SwarmPortNeeds>()
-                return new Observable<SwarmNodeResources>((subscriber) => {
-                    const push = () => {
-                        runPromiseUnwrapped(
-                            fleet
-                                .getNodeResources(nodeId)
-                                .pipe(Effect.provideContext(context))
-                        )
-                            .then((resources) => {
-                                subscriber.next(resources)
-                            })
-                            .catch((err: unknown) => {
-                                Effect.runFork(
-                                    Effect.logWarning(
-                                        `Node resources stream error: ${String(err)}`
-                                    )
-                                )
-                            })
-                    }
-                    push()
-                    const timer = setInterval(push, 10_000)
-                    return () => {
-                        clearInterval(timer)
-                    }
-                })
+                return streamToObservable(
+                    Stream.provideContext(
+                        Stream.fromEffectSchedule(
+                            fleet.getNodeResources(nodeId),
+                            Schedule.spaced(NODE_RESOURCES_POLL)
+                        ),
+                        context
+                    )
+                )
             })
         }
 

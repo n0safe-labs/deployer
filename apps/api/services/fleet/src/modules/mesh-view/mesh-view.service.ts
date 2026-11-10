@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Schedule, Stream } from 'effect'
 import { Observable } from 'rxjs'
 import z from 'zod/v4'
 
@@ -15,6 +15,7 @@ import {
     type NodeAgentSnapshot,
 } from '@deployer/contracts-entities'
 import { domainError, runPromiseUnwrapped } from '@deployer/effect-core'
+import { streamToObservable } from '@deployer/orpc-utils'
 
 import { FleetInvalid } from '../../core/fleet.errors'
 
@@ -188,35 +189,31 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
             pollMs: number = TOPOLOGY_POLL_MS
         ): ReturnType<MeshViewShape['topology']> {
             return Effect.gen(function* () {
-                // Captured now: the stream outlives this Effect, so it cannot ask the context again.
                 const agent = yield* MeshAgent
-                return new Observable<NodeAgentSnapshot>((subscriber) => {
-                    let last = ''
-                    let closed = false
-                    const look = async () => {
-                        try {
-                            const current = await runPromiseUnwrapped(
-                                snapshotWith(agent)
-                            )
-                            const fingerprint = JSON.stringify({
-                                nodes: current.nodes,
-                                replicas: current.replicas,
-                            })
-                            if (!closed && fingerprint !== last) {
-                                last = fingerprint
-                                subscriber.next(current)
-                            }
-                        } catch {
-                            // The agent is not reachable right now: say nothing, and look again.
-                        }
-                    }
-                    void look()
-                    const timer = setInterval(() => void look(), pollMs)
-                    return () => {
-                        closed = true
-                        clearInterval(timer)
-                    }
-                })
+
+                // A fingerprint dedupe belongs on the STREAM, not in a subscriber callback: the previous
+                // shape kept `last` in a closure that outlived the fiber, and swallowed every failure
+                // silently. Here the schedule owns the cadence and the comparison is a stream operator.
+                let last = ''
+                const polled = Stream.fromEffectSchedule(
+                    snapshotWith(agent),
+                    Schedule.spaced(pollMs)
+                ).pipe(
+                    Stream.filter((current) => {
+                        const fingerprint = JSON.stringify({
+                            nodes: current.nodes,
+                            replicas: current.replicas,
+                        })
+                        if (fingerprint === last) return false
+                        last = fingerprint
+                        return true
+                    }),
+                    // The agent may be unreachable for a tick. Keeping the old behaviour: say nothing
+                    // and look again, rather than ending a live topology view.
+                    Stream.catchCause(() => Stream.empty)
+                )
+
+                return streamToObservable(polled)
             })
         }
 

@@ -2,7 +2,11 @@
 import '@orpc/effect/extensions/effect'
 
 import { implement } from '@orpc/server'
-import { Context as EffectContext, Effect as EffectRuntimeApi } from 'effect'
+import {
+    Context as EffectContext,
+    Effect as EffectRuntimeApi,
+    Stream,
+} from 'effect'
 
 import { trackDecisions } from './access/ledger'
 import { authzConfigured, authzGate } from './authz'
@@ -240,7 +244,10 @@ export function procedure<
                                   options: { readonly context?: unknown },
                                   input: unknown
                               ) {
-                                  return yield* inBoundary(
+                                  // A handler may return an Effect `Stream`. Converted HERE, once, so a
+                                  // controller writes neither `toAsyncIterableEffect` nor a context
+                                  // capture: the boundary already resolved the services the stream needs.
+                                  const produced = yield* inBoundary(
                                       options.context as never,
                                       trackDecisions(
                                           options.context,
@@ -261,6 +268,11 @@ export function procedure<
                                           })
                                       )
                                   )
+                                  return isStream(produced)
+                                      ? yield* Stream.toAsyncIterableEffect(
+                                            produced
+                                        )
+                                      : produced
                               }
                             : rawHandler
                     const options = authzConfigured()
@@ -392,3 +404,20 @@ export function assertRequirementsMet<M>(module: M & RequirementsMet<M>): M {
 
 /** The symbol a module stores its unresolved requirements under. */
 export const UnmetRequirementsOf = Symbol('module/unmet-requirements')
+
+/**
+ * Whether a handler produced an Effect `Stream`.
+ *
+ * An Effect 4 `Stream` is a plain object whose only key is `channel` — verified against
+ * `Stream.make(1, 2)`. Testing `_tag` would silently miss every one, which is what the duck-type in
+ * `orpc-utils` got wrong until an integration test caught it.
+ */
+function isStream(value: unknown): value is Stream.Stream<unknown, unknown, unknown> {
+    return (
+        typeof value === 'object' &&
+        value !== null &&
+        'channel' in value &&
+        !('subscribe' in value) &&
+        !(Symbol.asyncIterator in value)
+    )
+}
