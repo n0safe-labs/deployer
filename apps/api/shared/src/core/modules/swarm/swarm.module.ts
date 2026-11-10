@@ -70,6 +70,7 @@ import {
 } from '@deployer/swarm'
 
 import { EnvModule, EnvService } from '../../../config/env/env.module'
+import { CoreDockerModule } from '../docker/docker.module'
 import { MeshNodeModule } from '../mesh-node/mesh-node.module'
 import { NodeStateModule } from '../node-state/node-state.module'
 
@@ -96,8 +97,13 @@ export class SwarmCoreModule extends createModuleContext({
     // NodeStateModule supplies NodeConfigRepository + ClusterNodeRepository
     // (pure LOCAL SQLite reads — available before setup and before any global
     // Postgres, which is why the swarm core is setup-safe).
+    //
+    // CoreDockerModule is IMPORTED, not merely assumed: it is @Global, but a global module's
+    // providers exist in the container only once something in the app imports it. Swarm's layer
+    // requires `DockerEngine`, so that something has to be here.
     imports: [
         NodeStateModule,
+        CoreDockerModule,
         EnvModule,
         MeshNodeModule,
     ],

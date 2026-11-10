@@ -26,7 +26,10 @@ import { type ClusterMasterView } from '@deployer/fleet-contracts'
 import { clusterNodeInventoryRowSchema } from '@deployer/fleet-contracts'
 import type { ClusterNodesRow } from '@deployer/nest-schema/local'
 import {
+    SwarmCluster,
     SwarmJoinConfigService,
+    SwarmParticipation,
+    type SwarmParticipationPorts,
     SwarmParticipationDefaultsService,
 } from '@deployer/swarm'
 import {
@@ -56,27 +59,52 @@ type NodeInventoryRow = ReturnType<typeof clusterNodeInventoryRowSchema.parse>
  *
  * Each member names the ports it yields; there is no combined record.
  */
+/**
+ * What a swarm operation needs beyond its port.
+ *
+ * The ports expose the packages' own shapes, and those shapes resolve the engine and their siblings
+ * PER CALL, so their `R` is inherited by whoever calls them. Propagating it is the point: `Effect` is
+ * contravariant in `R`, so a facade that hid these would be claiming its body needs nothing while the
+ * body needs four services. They all live in this module's context (`CoreDockerModule` is imported,
+ * `SwarmCoreModule` exports the config, the repositories are global), which is why nothing has to be
+ * provided by hand — the runtime already has them.
+ */
+export type SwarmPortNeeds =
+    | DockerEngine
+    | SwarmCluster
+    | SwarmParticipationPorts
+
 export type ClusterServiceShape = {
     /** Swarm participation read-model (mode/policy/engine state). */
     readonly getSwarmConfig: () => Effect.Effect<
         SwarmConfigView,
         unknown,
-        SwarmParticipationPort
+        SwarmParticipationPort | SwarmPortNeeds
     >
     /** Persist + converge the participation config; returns the fresh view. */
     readonly setSwarmConfig: (
         input: SwarmParticipationInput
-    ) => Effect.Effect<SwarmConfigView, unknown, SwarmParticipationPort>
+    ) =>
+        Effect.Effect<
+            SwarmConfigView,
+            unknown,
+            SwarmParticipationPort | SwarmPortNeeds
+        >
     /** Local engine's current Swarm snapshot (typed). */
     readonly getSnapshot: () => Effect.Effect<
         ClusterSnapshot,
         unknown,
-        SwarmClusterPort
+        SwarmClusterPort | SwarmPortNeeds
     >
     /** Observable stream of node resources at 10s intervals. */
     readonly nodeResourcesStream: (
         nodeId: string
-    ) => Effect.Effect<Observable<SwarmNodeResources>, never, SwarmFleetPort>
+    ) =>
+        Effect.Effect<
+            Observable<SwarmNodeResources>,
+            never,
+            SwarmFleetPort | SwarmPortNeeds
+        >
     /**
      * Fleet inventory from the persisted `cluster_nodes` table (fast, no live engine call). Falls
      * back to a live sweep when the table is empty.
@@ -86,7 +114,7 @@ export type ClusterServiceShape = {
     ) => Effect.Effect<
         NodeInventoryRow[],
         unknown,
-        NodeInventoryPort | SwarmClusterPort
+        NodeInventoryPort | SwarmClusterPort | SwarmPortNeeds
     >
     /**
      * Current controlling-master view (elected node + term + heartbeat state).
@@ -109,22 +137,37 @@ export type ClusterServiceShape = {
     readonly updateNodeLabels: (
         nodeId: string,
         input: { platformRole?: ClusterPlatformRole; ingress?: boolean }
-    ) => Effect.Effect<ClusterNode, unknown, SwarmClusterPort | NodeInventoryPort>
+    ) =>
+        Effect.Effect<
+            ClusterNode,
+            unknown,
+            SwarmClusterPort | NodeInventoryPort | SwarmPortNeeds
+        >
     /** Mesh-wide swarm services with mode + desired/running task counts. */
     readonly listServices: () => Effect.Effect<
         SwarmServiceRuntime[],
         unknown,
-        SwarmFleetPort
+        SwarmFleetPort | SwarmPortNeeds
     >
     /** Swarm tasks filtered by service and/or node. */
     readonly listTasks: (filter: {
         serviceId?: string
         nodeId?: string
-    }) => Effect.Effect<SwarmTaskRuntime[], unknown, SwarmFleetPort>
+    }) =>
+        Effect.Effect<
+            SwarmTaskRuntime[],
+            unknown,
+            SwarmFleetPort | SwarmPortNeeds
+        >
     /** Per-node aggregation (swarm services/tasks + local engine artifacts). */
     readonly getNodeResources: (
         nodeId: string
-    ) => Effect.Effect<SwarmNodeResources, unknown, SwarmFleetPort>
+    ) =>
+        Effect.Effect<
+            SwarmNodeResources,
+            unknown,
+            SwarmFleetPort | SwarmPortNeeds
+        >
 }
 
 /** The inventory rows the local cache answers with. */
@@ -165,10 +208,15 @@ export class ClusterService extends Context.Service<
         ): ReturnType<ClusterServiceShape['nodeResourcesStream']> {
             return Effect.gen(function* () {
                 const fleet = yield* SwarmFleetPort
+                // The timer fires outside the fiber, so the context is captured here and supplied to
+                // each run — the same idiom `streamSwarmConfig` uses for its poll.
+                const context = yield* Effect.context<SwarmPortNeeds>()
                 return new Observable<SwarmNodeResources>((subscriber) => {
                     const push = () => {
                         runPromiseUnwrapped(
-                            fleet.getNodeResources(nodeId)
+                            fleet
+                                .getNodeResources(nodeId)
+                                .pipe(Effect.provideContext(context))
                         )
                             .then((resources) => {
                                 subscriber.next(resources)
@@ -213,11 +261,14 @@ export class ClusterService extends Context.Service<
                     // Fallback: live engine sweep for fresh installs before the first inventory timer ticks.
                     const inventory = yield* NodeInventoryPort
                     const cluster = yield* SwarmClusterPort
+                    const context = yield* Effect.context<SwarmPortNeeds>()
                     yield* attempt(async () => {
                         runSyncUnwrapped(
                             inventory.upsertAllFromEngine(
                                 await runPromiseUnwrapped(
-                                    cluster.listSwarmNodes()
+                                    cluster
+                                        .listSwarmNodes()
+                                        .pipe(Effect.provideContext(context))
                                 )
                             )
                         )
@@ -294,7 +345,10 @@ export class ClusterService extends Context.Service<
             return Effect.gen(function* () {
                 const cluster = yield* SwarmClusterPort
                 const inventory = yield* NodeInventoryPort
-                const before = yield* cluster.inspectSwarmNode(nodeId)
+                const context = yield* Effect.context<SwarmPortNeeds>()
+                const before = yield* cluster
+                    .inspectSwarmNode(nodeId)
+                    .pipe(Effect.provideContext(context))
 
                 yield* attempt(() =>
                     runPromiseUnwrapped(
@@ -308,7 +362,7 @@ export class ClusterService extends Context.Service<
                                 ),
                                 input.ingress ?? null
                             )
-                        )
+                        ).pipe(Effect.provideContext(context))
                     )
                 )
 
@@ -317,7 +371,9 @@ export class ClusterService extends Context.Service<
                 // the engine had not applied (and poisoned the inventory cache with it until the next
                 // sweep). The cache is rebuilt from the same source the sweep uses, so a partial write
                 // is visible immediately instead of being masked.
-                const node = yield* cluster.inspectSwarmNode(nodeId)
+                const node = yield* cluster
+                    .inspectSwarmNode(nodeId)
+                    .pipe(Effect.provideContext(context))
                 const labels = node.Spec.Labels
                 const hostname = node.Description.Hostname
                 const swarmRole = resolveSwarmNodeRole(node)

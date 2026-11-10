@@ -10,6 +10,7 @@ import {
     CoreEventStreamPoolService,
     type CoreEventStreamPoolServiceShape,
 } from '@deployer/shared/core/modules/events/base/index'
+import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { SwarmCoreModule } from '@deployer/shared/core/modules/swarm/swarm.module'
 import {
     SwarmCluster,
@@ -27,7 +28,6 @@ import {
     ClusterNodeRepoPort,
     NodeInventoryPort,
     SwarmClusterPort,
-    dischargeEngine,
     SwarmFleetPort,
     SwarmParticipationPort,
 } from './cluster.ports'
@@ -46,32 +46,15 @@ import { ClusterService } from './services/cluster.service'
 export class ClusterModule extends createModuleContext({
     // `SwarmCoreModule` exports the config tags the swarm services now yield too, which is what the
     // cluster ports forward.
-    imports: [SwarmCoreModule, EnvModule],
+    imports: [SwarmCoreModule, CoreDockerModule, EnvModule],
     controllers: [ClusterController],
     providers: [
-        // Wrapped, not aliased: the swarm shapes YIELD `DockerEngine` per call, so the port binds
-        // the engine the container already holds. `useExisting` would forward the requirement to every
-        // caller of the port, which is what made the shapes unassignable to their own tags.
-        {
-            provide: SwarmClusterPort,
-            inject: [SwarmCluster, DockerEngine],
-            useFactory: (cluster: SwarmClusterShape, engine: DockerEngineShape) =>
-                dischargeEngine(cluster, engine),
-        },
-        {
-            provide: SwarmFleetPort,
-            inject: [SwarmFleet, DockerEngine],
-            useFactory: (fleet: SwarmFleetShape, engine: DockerEngineShape) =>
-                dischargeEngine(fleet, engine),
-        },
-        {
-            provide: SwarmParticipationPort,
-            inject: [SwarmParticipation, DockerEngine],
-            useFactory: (
-                participation: SwarmParticipationShape,
-                engine: DockerEngineShape
-            ) => dischargeEngine(participation, engine),
-        },
+        // Plain aliases. Each port carries the package's own shape, so its members declare
+        // `DockerEngine` in `R`; this module imports `CoreDockerModule`, so that requirement is
+        // satisfied both in the type audit and in the module's runtime context.
+        { provide: SwarmClusterPort, useExisting: SwarmCluster },
+        { provide: SwarmFleetPort, useExisting: SwarmFleet },
+        { provide: SwarmParticipationPort, useExisting: SwarmParticipation },
         { provide: ClusterNodeRepoPort, useExisting: ClusterNodeRepository },
         {
             provide: NodeInventoryPort,

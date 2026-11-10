@@ -1,6 +1,5 @@
 import { Effect } from 'effect'
 
-import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import { nodeDoorFromEnv } from '@deployer/mesh-client'
 import { createModuleContext } from '@deployer/nest-effect'
 import {
@@ -14,7 +13,6 @@ import {
     type SystemMeshClusterRepositoryShape,
 } from '@deployer/shared/core/modules/mesh/repositories/system-mesh-cluster.repository'
 import { SwarmCoreModule } from '@deployer/shared/core/modules/swarm/swarm.module'
-import { dischargeEngine } from '../cluster/cluster.ports'
 import { SwarmJoinGrant, type SwarmJoinGrantShape } from '@deployer/swarm'
 
 import { EnrollmentController } from './enrollment.controller'
@@ -48,16 +46,12 @@ export class EnrollmentModule extends createModuleContext(
             },
             {
                 provide: SwarmGrants,
-                // The grant yields `SwarmCluster` and the swarm config, so the shape is wrapped to
-                // discharge what this module already holds. See `dischargeEngine`.
-                useFactory: (
-                    grants: SwarmJoinGrantShape,
-                    engine: DockerEngineShape
-                ): SwarmGrantsShape => ({
-                    grantFor: (policy) =>
-                        dischargeEngine(grants, engine).buildGrant(policy),
+                // The grant yields `SwarmCluster` and the swarm config; this module imports
+                // `SwarmCoreModule`, which exports both, so the requirement is resolved here.
+                useFactory: (grants: SwarmJoinGrantShape): SwarmGrantsShape => ({
+                    grantFor: (policy) => grants.buildGrant(policy),
                 }),
-                inject: [SwarmJoinGrant, DockerEngine],
+                inject: [SwarmJoinGrant],
             },
             {
                 provide: FleetConfig,

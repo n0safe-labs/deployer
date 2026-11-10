@@ -13,6 +13,7 @@ import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
 import { attemptSync } from '../../../core/effects'
 import { ClusterEvents } from '../events/cluster-events'
 import { SwarmParticipationPort } from '../cluster.ports'
+import type { SwarmPortNeeds } from '../services/cluster.service'
 import { ClusterService } from '../services/cluster.service'
 
 /**
@@ -100,7 +101,9 @@ export class ClusterController {
             .use(requireAuth())
             .effect(function* ({ context }) {
                 const cluster = yield* ClusterService
-                const ports = yield* Effect.context<SwarmParticipationPort>()
+                const ports = yield* Effect.context<
+                    SwarmPortNeeds | SwarmParticipationPort
+                >()
                 // A poll runs on a timer, outside the request fiber: it re-enters the request boundary so it has the actor like any request.
                 return liveSnapshot(
                     () =>

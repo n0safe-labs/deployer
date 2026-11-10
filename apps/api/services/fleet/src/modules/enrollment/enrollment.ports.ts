@@ -4,6 +4,7 @@ import type {
     MeshEnrollmentEnrollInput,
     MeshSwarmJoinGrant,
 } from '@deployer/contracts-entities'
+import type { SwarmJoinGrantPorts } from '@deployer/swarm'
 
 /**
  * What enrolling a node touches, one tag per collaborator, so the rules can be tested with each substituted and the module
@@ -27,7 +28,7 @@ export class JoinTokenVoucher extends Context.Service<
 export type SwarmGrantsShape = {
     readonly grantFor: (
         policy: MeshEnrollmentEnrollInput['requestedSwarmPolicy']
-    ) => Effect.Effect<MeshSwarmJoinGrant | null, unknown>
+    ) => Effect.Effect<MeshSwarmJoinGrant | null, unknown, SwarmJoinGrantPorts>
 }
 export class SwarmGrants extends Context.Service<SwarmGrants, SwarmGrantsShape>()(
     'fleet/SwarmGrants'

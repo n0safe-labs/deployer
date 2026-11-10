@@ -31,6 +31,8 @@ export class FleetNotSetUp extends domainError('FleetNotSetUp', 'dependency_miss
     }
 }
 
+import type { SwarmJoinGrantPorts } from '@deployer/swarm'
+
 export type EnrollmentShape = {
     readonly describe: (
         token: string
@@ -40,7 +42,13 @@ export type EnrollmentShape = {
     ) => Effect.Effect<
         MeshEnrollmentEnrollResult,
         unknown,
-        JoinTokenVoucher | SwarmGrants | FleetConfig | NodeRegistry
+        | JoinTokenVoucher
+        | SwarmGrants
+        | FleetConfig
+        | NodeRegistry
+        // `SwarmGrants.grantFor` keeps the grant's own requirement, so it propagates here:
+        // `SwarmCoreModule` exports those services, which is what satisfies them.
+        | SwarmJoinGrantPorts
     >
 }
 

@@ -1,8 +1,18 @@
-import { Cause, Effect, Exit } from 'effect'
+import { Cause, Context, Effect, Exit, Layer } from 'effect'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 import type { ClusterSnapshot } from '@deployer/contracts-entities'
+import { DockerEngine } from '@deployer/docker'
 import { provideTo } from '@deployer/effect-core'
+import {
+    ClusterNodeRepository,
+    NodeConfigRepository,
+} from '@deployer/node-state'
+import {
+    SwarmCluster,
+    SwarmParticipation,
+    SwarmParticipationDefaultsService,
+} from '@deployer/swarm'
 
 import {
     ClusterEnvPort,
@@ -13,11 +23,42 @@ import {
     SwarmParticipationPort,
 } from '../cluster.ports'
 
-import { ClusterService, type ClusterServiceShape } from './cluster.service'
+import {
+    ClusterService,
+    type ClusterServiceShape,
+    type SwarmPortNeeds,
+} from './cluster.service'
 
-/** Run an Effect and reject with the ORIGINAL failure, so `rejects` assertions read the real error. */
-async function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
-    const exit = await Effect.runPromiseExit(effect)
+/**
+ * Inert collaborators for the requirements the ports propagate.
+ *
+ * `SwarmCluster`/`SwarmParticipation` are reached only through the substituted PORTS, so a bare
+ * object is enough; the engine is never touched by any behaviour under test.
+ */
+const stubContext: Context.Context<SwarmPortNeeds> = Context.make(
+    DockerEngine,
+    {} as never
+).pipe(
+    Context.add(SwarmCluster, {} as never),
+    Context.add(SwarmParticipation, {} as never),
+    Context.add(SwarmParticipationDefaultsService, {} as never),
+    Context.add(ClusterNodeRepository, {} as never),
+    Context.add(NodeConfigRepository, {} as never)
+)
+
+/**
+ * Run an Effect and reject with the ORIGINAL failure, so `rejects` assertions read the real error.
+ *
+ * The service's methods propagate the swarm shapes' collaborators (`SwarmPortNeeds`), because the
+ * ports expose the packages' own shapes. The behaviour under test never reaches them — the ports are
+ * substituted above — so inert stubs are supplied here rather than in every assertion.
+ */
+async function run<A, E>(
+    effect: Effect.Effect<A, E, SwarmPortNeeds>
+): Promise<A> {
+    const exit = await Effect.runPromiseExit(
+        Effect.provideContext(effect, stubContext)
+    )
     if (Exit.isSuccess(exit)) return exit.value
     throw Cause.squash(exit.cause)
 }
@@ -85,7 +126,7 @@ const nodeRow = {
 }
 
 describe('ClusterService', () => {
-    let service: ReturnType<typeof provideTo<ClusterServiceShape>>
+    let service: ReturnType<typeof provideTo<ClusterServiceShape, SwarmPortNeeds>>
     let swarm: {
         getLocalClusterSnapshot: ReturnType<typeof vi.fn>
         listSwarmNodes: ReturnType<typeof vi.fn>
@@ -192,7 +233,9 @@ describe('ClusterService', () => {
             view: vi.fn().mockReturnValue(Effect.succeed({})),
             applyConfig: vi.fn().mockReturnValue(Effect.succeed({})),
         }
-        service = provideTo(new ClusterService.live(), (effect) =>
+        service = provideTo<ClusterServiceShape, SwarmPortNeeds>(
+            new ClusterService.live(),
+            (effect) =>
             effect.pipe(
                 Effect.provideService(SwarmClusterPort, swarm as never),
                 Effect.provideService(SwarmFleetPort, fleet as never),

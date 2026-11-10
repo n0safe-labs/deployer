@@ -1,27 +1,15 @@
-import { Context, Effect } from 'effect'
-
-import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
+import { Context } from 'effect'
 
 import {
     ClusterNodeInventoryRepository,
-    ClusterNodeRepository,
-    NodeConfigRepository,
     type ClusterNodeInventoryRepositoryShape,
     type ClusterNodeRepositoryShape,
 } from '@deployer/node-state'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
-import {
-    SwarmBootPolicyService,
-    SwarmCluster,
-    SwarmElectionConfigService,
-    SwarmFleet,
-    SwarmHostHooksService,
-    SwarmJoinConfigService,
-    SwarmParticipation,
-    SwarmParticipationDefaultsService,
-    type SwarmClusterShape,
-    type SwarmFleetShape,
-    type SwarmParticipationShape,
+import type {
+    SwarmClusterShape,
+    SwarmFleetShape,
+    SwarmParticipationShape,
 } from '@deployer/swarm'
 
 
@@ -35,23 +23,25 @@ import {
  * and the controller reaches it through this port.
  */
 /**
- * The three swarm ports carry the shape WITH THE ENGINE DISCHARGED.
+ * The three swarm ports carry the package's OWN shape, unchanged.
  *
- * The module provides them through `dischargeEngine`, so the tag must describe what it actually
- * holds: forwarding the raw shape would put `DockerEngine` back into the requirement of every caller,
- * which is the state the discharge exists to end.
+ * Each member declares `DockerEngine` in `R` — the swarm services resolve the engine per call — so a
+ * consumer's Effect inherits it. That is the honest contract: `DockerEngine` is a real dependency of
+ * the operation, and `CoreDockerModule` supplies it in every module's context. Hiding it here (a
+ * discharge proxy, a `useFactory` that binds the engine) is what forced a helper whose only job was
+ * to re-state a requirement the runtime already satisfies.
  */
 export class SwarmClusterPort extends Context.Service<
     SwarmClusterPort,
-    EngineDischarged<SwarmClusterShape>
+    SwarmClusterShape
 >()('fleet/SwarmClusterPort') {}
 export class SwarmFleetPort extends Context.Service<
     SwarmFleetPort,
-    EngineDischarged<SwarmFleetShape>
+    SwarmFleetShape
 >()('fleet/SwarmFleetPort') {}
 export class SwarmParticipationPort extends Context.Service<
     SwarmParticipationPort,
-    EngineDischarged<SwarmParticipationShape>
+    SwarmParticipationShape
 >()('fleet/SwarmParticipationPort') {}
 export class ClusterNodeRepoPort extends Context.Service<
     ClusterNodeRepoPort,
@@ -65,75 +55,3 @@ export class ClusterEnvPort extends Context.Service<
     ClusterEnvPort,
     EnvService
 >()('fleet/ClusterEnvPort') {}
-
-/**
- * What a swarm method may yield that the PORT itself already stands for.
- *
- * `Exclude` of the engine alone is not enough: the swarm shapes also yield `SwarmCluster`, the
- * defaults and the node repositories. A port cannot forward those either — the port IS the boundary
- * at which they stop. Removing the whole delegated set is what makes a port a single tag again.
- */
-export type DelegatedSwarmServices =
-    | DockerEngine
-    | SwarmCluster
-    | SwarmParticipation
-    | SwarmFleet
-    | ClusterNodeRepository
-    | NodeConfigRepository
-    | ClusterNodeInventoryRepository
-    | SwarmParticipationDefaultsService
-    | SwarmJoinConfigService
-    | SwarmElectionConfigService
-    | SwarmBootPolicyService
-    | SwarmHostHooksService
-
-/** A shape with every delegated service discharged from its methods' requirements. */
-export type EngineDischarged<S> = {
-    readonly [K in keyof S]: S[K] extends (
-        ...args: infer A
-    ) => Effect.Effect<infer X, infer E, infer R>
-        ? (
-              ...args: A
-          ) => Effect.Effect<X, E, Exclude<R, DelegatedSwarmServices>>
-        : S[K]
-}
-
-/** One Effect, with the engine supplied as a VALUE. */
-export const provideEngine =
-    (engine: DockerEngineShape) =>
-    <A, E, R>(
-        effect: Effect.Effect<A, E, R | DockerEngine>
-    ): Effect.Effect<A, E, Exclude<R, DockerEngine>> =>
-        Effect.provideService(effect, DockerEngine, engine)
-
-/**
- * A swarm shape with the engine bound to the instance.
- *
- * WHY A VALUE AND NOT `Effect.flatMap(DockerEngine, …)`
- * The swarm services YIELD `DockerEngine` per call, so a port that forwards one forwards that
- * requirement to whoever calls it. Yielding the engine inside the wrapper only moves the requirement
- * up a frame — the caller still needs it. Binding the instance the module ALREADY injected discharges
- * it for real, which is what lets a port stay a single tag.
- *
- * `this` is preserved on every call: a `live` class keeps private helpers on its prototype.
- */
-export function dischargeEngine<S extends object>(
-    shape: S,
-    engine: DockerEngineShape
-): EngineDischarged<S> {
-    const provide = provideEngine(engine)
-    return new Proxy(shape, {
-        get(target, key) {
-            const value: unknown = Reflect.get(target, key)
-            if (typeof value !== 'function') return value
-            return (...args: unknown[]) =>
-                provide(
-                    (
-                        value as (
-                            ...a: unknown[]
-                        ) => Effect.Effect<unknown, unknown, unknown>
-                    ).apply(target, args)
-                )
-        },
-    }) as EngineDischarged<S>
-}
