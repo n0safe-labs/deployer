@@ -3,6 +3,7 @@ import {
     type ClientLink,
     createORPCClient,
 } from '@orpc/client'
+import { createEffectClient, type EffectClient } from '@orpc/effect'
 import { OpenAPILink } from '@orpc/openapi/fetch'
 
 import { reviveDates } from '../transport/revive-dates'
@@ -91,6 +92,11 @@ export class ServiceClientRegistry implements ServiceClientBinder {
         WeakMap<object, object>
     >()
     private readonly origins = new Map<string, string>()
+    /** Effect-mode clients, cached apart from the Promise ones. */
+    private readonly effectClientsByService = new Map<
+        string,
+        WeakMap<object, object>
+    >()
 
     constructor(private readonly options: ServiceClientOptions) {}
 
@@ -116,6 +122,38 @@ export class ServiceClientRegistry implements ServiceClientBinder {
         })
 
         return bound
+    }
+
+    /**
+     * The same client, with every procedure returning a lazy `Effect` instead of a `Promise`.
+     *
+     * Prefer this inside an Effect program: `yield*` the call and the runtime handles interruption and
+     * error propagation, so a caller never `await`s inside a generator or loses the failure type.
+     * Interrupting the effect aborts the underlying RPC.
+     *
+     * Cached separately from `bind`: handing a caller the wrong mode silently drops interruption and the
+     * typed error channel.
+     */
+    bindEffect<T extends RouterContract>(
+        service: string,
+        contract: T
+    ): EffectClient<ContractRouterClient<T>> {
+        let byContract = this.effectClientsByService.get(service)
+        if (byContract === undefined) {
+            byContract = new WeakMap<object, object>()
+            this.effectClientsByService.set(service, byContract)
+        }
+
+        const existing = byContract.get(contract)
+        if (existing !== undefined) {
+            return existing as EffectClient<ContractRouterClient<T>>
+        }
+
+        const client = createEffectClient(
+            this.rawClientFor(service, contract)
+        ) as EffectClient<ContractRouterClient<T>>
+        byContract.set(contract, client)
+        return client
     }
 
     /** Every service this registry can reach, with where it expects to find it. */

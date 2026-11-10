@@ -36,6 +36,7 @@
     "dependencies": {
         "@deployer/effect-core": "*",
         "@orpc/client": "catalog:orpc",
+        "@orpc/effect": "catalog:orpc",
         "@orpc/contract": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc",
         "@orpc/openapi-client": "catalog:orpc",

@@ -1,3 +1,5 @@
+import { Context, Effect } from 'effect'
+
 import {
     platformContract,
     type ManagedWebState,
@@ -27,35 +29,80 @@ import { ServiceClientRegistry } from '../../../clients/service-registry'
  * BFF's `console.*` procedures the only surface the browser addresses, instead of the
  * browser reaching a service namespace directly.
  */
-export class ManagedWebClient {
-    constructor(private readonly clients: ServiceClientRegistry) {}
+/**
+ * The client's procedures.
+ *
+ * The error channel is left to INFERENCE from the platform client rather than named here: the oRPC
+ * Effect client reports `Error | ORPCError<...>`, and spelling that union by hand would duplicate the
+ * library's own type and drift from it.
+ */
+/**
+ * The client's procedures.
+ *
+ * `{ state }` for every action is not a guess: the fleet platform contract declares exactly that shape for
+ * all five (`managedWebActionOutputSchema`, `setManagedWebOriginOutputSchema`,
+ * `enableManagedWebTunnelOutputSchema`), and the console contract mirrors it. Naming it once here is what
+ * lets `.effect()` check the handler's return — the check `.handler()` never performed.
+ */
+export type ManagedWebClientShape = {
+    readonly state: () => Effect.Effect<ManagedWebState, Error>
+    readonly toggle: () => Effect.Effect<ManagedWebAction, Error>
+    readonly restart: () => Effect.Effect<ManagedWebAction, Error>
+    readonly setOrigin: (input: {
+        origin: string | null
+    }) => Effect.Effect<ManagedWebAction, Error>
+    readonly enableTunnel: (input: {
+        hostname: string
+    }) => Effect.Effect<ManagedWebAction, Error>
+    readonly disableTunnel: () => Effect.Effect<ManagedWebAction, Error>
+}
 
-    /** The platform client, bound with the caller's credentials by the registry. */
-    private get platform() {
-        return this.clients.for('fleet', platformContract)
-    }
+/**
+ * A fleet ACTION's answer: the created-resource envelope around the fresh state.
+ *
+ * The platform contract declares `b.body(...)` on a `create()`, so the wire shape is
+ * `{ status: 201, body: { state } }`. `.handler()` passed the raw client result through unchecked; `.effect()`
+ * compares it with the declaration, which is exactly the check that was missing.
+ */
+type ManagedWebAction = {
+    readonly status: 201
+    readonly body: { readonly state: ManagedWebState }
+}
 
-    async state(): Promise<ManagedWebState> {
+export class ManagedWebClient extends Context.Service<
+    ManagedWebClient,
+    ManagedWebClientShape
+>()('bff/ManagedWebClient') {
+    static readonly live = class implements ManagedWebClientShape {
+        constructor(private readonly clients: ServiceClientRegistry) {}
+
+        /** The platform client, bound with the caller's credentials by the registry. */
+        private get platform() {
+            return this.clients.effectFor('fleet', platformContract)
+        }
+
+    state() {
         return this.platform.getManagedWebState({})
     }
 
-    async toggle() {
+    toggle() {
         return this.platform.toggleManagedWeb({})
     }
 
-    async restart() {
+    restart() {
         return this.platform.restartManagedWeb({})
     }
 
-    async setOrigin(input: { origin: string | null }) {
+    setOrigin(input: { origin: string | null }) {
         return this.platform.setManagedWebOrigin(input)
     }
 
-    async enableTunnel(input: { hostname: string }) {
+    enableTunnel(input: { hostname: string }) {
         return this.platform.enableManagedWebTunnel(input)
     }
 
-    async disableTunnel() {
+    disableTunnel() {
         return this.platform.disableManagedWebTunnel({})
+    }
     }
 }

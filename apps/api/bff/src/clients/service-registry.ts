@@ -86,6 +86,19 @@ export class ServiceClientRegistry extends PackageRegistry {
     }
 
     /**
+     * The same client with every procedure returning a lazy `Effect`.
+     *
+     * A BFF procedure runs inside `.effect()`, so `yield*`-ing the call keeps interruption and the typed
+     * error channel instead of collapsing both to a `Promise`.
+     */
+    effectFor<TContract extends RouterContract>(
+        name: ApiServiceName,
+        contract: TContract
+    ) {
+        return this.bindEffect(name, contract)
+    }
+
+    /**
      * Every service the catalog declares, with where it is expected to answer.
      *
      * The shape is the BASE class's (`{ service, origin }`) because an override must

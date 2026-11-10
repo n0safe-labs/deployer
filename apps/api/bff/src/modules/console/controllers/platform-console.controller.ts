@@ -1,3 +1,5 @@
+import { Effect } from 'effect'
+import { EffectRuntime } from '@deployer/nest-effect'
 import { Controller, Get, Res } from '@nestjs/common'
 import { Render as SsrRender } from '@nestjs-ssr/react'
 
@@ -33,8 +35,17 @@ const CONSOLE_DISABLED_MESSAGE =
 export class PlatformConsoleController {
     constructor(
         private readonly env: EnvService,
-        private readonly managedWeb: ManagedWebClient
+        // The client is a `Context.Service` now, so an SSR render — which is not an Effect program —
+        // takes the runtime and yields the tag for the one call it makes.
+        private readonly runtime: EffectRuntime
     ) {}
+
+    /** The managed web app's state, read through the runtime. */
+    private managedWebState() {
+        return this.runtime.runPromise(
+            Effect.flatMap(ManagedWebClient, (managedWeb) => managedWeb.state())
+        )
+    }
 
     /**
      * The single console URL. SSR-seeds the state; the view keeps it live over oRPC.
@@ -54,7 +65,9 @@ export class PlatformConsoleController {
             // `never`: the renderer's typing only knows view props, but it passes a string through untouched.
             return CONSOLE_DISABLED_MESSAGE as never
         }
-        return { state: await this.managedWeb.state() }
+        // An SSR render is not an Effect program, so the effect is run once here. The client is
+        // Effect-based for the procedures' sake; this is the boundary that needs a value.
+        return { state: await this.managedWebState() }
     }
 
     /** Login screen — public by design; the SSR guard exempts this path. */

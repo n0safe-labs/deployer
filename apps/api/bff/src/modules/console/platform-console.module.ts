@@ -32,10 +32,11 @@ export class PlatformConsoleModule extends createModuleContext({
         ConsoleControlController,
     ],
     providers: [
+        // A `Context.Service` now, so a procedure `yield*`s it instead of taking it in a constructor.
         {
             provide: ManagedWebClient,
             useFactory: (registry: ServiceClientRegistry) =>
-                new ManagedWebClient(registry),
+                new ManagedWebClient.live(registry),
             inject: [ServiceClientRegistry],
         },
     ],

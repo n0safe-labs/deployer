@@ -1,4 +1,6 @@
 import { Controller, Get, Logger } from '@nestjs/common'
+import { Cause, Effect } from 'effect'
+import { EffectRuntime } from '@deployer/nest-effect'
 import { Render as SsrRender } from '@nestjs-ssr/react'
 
 import { HostnameService } from '@/core/modules/platform-ingress/services/hostname.service'
@@ -26,7 +28,8 @@ export class SetupDoneController {
     private readonly logger = new Logger(SetupDoneController.name)
 
     constructor(
-        private readonly managedWeb: ManagedWebClient,
+        // The client is a `Context.Service`; an SSR render yields it through the runtime.
+        private readonly runtime: EffectRuntime,
         private readonly hostnames: HostnameService
     ) {}
 
@@ -50,15 +53,23 @@ export class SetupDoneController {
         // on the ONE page whose entire job is to tell the operator where to go next.
         // A verdict it could not compute is not a reason to fail the page: the console
         // is always reachable, so it is the correct fallback rather than an error.
-        const state = await this.managedWeb.state().catch((error: unknown) => {
-            const reason =
-                error instanceof Error ? error.message : String(error)
-            this.logger.warn(
-                `Could not read the managed web app's state — falling back to the console link. Cause: ${reason}`
+        const state = await this.runtime.runPromise(
+            Effect.flatMap(ManagedWebClient, (managedWeb) =>
+                managedWeb.state()
+            ).pipe(
+                Effect.catchCause((cause) => {
+                    const error = Cause.squash(cause)
+                    const reason =
+                        error instanceof Error
+                            ? error.message
+                            : String(error)
+                    this.logger.warn(
+                        `Could not read the managed web app's state — falling back to the console link. Cause: ${reason}`
+                    )
+                    return Effect.succeed(null)
+                })
             )
-            return null
-        })
-
+        )
         // `enabled` alone is not enough, and `external` is a separate concern:
         //   - an ENABLED app can still be stopped or degraded, and linking to its
         //     hostname then lands the operator on a 502;

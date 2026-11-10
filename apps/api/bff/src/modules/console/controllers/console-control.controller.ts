@@ -33,13 +33,12 @@ import { ManagedWebClient } from '../clients/managed-web.client'
  */
 @Controller()
 export class ConsoleControlController {
-    constructor(private readonly managedWeb: ManagedWebClient) {}
-
     /** The managed web app's current state. */
     @Implement(bffConsoleContract.webState)
     webState() {
-        return procedure(bffConsoleContract.webState).handler(async () => {
-            return this.managedWeb.state()
+        return procedure(bffConsoleContract.webState).effect(function* () {
+            const managedWeb = yield* ManagedWebClient
+            return yield* managedWeb.state()
         })
     }
 
@@ -48,8 +47,9 @@ export class ConsoleControlController {
     toggleWeb() {
         return procedure(bffConsoleContract.toggleWeb)
             .use(requireAuth())
-            .handler(async () => {
-                return this.managedWeb.toggle()
+            .effect(function* () {
+                const managedWeb = yield* ManagedWebClient
+                return yield* managedWeb.toggle()
             })
     }
 
@@ -58,8 +58,9 @@ export class ConsoleControlController {
     restartWeb() {
         return procedure(bffConsoleContract.restartWeb)
             .use(requireAuth())
-            .handler(async () => {
-                return this.managedWeb.restart()
+            .effect(function* () {
+                const managedWeb = yield* ManagedWebClient
+                return yield* managedWeb.restart()
             })
     }
 
@@ -68,8 +69,9 @@ export class ConsoleControlController {
     setWebOrigin() {
         return procedure(bffConsoleContract.setWebOrigin)
             .use(requireAuth())
-            .handler(async ({ input }) => {
-                return this.managedWeb.setOrigin(input)
+            .effect(function* ({ input }) {
+                const managedWeb = yield* ManagedWebClient
+                return yield* managedWeb.setOrigin(input)
             })
     }
 
@@ -78,8 +80,9 @@ export class ConsoleControlController {
     enableWebTunnel() {
         return procedure(bffConsoleContract.enableWebTunnel)
             .use(requireAuth())
-            .handler(async ({ input }) => {
-                return this.managedWeb.enableTunnel(input)
+            .effect(function* ({ input }) {
+                const managedWeb = yield* ManagedWebClient
+                return yield* managedWeb.enableTunnel(input)
             })
     }
 
@@ -88,8 +91,9 @@ export class ConsoleControlController {
     disableWebTunnel() {
         return procedure(bffConsoleContract.disableWebTunnel)
             .use(requireAuth())
-            .handler(async () => {
-                return this.managedWeb.disableTunnel()
+            .effect(function* () {
+                const managedWeb = yield* ManagedWebClient
+                return yield* managedWeb.disableTunnel()
             })
     }
 }
