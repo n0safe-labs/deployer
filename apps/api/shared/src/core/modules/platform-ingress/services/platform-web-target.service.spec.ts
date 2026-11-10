@@ -23,7 +23,9 @@ function target(
             prefix: env.prefix ?? '',
         }),
         (effect) =>
-            effect.pipe(Effect.provideService(PlatformConfigService, platformConfig))
+            effect.pipe(
+                Effect.provideService(PlatformConfigService, platformConfig)
+            )
     )
 }
 const resolve = (service: ReturnType<typeof target>) =>

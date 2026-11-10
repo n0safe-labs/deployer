@@ -112,9 +112,7 @@ export class DnsProviderRegistryService extends Context.Service<
     DnsProviderRegistryService,
     DnsProviderRegistryServiceShape
 >()('fleet/DnsProviderRegistryService') {
-    static readonly live = class DnsProviderRegistryServiceImpl
-        implements DnsProviderRegistryServiceShape
-    {
+    static readonly live = class DnsProviderRegistryServiceImpl implements DnsProviderRegistryServiceShape {
         listProviderTypes(): ReturnType<
             DnsProviderRegistryServiceShape['listProviderTypes']
         > {
@@ -146,9 +144,7 @@ export class DnsProviderRegistryService extends Context.Service<
         findZoneForHostname(
             account: DnsProviderAccountRef,
             hostname: string
-        ): ReturnType<
-            DnsProviderRegistryServiceShape['findZoneForHostname']
-        > {
+        ): ReturnType<DnsProviderRegistryServiceShape['findZoneForHostname']> {
             return Effect.gen(function* () {
                 const adapter = yield* providerFor(account.providerType)
                 const provider = yield* adapter
@@ -198,5 +194,4 @@ export class DnsProviderRegistryService extends Context.Service<
  * (`bindServices`) names this.
  */
 export type DnsProviderRegistryServices =
-    | DnsProviderRegistryService
-    | RequirementsOf<DnsProviderRegistryServiceShape>
+    DnsProviderRegistryService | RequirementsOf<DnsProviderRegistryServiceShape>

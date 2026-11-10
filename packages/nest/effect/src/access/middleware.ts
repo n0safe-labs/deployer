@@ -158,7 +158,8 @@ function specsOfMapping(
 }
 
 /** Everything the access checks may ask of the request's Effect context; only the kinds a requirement uses are REQUIRED of a module. */
-type AccessDeps = AccessPolicy | ProjectScope | EnvironmentScope | ServiceScope | NodeScope
+type AccessDeps =
+    AccessPolicy | ProjectScope | EnvironmentScope | ServiceScope | NodeScope
 
 /** The caller as the decision knows them. No validated actor is a 401: it means `requireAuth()` did not run before this. */
 const callerOf = Effect.gen(function* () {
@@ -174,49 +175,62 @@ function middlewareOf<const Rs extends readonly AnyRequirement[], In>(
     resolve: (args: AccessArgs<unknown>) => readonly AnyRequirement[]
 ): Middleware<
     AuthenticatedContext,
-    { readonly access: AccessRecord<Rs> } & Marked<AccessPolicy | ScopeServicesOf<Rs>>,
+    { readonly access: AccessRecord<Rs> } & Marked<
+        AccessPolicy | ScopeServicesOf<Rs>
+    >,
     In,
     unknown,
     ErrorMap
 > {
     // The middleware yields every plugin kind at runtime, by the scope each requirement names; the requirement it advertises is
     // the narrower set its `Rs` implies (`ScopeServicesOf`). They agree by construction, and a downcast is what says so.
-    return effectMiddleware<AccessDeps, { readonly access: AccessRecord<Rs> }, In, AuthenticatedContext>(
-        function* ({ context, next }, input) {
-            const caller = yield* callerOf
-            const requirements = resolve({ input, context })
-            const duplicate = duplicateName(requirements.map((requirement) => requirement.spec))
-            if (duplicate !== undefined) {
-                return yield* Effect.die(
-                    new Error(`two requirements share the name "${duplicate}"; give one .as("…")`)
+    return effectMiddleware<
+        AccessDeps,
+        { readonly access: AccessRecord<Rs> },
+        In,
+        AuthenticatedContext
+    >(function* ({ context, next }, input) {
+        const caller = yield* callerOf
+        const requirements = resolve({ input, context })
+        const duplicate = duplicateName(
+            requirements.map((requirement) => requirement.spec)
+        )
+        if (duplicate !== undefined) {
+            return yield* Effect.die(
+                new Error(
+                    `two requirements share the name "${duplicate}"; give one .as("…")`
                 )
-            }
-            const entries: [string, AccessEntry<Permission, ScopeKind>][] = []
-            for (const requirement of requirements) {
-                const { spec } = requirement
-                const id = idOf(requirement, input, context)
-                if ((spec.mapped || spec.key !== null) && id === undefined) {
-                    // The contract's schema validated the input before any middleware ran; a missing id is a wiring mistake.
-                    return yield* Effect.die(
-                        new Error(`access ${spec.permission}: the request has no id to locate this by`)
-                    )
-                }
-                const entry = yield* evaluate(spec, id, caller, (scopeId) =>
-                    spec.scope === 'platform'
-                        ? Effect.succeed([])
-                        : Effect.flatMap(resolverService(spec.scope), (resolver) =>
-                              resolver.lineage(scopeId)
-                          )
-                )
-                entries.push([spec.name, entry])
-            }
-            // The proofs are keyed by names only the types know. This is the one place the dynamic record meets its mapped type.
-            const access = Object.fromEntries(entries) as AccessRecord<Rs>
-            return yield* next({ context: { access } })
+            )
         }
-    ) as Middleware<
+        const entries: [string, AccessEntry<Permission, ScopeKind>][] = []
+        for (const requirement of requirements) {
+            const { spec } = requirement
+            const id = idOf(requirement, input, context)
+            if ((spec.mapped || spec.key !== null) && id === undefined) {
+                // The contract's schema validated the input before any middleware ran; a missing id is a wiring mistake.
+                return yield* Effect.die(
+                    new Error(
+                        `access ${spec.permission}: the request has no id to locate this by`
+                    )
+                )
+            }
+            const entry = yield* evaluate(spec, id, caller, (scopeId) =>
+                spec.scope === 'platform'
+                    ? Effect.succeed([])
+                    : Effect.flatMap(resolverService(spec.scope), (resolver) =>
+                          resolver.lineage(scopeId)
+                      )
+            )
+            entries.push([spec.name, entry])
+        }
+        // The proofs are keyed by names only the types know. This is the one place the dynamic record meets its mapped type.
+        const access = Object.fromEntries(entries) as AccessRecord<Rs>
+        return yield* next({ context: { access } })
+    }) as Middleware<
         AuthenticatedContext,
-        { readonly access: AccessRecord<Rs> } & Marked<AccessPolicy | ScopeServicesOf<Rs>>,
+        { readonly access: AccessRecord<Rs> } & Marked<
+            AccessPolicy | ScopeServicesOf<Rs>
+        >,
         In,
         unknown,
         ErrorMap
@@ -252,7 +266,9 @@ export function accessRequired(...args: readonly unknown[]): unknown {
     const [first] = args
     if (isMapping(first)) {
         return describe(
-            middlewareOf<readonly AnyRequirement[], unknown>((a) => normalize(first(a))),
+            middlewareOf<readonly AnyRequirement[], unknown>((a) =>
+                normalize(first(a))
+            ),
             { kind: 'required', requirements: specsOfMapping(first) }
         )
     }
@@ -283,15 +299,23 @@ export function accessSelf<I extends object = object>(
 ) {
     const middleware = effectMiddleware<
         never,
-        { readonly access: { readonly self: { readonly reason: string; readonly id: string } } },
+        {
+            readonly access: {
+                readonly self: { readonly reason: string; readonly id: string }
+            }
+        },
         I,
         AuthenticatedContext
     >(function* ({ context, next }, input) {
         const caller = yield* callerOf
         if (on({ input, context }) !== caller.id) {
-            return yield* new Forbidden({ reason: 'You can only act on your own record' })
+            return yield* new Forbidden({
+                reason: 'You can only act on your own record',
+            })
         }
-        return yield* next({ context: { access: { self: { reason, id: caller.id } } } })
+        return yield* next({
+            context: { access: { self: { reason, id: caller.id } } },
+        })
     })
     return describe(middleware, { kind: 'self', reason })
 }
@@ -313,7 +337,9 @@ export function accessPublic(reason: string) {
 /** The decision is made in the handler (`Resource.require(...)`); this states that on purpose and satisfies the type. */
 export function accessDeferred(reason: string) {
     if (reason.trim() === '') {
-        throw new Error('accessDeferred needs a reason: why is it not known here?')
+        throw new Error(
+            'accessDeferred needs a reason: why is it not known here?'
+        )
     }
     const middleware = effectMiddleware<
         never,

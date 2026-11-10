@@ -1,8 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import type {
-    DockerRuntimeActivityEntity,
-} from '@deployer/contracts-entities'
+import type { DockerRuntimeActivityEntity } from '@deployer/contracts-entities'
 import type {
     DockerRuntimeActivityDetailQueryInput,
     DockerRuntimeActivityListInput,
@@ -22,8 +20,7 @@ type SnapshotRequirements = DockerCatalog | DockerCatalogPorts
 
 /** The activity store, plus the database behind it. */
 type ActivityRequirements =
-    | DockerRuntimeActivities
-    | DockerRuntimeActivitiesRequirements
+    DockerRuntimeActivities | DockerRuntimeActivitiesRequirements
 
 /** The three reads this service exposes: the mesh catalog snapshot and the persisted activity rows. */
 type DockerRuntimeActivityReads = {
@@ -35,9 +32,7 @@ type DockerRuntimeActivityReads = {
     readonly list: (
         input: DockerRuntimeActivityListInput
     ) => Effect.Effect<
-        Effect.Success<
-            ReturnType<DockerRuntimeActivities['Service']['list']>
-        >,
+        Effect.Success<ReturnType<DockerRuntimeActivities['Service']['list']>>,
         unknown,
         ActivityRequirements
     >
@@ -51,8 +46,7 @@ type DockerRuntimeActivityReads = {
 }
 
 type DockerRuntimeActivityCollaborators =
-    | DockerCatalog
-    | DockerRuntimeActivities
+    DockerCatalog | DockerRuntimeActivities
 
 export type DockerRuntimeActivityShape = DockerRuntimeActivityReads
 
@@ -78,9 +72,7 @@ export class DockerRuntimeActivity extends Context.Service<
     /**
      * Collaborators are yielded per call, so this is a class the module provides with `useClass`.
      */
-    static readonly live = class DockerRuntimeActivityImpl
-        implements DockerRuntimeActivityShape
-    {
+    static readonly live = class DockerRuntimeActivityImpl implements DockerRuntimeActivityShape {
         snapshot(): ReturnType<DockerRuntimeActivityShape['snapshot']> {
             return Effect.gen(function* () {
                 const catalog = yield* DockerCatalog

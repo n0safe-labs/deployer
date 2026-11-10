@@ -64,7 +64,10 @@ describe('SwarmBootstrap', () => {
                     Layer.succeed(DockerEngine, {} as never),
                     // The fake participation's shape declares no ports, but the real one yields
                     // these, and `SwarmBootstrapPorts` carries the union.
-                    Layer.succeed(SwarmParticipationDefaultsService, {} as never),
+                    Layer.succeed(
+                        SwarmParticipationDefaultsService,
+                        {} as never
+                    ),
                     Layer.succeed(NodeConfigRepository, {} as never),
                     Layer.succeed(ClusterNodeRepository, {} as never),
                     Layer.succeed(SwarmCluster, {} as never)
@@ -92,10 +95,7 @@ describe('SwarmBootstrap', () => {
 
         const notDone = participation({ done: false })
         await Effect.runPromise(
-            withParticipation(
-                new SwarmBootstrap.live().onBoot,
-                notDone.shape
-            )
+            withParticipation(new SwarmBootstrap.live().onBoot, notDone.shape)
         )
         expect(notDone.converge).not.toHaveBeenCalled()
     })

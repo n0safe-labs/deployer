@@ -31,12 +31,18 @@ export class SecretsModule extends createModuleContext(
                 // Looked up on each call, like every door: the agent can start after this service.
                 useFactory: (env: EnvService): SecretsDoorShape => ({
                     fleetSecrets: () =>
-                        Effect.promise(() => nodeDoorFromEnv(env).fleetSecrets()),
+                        Effect.promise(() =>
+                            nodeDoorFromEnv(env).fleetSecrets()
+                        ),
                     rotate: () =>
-                        Effect.promise(() => nodeDoorFromEnv(env).rotatePlatformSecret()),
+                        Effect.promise(() =>
+                            nodeDoorFromEnv(env).rotatePlatformSecret()
+                        ),
                     retire: (generation) =>
                         Effect.promise(() =>
-                            nodeDoorFromEnv(env).retirePlatformSecret(generation)
+                            nodeDoorFromEnv(env).retirePlatformSecret(
+                                generation
+                            )
                         ),
                 }),
                 inject: [EnvService],
@@ -45,7 +51,8 @@ export class SecretsModule extends createModuleContext(
                 provide: StoredSecretsPort,
                 // Counted across the shared database by a helper in `shared` (the columns belong to several services).
                 useFactory: (pool: PgQueryable): StoredSecretsShape => ({
-                    report: () => Effect.tryPromise(() => storedSecretsReport(pool)),
+                    report: () =>
+                        Effect.tryPromise(() => storedSecretsReport(pool)),
                 }),
                 inject: [GLOBAL_DATABASE_POOL],
             },

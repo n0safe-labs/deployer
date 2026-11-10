@@ -36,7 +36,9 @@ class Controller {
             })
     }
     sneaky() {
-        return procedure<typeof contract, AuthenticatedContext>(contract).effect(function* () {
+        return procedure<typeof contract, AuthenticatedContext>(
+            contract
+        ).effect(function* () {
             yield* Effect.void
             return 1
         })
@@ -55,13 +57,20 @@ for (const name of ['guarded', 'health', 'sneaky']) {
 }
 
 const modules = [
-    { controllers: new Map([[Controller, { instance: new Controller(), metatype: Controller }]]) },
+    {
+        controllers: new Map([
+            [Controller, { instance: new Controller(), metatype: Controller }],
+        ]),
+    },
 ]
 
 describe('auditModules', () => {
     it('reads the mounted procedures through @Implement and never calls a plain route', () => {
         const { audit, unauditable } = auditModules(modules)
-        expect(audit.declared).toEqual(['Controller.guarded', 'Controller.health'])
+        expect(audit.declared).toEqual([
+            'Controller.guarded',
+            'Controller.health',
+        ])
         expect(audit.undeclared).toEqual(['Controller.sneaky'])
         expect(audit.publicSurface).toEqual([
             { path: 'Controller.health', reason: 'liveness probe' },
@@ -71,7 +80,9 @@ describe('auditModules', () => {
 
     it('skips a controller that has no instance yet', () => {
         expect(
-            auditModules([{ controllers: new Map([['x', { instance: undefined }]]) }]).audit.declared
+            auditModules([
+                { controllers: new Map([['x', { instance: undefined }]]) },
+            ]).audit.declared
         ).toEqual([])
     })
 })
@@ -91,7 +102,10 @@ describe('enforceAccessAudit', () => {
 
     it('strict accepts it when it is ledgered, and refuses a stale ledger entry', () => {
         expect(() => {
-            enforceAccessAudit(modules, { mode: 'strict', ledger: ['Controller.sneaky'] })
+            enforceAccessAudit(modules, {
+                mode: 'strict',
+                ledger: ['Controller.sneaky'],
+            })
         }).not.toThrow()
         expect(() => {
             enforceAccessAudit(modules, {

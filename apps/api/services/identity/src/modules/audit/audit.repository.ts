@@ -63,10 +63,10 @@ export class AuditRepository extends Context.Service<
     AuditRepository,
     AuditRepositoryShape
 >()('identity/AuditRepository') {
-    static readonly live = class AuditRepositoryImpl
-        implements AuditRepositoryShape
-    {
-        append(event: NewAuditEvent): ReturnType<AuditRepositoryShape['append']> {
+    static readonly live = class AuditRepositoryImpl implements AuditRepositoryShape {
+        append(
+            event: NewAuditEvent
+        ): ReturnType<AuditRepositoryShape['append']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* Effect.promise(async () => {
@@ -113,18 +113,18 @@ export class AuditRepository extends Context.Service<
 
                     const hasMore = rows.length > query.limit
                     return {
-                        data: (
-                            hasMore ? rows.slice(0, query.limit) : rows
-                        ).map((row) => ({
-                            id: row.id,
-                            action: row.action,
-                            actorId: row.actorId,
-                            targetId: row.targetId,
-                            ip: row.ip,
-                            userAgent: row.userAgent,
-                            detail: row.detail,
-                            createdAt: row.createdAt,
-                        })),
+                        data: (hasMore ? rows.slice(0, query.limit) : rows).map(
+                            (row) => ({
+                                id: row.id,
+                                action: row.action,
+                                actorId: row.actorId,
+                                targetId: row.targetId,
+                                ip: row.ip,
+                                userAgent: row.userAgent,
+                                detail: row.detail,
+                                createdAt: row.createdAt,
+                            })
+                        ),
                         meta: { limit: query.limit, hasMore },
                     }
                 })

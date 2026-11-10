@@ -35,9 +35,12 @@ type RegisteredProviders = {
  * Distributed over the union member by member: `RequirementsOf<A | B>` collapses to `never`,
  * because the mapped type reads `T[K]` across the union instead of each member in turn.
  */
-type ProviderRequirements = {
-    [K in keyof RegisteredProviders]: RequirementsOf<RegisteredProviders[K]>
-}[keyof RegisteredProviders]
+type ProviderRequirements =
+    | {
+          [K in keyof RegisteredProviders]: RequirementsOf<
+              RegisteredProviders[K]
+          >
+      }[keyof RegisteredProviders]
     // Each provider is itself a tag the dispatch yields before calling it.
     | GithubSourceProviderService
     | GitlabSourceProviderService
@@ -70,9 +73,7 @@ export class CodeProviderRegistryService extends Context.Service<
     CodeProviderRegistryService,
     CodeProviderRegistryServiceShape
 >()('fleet/CodeProviderRegistryService') {
-    static readonly live = class CodeProviderRegistryServiceImpl
-        implements CodeProviderRegistryServiceShape
-    {
+    static readonly live = class CodeProviderRegistryServiceImpl implements CodeProviderRegistryServiceShape {
         listProviderTypes(): ReturnType<
             CodeProviderRegistryServiceShape['listProviderTypes']
         > {
@@ -87,21 +88,21 @@ export class CodeProviderRegistryService extends Context.Service<
             return Effect.gen(function* () {
                 switch (input.source.sourceType) {
                     case 'github':
-                        return yield* (
-                            yield* GithubSourceProviderService
-                        ).resolveSourceCheckout(input)
+                        return yield* (yield* GithubSourceProviderService).resolveSourceCheckout(
+                            input
+                        )
                     case 'gitlab':
-                        return yield* (
-                            yield* GitlabSourceProviderService
-                        ).resolveSourceCheckout(input)
+                        return yield* (yield* GitlabSourceProviderService).resolveSourceCheckout(
+                            input
+                        )
                     case 'upload':
-                        return yield* (
-                            yield* UploadSourceProviderService
-                        ).resolveSourceCheckout(input)
+                        return yield* (yield* UploadSourceProviderService).resolveSourceCheckout(
+                            input
+                        )
                     case 'custom':
-                        return yield* (
-                            yield* CustomSourceProviderService
-                        ).resolveSourceCheckout(input)
+                        return yield* (yield* CustomSourceProviderService).resolveSourceCheckout(
+                            input
+                        )
                     default:
                         return null
                 }

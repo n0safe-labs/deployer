@@ -76,7 +76,10 @@ describe('ServiceLifecycleRunner', () => {
         const { host, calls } = recordingHost()
         const runner = new ServiceLifecycleRunner(
             'test/Service',
-            shape({ run: () => Effect.never, onModuleDestroy: () => Effect.void }),
+            shape({
+                run: () => Effect.never,
+                onModuleDestroy: () => Effect.void,
+            }),
             host
         )
 
@@ -90,7 +93,10 @@ describe('ServiceLifecycleRunner', () => {
         const { host, calls } = recordingHost()
         const runner = new ServiceLifecycleRunner(
             'test/Service',
-            shape({ onModuleInit: () => Effect.void, onModuleDestroy: () => Effect.void }),
+            shape({
+                onModuleInit: () => Effect.void,
+                onModuleDestroy: () => Effect.void,
+            }),
             host
         )
 
@@ -110,7 +116,9 @@ describe('ServiceLifecycleRunner', () => {
         }
         const runner = new ServiceLifecycleRunner(
             'test/Service',
-            shape({ onModuleDestroy: () => Effect.fail(new Error('close refused')) }),
+            shape({
+                onModuleDestroy: () => Effect.fail(new Error('close refused')),
+            }),
             failing as unknown as EffectHostShape
         )
 

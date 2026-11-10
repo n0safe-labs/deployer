@@ -200,7 +200,10 @@ export function runStepEffect<A, E, R>(
             const event = tracker.logEvent(stepId, line)
             if (event) emit(event)
         }
-        const stepLog: StepLog = (line) => Effect.sync(() => { record(line); })
+        const stepLog: StepLog = (line) =>
+            Effect.sync(() => {
+                record(line)
+            })
 
         return body(stepLog).pipe(
             Effect.tap(() =>

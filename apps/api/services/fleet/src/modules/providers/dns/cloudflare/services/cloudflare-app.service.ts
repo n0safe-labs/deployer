@@ -26,7 +26,10 @@ import { AppError } from '@deployer/errors'
 import { attempt, attemptSync } from '@/core/effects'
 import { FleetConflict, FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 import { EdgeProviders } from '@/core/ports/edge-providers.port'
-import { IngressLanes, type IngressLanesShape } from '@/core/ports/ingress-lanes.port'
+import {
+    IngressLanes,
+    type IngressLanesShape,
+} from '@/core/ports/ingress-lanes.port'
 
 import {
     DnsProvidersStore,
@@ -113,26 +116,25 @@ const STATE_CACHE: StateCache = new Map()
 // ─── Credentials & client ────────────────────────────────────────────────────
 
 /** The stored credentials of a provider that is active and holds a token. */
-const credentialOf = Effect.fn('CloudflareAppService.getCredentials')(function* (
-    store: DnsProvidersStoreShape,
-    providerId: string
-) {
-    const row = yield* store.findById(providerId)
-    if (!row)
-        return yield* new FleetNotFound({
-            reason: `DNS provider not found: ${providerId}`,
-        })
-    if (!row.isActive)
-        return yield* new FleetInvalid({
-            reason: `DNS provider is inactive: ${providerId}`,
-        })
-    const credentials = parseCredentials(row.credentials)
-    if (!credentials)
-        return yield* new FleetInvalid({
-            reason: `DNS provider has no valid API token: ${providerId}`,
-        })
-    return credentials
-})
+const credentialOf = Effect.fn('CloudflareAppService.getCredentials')(
+    function* (store: DnsProvidersStoreShape, providerId: string) {
+        const row = yield* store.findById(providerId)
+        if (!row)
+            return yield* new FleetNotFound({
+                reason: `DNS provider not found: ${providerId}`,
+            })
+        if (!row.isActive)
+            return yield* new FleetInvalid({
+                reason: `DNS provider is inactive: ${providerId}`,
+            })
+        const credentials = parseCredentials(row.credentials)
+        if (!credentials)
+            return yield* new FleetInvalid({
+                reason: `DNS provider has no valid API token: ${providerId}`,
+            })
+        return credentials
+    }
+)
 
 /** A Cloudflare client built from those credentials. */
 const clientOf = Effect.fn('CloudflareAppService.buildClient')(function* (
@@ -144,9 +146,7 @@ const clientOf = Effect.fn('CloudflareAppService.buildClient')(function* (
 })
 
 /** The account the token belongs to: the first account it lists, else its first zone's account. */
-const resolveAccountId = (
-    client: Cloudflare
-): Effect.Effect<string | null> => {
+const resolveAccountId = (client: Cloudflare): Effect.Effect<string | null> => {
     const fromAccounts = attempt(() =>
         client.accounts.list({ per_page: 1 })
     ).pipe(
@@ -195,7 +195,7 @@ const accountIdOf = Effect.fn('CloudflareAppService.getOrResolveAccountId')(
     }
 )
 
-    // ─── Runtime state ───────────────────────────────────────────────────────
+// ─── Runtime state ───────────────────────────────────────────────────────
 
 /**
  * Live runtime state of a provider app, checked against Cloudflare.
@@ -336,9 +336,7 @@ export class CloudflareAppService extends Context.Service<
     CloudflareAppService,
     CloudflareAppServiceShape
 >()('fleet/CloudflareAppService') {
-    static readonly live = class CloudflareAppServiceImpl
-        implements CloudflareAppServiceShape
-    {
+    static readonly live = class CloudflareAppServiceImpl implements CloudflareAppServiceShape {
         getAppView(
             providerId: string
         ): ReturnType<CloudflareAppServiceShape['getAppView']> {
@@ -362,15 +360,13 @@ export class CloudflareAppService extends Context.Service<
             })
         }
 
-        createApp(
-            input: {
-                name: string
-                providerType: string
-                apiToken: string
-                accountEmail?: string
-                features?: Partial<DnsProviderFeatures>
-            }
-        ): ReturnType<CloudflareAppServiceShape['createApp']> {
+        createApp(input: {
+            name: string
+            providerType: string
+            apiToken: string
+            accountEmail?: string
+            features?: Partial<DnsProviderFeatures>
+        }): ReturnType<CloudflareAppServiceShape['createApp']> {
             return Effect.gen(function* () {
                 const store = yield* DnsProvidersStore
                 // Only the implemented provider may be created. The UI may still offer

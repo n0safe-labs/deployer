@@ -164,7 +164,9 @@ describe('effectLayerProviders through createModuleContext', () => {
             Test.createTestingModule({
                 imports: [EffectRuntimeModule, Owner],
             }).compile()
-        ).rejects.toThrow(/can't resolve dependencies of the Symbol\(effect-layer:/)
+        ).rejects.toThrow(
+            /can't resolve dependencies of the Symbol\(effect-layer:/
+        )
     })
 
     it('resolves a construction requirement from a GLOBAL module without an import', async () => {

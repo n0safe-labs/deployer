@@ -38,9 +38,13 @@ const sessions = (found: UserSession | null): SessionResolverShape => ({
     resolve: () => Effect.succeed(found),
 })
 /** The platform secret ring: the current value first, then the earlier generations still accepted. */
-const ring = (current: string | null, ...earlier: string[]): PlatformSecretShape => ({
+const ring = (
+    current: string | null,
+    ...earlier: string[]
+): PlatformSecretShape => ({
     get: () => Effect.succeed(current),
-    accepted: () => Effect.succeed(current === null ? [] : [current, ...earlier]),
+    accepted: () =>
+        Effect.succeed(current === null ? [] : [current, ...earlier]),
 })
 
 type Services = SessionResolver | PlatformSecret
@@ -58,7 +62,10 @@ const world = (options: {
     earlier?: string[]
 }): Context.Context<Services> =>
     Context.make(SessionResolver, sessions(options.session ?? null)).pipe(
-        Context.add(PlatformSecret, ring(options.platform ?? null, ...(options.earlier ?? [])))
+        Context.add(
+            PlatformSecret,
+            ring(options.platform ?? null, ...(options.earlier ?? []))
+        )
     )
 
 describe('requireAuth', () => {
@@ -71,8 +78,14 @@ describe('requireAuth', () => {
             })
 
     it('resolves the session through SessionResolver and provides the actor it validated', async () => {
-        const context = { ...request(), 'effect/context': world({ session: sessionOf('u1', 'admin') }) }
-        await expect(call(whoAmI(), {}, { context })).resolves.toEqual({ actor: 'u1', via: 'u1' })
+        const context = {
+            ...request(),
+            'effect/context': world({ session: sessionOf('u1', 'admin') }),
+        }
+        await expect(call(whoAmI(), {}, { context })).resolves.toEqual({
+            actor: 'u1',
+            via: 'u1',
+        })
     })
 
     it('uses a session the request already carries, without asking again', async () => {
@@ -88,7 +101,10 @@ describe('requireAuth', () => {
             auth: assertAuthenticated(new AuthUtils(sessionOf('u2'))),
             'effect/context': Context.make(SessionResolver, resolver),
         }
-        await expect(call(whoAmI(), {}, { context })).resolves.toEqual({ actor: 'u2', via: 'u2' })
+        await expect(call(whoAmI(), {}, { context })).resolves.toEqual({
+            actor: 'u2',
+            via: 'u2',
+        })
         expect(asked).toEqual([])
     })
 
@@ -101,17 +117,31 @@ describe('requireAuth', () => {
                 yield* Effect.void
                 return 1
             })
-        const context = { ...request(), 'effect/context': world({ session: null }) }
-        await expect(call(guarded, {}, { context })).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+        const context = {
+            ...request(),
+            'effect/context': world({ session: null }),
+        }
+        await expect(call(guarded, {}, { context })).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        })
         expect(ran).toBe(false)
     })
 
     it('treats a failed session lookup as no session, not as a 500', async () => {
         const failing: SessionResolverShape = {
-            resolve: () => Effect.fail({ _tag: 'SessionLookupFailed', cause: 'db down' } as never),
+            resolve: () =>
+                Effect.fail({
+                    _tag: 'SessionLookupFailed',
+                    cause: 'db down',
+                } as never),
         }
-        const context = { ...request(), 'effect/context': Context.make(SessionResolver, failing) }
-        await expect(call(whoAmI(), {}, { context })).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+        const context = {
+            ...request(),
+            'effect/context': Context.make(SessionResolver, failing),
+        }
+        await expect(call(whoAmI(), {}, { context })).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+        })
     })
 })
 
@@ -125,12 +155,18 @@ describe('publicAccess', () => {
             })
 
     it('lets an anonymous caller through with the empty auth face', async () => {
-        const context = { ...request(), 'effect/context': world({ session: null }) }
+        const context = {
+            ...request(),
+            'effect/context': world({ session: null }),
+        }
         await expect(call(open(), {}, { context })).resolves.toBe(false)
     })
 
     it('still knows the caller when there is a session', async () => {
-        const context = { ...request(), 'effect/context': world({ session: sessionOf('u3') }) }
+        const context = {
+            ...request(),
+            'effect/context': world({ session: sessionOf('u3') }),
+        }
         await expect(call(open(), {}, { context })).resolves.toBe(true)
     })
 })
@@ -150,8 +186,12 @@ describe('requirePlatformRole', () => {
             ...request(),
             'effect/context': world({ session: sessionOf('u', role) }),
         })
-        await expect(call(admin(), {}, { context: as('admin') })).resolves.toBe('ok')
-        await expect(call(admin(), {}, { context: as('viewer') })).rejects.toMatchObject({
+        await expect(call(admin(), {}, { context: as('admin') })).resolves.toBe(
+            'ok'
+        )
+        await expect(
+            call(admin(), {}, { context: as('viewer') })
+        ).rejects.toMatchObject({
             code: 'FORBIDDEN',
             message: expect.stringContaining('admin, superAdmin'),
         })
@@ -176,45 +216,87 @@ describe('requireSystemActor', () => {
     })
 
     it('provides the system actor a verified claim stands for', async () => {
-        const token = signSystemActorClaim({ source: 'github-push', aud: 'runtime' }, 'platform-secret-platform')
+        const token = signSystemActorClaim(
+            { source: 'github-push', aud: 'runtime' },
+            'platform-secret-platform'
+        )
         await expect(
             call(hook(), {}, { context: as({ [SYSTEM_ACTOR_HEADER]: token }) })
         ).resolves.toEqual({ actor: 'system', source: 'github-push' })
     })
 
     it('still accepts a claim signed under the generation before a rotation, and refuses one from a retired generation', async () => {
-        const beforeRotation = signSystemActorClaim({ source: 'github-push', aud: 'runtime' }, 'older-platform-secret')
+        const beforeRotation = signSystemActorClaim(
+            { source: 'github-push', aud: 'runtime' },
+            'older-platform-secret'
+        )
         await expect(
-            call(hook(), {}, { context: as({ [SYSTEM_ACTOR_HEADER]: beforeRotation }, 'platform-secret-platform', ['older-platform-secret']) })
+            call(
+                hook(),
+                {},
+                {
+                    context: as(
+                        { [SYSTEM_ACTOR_HEADER]: beforeRotation },
+                        'platform-secret-platform',
+                        ['older-platform-secret']
+                    ),
+                }
+            )
         ).resolves.toEqual({ actor: 'system', source: 'github-push' })
         await expect(
-            call(hook(), {}, { context: as({ [SYSTEM_ACTOR_HEADER]: beforeRotation }) })
+            call(
+                hook(),
+                {},
+                { context: as({ [SYSTEM_ACTOR_HEADER]: beforeRotation }) }
+            )
         ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
     })
 
     it('answers 401 for a missing, forged or wrongly addressed claim, and 403 without a platform secret', async () => {
-        const good = signSystemActorClaim({ source: 's', aud: 'runtime' }, 'platform-secret-platform')
-        const wrongAudience = signSystemActorClaim({ source: 's', aud: 'fleet' }, 'platform-secret-platform')
+        const good = signSystemActorClaim(
+            { source: 's', aud: 'runtime' },
+            'platform-secret-platform'
+        )
+        const wrongAudience = signSystemActorClaim(
+            { source: 's', aud: 'fleet' },
+            'platform-secret-platform'
+        )
         const attempts: Record<string, string>[] = [
             {},
             { [SYSTEM_ACTOR_HEADER]: `${good}x` },
             { [SYSTEM_ACTOR_HEADER]: wrongAudience },
         ]
         for (const headers of attempts) {
-            await expect(call(hook(), {}, { context: as(headers) })).rejects.toMatchObject({
+            await expect(
+                call(hook(), {}, { context: as(headers) })
+            ).rejects.toMatchObject({
                 code: 'UNAUTHORIZED',
             })
         }
         await expect(
-            call(hook(), {}, { context: as({ [SYSTEM_ACTOR_HEADER]: good }, null) })
+            call(
+                hook(),
+                {},
+                { context: as({ [SYSTEM_ACTOR_HEADER]: good }, null) }
+            )
         ).rejects.toMatchObject({ code: 'FORBIDDEN' })
     })
 })
 
 describe('dependencies are checked, not assumed', () => {
-    it('carries the services each middleware needs into the procedure\'s requirements', () => {
-        const authed = procedure(contract).use(requireAuth()).effect(function* () { yield* Effect.void; return 1 })
-        const system = procedure(contract).use(requireSystemActor('x')).effect(function* () { yield* Effect.void; return 1 })
+    it("carries the services each middleware needs into the procedure's requirements", () => {
+        const authed = procedure(contract)
+            .use(requireAuth())
+            .effect(function* () {
+                yield* Effect.void
+                return 1
+            })
+        const system = procedure(contract)
+            .use(requireSystemActor('x'))
+            .effect(function* () {
+                yield* Effect.void
+                return 1
+            })
         const requirements = <P>(_p: P) => expectTypeOf<RequiredBy<P>>()
         requirements(authed).toEqualTypeOf<SessionResolver>()
         requirements(system).toEqualTypeOf<PlatformSecret>()

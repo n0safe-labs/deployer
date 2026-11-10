@@ -65,10 +65,7 @@ export type NodeConfigRepositoryShape = {
      */
     readonly ensurePlatformSecret: (
         seed?: string | null
-    ) => Effect.Effect<
-        string | null,
-        LocalDatabaseError | NodeStateConflict
-    >
+    ) => Effect.Effect<string | null, LocalDatabaseError | NodeStateConflict>
     /** The whole ring, or null when this node has no platform secret yet. */
     readonly platformSecretRing: () => Effect.Effect<
         PlatformSecretRing | null,
@@ -221,7 +218,8 @@ function nodeConfigOperations(
                 })
                 return stored.platformSecret
             }),
-        platformSecretRing: () => ops.find().pipe(Effect.map(platformSecretRingOf)),
+        platformSecretRing: () =>
+            ops.find().pipe(Effect.map(platformSecretRingOf)),
         rotatePlatformSecret: () =>
             Effect.gen(function* () {
                 const row = yield* ops.find()
@@ -296,7 +294,9 @@ function nodeConfigOperations(
 }
 
 /** The ring a row holds, or null when it holds no secret. */
-export function platformSecretRingOf(row: NodeConfigRow | null): PlatformSecretRing | null {
+export function platformSecretRingOf(
+    row: NodeConfigRow | null
+): PlatformSecretRing | null {
     const value = row?.platformSecret
     if (row === null || value === null || value === undefined || value === '')
         return null

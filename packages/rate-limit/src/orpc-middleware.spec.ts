@@ -24,9 +24,15 @@ describe('rateLimit middleware', () => {
     it('lets a client through up to `max` requests, then refuses with TOO_MANY_REQUESTS (statusCode 429)', async () => {
         const procedure = guarded({ windowMs: 60_000, max: 2 })
         const context = requestFrom('203.0.113.7')
-        await expect(call(procedure, undefined, { context })).resolves.toBe('ok')
-        await expect(call(procedure, undefined, { context })).resolves.toBe('ok')
-        await expect(call(procedure, undefined, { context })).rejects.toMatchObject({
+        await expect(call(procedure, undefined, { context })).resolves.toBe(
+            'ok'
+        )
+        await expect(call(procedure, undefined, { context })).resolves.toBe(
+            'ok'
+        )
+        await expect(
+            call(procedure, undefined, { context })
+        ).rejects.toMatchObject({
             code: 'TOO_MANY_REQUESTS',
             data: expect.objectContaining({ statusCode: 429 }),
         })
@@ -34,16 +40,28 @@ describe('rateLimit middleware', () => {
 
     it('counts each client on its own', async () => {
         const procedure = guarded({ windowMs: 60_000, max: 1 })
-        await expect(call(procedure, undefined, { context: requestFrom('198.51.100.1') })).resolves.toBe('ok')
-        await expect(call(procedure, undefined, { context: requestFrom('198.51.100.2') })).resolves.toBe('ok')
-        await expect(call(procedure, undefined, { context: requestFrom('198.51.100.1') })).rejects.toMatchObject({
+        await expect(
+            call(procedure, undefined, { context: requestFrom('198.51.100.1') })
+        ).resolves.toBe('ok')
+        await expect(
+            call(procedure, undefined, { context: requestFrom('198.51.100.2') })
+        ).resolves.toBe('ok')
+        await expect(
+            call(procedure, undefined, { context: requestFrom('198.51.100.1') })
+        ).rejects.toMatchObject({
             code: 'TOO_MANY_REQUESTS',
         })
     })
 
     it('says what the operator asked it to say', async () => {
-        const procedure = guarded({ windowMs: 60_000, max: 0, message: 'slow down' })
-        await expect(call(procedure, undefined, { context: requestFrom(null) })).rejects.toMatchObject({
+        const procedure = guarded({
+            windowMs: 60_000,
+            max: 0,
+            message: 'slow down',
+        })
+        await expect(
+            call(procedure, undefined, { context: requestFrom(null) })
+        ).rejects.toMatchObject({
             message: 'slow down',
         })
     })

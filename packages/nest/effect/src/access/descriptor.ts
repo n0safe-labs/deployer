@@ -22,7 +22,10 @@ const requirementSchema = z.object({
 })
 
 const descriptorSchema = z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('required'), requirements: z.array(requirementSchema) }),
+    z.object({
+        kind: z.literal('required'),
+        requirements: z.array(requirementSchema),
+    }),
     z.object({ kind: z.literal('self'), reason: z.string() }),
     z.object({ kind: z.literal('public'), reason: z.string() }),
     z.object({ kind: z.literal('deferred'), reason: z.string() }),
@@ -65,7 +68,10 @@ export function accessDescriptorOf(
     for (const requirement of value.requirements) {
         // A permission that is not in the catalog cannot have come from `describe`: treat the marker as foreign.
         if (!isPermission(requirement.permission)) return undefined
-        requirements.push({ ...requirement, permission: requirement.permission })
+        requirements.push({
+            ...requirement,
+            permission: requirement.permission,
+        })
     }
     return { kind: 'required', requirements }
 }

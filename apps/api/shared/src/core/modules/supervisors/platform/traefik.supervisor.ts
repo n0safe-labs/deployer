@@ -43,9 +43,7 @@ import {
 
 import type { EdgeProviderRegistryShape } from '../../edge/edge-provider.registry'
 import type { ClusterSettingsShape } from '../../mesh-node/cluster-settings'
-import type {
-    IngressLanesServiceShape,
-} from '../../platform-ingress/services/ingress-lanes.service'
+import type { IngressLanesServiceShape } from '../../platform-ingress/services/ingress-lanes.service'
 import type { PlatformConfigServiceShape } from '../../platform-ingress/services/platform-config.service'
 import type { PlatformWebTargetServiceShape } from '../../platform-ingress/services/platform-web-target.service'
 

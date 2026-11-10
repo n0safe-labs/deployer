@@ -181,25 +181,27 @@ describe('DirectEdgeProvider', () => {
     const provider = () => testEdgeRegistry().registry.find('direct')!
 
     it('points the wildcard at every declared public IP — never at a hostname', async () => {
-        const records = await Effect.runPromise(provider().dnsRecords(
-            ctx([
-                {
-                    nodeId: 'a',
-                    publicAddress: '203.0.113.5',
-                    addressKind: 'ip',
-                },
-                {
-                    nodeId: 'b',
-                    publicAddress: '203.0.113.4',
-                    addressKind: 'ip',
-                },
-                {
-                    nodeId: 'c',
-                    publicAddress: 'node-c.example.net',
-                    addressKind: 'hostname',
-                },
-            ])
-        ))
+        const records = await Effect.runPromise(
+            provider().dnsRecords(
+                ctx([
+                    {
+                        nodeId: 'a',
+                        publicAddress: '203.0.113.5',
+                        addressKind: 'ip',
+                    },
+                    {
+                        nodeId: 'b',
+                        publicAddress: '203.0.113.4',
+                        addressKind: 'ip',
+                    },
+                    {
+                        nodeId: 'c',
+                        publicAddress: 'node-c.example.net',
+                        addressKind: 'hostname',
+                    },
+                ])
+            )
+        )
         expect(records).toEqual([
             {
                 name: '*.apps.example.com',
@@ -220,6 +222,8 @@ describe('DirectEdgeProvider', () => {
     })
 
     it('runs no connector', async () => {
-        expect(await Effect.runPromise(provider().connector(ctx([])))).toBeNull()
+        expect(
+            await Effect.runPromise(provider().connector(ctx([])))
+        ).toBeNull()
     })
 })

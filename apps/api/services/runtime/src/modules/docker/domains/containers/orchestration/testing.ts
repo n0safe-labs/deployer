@@ -61,7 +61,9 @@ export function createResolution(mesh: unknown, local: unknown) {
         )
     return {
         listContainers: (
-            ...args: Parameters<DockerContainerResolutionShape['listContainers']>
+            ...args: Parameters<
+                DockerContainerResolutionShape['listContainers']
+            >
         ) => provide(resolution.listContainers(...args)),
         listContainersGrouped: (
             ...args: Parameters<

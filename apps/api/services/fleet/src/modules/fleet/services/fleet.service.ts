@@ -223,8 +223,7 @@ function makeFleetService(fleetRepository: FleetRepositoryShape) {
                 allocationMode: row.allocation.allocationMode,
                 availableCpuMillicores: Math.max(
                     0,
-                    (row.maxCpuMillicores ?? 0) -
-                        row.allocation.cpuMillicores
+                    (row.maxCpuMillicores ?? 0) - row.allocation.cpuMillicores
                 ),
                 availableMemoryMb: Math.max(
                     0,
@@ -422,4 +421,3 @@ export class FleetService extends Context.Service<
 }
 
 export type FleetServiceShape = ReturnType<typeof makeFleetService>
-

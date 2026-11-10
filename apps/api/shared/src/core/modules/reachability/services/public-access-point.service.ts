@@ -56,9 +56,7 @@ export class PublicAccessPointService extends Context.Service<
     PublicAccessPointService,
     PublicAccessPointServiceShape
 >()('shared/PublicAccessPointService') {
-    static readonly live = class PublicAccessPointServiceImpl
-        implements PublicAccessPointServiceShape
-    {
+    static readonly live = class PublicAccessPointServiceImpl implements PublicAccessPointServiceShape {
         constructor(private readonly relay: AccessPointRelay) {}
 
         getAccessPoint(): ReturnType<

@@ -10,13 +10,17 @@ import { NodeAgents } from './node-agents.service'
 import { PlatformSecretOps } from './platform-secret-ops.service'
 import { GossipSettings } from './roster-gossip.service'
 
-const picture = (generations: Record<string, number | null>): MeshFleetSecrets => ({
+const picture = (
+    generations: Record<string, number | null>
+): MeshFleetSecrets => ({
     nodes: [],
     adoption: [
         {
             id: 'platform',
             current: 'f',
-            currentGeneration: Math.max(...Object.values(generations).map((g) => g ?? 0)),
+            currentGeneration: Math.max(
+                ...Object.values(generations).map((g) => g ?? 0)
+            ),
             nodes: Object.entries(generations).map(([nodeId, generation]) => ({
                 nodeId,
                 fingerprint: 'f',
@@ -28,13 +32,21 @@ const picture = (generations: Record<string, number | null>): MeshFleetSecrets =
     ],
 })
 
-function ops(generations: Record<string, number | null>, peers: Record<string, 'down' | 'ok'>) {
+function ops(
+    generations: Record<string, number | null>,
+    peers: Record<string, 'down' | 'ok'>
+) {
     const retireLocal = vi.fn(() => Effect.succeed({ generation: 3 }))
     const called: string[] = []
     const nodeAgents = {
         known: () =>
             Effect.succeed(
-                Object.keys(peers).map((nodeId) => ({ nodeId, address: `ws://${nodeId}`, overlay: null, labels: {} }))
+                Object.keys(peers).map((nodeId) => ({
+                    nodeId,
+                    address: `ws://${nodeId}`,
+                    overlay: null,
+                    labels: {},
+                }))
             ),
         linkTo: (nodeId: string) =>
             Effect.succeed({
@@ -49,12 +61,26 @@ function ops(generations: Record<string, number | null>, peers: Record<string, '
     const run = () =>
         Effect.runPromiseExit(
             new PlatformSecretOps.live().retire(1).pipe(
-                Effect.provideService(NodeState, { retirePlatformSecret: retireLocal } as never),
-                Effect.provideService(FleetSecrets, { collect: () => Effect.succeed(picture(generations)) } as never),
+                Effect.provideService(NodeState, {
+                    retirePlatformSecret: retireLocal,
+                } as never),
+                Effect.provideService(FleetSecrets, {
+                    collect: () => Effect.succeed(picture(generations)),
+                } as never),
                 Effect.provideService(NodeAgents, nodeAgents as never),
-                Effect.provideService(GossipSettings, { fanout: 0, callTimeoutMs: 50 })
-            // The fakes need nothing from the link factory, the store or the identity: those requirements are only types here.
-            ) as unknown as Effect.Effect<{ generation: number; reached: string[]; unreachable: string[] }, { _tag: string }>
+                Effect.provideService(GossipSettings, {
+                    fanout: 0,
+                    callTimeoutMs: 50,
+                })
+                // The fakes need nothing from the link factory, the store or the identity: those requirements are only types here.
+            ) as unknown as Effect.Effect<
+                {
+                    generation: number
+                    reached: string[]
+                    unreachable: string[]
+                },
+                { _tag: string }
+            >
         )
     return { run, retireLocal, called }
 }
@@ -69,7 +95,10 @@ describe('PlatformSecretOps.retire', () => {
         expect(world.retireLocal).toHaveBeenCalledWith(1)
         expect(world.called.sort()).toEqual(['b', 'c'])
         if (exit._tag === 'Success') {
-            expect(exit.value).toMatchObject({ reached: ['b'], unreachable: ['c'] })
+            expect(exit.value).toMatchObject({
+                reached: ['b'],
+                unreachable: ['c'],
+            })
         }
     })
 

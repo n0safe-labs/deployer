@@ -101,9 +101,7 @@ export class EgressService extends Context.Service<
      * A pure value: the policies come from the environment and the `SafeHttp`
      * is fixed at construction, so no member yields anything at call time.
      */
-    static readonly live = class EgressServiceImpl
-        implements EgressServiceShape
-    {
+    static readonly live = class EgressServiceImpl implements EgressServiceShape {
         readonly policies: EgressPolicies
         private readonly layer: Layer.Layer<SafeHttp>
 

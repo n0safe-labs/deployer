@@ -57,15 +57,21 @@ describe('resolveSealer: the root is the platform secret, read at use time', () 
         let root: string | null = null
         const sealer = resolveSealer(() => only(root)())
 
-        expect(() => sealer.seal('x')).toThrowError(/Encryption root unavailable/)
+        expect(() => sealer.seal('x')).toThrowError(
+            /Encryption root unavailable/
+        )
         root = STRONG
         expect(sealer.open(sealer.seal('x'))).toBe('x')
     })
 
     it('has no fallback key in any environment: no secret means no sealing and no opening', () => {
         const sealer = resolveSealer(() => null)
-        expect(() => sealer.seal('x')).toThrowError(/Encryption root unavailable/)
-        expect(() => sealer.open('enc:v1:{}')).toThrowError(/Encryption root unavailable/)
+        expect(() => sealer.seal('x')).toThrowError(
+            /Encryption root unavailable/
+        )
+        expect(() => sealer.open('enc:v1:{}')).toThrowError(
+            /Encryption root unavailable/
+        )
     })
 
     it('a different root cannot open what another sealed', () => {
@@ -101,7 +107,11 @@ describe('resolveSealer: the root is the platform secret, read at use time', () 
 
     it('stops opening an earlier generation once it is retired', () => {
         const sealedBefore = resolveSealer(only(STRONG)).seal('credential')
-        const retired = resolveSealer(() => ({ generation: 2, value: OTHER_STRONG, previous: [] }))
+        const retired = resolveSealer(() => ({
+            generation: 2,
+            value: OTHER_STRONG,
+            previous: [],
+        }))
 
         expect(() => retired.open(sealedBefore)).toThrow()
     })
@@ -116,16 +126,24 @@ describe('resolveSealer: the root is the platform secret, read at use time', () 
 describe('legacyRootFrom: what an upgraded install may bring along', () => {
     it('prefers DEPLOYER_ROOT_SECRET over AUTH_SECRET', () => {
         expect(
-            legacyRootFrom({ DEPLOYER_ROOT_SECRET: STRONG, AUTH_SECRET: OTHER_STRONG })
+            legacyRootFrom({
+                DEPLOYER_ROOT_SECRET: STRONG,
+                AUTH_SECRET: OTHER_STRONG,
+            })
         ).toBe(STRONG)
         expect(legacyRootFrom({ AUTH_SECRET: OTHER_STRONG })).toBe(OTHER_STRONG)
     })
 
     it('skips a weak value and falls through to the next, or to nothing', () => {
         expect(
-            legacyRootFrom({ DEPLOYER_ROOT_SECRET: 'short', AUTH_SECRET: OTHER_STRONG })
+            legacyRootFrom({
+                DEPLOYER_ROOT_SECRET: 'short',
+                AUTH_SECRET: OTHER_STRONG,
+            })
         ).toBe(OTHER_STRONG)
-        expect(legacyRootFrom({ AUTH_SECRET: 'fallback-auth-secret' })).toBeNull()
+        expect(
+            legacyRootFrom({ AUTH_SECRET: 'fallback-auth-secret' })
+        ).toBeNull()
         expect(legacyRootFrom({ DEPLOYER_ROOT_SECRET: '   ' })).toBeNull()
         expect(legacyRootFrom({})).toBeNull()
     })
@@ -183,7 +201,9 @@ describe('registerSchemaCodecs: compatibility with rows written by the old codec
             registerSchemaCodecs()
         }).not.toThrow()
         // The registry wraps the cause (and logs it); what matters is that it fails instead of writing plaintext.
-        expect(() => encryptSecret('too early')).toThrowError('Failed to encrypt data')
+        expect(() => encryptSecret('too early')).toThrowError(
+            'Failed to encrypt data'
+        )
     })
 })
 

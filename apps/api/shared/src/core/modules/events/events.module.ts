@@ -19,9 +19,7 @@ import {
     CoreEventStreamPoolService,
     makeCoreEventStreamPoolService,
 } from './base/index'
-import {
-    LocalEventOutboxDispatcherService,
-} from './outbox/local-event-outbox-dispatcher.service'
+import { LocalEventOutboxDispatcherService } from './outbox/local-event-outbox-dispatcher.service'
 import {
     LocalEventOutboxRepository,
     makeLocalEventOutboxRepository,

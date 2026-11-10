@@ -111,9 +111,7 @@ class SupervisorOrchestratorImpl
         )
     }
 
-    convergeNow(
-        supervisorId: string
-    ): Effect.Effect<SupervisorState | null> {
+    convergeNow(supervisorId: string): Effect.Effect<SupervisorState | null> {
         const supervisor = this.get(supervisorId)
         return supervisor === null
             ? Effect.succeed(null)
@@ -173,9 +171,7 @@ class SupervisorOrchestratorImpl
                             'Degraded-supervisor retry',
                             intervals.degradedRetryMs ??
                                 DEGRADED_RETRY_INTERVAL_MS,
-                            Effect.suspend(() =>
-                                retryDegraded(this.list())
-                            )
+                            Effect.suspend(() => retryDegraded(this.list()))
                         ),
                         everyInterval(
                             'Reconcile sweep',

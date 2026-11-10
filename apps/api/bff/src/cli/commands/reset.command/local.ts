@@ -32,9 +32,7 @@ import { Logger } from '@nestjs/common'
  * `PRAGMA foreign_keys` is a no-op inside a transaction, so this must stay a
  * bare statement.
  */
-export function resetLocal(
-    localDb: LocalDb
-): void {
+export function resetLocal(localDb: LocalDb): void {
     const logger = new Logger('resetLocal')
 
     const tables = localDb.all<{ name: string }>(

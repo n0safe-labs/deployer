@@ -1155,14 +1155,8 @@ export type AnalyticsServiceShape = {
         typeof generateReportImpl,
         AnalyticsServicePorts
     >
-    readonly findReport: UseCase<
-        typeof findReportImpl,
-        AnalyticsServicePorts
-    >
-    readonly listReports: UseCase<
-        typeof listReportsImpl,
-        AnalyticsServicePorts
-    >
+    readonly findReport: UseCase<typeof findReportImpl, AnalyticsServicePorts>
+    readonly listReports: UseCase<typeof listReportsImpl, AnalyticsServicePorts>
     readonly deleteReport: UseCase<
         typeof deleteReportImpl,
         AnalyticsServicePorts

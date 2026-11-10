@@ -40,7 +40,10 @@ export class RuntimeDb extends Context.Service<
             makeDb:
                 ({ db }) =>
                 (client: PgClientLike) =>
-                    drizzle({ client: client as never, relations: db._.relations }),
+                    drizzle({
+                        client: client as never,
+                        relations: db._.relations,
+                    }),
         })
 }
 

@@ -35,9 +35,7 @@ const RUNNER_TYPE = 'docker' as const
  * cannot drift from the methods it calls.
  */
 export type DockerRuntimeRunnerRequirements =
-    | DockerEngine
-    | TraefikService
-    | RequirementsOf<TraefikServiceShape>
+    DockerEngine | TraefikService | RequirementsOf<TraefikServiceShape>
 
 /**
  * Runs a deployment as a plain container: replaces the deployment's previous containers, starts
@@ -55,15 +53,17 @@ export class DockerRuntimeRunner extends Context.Service<
     DockerRuntimeRunner,
     DeploymentRuntimeRunner<DockerRuntimeRunnerRequirements>
 >()('runtime/DockerRuntimeRunner') {
-    static readonly live = class DockerRuntimeRunnerImpl
-        implements DeploymentRuntimeRunner<DockerRuntimeRunnerRequirements>
-    {
+    static readonly live = class DockerRuntimeRunnerImpl implements DeploymentRuntimeRunner<DockerRuntimeRunnerRequirements> {
         readonly runnerType = RUNNER_TYPE
 
         /** Traefik's config for this service, created on first use so a retry has something to sync. */
         private bootstrapDefaultTraefikConfiguration(
             serviceId: string
-        ): Effect.Effect<void, RuntimeInvalid, DockerRuntimeRunnerRequirements> {
+        ): Effect.Effect<
+            void,
+            RuntimeInvalid,
+            DockerRuntimeRunnerRequirements
+        > {
             return Effect.gen(function* () {
                 const traefik = yield* TraefikService
                 yield* traefik
@@ -260,9 +260,7 @@ export class DockerRuntimeRunner extends Context.Service<
                 })
                 const sanitizedStartupCommand = yield* Effect.try({
                     try: () =>
-                        sanitizeStartupCommand(
-                            executorOptions?.startupCommand
-                        ),
+                        sanitizeStartupCommand(executorOptions?.startupCommand),
                     catch: (cause) => cause,
                 })
                 const sanitizedEnvironmentVariables =

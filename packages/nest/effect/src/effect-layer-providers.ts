@@ -18,12 +18,11 @@ export type EffectLayerHandle = {
  */
 export declare const LayerRequirementsOf: unique symbol
 
-export type LayerHolderProvider<D extends AnyEffectLayer> = FactoryProvider<
-    EffectLayerHandle
-> & {
-    readonly provide: symbol
-    readonly [LayerRequirementsOf]?: D
-}
+export type LayerHolderProvider<D extends AnyEffectLayer> =
+    FactoryProvider<EffectLayerHandle> & {
+        readonly provide: symbol
+        readonly [LayerRequirementsOf]?: D
+    }
 
 export type LayerServiceProvider<K extends AnyServiceKey> = FactoryProvider & {
     readonly provide: K
@@ -102,7 +101,10 @@ export function effectLayerProviders<D extends AnyEffectLayer>(
             const scope = Scope.makeUnsafe()
             const exit = await Effect.runPromiseExit(
                 Layer.buildWithScope(
-                    Layer.provide(definition.layer, Layer.succeedContext(suppliedContext)),
+                    Layer.provide(
+                        definition.layer,
+                        Layer.succeedContext(suppliedContext)
+                    ),
                     scope
                 )
             )

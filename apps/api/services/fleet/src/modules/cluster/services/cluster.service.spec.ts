@@ -126,7 +126,9 @@ const nodeRow = {
 }
 
 describe('ClusterService', () => {
-    let service: ReturnType<typeof provideTo<ClusterServiceShape, SwarmPortNeeds>>
+    let service: ReturnType<
+        typeof provideTo<ClusterServiceShape, SwarmPortNeeds>
+    >
     let swarm: {
         getLocalClusterSnapshot: ReturnType<typeof vi.fn>
         listSwarmNodes: ReturnType<typeof vi.fn>
@@ -236,20 +238,23 @@ describe('ClusterService', () => {
         service = provideTo<ClusterServiceShape, SwarmPortNeeds>(
             new ClusterService.live(),
             (effect) =>
-            effect.pipe(
-                Effect.provideService(SwarmClusterPort, swarm as never),
-                Effect.provideService(SwarmFleetPort, fleet as never),
-                Effect.provideService(
-                    SwarmParticipationPort,
-                    participation as never
-                ),
-                Effect.provideService(ClusterNodeRepoPort, nodeRepo as never),
-                Effect.provideService(
-                    NodeInventoryPort,
-                    inventoryRepo as never
-                ),
-                Effect.provideService(ClusterEnvPort, env as never)
-            )
+                effect.pipe(
+                    Effect.provideService(SwarmClusterPort, swarm as never),
+                    Effect.provideService(SwarmFleetPort, fleet as never),
+                    Effect.provideService(
+                        SwarmParticipationPort,
+                        participation as never
+                    ),
+                    Effect.provideService(
+                        ClusterNodeRepoPort,
+                        nodeRepo as never
+                    ),
+                    Effect.provideService(
+                        NodeInventoryPort,
+                        inventoryRepo as never
+                    ),
+                    Effect.provideService(ClusterEnvPort, env as never)
+                )
         )
     })
 

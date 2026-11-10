@@ -16,7 +16,11 @@ function makeContract(outputSchema: unknown) {
                 '~orpc': { outputSchemas: [outputSchema] },
             },
             plain: {
-                '~orpc': { outputSchemas: [oc.output(chunk)['~orpc'].outputSchemas?.[0]] },
+                '~orpc': {
+                    outputSchemas: [
+                        oc.output(chunk)['~orpc'].outputSchemas?.[0],
+                    ],
+                },
             },
         },
     }
@@ -25,13 +29,13 @@ function makeContract(outputSchema: unknown) {
 describe('isStreamedProcedure', () => {
     it('recognises an eventIterator output', () => {
         const contract = makeContract(eventIterator(chunk))
-        expect(
-            isStreamedProcedure(contract.nodes.stream)
-        ).toBe(true)
+        expect(isStreamedProcedure(contract.nodes.stream)).toBe(true)
     })
 
     it('rejects a plain output', () => {
-        const contract = makeContract(oc.output(chunk)['~orpc'].outputSchemas?.[0])
+        const contract = makeContract(
+            oc.output(chunk)['~orpc'].outputSchemas?.[0]
+        )
         expect(isStreamedProcedure(contract.nodes.plain)).toBe(false)
     })
 
@@ -67,7 +71,9 @@ describe('contractPlugin', () => {
     })
 
     it('leaves a plain procedure untouched', async () => {
-        const contract = makeContract(oc.output(chunk)['~orpc'].outputSchemas?.[0])
+        const contract = makeContract(
+            oc.output(chunk)['~orpc'].outputSchemas?.[0]
+        )
         const plugin = contractPlugin(contract, streamTransform())
 
         const payload = { id: 'plain' }

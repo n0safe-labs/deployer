@@ -95,9 +95,7 @@ export type RoleServiceShape = {
  * "grant myself everything": the rank must stay strictly below the editor's, and every permission must already be the
  * editor's own. Neither is inferred from the other — a low-rank role can still hold a powerful permission.
  */
-function assertWriter(
-    actorRole: string
-): Effect.Effect<void, RoleForbidden> {
+function assertWriter(actorRole: string): Effect.Effect<void, RoleForbidden> {
     if (!roleHasPermission(actorRole, 'role:write')) {
         return Effect.fail(
             new RoleForbidden({ reason: 'actor lacks role:write' })
@@ -164,7 +162,9 @@ export class RoleService extends Context.Service<
             return this.repository.isKnownPlatformRole(name)
         }
 
-        list(scope: ScopeKind | undefined): ReturnType<RoleServiceShape['list']> {
+        list(
+            scope: ScopeKind | undefined
+        ): ReturnType<RoleServiceShape['list']> {
             const repository = this.repository
             return Effect.gen(function* () {
                 const actor = actorFromCurrent(yield* CurrentActor)

@@ -140,7 +140,10 @@ type Provided = {
     readonly supervisors: SupervisorOrchestratorShape
 }
 
-function makeServiceWith(services: Provided, steps: Partial<LocalInitializationSteps>) {
+function makeServiceWith(
+    services: Provided,
+    steps: Partial<LocalInitializationSteps>
+) {
     const impl = new LocalInitializationService.live({ steps })
     const layer = Layer.mergeAll(
         Layer.succeed(PostgresProvisioner, services.postgresProvisioner),
@@ -359,30 +362,30 @@ function makeMatrixService(options: {
     } as unknown as EnvService
     const service = makeServiceWith(
         {
-        postgresProvisioner: {
-            ensure: vi.fn(() => Effect.succeed({ name: 'pg' })),
-        } as unknown as PostgresProvisionerShape,
-        dockerEngine: {
-            swarmServices: { logs: vi.fn(() => Effect.succeed('')) },
-        } as unknown as DockerEngineShape,
-        env,
-        nodeConfigRepository: repo,
-        swarmBootstrap: {
-            converge: () => (timeline.push('swarm:converge'), Effect.void),
-        } as unknown as SwarmBootstrapShape,
-        swarmCluster: {
-            getLocalClusterSnapshot: () =>
-                Effect.succeed({
-                    localNodeState: options.snapshotState ?? 'active',
-                    nodeCount: 1,
-                    managerCount: 1,
-                    localNode: { swarmRole: 'manager' },
-                    master: { nodeId: 'self' },
-                }) as never,
-        } as unknown as SwarmClusterShape,
-        supervisors: {
-            convergeNow: () => Effect.succeed(null),
-        } as unknown as SupervisorOrchestratorShape,
+            postgresProvisioner: {
+                ensure: vi.fn(() => Effect.succeed({ name: 'pg' })),
+            } as unknown as PostgresProvisionerShape,
+            dockerEngine: {
+                swarmServices: { logs: vi.fn(() => Effect.succeed('')) },
+            } as unknown as DockerEngineShape,
+            env,
+            nodeConfigRepository: repo,
+            swarmBootstrap: {
+                converge: () => (timeline.push('swarm:converge'), Effect.void),
+            } as unknown as SwarmBootstrapShape,
+            swarmCluster: {
+                getLocalClusterSnapshot: () =>
+                    Effect.succeed({
+                        localNodeState: options.snapshotState ?? 'active',
+                        nodeCount: 1,
+                        managerCount: 1,
+                        localNode: { swarmRole: 'manager' },
+                        master: { nodeId: 'self' },
+                    }) as never,
+            } as unknown as SwarmClusterShape,
+            supervisors: {
+                convergeNow: () => Effect.succeed(null),
+            } as unknown as SupervisorOrchestratorShape,
         },
         // The DB-heavy steps are the factory's overridable ports: each records its place on the timeline.
         {

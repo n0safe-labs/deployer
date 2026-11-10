@@ -85,7 +85,10 @@ describe('SwarmCluster', () => {
         const { engine } = docker('inactive')
 
         const snapshot = await run(
-            withEngine(new SwarmCluster.live().getLocalClusterSnapshot(), engine)
+            withEngine(
+                new SwarmCluster.live().getLocalClusterSnapshot(),
+                engine
+            )
         )
 
         expect(snapshot).toEqual(

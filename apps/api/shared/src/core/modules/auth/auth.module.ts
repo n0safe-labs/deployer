@@ -62,7 +62,11 @@ export class AuthModule extends createGlobalModule(
                     }
                     return { auth: createBetterAuth(database, env, ring).auth }
                 },
-                inject: [GLOBAL_DATABASE_CONNECTION, EnvService, NodeConfigRepository],
+                inject: [
+                    GLOBAL_DATABASE_CONNECTION,
+                    EnvService,
+                    NodeConfigRepository,
+                ],
             },
             {
                 provide: AuthCoreService,

@@ -34,6 +34,7 @@ export class StoredSecretsPort extends Context.Service<
     StoredSecretsShape
 >()('fleet/StoredSecretsPort') {}
 
-export class SecretsDoor extends Context.Service<SecretsDoor, SecretsDoorShape>()(
-    'fleet/SecretsDoor'
-) {}
+export class SecretsDoor extends Context.Service<
+    SecretsDoor,
+    SecretsDoorShape
+>()('fleet/SecretsDoor') {}

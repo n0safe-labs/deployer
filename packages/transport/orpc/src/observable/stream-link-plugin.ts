@@ -37,9 +37,9 @@ import type {
  * channel is a domain decision. A stream failure also cannot pass through the `.effect()` boundary,
  * because the stream is pulled after the handler returned.
  */
-export class StreamLinkPlugin<T extends ClientContext>
-    implements StandardLinkPlugin<T>
-{
+export class StreamLinkPlugin<
+    T extends ClientContext,
+> implements StandardLinkPlugin<T> {
     /** Before the observable plugin, so a service never sees an Observable. */
     public readonly order = -110
 
@@ -64,14 +64,13 @@ export class StreamLinkPlugin<T extends ClientContext>
 
             const procDef = procedure['~orpc']
             const inputSchema = procDef.inputSchemas?.[0] as
-                | { '~standard'?: Record<PropertyKey, unknown> }
-                | undefined
+                { '~standard'?: Record<PropertyKey, unknown> } | undefined
             const outputSchema = procDef.outputSchemas?.[0] as
-                | { '~standard'?: Record<PropertyKey, unknown> }
-                | undefined
+                { '~standard'?: Record<PropertyKey, unknown> } | undefined
 
             const inputIsStream =
-                inputSchema?.['~standard']?.[STREAM_DETAILS_SYMBOL] !== undefined
+                inputSchema?.['~standard']?.[STREAM_DETAILS_SYMBOL] !==
+                undefined
 
             // A streamed output is marked either by `streamed()` or by a plain `eventIterator()`
             // contract. Both decode to an AsyncIterable, so both become a Stream here.

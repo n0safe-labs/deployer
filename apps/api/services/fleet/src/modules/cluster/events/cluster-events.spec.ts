@@ -19,7 +19,16 @@ const inventoryRow = (nodeId: string, state: 'active' | 'down') => ({
 const snapshot = (master: { nodeId: string } | null) => ({
     clusterId: 'c',
     nodeCount: 1,
-    master: master === null ? null : { ...master, term: 3, electedAt: 'e', heartbeatAt: 'h', reason: 'raft_leader' },
+    master:
+        master === null
+            ? null
+            : {
+                  ...master,
+                  term: 3,
+                  electedAt: 'e',
+                  heartbeatAt: 'h',
+                  reason: 'raft_leader',
+              },
 })
 
 type Options = {
@@ -34,7 +43,9 @@ function hubWith(options: Options = {}) {
     const calls = { snapshot: 0, services: 0, tasks: 0, inventory: 0 }
     const deps = {
         docker: {
-            swarmCluster: { isActive: () => Effect.succeed(options.active ?? true) },
+            swarmCluster: {
+                isActive: () => Effect.succeed(options.active ?? true),
+            },
             events: { stream: () => Stream.fromIterable(options.events ?? []) },
         },
         cluster: {
@@ -62,10 +73,18 @@ function hubWith(options: Options = {}) {
         inventory: {
             list: () => {
                 calls.inventory++
-                return Effect.succeed(options.rows ?? [inventoryRow('n1', 'active'), inventoryRow('n2', 'down')])
+                return Effect.succeed(
+                    options.rows ?? [
+                        inventoryRow('n1', 'active'),
+                        inventoryRow('n2', 'down'),
+                    ]
+                )
             },
         },
-        pool: { observePooledStream: (_key: string, factory: () => unknown) => factory() },
+        pool: {
+            observePooledStream: (_key: string, factory: () => unknown) =>
+                factory(),
+        },
     } as unknown as ClusterEventsDeps
     return { hub: new ClusterEvents.live(deps), calls, docker: deps.docker }
 }
@@ -99,7 +118,11 @@ describe('ClusterEvents', () => {
 
         expect(calls).toMatchObject({ snapshot: 1, services: 1, tasks: 1 })
         expect(latest(hub.observeSnapshot())).toMatchObject({ clusterId: 'c' })
-        expect(latest(hub.observeMaster())).toMatchObject({ nodeId: 'n1', term: 3, state: 'healthy' })
+        expect(latest(hub.observeMaster())).toMatchObject({
+            nodeId: 'n1',
+            term: 3,
+            state: 'healthy',
+        })
         expect(latest(hub.observeServices())).toEqual([{ id: 's1' }])
     })
 
@@ -108,32 +131,54 @@ describe('ClusterEvents', () => {
 
         await Effect.runPromise(runWithEngine(hub.onModuleInit(), docker))
 
-        expect(calls).toMatchObject({ snapshot: 0, services: 0, tasks: 0, inventory: 1 })
-        expect(latest(hub.observeNodes(true))?.map((row) => row.nodeId)).toEqual(['n1', 'n2'])
+        expect(calls).toMatchObject({
+            snapshot: 0,
+            services: 0,
+            tasks: 0,
+            inventory: 1,
+        })
+        expect(
+            latest(hub.observeNodes(true))?.map((row) => row.nodeId)
+        ).toEqual(['n1', 'n2'])
     })
 
     it('offers every node, or only the active ones', async () => {
         const { hub, docker } = hubWith()
         await Effect.runPromise(runWithEngine(hub.onModuleInit(), docker))
 
-        expect(latest(hub.observeNodes(true))?.map((row) => row.nodeId)).toEqual(['n1', 'n2'])
-        expect(latest(hub.observeNodes(false))?.map((row) => row.nodeId)).toEqual(['n1'])
+        expect(
+            latest(hub.observeNodes(true))?.map((row) => row.nodeId)
+        ).toEqual(['n1', 'n2'])
+        expect(
+            latest(hub.observeNodes(false))?.map((row) => row.nodeId)
+        ).toEqual(['n1'])
     })
 
     it('narrows tasks to a service and/or a node', async () => {
         const { hub, docker } = hubWith()
         await Effect.runPromise(runWithEngine(hub.onModuleInit(), docker))
 
-        expect(latest(hub.observeTasks())?.map((task) => task.id)).toEqual(['t1', 't2', 't3'])
-        expect(latest(hub.observeTasks('s1'))?.map((task) => task.id)).toEqual(['t1', 't3'])
-        expect(latest(hub.observeTasks('s1', 'n2'))?.map((task) => task.id)).toEqual(['t3'])
+        expect(latest(hub.observeTasks())?.map((task) => task.id)).toEqual([
+            't1',
+            't2',
+            't3',
+        ])
+        expect(latest(hub.observeTasks('s1'))?.map((task) => task.id)).toEqual([
+            't1',
+            't3',
+        ])
+        expect(
+            latest(hub.observeTasks('s1', 'n2'))?.map((task) => task.id)
+        ).toEqual(['t3'])
     })
 
     it('keeps the previous state when a refresh half-fails, and still updates what it could read', async () => {
         let failing = false
         const { hub, docker } = hubWith({
             snapshot: () =>
-                failing ? Effect.fail(new Error('engine busy')) : Effect.succeed(snapshot({ nodeId: 'n1' })),
+                failing
+                    ? Effect.fail(new Error('engine busy'))
+                    : Effect.succeed(snapshot({ nodeId: 'n1' })),
         })
         await Effect.runPromise(runWithEngine(hub.onModuleInit(), docker))
 
@@ -186,7 +231,9 @@ describe('ClusterEvents', () => {
                 cluster: {},
                 fleet: {},
                 inventory: { list: () => Effect.succeed([]) },
-                pool: { observePooledStream: (_k: string, f: () => unknown) => f() },
+                pool: {
+                    observePooledStream: (_k: string, f: () => unknown) => f(),
+                },
             } as unknown as ClusterEventsDeps
             const reconnecting = new ClusterEvents.live(deps)
 

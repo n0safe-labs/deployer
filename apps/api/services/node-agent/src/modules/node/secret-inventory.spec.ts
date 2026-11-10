@@ -13,7 +13,15 @@ const secret = (
     fingerprint: string | null,
     adoptedAt: string | null = null,
     generation: number | null = null
-): MeshNodeSecret => ({ id, purpose: 'p', fingerprint, generation, earlierGenerations: [], adoptedAt, consumers: [] })
+): MeshNodeSecret => ({
+    id,
+    purpose: 'p',
+    fingerprint,
+    generation,
+    earlierGenerations: [],
+    adoptedAt,
+    consumers: [],
+})
 
 describe('fingerprintOf', () => {
     it('is stable, short, and not the secret', () => {
@@ -41,13 +49,18 @@ describe('secretInventoryOf', () => {
         expect(inventory[0]).toMatchObject({
             generation: 1,
             adoptedAt: '2026-11-05T10:01:00.000Z',
-            consumers: expect.arrayContaining(['Better Auth sessions', 'column encryption']),
+            consumers: expect.arrayContaining([
+                'Better Auth sessions',
+                'column encryption',
+            ]),
         })
     })
 
     it('says "none held" for an unconfigured node or an empty column', () => {
         for (const config of [null, { platformSecret: '' } as never]) {
-            expect(secretInventoryOf(config).map((entry) => entry.fingerprint)).toEqual([null])
+            expect(
+                secretInventoryOf(config).map((entry) => entry.fingerprint)
+            ).toEqual([null])
         }
     })
 })
@@ -59,7 +72,10 @@ describe('adoptionOf', () => {
             { nodeId: 'b', secrets: [secret('platform', 'f1')] },
         ])
         expect(platform?.current).toBe('f1')
-        expect(platform?.nodes.map((node) => node.status)).toEqual(['current', 'current'])
+        expect(platform?.nodes.map((node) => node.status)).toEqual([
+            'current',
+            'current',
+        ])
     })
 
     it('flags the node that disagrees with the majority, and the one with none', () => {
@@ -69,7 +85,11 @@ describe('adoptionOf', () => {
             { nodeId: 'c', secrets: [secret('platform', 'f0')] },
             { nodeId: 'd', secrets: [] },
         ])
-        expect(Object.fromEntries(platform?.nodes.map((node) => [node.nodeId, node.status]) ?? [])).toEqual({
+        expect(
+            Object.fromEntries(
+                platform?.nodes.map((node) => [node.nodeId, node.status]) ?? []
+            )
+        ).toEqual({
             a: 'current',
             b: 'current',
             c: 'stale',
@@ -79,11 +99,23 @@ describe('adoptionOf', () => {
 
     it('breaks a tie toward the most recently adopted value', () => {
         const [platform] = adoptionOf([
-            { nodeId: 'a', secrets: [secret('platform', 'old', '2026-11-01T00:00:00.000Z')] },
-            { nodeId: 'b', secrets: [secret('platform', 'new', '2026-11-05T00:00:00.000Z')] },
+            {
+                nodeId: 'a',
+                secrets: [
+                    secret('platform', 'old', '2026-11-01T00:00:00.000Z'),
+                ],
+            },
+            {
+                nodeId: 'b',
+                secrets: [
+                    secret('platform', 'new', '2026-11-05T00:00:00.000Z'),
+                ],
+            },
         ])
         expect(platform?.current).toBe('new')
-        expect(platform?.nodes.find((node) => node.nodeId === 'a')?.status).toBe('stale')
+        expect(
+            platform?.nodes.find((node) => node.nodeId === 'a')?.status
+        ).toBe('stale')
     })
 
     it('judges a rotating secret by generation: a node on a lower one is behind, whatever the majority holds', () => {
@@ -95,7 +127,11 @@ describe('adoptionOf', () => {
 
         expect(platform?.current).toBe('g2')
         expect(platform?.currentGeneration).toBe(2)
-        expect(Object.fromEntries(platform?.nodes.map((node) => [node.nodeId, node.status]) ?? [])).toEqual({
+        expect(
+            Object.fromEntries(
+                platform?.nodes.map((node) => [node.nodeId, node.status]) ?? []
+            )
+        ).toEqual({
             a: 'current',
             b: 'stale',
             c: 'stale',
@@ -104,17 +140,36 @@ describe('adoptionOf', () => {
 
     it('flags two values on the same generation instead of choosing silently', () => {
         const [platform] = adoptionOf([
-            { nodeId: 'a', secrets: [secret('platform', 'x', '2026-11-01T00:00:00.000Z', 1)] },
-            { nodeId: 'b', secrets: [secret('platform', 'x', '2026-11-01T00:00:00.000Z', 1)] },
-            { nodeId: 'c', secrets: [secret('platform', 'y', '2026-11-05T00:00:00.000Z', 1)] },
+            {
+                nodeId: 'a',
+                secrets: [
+                    secret('platform', 'x', '2026-11-01T00:00:00.000Z', 1),
+                ],
+            },
+            {
+                nodeId: 'b',
+                secrets: [
+                    secret('platform', 'x', '2026-11-01T00:00:00.000Z', 1),
+                ],
+            },
+            {
+                nodeId: 'c',
+                secrets: [
+                    secret('platform', 'y', '2026-11-05T00:00:00.000Z', 1),
+                ],
+            },
         ])
 
         expect(platform?.current).toBe('x')
-        expect(platform?.nodes.find((node) => node.nodeId === 'c')?.status).toBe('stale')
+        expect(
+            platform?.nodes.find((node) => node.nodeId === 'c')?.status
+        ).toBe('stale')
     })
 
     it('has no current value when no node holds one', () => {
-        const [platform] = adoptionOf([{ nodeId: 'a', secrets: [secret('platform', null)] }])
+        const [platform] = adoptionOf([
+            { nodeId: 'a', secrets: [secret('platform', null)] },
+        ])
         expect(platform?.current).toBeNull()
         expect(platform?.nodes[0]?.status).toBe('missing')
     })

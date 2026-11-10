@@ -42,7 +42,9 @@ import { SwarmParticipation } from './participation/swarm-participation'
  * `Layer.Services` in both directions, so they cannot drift from `SwarmLive`.
  */
 const SwarmLive = Layer.mergeAll(SwarmJoinGrant.layer, SwarmElectionLive).pipe(
-    Layer.provideMerge(Layer.mergeAll(SwarmFleet.layer, SwarmParticipation.layer)),
+    Layer.provideMerge(
+        Layer.mergeAll(SwarmFleet.layer, SwarmParticipation.layer)
+    ),
     Layer.provideMerge(SwarmBootstrap.layer),
     Layer.provideMerge(SwarmCluster.layer)
 )

@@ -1,7 +1,10 @@
 import { Context, Effect, Layer, ManagedRuntime } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { ServiceLifecycleRunner, type ServiceLifecycleShape } from '@deployer/nest-effect'
+import {
+    ServiceLifecycleRunner,
+    type ServiceLifecycleShape,
+} from '@deployer/nest-effect'
 import { ClusterNodeRepository } from '@deployer/node-state'
 import {
     SwarmBootPolicyService,

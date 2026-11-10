@@ -77,7 +77,9 @@ export class SupervisorRegistryImpl implements SupervisorRegistryShape {
         return this.supervisors.get(supervisorId) ?? null
     }
 
-    find(predicate: (supervisor: AnySupervisor) => boolean): AnySupervisor | null {
+    find(
+        predicate: (supervisor: AnySupervisor) => boolean
+    ): AnySupervisor | null {
         for (const supervisor of this.supervisors.values())
             if (predicate(supervisor)) return supervisor
         return null

@@ -373,18 +373,16 @@ class TraefikSyncServiceImpl {
             ''
         )
         return this.deleteRealFile(fileSystem, relative).pipe(
-            Effect.map(
-                (result): SyncResult => ({
-                    configId,
-                    configName: fileName,
-                    success: result.success,
-                    action: 'deleted',
-                    message: result.success
-                        ? `Orphaned real file deleted${reason}`
-                        : (result.message ?? 'Failed to delete orphaned file'),
-                    filePath,
-                })
-            )
+            Effect.map((result): SyncResult => ({
+                configId,
+                configName: fileName,
+                success: result.success,
+                action: 'deleted',
+                message: result.success
+                    ? `Orphaned real file deleted${reason}`
+                    : (result.message ?? 'Failed to delete orphaned file'),
+                filePath,
+            }))
         )
     }
 
@@ -395,8 +393,7 @@ class TraefikSyncServiceImpl {
             yield* Effect.logInfo(
                 'Starting optimized sync of Traefik configurations that need syncing'
             )
-            const configs =
-                yield* repository.getTraefikConfigsNeedingSync(true)
+            const configs = yield* repository.getTraefikConfigsNeedingSync(true)
             return yield* this.syncBatch('configurations', configs)
         })
     }
@@ -627,8 +624,7 @@ class TraefikSyncServiceImpl {
                 fileSystem,
                 relativePathFromBase
             )
-            if (deleted.success)
-                yield* repository.deleteConfigFile(configId)
+            if (deleted.success) yield* repository.deleteConfigFile(configId)
             return {
                 configId,
                 configName: completeConfig.fullDomain,
@@ -665,9 +661,9 @@ class TraefikSyncServiceImpl {
                 'Starting cleanup of orphaned configuration files'
             )
             const files = yield* this.parsedFiles()
-            const activeConfigIds = (
-                yield* repository.getAllServiceConfigs(true)
-            ).map((config) => config.id)
+            const activeConfigIds = (yield* repository.getAllServiceConfigs(
+                true
+            )).map((config) => config.id)
             const results: SyncResult[] = []
             for (const { filePath, fileName, info } of files) {
                 if (!hasId(activeConfigIds, info.configId))
@@ -705,9 +701,11 @@ class TraefikSyncServiceImpl {
                 `Starting cleanup of orphaned configuration files for project ${projectId}`
             )
             const files = yield* this.parsedFiles()
-            const activeConfigIds = (
-                yield* repository.getServiceConfigsByProject(projectId, true)
-            ).map((config) => config.id)
+            const activeConfigIds =
+                (yield* repository.getServiceConfigsByProject(
+                    projectId,
+                    true
+                )).map((config) => config.id)
             const allConfigs = yield* repository.getAllServiceConfigs()
             const results: SyncResult[] = []
             for (const { filePath, fileName, info } of files) {
@@ -772,9 +770,7 @@ class TraefikSyncServiceImpl {
         return Effect.gen(function* () {
             const fileSystem = yield* TraefikFileSystemService
             yield* fileSystem.initializeFileSystemStructure()
-            yield* Effect.logInfo(
-                'TraefikSyncService initialization completed'
-            )
+            yield* Effect.logInfo('TraefikSyncService initialization completed')
         })
     }
 }

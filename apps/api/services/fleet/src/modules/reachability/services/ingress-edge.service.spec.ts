@@ -165,13 +165,16 @@ function setup(initial: IngressLanes = defaultIngressLanes()) {
     } as unknown as NodeDoorClient
     const refresher = {
         refresh: vi.fn(),
-    } as unknown as TraefikConfigRefresherShape    // The fakes need nothing from the context beyond what is provided here, so the DNS registry's
+    } as unknown as TraefikConfigRefresherShape // The fakes need nothing from the context beyond what is provided here, so the DNS registry's
     // adapter requirements are discharged.
     const service = provideTo(
         new IngressEdgeService.live(),
         (effect) =>
             effect.pipe(
-                Effect.provideService(IngressLanesService, lanesService as never),
+                Effect.provideService(
+                    IngressLanesService,
+                    lanesService as never
+                ),
                 Effect.provideService(EdgeProviderRegistry, registry as never),
                 Effect.provideService(PublicEdgeService, publicEdge as never),
                 Effect.provideService(EdgeDnsService, dns as never),
@@ -188,7 +191,10 @@ function setup(initial: IngressLanes = defaultIngressLanes()) {
                     HostnamesPort,
                     new EnvHostnameService(env) as never
                 ),
-                Effect.provideService(TraefikConfigRefresher, refresher as never)
+                Effect.provideService(
+                    TraefikConfigRefresher,
+                    refresher as never
+                )
             ) as Effect.Effect<unknown>
     )
     return {

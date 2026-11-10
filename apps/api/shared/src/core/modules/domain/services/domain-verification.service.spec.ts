@@ -27,7 +27,10 @@ function service(domain: unknown) {
             ])
         ),
     } as unknown as ProjectDomainRepositoryShape
-    return { repository, service: makeDomainVerificationService(repository, {} as never) }
+    return {
+        repository,
+        service: makeDomainVerificationService(repository, {} as never),
+    }
 }
 
 /**
@@ -49,18 +52,14 @@ describe('DomainVerificationService', () => {
 
     it('answers an already verified domain without touching DNS or the row', async () => {
         const t = service(verified)
-        const result = await run(
-            t.service.verifyProjectDomain('p1', 'd1')
-        )
+        const result = await run(t.service.verifyProjectDomain('p1', 'd1'))
         expect(result).toMatchObject({ success: true, status: 'verified' })
         expect(t.repository.update).not.toHaveBeenCalled()
     })
 
     it('counts pending domains', async () => {
         expect(
-            await run(
-                service(verified).service.getPendingDomainsCount('p1')
-            )
+            await run(service(verified).service.getPendingDomainsCount('p1'))
         ).toBe(1)
     })
 

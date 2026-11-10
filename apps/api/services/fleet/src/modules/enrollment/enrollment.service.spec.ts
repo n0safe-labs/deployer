@@ -13,7 +13,11 @@ import {
     type NodeRegistryShape,
     type SwarmGrantsShape,
 } from './enrollment.ports'
-import { Enrollment, FleetNotSetUp, JoinTokenInvalid } from './enrollment.service'
+import {
+    Enrollment,
+    FleetNotSetUp,
+    JoinTokenInvalid,
+} from './enrollment.service'
 
 const grant = {
     managerToken: null,
@@ -38,16 +42,24 @@ type World = {
 
 /** The service with every collaborator replaced, and the spies a case asserts on. */
 function enrollmentOver(over: Partial<World> = {}) {
-    const check = vi.fn((_token: string) => Effect.succeed<boolean | null>(true))
-    const grantFor = vi.fn((_policy: unknown) => Effect.succeed<typeof grant | null>(grant))
+    const check = vi.fn((_token: string) =>
+        Effect.succeed<boolean | null>(true)
+    )
+    const grantFor = vi.fn((_policy: unknown) =>
+        Effect.succeed<typeof grant | null>(grant)
+    )
     const register = vi.fn((input: { nodeId: string }) =>
-        Effect.succeed({ nodeId: input.nodeId, enrolledAt: '2026-10-29T00:00:00.000Z' })
+        Effect.succeed({
+            nodeId: input.nodeId,
+            enrolledAt: '2026-10-29T00:00:00.000Z',
+        })
     )
     const world: World = {
         voucher: { check },
         grants: { grantFor },
         config: {
-            databaseUrl: () => Effect.succeed<string | null>('postgres://db/deployer'),
+            databaseUrl: () =>
+                Effect.succeed<string | null>('postgres://db/deployer'),
             platformSecretRing: () => Effect.succeed<typeof ring | null>(ring),
         },
         registry: { register },
@@ -119,15 +131,23 @@ describe('Enrollment', () => {
             voucher: { check: () => Effect.succeed(false) },
         })
 
-        expect(await failureOf(service.enroll(enrollInput))).toBeInstanceOf(JoinTokenInvalid)
-        expect(await failureOf(service.describe('t'))).toBeInstanceOf(JoinTokenInvalid)
+        expect(await failureOf(service.enroll(enrollInput))).toBeInstanceOf(
+            JoinTokenInvalid
+        )
+        expect(await failureOf(service.describe('t'))).toBeInstanceOf(
+            JoinTokenInvalid
+        )
         expect(register).not.toHaveBeenCalled()
     })
 
     it('enrolls no one when it has no agent to vouch for the token', async () => {
-        const { service } = enrollmentOver({ voucher: { check: () => Effect.succeed(null) } })
+        const { service } = enrollmentOver({
+            voucher: { check: () => Effect.succeed(null) },
+        })
 
-        expect(await failureOf(service.enroll(enrollInput))).toBeInstanceOf(JoinTokenInvalid)
+        expect(await failureOf(service.enroll(enrollInput))).toBeInstanceOf(
+            JoinTokenInvalid
+        )
     })
 
     it('refuses to enroll before it has a platform secret to hand over, and registers nothing', async () => {
@@ -141,7 +161,9 @@ describe('Enrollment', () => {
         const error = await failureOf(service.enroll(enrollInput))
 
         expect(error).toBeInstanceOf(FleetNotSetUp)
-        expect((error as FleetNotSetUp).publicMessage()).toContain('platform secret')
+        expect((error as FleetNotSetUp).publicMessage()).toContain(
+            'platform secret'
+        )
         expect(register).not.toHaveBeenCalled()
     })
 
@@ -163,12 +185,16 @@ describe('Enrollment', () => {
     it('hands the agent join token back to the joiner it admitted with it', async () => {
         const { service } = enrollmentOver()
 
-        expect((await Effect.runPromise(service.enroll(enrollInput))).meshJoinToken).toBe('t')
+        expect(
+            (await Effect.runPromise(service.enroll(enrollInput))).meshJoinToken
+        ).toBe('t')
     })
 
     it("lets a collaborator's own failure through untouched, instead of turning it into a refusal", async () => {
         const boom = new Error('registry down')
-        const { service } = enrollmentOver({ registry: { register: () => Effect.fail(boom) } })
+        const { service } = enrollmentOver({
+            registry: { register: () => Effect.fail(boom) },
+        })
 
         expect(await failureOf(service.enroll(enrollInput))).toBe(boom)
     })

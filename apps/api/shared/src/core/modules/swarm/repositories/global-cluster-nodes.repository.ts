@@ -45,9 +45,7 @@ export class GlobalClusterNodesRepository extends Context.Service<
      * Both collaborators are constructor arguments: the shape's channel is
      * `StorageFailure` alone, and yielding a tag here would widen it.
      */
-    static readonly live = class GlobalClusterNodesRepositoryImpl
-        implements GlobalClusterNodesRepositoryShape
-    {
+    static readonly live = class GlobalClusterNodesRepositoryImpl implements GlobalClusterNodesRepositoryShape {
         constructor(
             private readonly database: Context.Service.Shape<
                 typeof DatabasePort

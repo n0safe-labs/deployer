@@ -37,9 +37,7 @@ export class DeploymentStreamOrchestratorService extends Context.Service<
     DeploymentStreamOrchestratorService,
     DeploymentStreamOrchestratorServiceShape
 >()('runtime/DeploymentStreamOrchestratorService') {
-    static readonly live = class DeploymentStreamOrchestratorServiceImpl
-        implements DeploymentStreamOrchestratorServiceShape
-    {
+    static readonly live = class DeploymentStreamOrchestratorServiceImpl implements DeploymentStreamOrchestratorServiceShape {
         openDeploymentStream(
             input: OpenDeploymentStreamInput
         ): ReturnType<

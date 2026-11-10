@@ -83,7 +83,10 @@ type TunnelRequirements =
     | RequirementsOf<CloudflareAppServiceShape>
 
 /** App view with the tunnelManagement feature gate applied. */
-const requireTunnelApp = (apps: CloudflareAppServiceShape, providerId: string) =>
+const requireTunnelApp = (
+    apps: CloudflareAppServiceShape,
+    providerId: string
+) =>
     Effect.gen(function* () {
         const app = yield* apps.getAppView(providerId)
         if (!app)
@@ -186,7 +189,8 @@ const applyIngressRules = (
                 account_id: accountId,
             })
         )
-        const existingRules: CloudflareIngressRule[] = current.config?.ingress ?? []
+        const existingRules: CloudflareIngressRule[] =
+            current.config?.ingress ?? []
 
         // Keep the other hostnames' rules; drop this hostname's previous rule(s)
         // and any earlier terminator, both of which are re-added below. A rule
@@ -205,19 +209,22 @@ const applyIngressRules = (
         ]
 
         yield* attempt(() =>
-            client.zeroTrust.tunnels.cloudflared.configurations.update(tunnelId, {
-                account_id: accountId,
-                // The one assertion in this file. The SDK's `Ingress` type demands a
-                // `hostname` that Cloudflare forbids on the final rule, so the type is
-                // wrong rather than the payload: `ConfigurationUpdateParams.Config.Ingress`
-                // is assignable to `CloudflareIngressRule` (required → optional widens),
-                // which is what makes this assertion legal. Cloudflare validates the
-                // result itself and answers 400/1056 if any rule is actually malformed.
-                config: {
-                    ingress:
-                        ingress as ConfigurationUpdateParams.Config.Ingress[],
-                },
-            })
+            client.zeroTrust.tunnels.cloudflared.configurations.update(
+                tunnelId,
+                {
+                    account_id: accountId,
+                    // The one assertion in this file. The SDK's `Ingress` type demands a
+                    // `hostname` that Cloudflare forbids on the final rule, so the type is
+                    // wrong rather than the payload: `ConfigurationUpdateParams.Config.Ingress`
+                    // is assignable to `CloudflareIngressRule` (required → optional widens),
+                    // which is what makes this assertion legal. Cloudflare validates the
+                    // result itself and answers 400/1056 if any rule is actually malformed.
+                    config: {
+                        ingress:
+                            ingress as ConfigurationUpdateParams.Config.Ingress[],
+                    },
+                }
+            )
         )
         return preserved.length
     })
@@ -340,9 +347,7 @@ export class CloudflareTunnelService extends Context.Service<
     CloudflareTunnelService,
     CloudflareTunnelServiceShape
 >()('fleet/CloudflareTunnelService') {
-    static readonly live = class CloudflareTunnelServiceImpl
-        implements CloudflareTunnelServiceShape
-    {
+    static readonly live = class CloudflareTunnelServiceImpl implements CloudflareTunnelServiceShape {
         // ─── Tunnels ─────────────────────────────────────────────────────────
 
         listTunnels(
@@ -544,10 +549,7 @@ export class CloudflareTunnelService extends Context.Service<
         ): ReturnType<CloudflareTunnelServiceShape['configureIngress']> {
             return Effect.gen(function* () {
                 const apps = yield* CloudflareAppService
-                const { client, accountId } = yield* clientFor(
-                    apps,
-                    providerId
-                )
+                const { client, accountId } = yield* clientFor(apps, providerId)
                 const preserved = yield* applyIngressRules(
                     client,
                     accountId,
@@ -589,10 +591,7 @@ export class CloudflareTunnelService extends Context.Service<
             return Effect.gen(function* () {
                 const apps = yield* CloudflareAppService
                 const dns = yield* CloudflareDnsProviderService
-                const { client, accountId } = yield* clientFor(
-                    apps,
-                    providerId
-                )
+                const { client, accountId } = yield* clientFor(apps, providerId)
                 yield* attempt(() =>
                     client.zeroTrust.tunnels.cloudflared.delete(tunnelId, {
                         account_id: accountId,
@@ -604,7 +603,12 @@ export class CloudflareTunnelService extends Context.Service<
 
                 const hostname = opts?.hostname?.trim()
                 if (hostname)
-                    yield* removeTunnelCname(dns, providerId, tunnelId, hostname)
+                    yield* removeTunnelCname(
+                        dns,
+                        providerId,
+                        tunnelId,
+                        hostname
+                    )
                 return true
             })
         }

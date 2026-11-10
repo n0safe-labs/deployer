@@ -38,9 +38,10 @@ export type FleetSecretsShape = {
  * A peer that is slow or down is `reachable: false` with no secrets, so a missing node is visible rather than quietly
  * absent from the comparison.
  */
-export class FleetSecrets extends Context.Service<FleetSecrets, FleetSecretsShape>()(
-    'node-agent/FleetSecrets'
-) {
+export class FleetSecrets extends Context.Service<
+    FleetSecrets,
+    FleetSecretsShape
+>()('node-agent/FleetSecrets') {
     static readonly live = class FleetSecretsImpl implements FleetSecretsShape {
         collect() {
             return Effect.gen(function* () {
@@ -48,11 +49,13 @@ export class FleetSecrets extends Context.Service<FleetSecrets, FleetSecretsShap
                 const agents = yield* NodeAgents
                 const settings = yield* GossipSettings
 
-                const own = yield* state.secrets().pipe(
-                    Effect.catch(() =>
-                        Effect.succeed({ agentId: 'self', secrets: [] })
+                const own = yield* state
+                    .secrets()
+                    .pipe(
+                        Effect.catch(() =>
+                            Effect.succeed({ agentId: 'self', secrets: [] })
+                        )
                     )
-                )
                 const known = yield* agents.known()
 
                 const peers = yield* Effect.forEach(
@@ -61,11 +64,17 @@ export class FleetSecrets extends Context.Service<FleetSecrets, FleetSecretsShap
                         agents.linkTo(agent.nodeId).pipe(
                             Effect.flatMap((link) =>
                                 Effect.tryPromise(() =>
-                                    link.call(['roster', 'secrets'], {}, { context: {} })
+                                    link.call(
+                                        ['roster', 'secrets'],
+                                        {},
+                                        { context: {} }
+                                    )
                                 )
                             ),
                             Effect.timeout(settings.callTimeoutMs),
-                            Effect.map((answer) => meshNodeSecretsSchema.safeParse(answer)),
+                            Effect.map((answer) =>
+                                meshNodeSecretsSchema.safeParse(answer)
+                            ),
                             Effect.map((parsed) =>
                                 parsed.success
                                     ? {
@@ -73,7 +82,11 @@ export class FleetSecrets extends Context.Service<FleetSecrets, FleetSecretsShap
                                           reachable: true,
                                           secrets: parsed.data.secrets,
                                       }
-                                    : { nodeId: agent.nodeId, reachable: false, secrets: [] }
+                                    : {
+                                          nodeId: agent.nodeId,
+                                          reachable: false,
+                                          secrets: [],
+                                      }
                             ),
                             Effect.catch(() =>
                                 Effect.succeed({
@@ -87,13 +100,19 @@ export class FleetSecrets extends Context.Service<FleetSecrets, FleetSecretsShap
                 )
 
                 const nodes = [
-                    { nodeId: own.agentId, reachable: true, secrets: own.secrets },
+                    {
+                        nodeId: own.agentId,
+                        reachable: true,
+                        secrets: own.secrets,
+                    },
                     ...peers,
                 ]
                 // An unreachable peer says nothing, so it must not count as "missing": only nodes that answered are compared.
                 return {
                     nodes,
-                    adoption: adoptionOf(nodes.filter((node) => node.reachable)),
+                    adoption: adoptionOf(
+                        nodes.filter((node) => node.reachable)
+                    ),
                 }
             })
         }

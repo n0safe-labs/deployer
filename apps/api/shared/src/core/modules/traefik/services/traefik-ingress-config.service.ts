@@ -136,9 +136,7 @@ class TraefikIngressConfigServiceImpl {
         })
     }
 
-    private setupTarget(
-        apiBackendUrl: string
-    ) {
+    private setupTarget(apiBackendUrl: string) {
         const fallback: SetupRouteTarget = {
             url: apiBackendUrl,
             servedBySetup: false,
@@ -183,10 +181,11 @@ class TraefikIngressConfigServiceImpl {
             const supervised: SupervisedRoute[] =
                 yield* routesSource.listSupervisedRoutes()
             return supervised.map((route) => {
-                const { service, url, route: laneRoute } = toLaneRoute(
-                    route,
-                    apiBackendUrl
-                )
+                const {
+                    service,
+                    url,
+                    route: laneRoute,
+                } = toLaneRoute(route, apiBackendUrl)
                 services[service] = url
                 return laneRoute
             })
@@ -370,7 +369,6 @@ class TraefikIngressConfigServiceImpl {
         })
     }
 }
-
 
 export class TraefikIngressConfigService extends Context.Service<
     TraefikIngressConfigService,

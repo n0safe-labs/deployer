@@ -54,9 +54,7 @@ export class NodeAgentBootstrap extends Context.Service<
      * Collaborators are constructor arguments: the shape's members are all
      * lifecycle or fail-free, so nothing is yielded at call time.
      */
-    static readonly live = class NodeAgentBootstrapImpl
-        implements NodeAgentBootstrapShape
-    {
+    static readonly live = class NodeAgentBootstrapImpl implements NodeAgentBootstrapShape {
         constructor(
             private readonly docker: DockerEngineShape,
             private readonly nodeConfig: NodeConfigRepositoryShape,
@@ -180,11 +178,16 @@ export class NodeAgentBootstrap extends Context.Service<
             env: EnvService,
             nodeConfig: NodeConfigRepositoryShape
         ) =>
-            new NodeAgentBootstrap.live(docker, nodeConfig, nodeDoorFromEnv(env), {
-                swarmMode: () => env.get('NODE_AGENT_SWARM_MODE'),
-                image: () => env.get('NODE_AGENT_IMAGE'),
-                doorSocket: () => env.get(NODE_DOOR_SOCKET_ENV),
-            }),
+            new NodeAgentBootstrap.live(
+                docker,
+                nodeConfig,
+                nodeDoorFromEnv(env),
+                {
+                    swarmMode: () => env.get('NODE_AGENT_SWARM_MODE'),
+                    image: () => env.get('NODE_AGENT_IMAGE'),
+                    doorSocket: () => env.get(NODE_DOOR_SOCKET_ENV),
+                }
+            ),
         inject: [DockerEngine, EnvService, NodeConfigRepository],
     }
 }

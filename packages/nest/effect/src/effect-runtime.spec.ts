@@ -43,10 +43,9 @@ describe('EffectRuntime', () => {
     })
 
     it('does not cache a context while providers are still being created', async () => {
-        class Slow extends Context.Service<
-            Slow,
-            { readonly ready: true }
-        >()('test/Slow') {}
+        class Slow extends Context.Service<Slow, { readonly ready: true }>()(
+            'test/Slow'
+        ) {}
 
         let release!: () => void
         const gate = new Promise<void>((resolve) => {

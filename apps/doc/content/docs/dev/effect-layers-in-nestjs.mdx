@@ -8,10 +8,10 @@ A framework-free package exposes **one value** — `SwarmLayer`. A Nest module r
 line**, and four properties hold at once:
 
 1. **One entry point.** `providers: [SwarmLayer]`.
-2. **Module scope.** The layer is built once per *owning* module, inside its own `Scope`, and its
+2. **Module scope.** The layer is built once per _owning_ module, inside its own `Scope`, and its
    finalizers run at shutdown in reverse dependency order.
 3. **`yield*` is checked.** A handler that yields a service its module cannot see fails to compile.
-   So does a layer that needs, *to be built*, a service its module cannot see.
+   So does a layer that needs, _to be built_, a service its module cannot see.
 4. **Nest DI works.** `@Inject(SwarmCluster)` returns **the same instance** that `yield* SwarmCluster`
    resolves.
 
@@ -25,11 +25,24 @@ and the ones to inject so construction happens in dependency order. That is what
 export const SwarmLayer = defineEffectLayer({
     name: 'Swarm',
     layer: SwarmLive,
-    provides: [SwarmCluster, SwarmFleet, SwarmParticipation, SwarmJoinGrant,
-               SwarmBootstrap, SwarmLeadership, SwarmLifecycle],
-    requires: [DockerEngine, NodeConfigRepository, ClusterNodeRepository,
-               SwarmElectionConfigService, SwarmParticipationDefaultsService,
-               SwarmHostHooksService, SwarmBootPolicyService],
+    provides: [
+        SwarmCluster,
+        SwarmFleet,
+        SwarmParticipation,
+        SwarmJoinGrant,
+        SwarmBootstrap,
+        SwarmLeadership,
+        SwarmLifecycle,
+    ],
+    requires: [
+        DockerEngine,
+        NodeConfigRepository,
+        ClusterNodeRepository,
+        SwarmElectionConfigService,
+        SwarmParticipationDefaultsService,
+        SwarmHostHooksService,
+        SwarmBootPolicyService,
+    ],
 })
 ```
 
@@ -45,11 +58,12 @@ build, and read the `missing`/`extra` fields it prints.
 Layer.mergeAll(SwarmFleet.layer, SwarmParticipation.layer)
 
 // ✅ built once, available to the others, and kept in the result
-Layer.mergeAll(SwarmFleet.layer, SwarmParticipation.layer)
-    .pipe(Layer.provideMerge(SwarmCluster.layer))
+Layer.mergeAll(SwarmFleet.layer, SwarmParticipation.layer).pipe(
+    Layer.provideMerge(SwarmCluster.layer)
+)
 ```
 
-`mergeAll` composes layers *beside* each other and never discharges a sibling's requirement.
+`mergeAll` composes layers _beside_ each other and never discharges a sibling's requirement.
 `provideMerge` builds one and feeds it to the rest while keeping it.
 
 ## The module side
@@ -119,7 +133,11 @@ lifecycle service and bind it with `serviceLifecycle`:
 
 ```ts
 export type SwarmLifecycleShape = {
-    readonly onModuleInit: () => Effect.Effect<void, unknown, SwarmBootstrapPorts>
+    readonly onModuleInit: () => Effect.Effect<
+        void,
+        unknown,
+        SwarmBootstrapPorts
+    >
     readonly run: () => Effect.Effect<void, unknown, SwarmLeadershipPorts>
 }
 ```

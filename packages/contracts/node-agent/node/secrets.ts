@@ -36,7 +36,11 @@ export const meshNodeSecretsSchema = z.object({
 export type MeshNodeSecret = z.infer<typeof meshNodeSecretSchema>
 export type MeshNodeSecrets = z.infer<typeof meshNodeSecretsSchema>
 
-export const meshSecretAdoptionStatusSchema = z.enum(['current', 'stale', 'missing'])
+export const meshSecretAdoptionStatusSchema = z.enum([
+    'current',
+    'stale',
+    'missing',
+])
 
 /** One secret across the fleet: the value most nodes hold (as a fingerprint) and where each node stands against it. */
 export const meshSecretAdoptionSchema = z.object({
@@ -70,7 +74,10 @@ export const meshFleetSecretsSchema = z.object({
 export type MeshSecretAdoption = z.infer<typeof meshSecretAdoptionSchema>
 export type MeshFleetSecrets = z.infer<typeof meshFleetSecretsSchema>
 
-const meshFleetSecretsOps = standard.zod(meshFleetSecretsSchema, 'meshFleetSecrets')
+const meshFleetSecretsOps = standard.zod(
+    meshFleetSecretsSchema,
+    'meshFleetSecrets'
+)
 
 /**
  * The secrets of every node this agent can reach, and who is behind. The agent asks its peers; nobody else can, because
@@ -97,8 +104,12 @@ const meshPlatformSecretRetirementSchema = z.object({
     unreachable: z.array(z.string().min(1)),
 })
 
-export type MeshPlatformSecretRotation = z.infer<typeof meshPlatformSecretRotationSchema>
-export type MeshPlatformSecretRetirement = z.infer<typeof meshPlatformSecretRetirementSchema>
+export type MeshPlatformSecretRotation = z.infer<
+    typeof meshPlatformSecretRotationSchema
+>
+export type MeshPlatformSecretRetirement = z.infer<
+    typeof meshPlatformSecretRetirementSchema
+>
 
 const meshPlatformSecretRotationOps = standard.zod(
     meshPlatformSecretRotationSchema,
@@ -113,22 +124,26 @@ const meshPlatformSecretRetirementOps = standard.zod(
  * Makes a new generation of the platform secret current on this node. The other nodes take it in from this one on their next
  * gossip round, and the earlier generation stays accepted everywhere until it is retired.
  */
-export const meshNodeRotatePlatformSecretContract = meshPlatformSecretRotationOps
-    .create()
-    .path('/secrets/platform/rotate')
-    .input((b) => b.body(z.object({})))
-    .output(meshPlatformSecretRotationSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
-    .build()
+export const meshNodeRotatePlatformSecretContract =
+    meshPlatformSecretRotationOps
+        .create()
+        .path('/secrets/platform/rotate')
+        .input((b) => b.body(z.object({})))
+        .output(meshPlatformSecretRotationSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
 
 /**
  * Stops accepting an earlier generation, here and on every node the agent can reach. Refused while any reachable node has not
  * yet taken in the current generation, and for the current generation itself.
  */
-export const meshNodeRetirePlatformSecretContract = meshPlatformSecretRetirementOps
-    .create()
-    .path('/secrets/platform/retire')
-    .input((b) => b.body(z.object({ generation: z.number().int().positive() })))
-    .output(meshPlatformSecretRetirementSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
-    .build()
+export const meshNodeRetirePlatformSecretContract =
+    meshPlatformSecretRetirementOps
+        .create()
+        .path('/secrets/platform/retire')
+        .input((b) =>
+            b.body(z.object({ generation: z.number().int().positive() }))
+        )
+        .output(meshPlatformSecretRetirementSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()

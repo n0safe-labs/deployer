@@ -49,7 +49,6 @@ class DxEventService extends BaseEventService<typeof dxContracts, 'dx'> {
     }
 }
 
-
 /** The first value a Stream emits — the `firstValueFrom(...take(1))` idiom. */
 const firstOf = <A, E>(stream: Stream.Stream<A, E>): Promise<A> =>
     Effect.runPromise(Stream.runHead(stream)).then((option) => {
@@ -137,13 +136,11 @@ describe('CoreEventSyncService', () => {
         service
             .namespace('deployment')
             .fromAdapter(() => {
-                return Stream.make(
-                    {
-                        eventName: 'statusChanged',
-                        payload: { deploymentId: 'd-1' },
-                        replayed: true,
-                    }
-            )
+                return Stream.make({
+                    eventName: 'statusChanged',
+                    payload: { deploymentId: 'd-1' },
+                    replayed: true,
+                })
             })
             .register()
             .pipe(Effect.runSync)
@@ -174,13 +171,11 @@ describe('CoreEventSyncService', () => {
             .namespace('deployment')
             .fromAdapter(({ replayLimit }) => {
                 capturedReplayLimit = replayLimit
-                return Stream.make(
-                    {
-                        eventName: 'statusChanged',
-                        payload: { deploymentId: 'd-1' },
-                        replayed: true,
-                    }
-            )
+                return Stream.make({
+                    eventName: 'statusChanged',
+                    payload: { deploymentId: 'd-1' },
+                    replayed: true,
+                })
             })
             .register()
             .pipe(Effect.runSync)
@@ -208,17 +203,15 @@ describe('CoreEventSyncService', () => {
                     payload: { deploymentId: 'dep-2', status: 'failed' },
                     replayed: true,
                 }
-        )
+            )
         })
 
         service.registerNamespaceAdapter('traefik', () => {
-            return Stream.make(
-                {
-                    eventName: 'route.synced',
-                    payload: { deploymentId: 'dep-1', host: 'app.example.com' },
-                    replayed: true,
-                }
-        )
+            return Stream.make({
+                eventName: 'route.synced',
+                payload: { deploymentId: 'dep-1', host: 'app.example.com' },
+                replayed: true,
+            })
         })
 
         const rows = await allOf(
@@ -268,17 +261,15 @@ describe('CoreEventSyncService', () => {
                     payload: { deploymentId: 'dep-2' },
                     replayed: true,
                 }
-        )
+            )
         })
 
         service.registerNamespaceAdapter('traefik', () => {
-            return Stream.make(
-                {
-                    eventName: 'route.synced',
-                    payload: { deploymentId: 'dep-1' },
-                    replayed: true,
-                }
-        )
+            return Stream.make({
+                eventName: 'route.synced',
+                payload: { deploymentId: 'dep-1' },
+                replayed: true,
+            })
         })
 
         const rows = await allOf(

@@ -72,9 +72,7 @@ export {
     type EventDeserializer,
 } from '@deployer/orpc-utils/observable/event-iterator'
 export { ObservableLinkPlugin } from '@deployer/orpc-utils/utils/observable/link-plugin'
-export {
-    StreamLinkPlugin,
-} from './observable/stream-link-plugin'
+export { StreamLinkPlugin } from './observable/stream-link-plugin'
 export {
     STREAM_DETAILS_SYMBOL,
     getStreamSchemaDetails,

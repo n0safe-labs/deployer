@@ -101,12 +101,7 @@ export class SwarmCoreModule extends createModuleContext({
     // CoreDockerModule is IMPORTED, not merely assumed: it is @Global, but a global module's
     // providers exist in the container only once something in the app imports it. Swarm's layer
     // requires `DockerEngine`, so that something has to be here.
-    imports: [
-        NodeStateModule,
-        CoreDockerModule,
-        EnvModule,
-        MeshNodeModule,
-    ],
+    imports: [NodeStateModule, CoreDockerModule, EnvModule, MeshNodeModule],
     providers: [
         // ── THE WHOLE SWARM WIRING, IN ONE ENTRY ─────────────────────────────────
         // Expanded into a holder plus one provider per service the layer builds. The
@@ -161,7 +156,11 @@ export class SwarmCoreModule extends createModuleContext({
         },
         {
             provide: SwarmHostHooksService,
-            useValue: { convergeOnBoot: true, metricsProvider: null, eventSink: null },
+            useValue: {
+                convergeOnBoot: true,
+                metricsProvider: null,
+                eventSink: null,
+            },
         },
 
         // The swarm services' process-lifetime work: the boot convergence runs before

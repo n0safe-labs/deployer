@@ -52,9 +52,7 @@ export class IngressLanesService extends Context.Service<
     IngressLanesService,
     IngressLanesServiceShape
 >()('shared/IngressLanesService') {
-    static readonly live = class IngressLanesServiceImpl
-        implements IngressLanesServiceShape
-    {
+    static readonly live = class IngressLanesServiceImpl implements IngressLanesServiceShape {
         constructor(private readonly entryPort: number) {}
 
         getLanes(): ReturnType<IngressLanesServiceShape['getLanes']> {

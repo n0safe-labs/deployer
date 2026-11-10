@@ -19,16 +19,10 @@ import {
     type SupervisorRegistration,
 } from '../../supervision/index'
 
-import type {
-    EdgeProviderRegistryShape,
-} from '../../edge/edge-provider.registry'
+import type { EdgeProviderRegistryShape } from '../../edge/edge-provider.registry'
 import type { ClusterSettingsShape } from '../../mesh-node/cluster-settings'
-import type {
-    IngressLanesServiceShape,
-} from '../../platform-ingress/services/ingress-lanes.service'
-import type {
-    NodeNetworkConfigRepositoryShape,
-} from '../../reachability/repositories/node-network-config.repository'
+import type { IngressLanesServiceShape } from '../../platform-ingress/services/ingress-lanes.service'
+import type { NodeNetworkConfigRepositoryShape } from '../../reachability/repositories/node-network-config.repository'
 import type { PublicEdgeServiceShape } from '../../reachability/services/public-edge.service'
 
 export { EDGE_CONNECTOR_SUPERVISOR_ID }
@@ -74,10 +68,7 @@ export function makeEdgeConnectorRegistration({
                 Effect.provideService(IngressLanesService, lanes),
                 Effect.provideService(PublicEdgeService, edge),
                 Effect.provideService(ClusterSettings, settings),
-                Effect.provideService(
-                    NodeNetworkConfigRepository,
-                    nodeConfigs
-                ),
+                Effect.provideService(NodeNetworkConfigRepository, nodeConfigs),
                 Effect.provideService(EdgeProviderRegistry, edges)
             ),
             routeTarget: () => edge.ingressTarget(),

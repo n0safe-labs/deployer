@@ -51,9 +51,7 @@ export class PlatformWebTargetService extends Context.Service<
     PlatformWebTargetService,
     PlatformWebTargetServiceShape
 >()('shared/PlatformWebTargetService') {
-    static readonly live = class PlatformWebTargetServiceImpl
-        implements PlatformWebTargetServiceShape
-    {
+    static readonly live = class PlatformWebTargetServiceImpl implements PlatformWebTargetServiceShape {
         constructor(private readonly env: PlatformWebTargetEnv) {}
 
         resolveWebTarget(): ReturnType<

@@ -36,9 +36,7 @@ export class TraefikConfigRefresher extends Context.Service<
     TraefikConfigRefresher,
     TraefikConfigRefresherShape
 >()('shared/TraefikConfigRefresher') {
-    static readonly live = class TraefikConfigRefresherImpl
-        implements TraefikConfigRefresherShape
-    {
+    static readonly live = class TraefikConfigRefresherImpl implements TraefikConfigRefresherShape {
         private readonly logger = new Logger('TraefikConfigRefresher')
 
         constructor(

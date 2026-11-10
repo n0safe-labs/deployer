@@ -67,9 +67,7 @@ export class GlobalDatabaseService extends Context.Service<
      * The connection is handed in by the module — it is the pool this process created — so it is a
      * constructor argument rather than something a method yields.
      */
-    static readonly live = class GlobalDatabaseServiceImpl
-        implements GlobalDatabaseServiceShape
-    {
+    static readonly live = class GlobalDatabaseServiceImpl implements GlobalDatabaseServiceShape {
         private readonly connection = makeDatabaseHandle<GlobalDatabase>(OWNER)
 
         constructor(initial?: GlobalDatabase) {

@@ -25,7 +25,10 @@ export class AccessDenied extends domainError('AccessDenied', 'forbidden')<{
 }
 
 /** Nobody validated is calling: no session, a malformed credential, an expired claim. Mapped to 401 by kind. */
-export class Unauthenticated extends domainError('Unauthenticated', 'unauthorized')<{
+export class Unauthenticated extends domainError(
+    'Unauthenticated',
+    'unauthorized'
+)<{
     readonly reason?: string
 }>() {
     override publicMessage(): string {

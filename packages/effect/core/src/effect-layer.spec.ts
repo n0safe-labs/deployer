@@ -51,8 +51,12 @@ describe('defineEffectLayer', () => {
         expect(def.name).toBe('Closed')
         expect(def.provides).toEqual([Alpha, Beta])
         expect(def.requires).toEqual([])
-        expectTypeOf<EffectLayerSuccess<typeof def>>().toEqualTypeOf<Alpha | Beta>()
-        expectTypeOf<EffectLayerRequirements<typeof def>>().toEqualTypeOf<never>()
+        expectTypeOf<EffectLayerSuccess<typeof def>>().toEqualTypeOf<
+            Alpha | Beta
+        >()
+        expectTypeOf<
+            EffectLayerRequirements<typeof def>
+        >().toEqualTypeOf<never>()
     })
 
     it('accepts a layer that needs a service to be built', () => {
@@ -64,7 +68,9 @@ describe('defineEffectLayer', () => {
         })
 
         expect(def.requires).toEqual([Engine])
-        expectTypeOf<EffectLayerRequirements<typeof def>>().toEqualTypeOf<Engine>()
+        expectTypeOf<
+            EffectLayerRequirements<typeof def>
+        >().toEqualTypeOf<Engine>()
     })
 
     it('omits `requires` when the layer needs nothing', () => {

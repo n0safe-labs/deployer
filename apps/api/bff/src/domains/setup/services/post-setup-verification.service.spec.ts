@@ -90,18 +90,13 @@ function make(options: {
             Effect.succeed(options.webOrigin ?? null)
         ),
     } as unknown as PlatformConfigServiceShape
-    const shape = provideTo(
-        new PostSetupVerificationService.live(),
-        (effect) =>
-            effect.pipe(
-                Effect.provideService(SetupEnvPort, env),
-                Effect.provideService(SetupHostnamePort, hostnames),
-                Effect.provideService(SetupPlatformConfigPort, config),
-                Effect.provideService(
-                    SetupTransportPort,
-                    options.transport
-                )
-            )
+    const shape = provideTo(new PostSetupVerificationService.live(), (effect) =>
+        effect.pipe(
+            Effect.provideService(SetupEnvPort, env),
+            Effect.provideService(SetupHostnamePort, hostnames),
+            Effect.provideService(SetupPlatformConfigPort, config),
+            Effect.provideService(SetupTransportPort, options.transport)
+        )
     )
     return {
         verify: () => Effect.runPromise(shape.verify()),

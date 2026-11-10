@@ -15,7 +15,9 @@ import * as globalSchema from '@deployer/nest-schema/global'
  * reseal command does the same sweep for the same reason. Columns are found by probing the schema, so one added later is
  * counted without anyone listing it; and only COUNTS are read, never a value.
  */
-export function storedSecretsReport(pool: PgQueryable): Promise<StoredKeyReport> {
+export function storedSecretsReport(
+    pool: PgQueryable
+): Promise<StoredKeyReport> {
     return countStoredKeys(
         makePgResealStore(pool),
         findEncryptedColumns(globalSchema).targets

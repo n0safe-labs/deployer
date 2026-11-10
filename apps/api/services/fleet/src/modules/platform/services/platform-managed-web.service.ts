@@ -115,7 +115,9 @@ type PlatformManagedWebRequirements =
     | PlatformRefresherPort
 
 /** One instance the supervisor orchestrator exposes. */
-type SupervisorInstance = ReturnType<SupervisorOrchestratorShape['list']>[number]
+type SupervisorInstance = ReturnType<
+    SupervisorOrchestratorShape['list']
+>[number]
 
 const describe = (error: unknown) =>
     error instanceof Error ? error.message : String(error)
@@ -125,9 +127,7 @@ export class PlatformManagedWebService extends Context.Service<
     PlatformManagedWebService,
     PlatformManagedWebServiceShape
 >()('fleet/PlatformManagedWebService') {
-    static readonly live = class PlatformManagedWebServiceImpl
-        implements PlatformManagedWebServiceShape
-    {
+    static readonly live = class PlatformManagedWebServiceImpl implements PlatformManagedWebServiceShape {
         /** The managed-web supervisor, when the orchestrator has registered it. */
         private current(): Effect.Effect<
             SupervisorInstance | undefined,
@@ -328,10 +328,7 @@ export class PlatformManagedWebService extends Context.Service<
                 const tunnelHostname = created.hostname
                 if (tunnelHostname === null) {
                     // No zone matched → no CNAME. Roll back the freshly created tunnel.
-                    yield* this.rollback(
-                        provider.providerId,
-                        created.tunnel.id
-                    )
+                    yield* this.rollback(provider.providerId, created.tunnel.id)
                     return yield* new FleetInvalid({
                         reason: `could not resolve "${hostname}" to a zone on the Cloudflare account — the tunnel was rolled back`,
                     })
@@ -353,19 +350,18 @@ export class PlatformManagedWebService extends Context.Service<
                         Effect.catch((err) =>
                             // Ingress is what makes the tunnel usable — roll the whole thing back and surface the failure.
                             this.rollback(
-                                    provider.providerId,
-                                    created.tunnel.id,
-                                    { hostname: tunnelHostname }
-                                )
-                                .pipe(
-                                    Effect.andThen(
-                                        Effect.fail(
-                                            new ServiceUnavailableError(
-                                                `ingress configuration failed (${describe(err)}) — tunnel rolled back`
-                                            )
+                                provider.providerId,
+                                created.tunnel.id,
+                                { hostname: tunnelHostname }
+                            ).pipe(
+                                Effect.andThen(
+                                    Effect.fail(
+                                        new ServiceUnavailableError(
+                                            `ingress configuration failed (${describe(err)}) — tunnel rolled back`
                                         )
                                     )
                                 )
+                            )
                         )
                     )
 

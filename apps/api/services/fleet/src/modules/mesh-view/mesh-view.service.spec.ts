@@ -60,7 +60,9 @@ const failureOf = async (effect: Effect.Effect<unknown, unknown>) => {
 
 describe('MeshView', () => {
     it('lists this node first, then the agents it knows of', async () => {
-        const service = meshViewOver(() => agentAnswering({ 'roster.view': view }))
+        const service = meshViewOver(() =>
+            agentAnswering({ 'roster.view': view })
+        )
 
         expect((await Effect.runPromise(service.peers())).items).toEqual([
             { nodeId: 'node-a', address: 'a:1', local: true },
@@ -76,15 +78,19 @@ describe('MeshView', () => {
             address: '',
             local: true,
         })
-        expect((await Effect.runPromise(service.snapshot())).replicas).toEqual([])
-        expect(await Effect.runPromise(service.lookup({ service: 'runtime' }))).toEqual({
+        expect((await Effect.runPromise(service.snapshot())).replicas).toEqual(
+            []
+        )
+        expect(
+            await Effect.runPromise(service.lookup({ service: 'runtime' }))
+        ).toEqual({
             found: false,
             replica: null,
             reason: null,
         })
-        expect(await failureOf(service.issueToken({ ttlMs: 1000 }))).toBeInstanceOf(
-            FleetInvalid
-        )
+        expect(
+            await failureOf(service.issueToken({ ttlMs: 1000 }))
+        ).toBeInstanceOf(FleetInvalid)
     })
 
     it('answers a snapshot with the replicas of the directory, without the lease fields', async () => {
@@ -98,7 +104,13 @@ describe('MeshView', () => {
         const snapshot = await Effect.runPromise(service.snapshot())
 
         expect(snapshot.replicas).toEqual([
-            { service: 'runtime', replicaId: 'r1', nodeId: 'node-a', load: 0.2, keys: ['c1'] },
+            {
+                service: 'runtime',
+                replicaId: 'r1',
+                nodeId: 'node-a',
+                load: 0.2,
+                keys: ['c1'],
+            },
         ])
         expect(snapshot.nodes).toHaveLength(2)
     })
@@ -106,12 +118,16 @@ describe('MeshView', () => {
     it('says not found when the directory has no live replica', async () => {
         const service = meshViewOver(() =>
             agentAnswering({
-                'directory.resolve': Object.assign(new Error('none'), { code: 'NOT_FOUND' }),
+                'directory.resolve': Object.assign(new Error('none'), {
+                    code: 'NOT_FOUND',
+                }),
             })
         )
 
         expect(
-            await Effect.runPromise(service.lookup({ service: 'runtime', key: 'c9' }))
+            await Effect.runPromise(
+                service.lookup({ service: 'runtime', key: 'c9' })
+            )
         ).toEqual({ found: false, replica: null, reason: null })
     })
 
@@ -123,14 +139,22 @@ describe('MeshView', () => {
         )
 
         expect(
-            await Effect.runPromise(service.lookup({ service: 'runtime', key: 'c1' }))
-        ).toMatchObject({ found: true, reason: 'key-holder', replica: { replicaId: 'r1' } })
+            await Effect.runPromise(
+                service.lookup({ service: 'runtime', key: 'c1' })
+            )
+        ).toMatchObject({
+            found: true,
+            reason: 'key-holder',
+            replica: { replicaId: 'r1' },
+        })
     })
 
     it('fails with a typed error, not a raw one, when the agent errors with anything but not-found', async () => {
         const service = meshViewOver(() =>
             agentAnswering({
-                'directory.resolve': Object.assign(new Error('boom'), { code: 'INTERNAL' }),
+                'directory.resolve': Object.assign(new Error('boom'), {
+                    code: 'INTERNAL',
+                }),
             })
         )
 
@@ -144,7 +168,9 @@ describe('MeshView', () => {
             agentAnswering({ 'roster.view': { self: 'nobody' } })
         )
 
-        expect(await failureOf(service.peers())).toBeInstanceOf(MeshAgentCallFailed)
+        expect(await failureOf(service.peers())).toBeInstanceOf(
+            MeshAgentCallFailed
+        )
     })
 
     it('issues the token the agent returns', async () => {
@@ -152,7 +178,9 @@ describe('MeshView', () => {
             agentAnswering({ 'roster.token': { token: 't', expiresAt: 5 } })
         )
 
-        expect(await Effect.runPromise(service.issueToken({ ttlMs: 1000 }))).toEqual({
+        expect(
+            await Effect.runPromise(service.issueToken({ ttlMs: 1000 }))
+        ).toEqual({
             token: 't',
             expiresAt: 5,
         })

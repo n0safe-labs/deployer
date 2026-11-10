@@ -120,16 +120,14 @@ describe('BaseEventService persistence retry', () => {
         // The stream is a `Stream` now, so it is consumed on a fiber with a collector — the same
         // shape an application uses, instead of the RxJS `.subscribe()` the API no longer returns.
         const fiber = Effect.runFork(
-            svc
-                .subscribe$('progress', { taskId: 'live' })
-                .pipe(
-                    Stream.take(2),
-                    Stream.runForEach((e) =>
-                        Effect.sync(() => {
-                            received.push(e.step)
-                        })
-                    )
+            svc.subscribe$('progress', { taskId: 'live' }).pipe(
+                Stream.take(2),
+                Stream.runForEach((e) =>
+                    Effect.sync(() => {
+                        received.push(e.step)
+                    })
                 )
+            )
         )
 
         svc.emit('progress', { taskId: 'live' }, { step: 'a', seq: 1 })

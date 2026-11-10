@@ -88,11 +88,7 @@ describe('DockerContainerLinks', () => {
             ),
         }
         const [viewer] = (await run(
-            links.attach(
-                [container],
-                ['project'],
-                'viewer'
-            ),
+            links.attach([container], ['project'], 'viewer'),
             lookup
         )) as {
             links: { project: { baseDomain: string | null } | null }

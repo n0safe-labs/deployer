@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
-import {
-    clearRoleSnapshot,
-    installRoleSnapshot,
-} from './role-catalog'
+import { clearRoleSnapshot, installRoleSnapshot } from './role-catalog'
 
 import { roleTableStore } from './access-policy'
 

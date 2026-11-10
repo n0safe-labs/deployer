@@ -30,9 +30,10 @@ export type SwarmGrantsShape = {
         policy: MeshEnrollmentEnrollInput['requestedSwarmPolicy']
     ) => Effect.Effect<MeshSwarmJoinGrant | null, unknown, SwarmJoinGrantPorts>
 }
-export class SwarmGrants extends Context.Service<SwarmGrants, SwarmGrantsShape>()(
-    'fleet/SwarmGrants'
-) {}
+export class SwarmGrants extends Context.Service<
+    SwarmGrants,
+    SwarmGrantsShape
+>()('fleet/SwarmGrants') {}
 
 /** What a joiner is handed from this node's own configuration. */
 export type FleetConfigShape = {
@@ -53,9 +54,10 @@ export type FleetConfigShape = {
         unknown
     >
 }
-export class FleetConfig extends Context.Service<FleetConfig, FleetConfigShape>()(
-    'fleet/FleetConfig'
-) {}
+export class FleetConfig extends Context.Service<
+    FleetConfig,
+    FleetConfigShape
+>()('fleet/FleetConfig') {}
 
 /** The fleet's registry of nodes: where an enrollment is written. */
 export type NodeRegistryShape = {
@@ -68,6 +70,7 @@ export type NodeRegistryShape = {
         unknown
     >
 }
-export class NodeRegistry extends Context.Service<NodeRegistry, NodeRegistryShape>()(
-    'fleet/NodeRegistry'
-) {}
+export class NodeRegistry extends Context.Service<
+    NodeRegistry,
+    NodeRegistryShape
+>()('fleet/NodeRegistry') {}

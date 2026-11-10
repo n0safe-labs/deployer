@@ -45,9 +45,7 @@ export class DockerContainerLinks extends Context.Service<
     DockerContainerLinks,
     DockerContainerLinksShape
 >()('runtime/DockerContainerLinks') {
-    static readonly live = class DockerContainerLinksImpl
-        implements DockerContainerLinksShape
-    {
+    static readonly live = class DockerContainerLinksImpl implements DockerContainerLinksShape {
         attach(
             containers: readonly DockerContainer[],
             includePaths: readonly DockerContainerLinkPath[],

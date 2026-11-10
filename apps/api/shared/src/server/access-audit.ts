@@ -23,8 +23,14 @@ export type AuditedModule = {
 
 /** `@Implement(...)` binds a method to a contract through `ImplementInterceptor`; nothing else carries it. */
 function isImplemented(member: unknown): boolean {
-    const interceptors: unknown = Reflect.getMetadata(INTERCEPTORS_METADATA, member as object)
-    return Array.isArray(interceptors) && interceptors.includes(ImplementInterceptor)
+    const interceptors: unknown = Reflect.getMetadata(
+        INTERCEPTORS_METADATA,
+        member as object
+    )
+    return (
+        Array.isArray(interceptors) &&
+        interceptors.includes(ImplementInterceptor)
+    )
 }
 
 function isPromise(value: unknown): boolean {
@@ -61,10 +67,15 @@ export function auditModules(modules: Iterable<AuditedModule>): {
                 for (const name of Object.getOwnPropertyNames(proto)) {
                     if (name === 'constructor') continue
                     const member: unknown = Reflect.get(instance, name)
-                    if (typeof member !== 'function' || !isImplemented(member)) continue
+                    if (typeof member !== 'function' || !isImplemented(member))
+                        continue
                     const path = `${owner}.${name}`
                     try {
-                        const result: unknown = Reflect.apply(member, instance, [])
+                        const result: unknown = Reflect.apply(
+                            member,
+                            instance,
+                            []
+                        )
                         if (isPromise(result)) unauditable.push(path)
                         else router[path] = result
                     } catch {
@@ -90,7 +101,10 @@ export type AccessAuditMode = 'off' | 'report' | 'strict'
  */
 export function enforceAccessAudit(
     modules: Iterable<AuditedModule>,
-    options: { readonly ledger?: readonly string[]; readonly mode?: AccessAuditMode } = {}
+    options: {
+        readonly ledger?: readonly string[]
+        readonly mode?: AccessAuditMode
+    } = {}
 ): void {
     const mode = options.mode ?? 'report'
     if (mode === 'off') return
@@ -99,13 +113,20 @@ export function enforceAccessAudit(
     const log = logger.scope('access-audit')
     log.info(
         `${String(audit.declared.length)} procedures declare access, ${String(audit.undeclared.length)} do not` +
-            (audit.publicSurface.length === 0 ? '' : `, ${String(audit.publicSurface.length)} public`) +
-            (unauditable.length === 0 ? '' : `, ${String(unauditable.length)} not auditable`)
+            (audit.publicSurface.length === 0
+                ? ''
+                : `, ${String(audit.publicSurface.length)} public`) +
+            (unauditable.length === 0
+                ? ''
+                : `, ${String(unauditable.length)} not auditable`)
     )
     if (verdict.violations.length > 0) {
         log.debug(`undeclared: ${verdict.violations.join(', ')}`)
     }
-    if (mode === 'strict' && (verdict.violations.length > 0 || verdict.stale.length > 0)) {
+    if (
+        mode === 'strict' &&
+        (verdict.violations.length > 0 || verdict.stale.length > 0)
+    ) {
         throw new Error(
             [
                 verdict.violations.length > 0

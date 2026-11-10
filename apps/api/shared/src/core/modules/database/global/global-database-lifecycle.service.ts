@@ -30,9 +30,7 @@ export class GlobalDatabasePoolLifecycle extends Context.Service<
     GlobalDatabasePoolLifecycleShape
 >()('shared/GlobalDatabasePoolLifecycle') {
     /** The pool is a constructor argument: `onModuleDestroy` has an empty requirement channel. */
-    static readonly live = class GlobalDatabasePoolLifecycleImpl
-        implements GlobalDatabasePoolLifecycleShape
-    {
+    static readonly live = class GlobalDatabasePoolLifecycleImpl implements GlobalDatabasePoolLifecycleShape {
         constructor(private readonly pool: Pool | undefined) {}
 
         onModuleDestroy(): Effect.Effect<void> {

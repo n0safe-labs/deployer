@@ -5,7 +5,10 @@ import * as PgDrizzle from 'drizzle-orm/effect-postgres'
 import { migrate } from 'drizzle-orm/effect-postgres/migrator'
 import { drizzle as drizzleNodePg } from 'drizzle-orm/node-postgres'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { layer as pgClientLayer, PgClient as PgClientTag } from '@effect/sql-pg/PgClient'
+import {
+    layer as pgClientLayer,
+    PgClient as PgClientTag,
+} from '@effect/sql-pg/PgClient'
 import type { PgClient } from '@effect/sql-pg/PgClient'
 import {
     Clock,
@@ -37,12 +40,8 @@ import { catalogTables } from '@deployer/nest-schema/global/catalog'
 import { globalRelations } from '../../database/global/global-database.service'
 import type { Logger as DrizzleLogger } from 'drizzle-orm/logger'
 import { user } from '@deployer/nest-schema/global/identity/auth'
-import {
-    NodeConfigRepository,
-} from '@deployer/node-state'
-import {
-    SupervisorOrchestrator,
-} from '@deployer/supervision'
+import { NodeConfigRepository } from '@deployer/node-state'
+import { SupervisorOrchestrator } from '@deployer/supervision'
 import {
     SwarmBootstrap,
     SwarmCluster,
@@ -216,9 +215,9 @@ const withPg = <A, E>(
 
 /** The Drizzle query builder bound to the caller's own `PgClient` — no second pool. */
 const effectDatabase = (sqlClient: PgClient) =>
-    PgDrizzle
-        .makeWithDefaults({ relations: globalRelations })
-        .pipe(Effect.provideService(PgClientTag, sqlClient))
+    PgDrizzle.makeWithDefaults({ relations: globalRelations }).pipe(
+        Effect.provideService(PgClientTag, sqlClient)
+    )
 
 /**
  * A statement with no Drizzle table to hang off, through Drizzle's OWN compiler.
@@ -316,17 +315,13 @@ function makeSteps(
 ): LocalInitializationSteps {
     return {
         probeExistingDatabase:
-            overrides.probeExistingDatabase ??
-            probeExistingDatabase,
+            overrides.probeExistingDatabase ?? probeExistingDatabase,
         provisionDockerDatabase:
-            overrides.provisionDockerDatabase ??
-            provisionDockerDatabase,
+            overrides.provisionDockerDatabase ?? provisionDockerDatabase,
         ensureDatabaseEmpty:
             overrides.ensureDatabaseEmpty ?? ensureDatabaseEmpty,
-        runMigrations:
-            overrides.runMigrations ?? runMigrations,
-        seedInitialData:
-            overrides.seedInitialData ?? seedInitialData,
+        runMigrations: overrides.runMigrations ?? runMigrations,
+        seedInitialData: overrides.seedInitialData ?? seedInitialData,
     }
 }
 
@@ -362,117 +357,112 @@ const probeExistingDatabase: (
 const waitForPostgres: (
     connectionString: string,
     log?: StepLog
-) => Effect.Effect<void, PostgresNotReadyError> = Effect.fn(
-    'waitForPostgres'
-)(function* (
-    connectionString: string,
-    log?: StepLog
-) {
-    const maxRetries = 30
-    const attempts = yield* Ref.make(0)
+) => Effect.Effect<void, PostgresNotReadyError> = Effect.fn('waitForPostgres')(
+    function* (connectionString: string, log?: StepLog) {
+        const maxRetries = 30
+        const attempts = yield* Ref.make(0)
 
-    yield* withPg(connectionString, (sqlClient) =>
-        Effect.flatMap(effectDatabase(sqlClient), (db) =>
-            rawQuery(db, sql`SELECT 1 AS ok`, 'wait-for-postgres')
-        )
-    ).pipe(
-        Effect.tapError((error) =>
-            Ref.updateAndGet(attempts, (n) => n + 1).pipe(
-                Effect.flatMap((attempt) => {
-                    const msg = `Postgres not ready (attempt ${String(attempt)}/${String(maxRetries)}): ${error.message}`
-                    return Effect.logDebug(msg).pipe(
-                        Effect.andThen(log ? log(msg) : Effect.void)
-                    )
-                })
+        yield* withPg(connectionString, (sqlClient) =>
+            Effect.flatMap(effectDatabase(sqlClient), (db) =>
+                rawQuery(db, sql`SELECT 1 AS ok`, 'wait-for-postgres')
             )
-        ),
-        Effect.retry({
-            // `Schedule.linear` does not exist in effect 4 — a fixed 1s cadence is the closest
-            // supported ramp and is what the retry needs (the budget, not the curve, is the point).
-            schedule: Schedule.spaced('1 second'),
-            times: maxRetries - 1,
-            while: (error) => !error.message.includes('does not exist'),
-        }),
-        Effect.catch((error) =>
-            Ref.get(attempts).pipe(
-                Effect.flatMap((n) =>
-                    Effect.fail(
-                        new PostgresNotReadyError({
-                            attempts: n,
-                            message: error.message,
-                            cause: error,
-                        })
+        ).pipe(
+            Effect.tapError((error) =>
+                Ref.updateAndGet(attempts, (n) => n + 1).pipe(
+                    Effect.flatMap((attempt) => {
+                        const msg = `Postgres not ready (attempt ${String(attempt)}/${String(maxRetries)}): ${error.message}`
+                        return Effect.logDebug(msg).pipe(
+                            Effect.andThen(log ? log(msg) : Effect.void)
+                        )
+                    })
+                )
+            ),
+            Effect.retry({
+                // `Schedule.linear` does not exist in effect 4 — a fixed 1s cadence is the closest
+                // supported ramp and is what the retry needs (the budget, not the curve, is the point).
+                schedule: Schedule.spaced('1 second'),
+                times: maxRetries - 1,
+                while: (error) => !error.message.includes('does not exist'),
+            }),
+            Effect.catch((error) =>
+                Ref.get(attempts).pipe(
+                    Effect.flatMap((n) =>
+                        Effect.fail(
+                            new PostgresNotReadyError({
+                                attempts: n,
+                                message: error.message,
+                                cause: error,
+                            })
+                        )
                     )
                 )
             )
         )
-    )
-})
+    }
+)
 
 const ensureDatabaseEmpty: (
     databaseUrl: string
 ) => Effect.Effect<readonly string[], unknown> = Effect.fn(
     'ensureDatabaseEmpty'
-)(
-    function* (databaseUrl: string) {
-        // `information_schema.tables` is declared as a Drizzle table (`@deployer/nest-schema/global/
-        // catalog`), so this is an ordinary `select().from().where()`: bound parameters, typed
-        // columns, and no schema name interpolated into a string.
-        //
-        // `table_name` is typed nullable because PostgreSQL reports every `information_schema`
-        // column that way. The join is on it, so the `filter` is a type narrowing, and a null name
-        // cannot match `information_schema`'s own rows in the first place.
-        const tables = yield* withPg(databaseUrl, (sqlClient) =>
-            Effect.flatMap(effectDatabase(sqlClient), (db) =>
-                db
-                    .select({ tableName: catalogTables.tableName })
-                    .from(catalogTables)
-                    .where(
-                        and(
-                            eq(catalogTables.tableSchema, 'public'),
-                            eq(catalogTables.tableType, 'BASE TABLE')
-                        )
+)(function* (databaseUrl: string) {
+    // `information_schema.tables` is declared as a Drizzle table (`@deployer/nest-schema/global/
+    // catalog`), so this is an ordinary `select().from().where()`: bound parameters, typed
+    // columns, and no schema name interpolated into a string.
+    //
+    // `table_name` is typed nullable because PostgreSQL reports every `information_schema`
+    // column that way. The join is on it, so the `filter` is a type narrowing, and a null name
+    // cannot match `information_schema`'s own rows in the first place.
+    const tables = yield* withPg(databaseUrl, (sqlClient) =>
+        Effect.flatMap(effectDatabase(sqlClient), (db) =>
+            db
+                .select({ tableName: catalogTables.tableName })
+                .from(catalogTables)
+                .where(
+                    and(
+                        eq(catalogTables.tableSchema, 'public'),
+                        eq(catalogTables.tableType, 'BASE TABLE')
                     )
-                    .pipe(
-                        Effect.mapError(
-                            (cause) =>
-                                new PostgresOperationError({
-                                    operation: 'list-tables',
-                                    message: messageOf(cause),
-                                    cause,
-                                })
-                        ),
-                        Effect.map((rows) =>
-                            rows
-                                .map((row) => row.tableName)
-                                .filter((name) => name !== null)
-                        )
-                    )
-            )
-        )
-
-        if (tables.length === 0) return tables
-
-        // Tables exist: with migration tracking this is a container reuse (let the flow proceed);
-        // without it, it is a leftover database and must be blocked.
-        const hasMigrations =
-            tables.includes('__drizzle_migrations') ||
-            tables.includes('schema_version')
-
-        if (!hasMigrations) {
-            return yield* Effect.fail(
-                new ConflictError(
-                    `Database is not empty. Found tables: ${tables.join(', ')}`
                 )
-            )
-        }
-
-        yield* Effect.logInfo(
-            `Database already initialized (${String(tables.length)} tables found) — skipping fresh setup`
+                .pipe(
+                    Effect.mapError(
+                        (cause) =>
+                            new PostgresOperationError({
+                                operation: 'list-tables',
+                                message: messageOf(cause),
+                                cause,
+                            })
+                    ),
+                    Effect.map((rows) =>
+                        rows
+                            .map((row) => row.tableName)
+                            .filter((name) => name !== null)
+                    )
+                )
         )
-        return tables
+    )
+
+    if (tables.length === 0) return tables
+
+    // Tables exist: with migration tracking this is a container reuse (let the flow proceed);
+    // without it, it is a leftover database and must be blocked.
+    const hasMigrations =
+        tables.includes('__drizzle_migrations') ||
+        tables.includes('schema_version')
+
+    if (!hasMigrations) {
+        return yield* Effect.fail(
+            new ConflictError(
+                `Database is not empty. Found tables: ${tables.join(', ')}`
+            )
+        )
     }
-)
+
+    yield* Effect.logInfo(
+        `Database already initialized (${String(tables.length)} tables found) — skipping fresh setup`
+    )
+    return tables
+})
 
 const runMigrations: (
     databaseUrl: string,
@@ -498,19 +488,17 @@ const runMigrations: (
 
     yield* withPg(databaseUrl, (sqlClient) =>
         Effect.gen(function* () {
-            const db = yield* PgDrizzle
-                .make({ relations: globalRelations })
-                .pipe(
-                    Effect.provide(
-                        Layer.mergeAll(
-                            PgDrizzle.DefaultServices,
-                            Layer.succeed(PgClientTag, sqlClient),
-                            PgDrizzle.EffectLogger.layerFromDrizzle(
-                                migrationLogger
-                            )
-                        )
+            const db = yield* PgDrizzle.make({
+                relations: globalRelations,
+            }).pipe(
+                Effect.provide(
+                    Layer.mergeAll(
+                        PgDrizzle.DefaultServices,
+                        Layer.succeed(PgClientTag, sqlClient),
+                        PgDrizzle.EffectLogger.layerFromDrizzle(migrationLogger)
                     )
                 )
+            )
 
             yield* log('acquiring connection')
             yield* rawQuery(db, sql`SELECT 1 AS ok`, 'migration-probe')
@@ -530,9 +518,7 @@ const runMigrations: (
             const t1 = yield* Clock.currentTimeMillis
 
             yield* Effect.forEach(statements, log, { discard: true })
-            yield* log(
-                `drizzle migrator returned in ${String(t1 - t0)} ms`
-            )
+            yield* log(`drizzle migrator returned in ${String(t1 - t0)} ms`)
         })
     )
 })
@@ -541,7 +527,7 @@ function provisionDatabaseNamespace(
     sharedUri: string,
     log: StepLog
 ): Effect.Effect<string, unknown> {
-        return Effect.fn('provisionDatabaseNamespace')(function* () {
+    return Effect.fn('provisionDatabaseNamespace')(function* () {
         const adminUrl = yield* buildAdminDatabaseUrl(sharedUri)
         const suffix = yield* Effect.sync(() =>
             randomUUID().replace(/-/g, '').slice(0, 8)
@@ -597,7 +583,7 @@ function provisionDatabaseNamespace(
 function provisionContainerDatabase(
     log: StepLog
 ): Effect.Effect<string, unknown, DockerEngine | ApiEnvironment> {
-        return Effect.fn('provisionContainerDatabase')(function* () {
+    return Effect.fn('provisionContainerDatabase')(function* () {
         const dockerEngine = yield* DockerEngine
         const env = yield* ApiEnvironment
 
@@ -677,12 +663,9 @@ function provisionDockerDatabase(
 ): Effect.Effect<
     string,
     unknown,
-    | PostgresProvisioner
-    | DockerEngine
-    | ApiEnvironment
-    | SupervisorOrchestrator
+    PostgresProvisioner | DockerEngine | ApiEnvironment | SupervisorOrchestrator
 > {
-        return Effect.fn('provisionDockerDatabase')(function* () {
+    return Effect.fn('provisionDockerDatabase')(function* () {
         const postgresProvisioner = yield* PostgresProvisioner
         const dockerEngine = yield* DockerEngine
         const env = yield* ApiEnvironment
@@ -728,10 +711,11 @@ function provisionDockerDatabase(
         )
 
         yield* log('▸ Replaying recent service output …')
-        const initialLogs = yield* dockerEngine.swarmServices.logs(
-            spec.name,
-            { stdout: true, stderr: true, tail: 30 }
-        )
+        const initialLogs = yield* dockerEngine.swarmServices.logs(spec.name, {
+            stdout: true,
+            stderr: true,
+            tail: 30,
+        })
         const initialLines = initialLogs
             .split('\n')
             .map((line) => line.trim())
@@ -753,110 +737,112 @@ const seedInitialData: (
     databaseUrl: string,
     input: SetupInitializeLocalInput,
     log: StepLog
-) => Effect.Effect<{ userId: string }, unknown> = Effect.fn(
-    'seedInitialData'
-)(function* (
-    databaseUrl: string,
-    input: SetupInitializeLocalInput,
-    log: StepLog
-) {
-    const seedError =
-        (stage: string) =>
-        (cause: unknown): SeedFailedError =>
-            new SeedFailedError({
-                stage,
-                message: messageOf(cause),
-                cause,
-            })
-
-    /** Read the admin row through the Effect driver — a statement IS an Effect here. */
-    const findAdminId = (stage: string) =>
-        withPg(databaseUrl, (sqlClient) =>
-            Effect.gen(function* () {
-                const db = yield* effectDatabase(sqlClient)
-                return yield* db
-                    .select({ id: user.id, role: user.role })
-                    .from(user)
-                    .where(eq(user.email, input.email))
-                    .limit(1)
-                    .pipe(
-                        Effect.mapError(seedError(stage)),
-                        Effect.map((rows) => rows[0])
-                    )
-            })
-        )
-
-    // Idempotent seed: never call sign-up a second time for an existing admin.
-    yield* log('▸ Checking whether the admin already exists…')
-    const existing = yield* findAdminId('lookup-existing')
-    if (existing) {
-        // AUTH-005: an existing account is never promoted by matching an email.
-        yield* log(
-            `  user ${input.email} already exists — leaving its role untouched`
-        )
-        return { userId: existing.id }
-    }
-
-    // Better Auth is the single source of truth for user/account creation.
-    yield* log('▸ Creating Better Auth instance (service-side API)…')
-    const authEnv = yield* Effect.all({
-        DEV_AUTH_KEY: optionalEnv('DEV_AUTH_KEY'),
-        DEFAULT_ADMIN_EMAIL: optionalEnv('DEFAULT_ADMIN_EMAIL'),
-        NODE_ENV: Config.String('NODE_ENV').pipe(
-            Config.withDefault('development')
-        ),
-        BASE_URL: optionalEnv('NEXT_PUBLIC_API_URL'),
-        APP_URL: optionalEnv('APP_URL'),
-        NEXT_PUBLIC_APP_URL: optionalEnv('NEXT_PUBLIC_APP_URL'),
-        TRUSTED_ORIGINS: optionalEnv('TRUSTED_ORIGINS'),
-        AUTH_BASE_DOMAIN: optionalEnv('AUTH_BASE_DOMAIN'),
-    })
-
-    const userId = yield* withPromiseDatabase(databaseUrl, (db) =>
-        Effect.gen(function* () {
-            const { auth } = yield* Effect.try({
-                try: () => createBetterAuth(db, authEnv, provisioningSecret()),
-                catch: seedError('create-auth'),
-            })
-
-            yield* log(
-                "▸ Provisioning the super-admin through Better Auth's internal adapter …"
-            )
-            // Public sign-up is disabled (AUTH-001): provision verified, role written at creation.
-            return yield* Effect.tryPromise({
-                try: () =>
-                    provisionUserAccount(auth, {
-                        email: input.email,
-                        name: input.name,
-                        password: input.password,
-                        role: 'superAdmin',
-                    }),
-                catch: seedError('provision-user'),
-            })
-        })
-    ).pipe(
-        // Another node created the same admin concurrently (unique email): the winner's row is
-        // the admin. Use it, never promote it.
-        Effect.catchIf(
-            (error) => /duplicate|already exists|unique/i.test(error.message),
-            (error) =>
-                Effect.gen(function* () {
-                    yield* log(
-                        `  concurrent seed detected (${error.message}) — using the row that won`
-                    )
-                    const raced = yield* findAdminId('lookup-raced')
-                    if (!raced) return yield* Effect.fail(error)
-                    return raced.id
+) => Effect.Effect<{ userId: string }, unknown> = Effect.fn('seedInitialData')(
+    function* (
+        databaseUrl: string,
+        input: SetupInitializeLocalInput,
+        log: StepLog
+    ) {
+        const seedError =
+            (stage: string) =>
+            (cause: unknown): SeedFailedError =>
+                new SeedFailedError({
+                    stage,
+                    message: messageOf(cause),
+                    cause,
                 })
-        )
-    )
 
-    yield* logLines(log, [
-        `  user.id  = ${userId}`,
-        '  user + credential account written, role superAdmin, email verified',
-    ])
-    return { userId }
-})
+        /** Read the admin row through the Effect driver — a statement IS an Effect here. */
+        const findAdminId = (stage: string) =>
+            withPg(databaseUrl, (sqlClient) =>
+                Effect.gen(function* () {
+                    const db = yield* effectDatabase(sqlClient)
+                    return yield* db
+                        .select({ id: user.id, role: user.role })
+                        .from(user)
+                        .where(eq(user.email, input.email))
+                        .limit(1)
+                        .pipe(
+                            Effect.mapError(seedError(stage)),
+                            Effect.map((rows) => rows[0])
+                        )
+                })
+            )
+
+        // Idempotent seed: never call sign-up a second time for an existing admin.
+        yield* log('▸ Checking whether the admin already exists…')
+        const existing = yield* findAdminId('lookup-existing')
+        if (existing) {
+            // AUTH-005: an existing account is never promoted by matching an email.
+            yield* log(
+                `  user ${input.email} already exists — leaving its role untouched`
+            )
+            return { userId: existing.id }
+        }
+
+        // Better Auth is the single source of truth for user/account creation.
+        yield* log('▸ Creating Better Auth instance (service-side API)…')
+        const authEnv = yield* Effect.all({
+            DEV_AUTH_KEY: optionalEnv('DEV_AUTH_KEY'),
+            DEFAULT_ADMIN_EMAIL: optionalEnv('DEFAULT_ADMIN_EMAIL'),
+            NODE_ENV: Config.String('NODE_ENV').pipe(
+                Config.withDefault('development')
+            ),
+            BASE_URL: optionalEnv('NEXT_PUBLIC_API_URL'),
+            APP_URL: optionalEnv('APP_URL'),
+            NEXT_PUBLIC_APP_URL: optionalEnv('NEXT_PUBLIC_APP_URL'),
+            TRUSTED_ORIGINS: optionalEnv('TRUSTED_ORIGINS'),
+            AUTH_BASE_DOMAIN: optionalEnv('AUTH_BASE_DOMAIN'),
+        })
+
+        const userId = yield* withPromiseDatabase(databaseUrl, (db) =>
+            Effect.gen(function* () {
+                const { auth } = yield* Effect.try({
+                    try: () =>
+                        createBetterAuth(db, authEnv, provisioningSecret()),
+                    catch: seedError('create-auth'),
+                })
+
+                yield* log(
+                    "▸ Provisioning the super-admin through Better Auth's internal adapter …"
+                )
+                // Public sign-up is disabled (AUTH-001): provision verified, role written at creation.
+                return yield* Effect.tryPromise({
+                    try: () =>
+                        provisionUserAccount(auth, {
+                            email: input.email,
+                            name: input.name,
+                            password: input.password,
+                            role: 'superAdmin',
+                        }),
+                    catch: seedError('provision-user'),
+                })
+            })
+        ).pipe(
+            // Another node created the same admin concurrently (unique email): the winner's row is
+            // the admin. Use it, never promote it.
+            Effect.catchIf(
+                (error) =>
+                    /duplicate|already exists|unique/i.test(error.message),
+                (error) =>
+                    Effect.gen(function* () {
+                        yield* log(
+                            `  concurrent seed detected (${error.message}) — using the row that won`
+                        )
+                        const raced = yield* findAdminId('lookup-raced')
+                        if (!raced) return yield* Effect.fail(error)
+                        return raced.id
+                    })
+            )
+        )
+
+        yield* logLines(log, [
+            `  user.id  = ${userId}`,
+            '  user + credential account written, role superAdmin, email verified',
+        ])
+        return { userId }
+    }
+)
 
 // ─── The flow ────────────────────────────────────────────────────────────
 
@@ -870,7 +856,7 @@ function runFlow(
     unknown,
     LocalInitializationPorts
 > {
-        return Effect.fn('LocalInitialization.initialize')(function* () {
+    return Effect.fn('LocalInitialization.initialize')(function* () {
         const steps = makeSteps(overrides)
 
         const nodeId = yield* Effect.sync(() => randomUUID())
@@ -885,15 +871,17 @@ function runFlow(
         const nodeConfigRepository = yield* NodeConfigRepository
         const providedUrl = explicitUrl
             ? ''
-            : yield* nodeConfigRepository.find().pipe(
-                  Effect.map((cfg) =>
-                      cfg?.setupState !== 'setup_done' &&
-                      cfg?.databaseUrl?.trim() &&
-                      cfg.databaseProvisioning === 'external'
-                          ? cfg.databaseUrl.trim()
-                          : ''
+            : yield* nodeConfigRepository
+                  .find()
+                  .pipe(
+                      Effect.map((cfg) =>
+                          cfg?.setupState !== 'setup_done' &&
+                          cfg?.databaseUrl?.trim() &&
+                          cfg.databaseProvisioning === 'external'
+                              ? cfg.databaseUrl.trim()
+                              : ''
+                      )
                   )
-              )
 
         // Read ONCE: the swarm step founds the cluster from it, `register_node` persists it,
         // `finalize` reports it.
@@ -921,9 +909,7 @@ function runFlow(
                             `  mode    = ${swarmChoice?.mode ?? 'create'}`,
                             `  policy  = ${swarmChoice?.policy ?? 'auto'}`,
                             ...(swarmChoice?.advertiseAddr
-                                ? [
-                                      `  advertise = ${swarmChoice.advertiseAddr}`,
-                                  ]
+                                ? [`  advertise = ${swarmChoice.advertiseAddr}`]
                                 : []),
                             ...(swarmChoice?.joinAddrs.length
                                 ? [
@@ -959,9 +945,8 @@ function runFlow(
                         )
 
                         yield* (yield* SwarmBootstrap).converge('setup')
-                        const snapshot = yield* (
-                            yield* SwarmCluster
-                        ).getLocalClusterSnapshot()
+                        const snapshot =
+                            yield* (yield* SwarmCluster).getLocalClusterSnapshot()
 
                         if (snapshot.localNodeState !== 'active') {
                             // A service-based database CANNOT be provisioned without a swarm.
@@ -971,8 +956,7 @@ function runFlow(
                                         'a locally-managed Postgres is scheduled as a swarm service and cannot be provisioned without it',
                                     'SWARM_UNAVAILABLE',
                                     {
-                                        localNodeState:
-                                            snapshot.localNodeState,
+                                        localNodeState: snapshot.localNodeState,
                                     }
                                 )
                             )
@@ -1026,10 +1010,7 @@ function runFlow(
         const readyLine = `✅ Database ready at ${redactUrl(databaseUrl)}`
         yield* Effect.sync(() => {
             tracker.log('provision_database', readyLine)
-            const readyEvent = tracker.logEvent(
-                'provision_database',
-                readyLine
-            )
+            const readyEvent = tracker.logEvent('provision_database', readyLine)
             if (readyEvent) emit(readyEvent)
         })
 
@@ -1045,8 +1026,7 @@ function runFlow(
                         '  schema = public',
                         '  type   = BASE TABLE',
                     ])
-                    const tables =
-                        yield* steps.ensureDatabaseEmpty(databaseUrl)
+                    const tables = yield* steps.ensureDatabaseEmpty(databaseUrl)
                     yield* tables.length === 0
                         ? logLines(stepLog, [
                               '  result = 0 tables',
@@ -1185,46 +1165,40 @@ function runFlow(
                 })
         )
 
-        yield* runStep(
-            tracker,
-            emit,
-            'finalize',
-            'Finalize setup',
-            (stepLog) =>
-                Effect.gen(function* () {
-                    yield* logLines(stepLog, [
-                        '▸ Marking setup as completed…',
-                        `  nodeId  = ${nodeId}`,
-                        `  dbUrl   = ${redactUrl(databaseUrl)}`,
-                        '▸ Generating readiness summary…',
-                        '  database  = ready',
-                        '  migrations = applied',
-                        '  workspace  = seeded',
-                        '▸ Swarm summary…',
-                    ])
+        yield* runStep(tracker, emit, 'finalize', 'Finalize setup', (stepLog) =>
+            Effect.gen(function* () {
+                yield* logLines(stepLog, [
+                    '▸ Marking setup as completed…',
+                    `  nodeId  = ${nodeId}`,
+                    `  dbUrl   = ${redactUrl(databaseUrl)}`,
+                    '▸ Generating readiness summary…',
+                    '  database  = ready',
+                    '  migrations = applied',
+                    '  workspace  = seeded',
+                    '▸ Swarm summary…',
+                ])
 
-                    // Reported from the LIVE engine snapshot, so a cluster that degraded since is
-                    // reported honestly instead of echoing a stale success.
-                    const swarmSnapshot = yield* (
-                        yield* SwarmCluster
-                    ).getLocalClusterSnapshot()
-                    yield* swarmSnapshot.localNodeState === 'active'
-                        ? logLines(stepLog, [
-                              '✅ Swarm cluster active',
-                              `  mode    = ${swarmChoice?.mode ?? 'create'}`,
-                              `  policy  = ${swarmChoice?.policy ?? 'auto'}`,
-                              `  role    = ${swarmSnapshot.localNode.swarmRole}`,
-                              `  master  = ${swarmSnapshot.master?.nodeId ?? 'self'}`,
-                              `  nodes   = ${String(swarmSnapshot.nodeCount)} (managers ${String(swarmSnapshot.managerCount)})`,
-                              '  → every platform service is scheduled on Swarm',
-                          ])
-                        : logLines(stepLog, [
-                              `⚠️  Swarm not active (state=${swarmSnapshot.localNodeState})`,
-                              '  → re-converge from the Cluster page',
-                          ])
+                // Reported from the LIVE engine snapshot, so a cluster that degraded since is
+                // reported honestly instead of echoing a stale success.
+                const swarmSnapshot =
+                    yield* (yield* SwarmCluster).getLocalClusterSnapshot()
+                yield* swarmSnapshot.localNodeState === 'active'
+                    ? logLines(stepLog, [
+                          '✅ Swarm cluster active',
+                          `  mode    = ${swarmChoice?.mode ?? 'create'}`,
+                          `  policy  = ${swarmChoice?.policy ?? 'auto'}`,
+                          `  role    = ${swarmSnapshot.localNode.swarmRole}`,
+                          `  master  = ${swarmSnapshot.master?.nodeId ?? 'self'}`,
+                          `  nodes   = ${String(swarmSnapshot.nodeCount)} (managers ${String(swarmSnapshot.managerCount)})`,
+                          '  → every platform service is scheduled on Swarm',
+                      ])
+                    : logLines(stepLog, [
+                          `⚠️  Swarm not active (state=${swarmSnapshot.localNodeState})`,
+                          '  → re-converge from the Cluster page',
+                      ])
 
-                    yield* stepLog('✅ Setup complete')
-                })
+                yield* stepLog('✅ Setup complete')
+            })
         )
 
         return { nodeId, databaseUrl }
@@ -1239,9 +1213,7 @@ function runFlow(
  * `splitManagedEnv` source the supervisors use, so this cannot disagree with them.
  */
 
-function deploymentOwnsAllServices(
-    env: EnvService
-): Effect.Effect<boolean> {
+function deploymentOwnsAllServices(env: EnvService): Effect.Effect<boolean> {
     return Effect.sync(() => {
         const managed = splitManagedEnv(env)
         return (
@@ -1251,7 +1223,6 @@ function deploymentOwnsAllServices(
         )
     })
 }
-
 
 class LocalInitializationServiceImpl implements LocalInitializationServiceShape {
     private readonly overrides: Partial<LocalInitializationSteps>
@@ -1282,7 +1253,6 @@ class LocalInitializationServiceImpl implements LocalInitializationServiceShape 
 
     /** The flow, yielding every collaborator it needs from the container. */
 }
-
 
 export class LocalInitializationService extends Context.Service<
     LocalInitializationService,

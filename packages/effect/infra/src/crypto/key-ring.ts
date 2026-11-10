@@ -132,12 +132,13 @@ export class KeyRing extends Context.Service<KeyRing, KeyRingShape>()(
             Effect.gen(function* () {
                 const rootFor = (generation: number): string =>
                     Redacted.value(
-                        config.rootsByGeneration?.[generation] ?? config.rootSecret
+                        config.rootsByGeneration?.[generation] ??
+                            config.rootSecret
                     )
                 for (const root of [
                     Redacted.value(config.rootSecret),
-                    ...Object.values(config.rootsByGeneration ?? {}).map((value) =>
-                        Redacted.value(value)
+                    ...Object.values(config.rootsByGeneration ?? {}).map(
+                        (value) => Redacted.value(value)
                     ),
                 ]) {
                     const weak = validateRootSecret(root)

@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { provideTo } from '@deployer/effect-core'
 import { NodeConfigRepository } from '@deployer/node-state'
 import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
-import { EgressRequestError, EgressService } from '@deployer/shared/core/modules/egress/egress.service'
+import {
+    EgressRequestError,
+    EgressService,
+} from '@deployer/shared/core/modules/egress/egress.service'
 import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
 import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
 import { NodeNetworkConfigRepository } from '@deployer/shared/core/modules/reachability/repositories/node-network-config.repository'
@@ -42,10 +45,16 @@ describe('NodeReachabilityService outbound probes', () => {
         refresher = { refresh: vi.fn() }
         service = provideTo(new NodeReachabilityService.live(), (effect) =>
             effect.pipe(
-                Effect.provideService(ReachabilityService, reachability as never),
+                Effect.provideService(
+                    ReachabilityService,
+                    reachability as never
+                ),
                 Effect.provideService(PublicAccessPointService, {} as never),
                 Effect.provideService(EgressService, egress as never),
-                Effect.provideService(TraefikConfigRefresher, refresher as never),
+                Effect.provideService(
+                    TraefikConfigRefresher,
+                    refresher as never
+                ),
                 // The methods' public types carry what the shared collaborators' own methods
                 // declare; the fakes above answer every call, so these are never yielded.
                 Effect.provideService(ClusterSettings, {} as never),

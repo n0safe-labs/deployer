@@ -75,8 +75,12 @@ function make(
             engine: engine as unknown as DockerEngineShape,
             env: { get: vi.fn(() => '') } as unknown as EnvService,
             lanes,
-            settings: { write: vi.fn(() => Effect.void) } as unknown as ClusterSettingsShape,
-            nodeConfigs: { list: vi.fn(() => Effect.succeed([])) } as unknown as NodeNetworkConfigRepositoryShape,
+            settings: {
+                write: vi.fn(() => Effect.void),
+            } as unknown as ClusterSettingsShape,
+            nodeConfigs: {
+                list: vi.fn(() => Effect.succeed([])),
+            } as unknown as NodeNetworkConfigRepositoryShape,
             edges: testEdgeRegistry().registry,
             edge,
             bus: testBus(),

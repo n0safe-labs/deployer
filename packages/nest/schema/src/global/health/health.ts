@@ -103,4 +103,3 @@ export const healthCheckJobs = pgTable('health_check_jobs', {
         .notNull()
         .defaultNow(),
 })
-

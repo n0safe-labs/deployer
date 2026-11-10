@@ -355,4 +355,3 @@ export const apiKeys = pgTable('api_keys', {
         .$defaultFn(() => new Date())
         .notNull(),
 })
-

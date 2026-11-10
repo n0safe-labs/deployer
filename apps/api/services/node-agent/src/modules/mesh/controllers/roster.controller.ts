@@ -121,10 +121,13 @@ export class RosterController extends MeshController {
                     const value = config?.platformSecret
                     return {
                         ring:
-                            config === null || value === null || value === undefined
+                            config === null ||
+                            value === null ||
+                            value === undefined
                                 ? null
                                 : {
-                                      generation: config.platformSecretGeneration,
+                                      generation:
+                                          config.platformSecretGeneration,
                                       value,
                                       previous: config.platformSecretPrevious,
                                   },
@@ -136,7 +139,10 @@ export class RosterController extends MeshController {
 
     /** Stops accepting an earlier generation here: how a retirement ordered on another node reaches this one. Peer door. */
     retirePlatformSecret() {
-        return procedure(roster.retirePlatformSecret).effect(function* ({ input, context }) {
+        return procedure(roster.retirePlatformSecret).effect(function* ({
+            input,
+            context,
+        }) {
             return yield* serveMeshPeer(context)(
                 Effect.gen(function* () {
                     const state = yield* NodeState
@@ -148,48 +154,47 @@ export class RosterController extends MeshController {
 
     /** Makes a new generation current on this node; the others take it in from here. Node door only. */
     rotatePlatformSecretOnNode() {
-        return procedure(nodeAgentContract.node.rotatePlatformSecret).effect(function* ({
-            context,
-        }) {
-            return yield* serveMeshPeer(context)(
-                Effect.gen(function* () {
-                    yield* requireNodeDoor(context)
-                    const state = yield* NodeState
-                    return yield* state.rotatePlatformSecret()
-                })
-            )
-        })
+        return procedure(nodeAgentContract.node.rotatePlatformSecret).effect(
+            function* ({ context }) {
+                return yield* serveMeshPeer(context)(
+                    Effect.gen(function* () {
+                        yield* requireNodeDoor(context)
+                        const state = yield* NodeState
+                        return yield* state.rotatePlatformSecret()
+                    })
+                )
+            }
+        )
     }
 
     /** Retires an earlier generation on every reachable node, once they have all taken in the current one. Node door only. */
     retirePlatformSecretOnNode() {
-        return procedure(nodeAgentContract.node.retirePlatformSecret).effect(function* ({
-            input,
-            context,
-        }) {
-            return yield* serveMeshPeer(context)(
-                Effect.gen(function* () {
-                    yield* requireNodeDoor(context)
-                    const ops = yield* PlatformSecretOps
-                    return yield* ops.retire(input.generation)
-                })
-            )
-        })
+        return procedure(nodeAgentContract.node.retirePlatformSecret).effect(
+            function* ({ input, context }) {
+                return yield* serveMeshPeer(context)(
+                    Effect.gen(function* () {
+                        yield* requireNodeDoor(context)
+                        const ops = yield* PlatformSecretOps
+                        return yield* ops.retire(input.generation)
+                    })
+                )
+            }
+        )
     }
 
     /** The fleet's secrets and who is behind: the node door only, because it is this node's own services that ask. */
     fleetSecrets() {
-        return procedure(nodeAgentContract.node.fleetSecrets).effect(function* ({
-            context,
-        }) {
-            return yield* serveMeshPeer(context)(
-                Effect.gen(function* () {
-                    yield* requireNodeDoor(context)
-                    const fleet = yield* FleetSecrets
-                    return yield* fleet.collect()
-                })
-            )
-        })
+        return procedure(nodeAgentContract.node.fleetSecrets).effect(
+            function* ({ context }) {
+                return yield* serveMeshPeer(context)(
+                    Effect.gen(function* () {
+                        yield* requireNodeDoor(context)
+                        const fleet = yield* FleetSecrets
+                        return yield* fleet.collect()
+                    })
+                )
+            }
+        )
     }
 
     exchange() {

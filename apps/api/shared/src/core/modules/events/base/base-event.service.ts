@@ -16,7 +16,6 @@ import type {
 } from '@deployer/events'
 import { isRecord } from '@deployer/type-guards'
 
-
 export const BASE_EVENT_SERVICE_SYMBOL = Symbol.for('core.events.base-service')
 
 export type BaseEventServiceSymbolized = {
@@ -298,17 +297,13 @@ export abstract class BaseEventService<
                     .replayByKey(String(eventName), fullEventName, {
                         limit: replayLimit,
                         includePersisted,
-                        ...(afterSequence == null
-                            ? {}
-                            : { afterSequence }),
+                        ...(afterSequence == null ? {} : { afterSequence }),
                     })
                     .pipe(
                         Effect.map((replayed) =>
                             replayed.map(
                                 (item) =>
-                                    item.output as EventOutput<
-                                        TContracts[K]
-                                    >
+                                    item.output as EventOutput<TContracts[K]>
                             )
                         )
                     )
@@ -364,7 +359,6 @@ export abstract class BaseEventService<
                 subscription as unknown as EventSubscriptionData<unknown>
             )
         }
-
 
         const entry = subscription
 
@@ -452,12 +446,11 @@ export abstract class BaseEventService<
         const existing = this.events.get(fullEventName)
         if (existing === undefined) {
             if (delta < 0) return
-            const created: EventSubscriptionData<EventOutput<TContracts[K]>> =
-                {
-                    eventName: fullEventName,
-                    pubsub: makePubSub<EventOutput<TContracts[K]>>(),
-                    subscriberCount: 1,
-                }
+            const created: EventSubscriptionData<EventOutput<TContracts[K]>> = {
+                eventName: fullEventName,
+                pubsub: makePubSub<EventOutput<TContracts[K]>>(),
+                subscriberCount: 1,
+            }
             this.events.set(
                 fullEventName,
                 created as unknown as EventSubscriptionData<unknown>
@@ -465,10 +458,7 @@ export abstract class BaseEventService<
             return
         }
 
-        existing.subscriberCount = Math.max(
-            0,
-            existing.subscriberCount + delta
-        )
+        existing.subscriberCount = Math.max(0, existing.subscriberCount + delta)
         if (existing.subscriberCount === 0 && delta < 0) {
             this.events.delete(fullEventName)
         }
@@ -505,10 +495,9 @@ export abstract class BaseEventService<
                                     ? [
                                           {
                                               input: parsedInput,
-                                              output:
-                                                  item.output as EventOutput<
-                                                      TContracts[K]
-                                                  >,
+                                              output: item.output as EventOutput<
+                                                  TContracts[K]
+                                              >,
                                           },
                                       ]
                                     : []

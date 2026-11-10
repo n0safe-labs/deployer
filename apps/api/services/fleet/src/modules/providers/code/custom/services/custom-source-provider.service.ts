@@ -76,9 +76,7 @@ export class CustomSourceProviderService extends Context.Service<
     CustomSourceProviderServiceShape
 >()('fleet/CustomSourceProviderService') {
     /** Reads nothing from the context, so the module provides it with `useClass`. */
-    static readonly live = class CustomSourceProviderServiceImpl
-        implements CustomSourceProviderServiceShape
-    {
+    static readonly live = class CustomSourceProviderServiceImpl implements CustomSourceProviderServiceShape {
         resolveSourceCheckout(
             input: DeploymentTriggerInput
         ): ReturnType<

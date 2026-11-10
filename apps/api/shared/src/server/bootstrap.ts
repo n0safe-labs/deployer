@@ -12,7 +12,11 @@ import {
     CORS_ALLOWED_HEADERS,
 } from '../core/utils/cors.utils'
 
-import { enforceAccessAudit, modulesOf, type AccessAuditMode } from './access-audit'
+import {
+    enforceAccessAudit,
+    modulesOf,
+    type AccessAuditMode,
+} from './access-audit'
 import {
     containerHttpEdge,
     mountHttpEdge,

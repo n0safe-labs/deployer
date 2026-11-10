@@ -107,8 +107,8 @@ const joinPathOf = (ctx: EdgeContext, status: EdgeStatus): PublicJoinPath => ({
     hostHeader: null,
     sources: status.provisioned
         ? Number(
-              status.facts.find((fact) => fact.label === 'Connections')?.value ??
-                  0
+              status.facts.find((fact) => fact.label === 'Connections')
+                  ?.value ?? 0
           )
         : 0,
     detail: status.provisioned
@@ -130,14 +130,17 @@ type EdgeNeeds =
 /** A lane without an account, a state that cannot be stored, or whatever the tunnel service failed with (it does not type its errors). */
 type EdgeFailure = unknown
 
-const readState = (store: StoreApi) => store.read(CLOUDFLARE_TUNNEL_EDGE_ID, stateSchema)
+const readState = (store: StoreApi) =>
+    store.read(CLOUDFLARE_TUNNEL_EDGE_ID, stateSchema)
 
 /** The state, but only when it belongs to the account the lane names. */
 const stateForLane = (store: StoreApi, lane: PublicLane) =>
     Effect.gen(function* () {
         const account = yield* accountOf(lane)
         const current = yield* readState(store)
-        return current !== null && current.accountId === account ? current : null
+        return current !== null && current.accountId === account
+            ? current
+            : null
     })
 
 /** Provider first: forgetting the id first would orphan a tunnel nobody can name. */
@@ -154,7 +157,9 @@ const teardownWith = (tunnels: TunnelApi, store: StoreApi) =>
 
 export type CloudflareTunnelEdgeShape = {
     /** Make the provider side exist and route `*.<domain>` to the ingress target. Idempotent. */
-    readonly provision: (ctx: EdgeContext) => Effect.Effect<void, EdgeFailure, EdgeNeeds>
+    readonly provision: (
+        ctx: EdgeContext
+    ) => Effect.Effect<void, EdgeFailure, EdgeNeeds>
     /** Remove everything the provider created, and its state. Idempotent. */
     readonly teardown: () => Effect.Effect<void, EdgeFailure, EdgeNeeds>
     /** The connector the cluster must run, or null when the tunnel is not this lane's. */
@@ -164,7 +169,9 @@ export type CloudflareTunnelEdgeShape = {
     readonly dnsRecords: (
         ctx: EdgeContext
     ) => Effect.Effect<EdgeDnsRecord[], EdgeFailure, EdgeNeeds>
-    readonly status: (ctx: EdgeContext) => Effect.Effect<EdgeStatus, EdgeFailure, EdgeNeeds>
+    readonly status: (
+        ctx: EdgeContext
+    ) => Effect.Effect<EdgeStatus, EdgeFailure, EdgeNeeds>
     /** The wildcard the stack tunnel routes, when `tunnelId` on `accountId` is it (called by the tunnels page). */
     readonly stackWildcard: (
         accountId: string,
@@ -188,10 +195,10 @@ export class CloudflareTunnelEdge extends Context.Service<
     CloudflareTunnelEdge,
     CloudflareTunnelEdgeShape
 >()('fleet/CloudflareTunnelEdge') {
-    static readonly live = class CloudflareTunnelEdgeImpl
-        implements CloudflareTunnelEdgeShape
-    {
-        provision(ctx: EdgeContext): ReturnType<CloudflareTunnelEdgeShape['provision']> {
+    static readonly live = class CloudflareTunnelEdgeImpl implements CloudflareTunnelEdgeShape {
+        provision(
+            ctx: EdgeContext
+        ): ReturnType<CloudflareTunnelEdgeShape['provision']> {
             return Effect.gen(function* () {
                 const tunnels = yield* CloudflareTunnelService
                 const store = yield* EdgeStateStore
@@ -237,14 +244,22 @@ export class CloudflareTunnelEdge extends Context.Service<
 
         teardown(): ReturnType<CloudflareTunnelEdgeShape['teardown']> {
             return Effect.gen(function* () {
-                yield* teardownWith(yield* CloudflareTunnelService, yield* EdgeStateStore)
+                yield* teardownWith(
+                    yield* CloudflareTunnelService,
+                    yield* EdgeStateStore
+                )
             })
         }
 
-        connector(ctx: EdgeContext): ReturnType<CloudflareTunnelEdgeShape['connector']> {
+        connector(
+            ctx: EdgeContext
+        ): ReturnType<CloudflareTunnelEdgeShape['connector']> {
             return Effect.gen(function* () {
                 const settings = yield* CloudflaredSettings
-                const current = yield* stateForLane(yield* EdgeStateStore, ctx.lane)
+                const current = yield* stateForLane(
+                    yield* EdgeStateStore,
+                    ctx.lane
+                )
                 if (current === null) return null
                 return {
                     image: settings.image(),
@@ -258,9 +273,14 @@ export class CloudflareTunnelEdge extends Context.Service<
             })
         }
 
-        dnsRecords(ctx: EdgeContext): ReturnType<CloudflareTunnelEdgeShape['dnsRecords']> {
+        dnsRecords(
+            ctx: EdgeContext
+        ): ReturnType<CloudflareTunnelEdgeShape['dnsRecords']> {
             return Effect.gen(function* () {
-                const current = yield* stateForLane(yield* EdgeStateStore, ctx.lane)
+                const current = yield* stateForLane(
+                    yield* EdgeStateStore,
+                    ctx.lane
+                )
                 if (current === null) return []
                 return [
                     {
@@ -274,10 +294,15 @@ export class CloudflareTunnelEdge extends Context.Service<
             })
         }
 
-        status(ctx: EdgeContext): ReturnType<CloudflareTunnelEdgeShape['status']> {
+        status(
+            ctx: EdgeContext
+        ): ReturnType<CloudflareTunnelEdgeShape['status']> {
             return Effect.gen(function* () {
                 const tunnels = yield* CloudflareTunnelService
-                const current = yield* stateForLane(yield* EdgeStateStore, ctx.lane)
+                const current = yield* stateForLane(
+                    yield* EdgeStateStore,
+                    ctx.lane
+                )
                 if (current === null) {
                     return {
                         provisioned: false,
@@ -313,7 +338,10 @@ export class CloudflareTunnelEdge extends Context.Service<
                             label: 'Routes',
                             value: `${current.wildcard} → ${ctx.ingressTarget}`,
                         },
-                        { label: 'Connections', value: String(health.connections) },
+                        {
+                            label: 'Connections',
+                            value: String(health.connections),
+                        },
                         { label: 'Cloudflare status', value: health.status },
                     ],
                     resources: [
@@ -376,12 +404,8 @@ export function edgeProviderOver(host: EffectHostShape): EdgeProvider {
     ): Effect.Effect<A, E> =>
         Effect.promise(() => host.context()).pipe(
             // The context is the app's: it holds every service of every module, so the service's requirements are met.
-            Effect.flatMap(
-                (context) =>
-                    Effect.provideContext(
-                        effect,
-                        context as Context.Context<R>
-                    )
+            Effect.flatMap((context) =>
+                Effect.provideContext(effect, context as Context.Context<R>)
             )
         )
     const use = <A, E, R>(

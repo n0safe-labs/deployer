@@ -127,17 +127,22 @@ export class RoleRepository extends Context.Service<
     RoleRepository,
     RoleRepositoryShape
 >()('identity/RoleRepository') {
-    static readonly live = class RoleRepositoryImpl
-        implements RoleRepositoryShape
-    {
-        isKnownPlatformRole(name): ReturnType<RoleRepositoryShape['isKnownPlatformRole']> {
+    static readonly live = class RoleRepositoryImpl implements RoleRepositoryShape {
+        isKnownPlatformRole(
+            name
+        ): ReturnType<RoleRepositoryShape['isKnownPlatformRole']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* Effect.promise(async () => {
                     const rows = await database.db
                         .select({ id: roles.id })
                         .from(roles)
-                        .where(and(eq(roles.scope, 'platform'), eq(roles.name, name)))
+                        .where(
+                            and(
+                                eq(roles.scope, 'platform'),
+                                eq(roles.name, name)
+                            )
+                        )
                         .limit(1)
                     return rows.length > 0
                 })
@@ -151,9 +156,17 @@ export class RoleRepository extends Context.Service<
                     const rows = await database.db
                         .select()
                         .from(roles)
-                        .where(scope === undefined ? undefined : eq(roles.scope, scope))
+                        .where(
+                            scope === undefined
+                                ? undefined
+                                : eq(roles.scope, scope)
+                        )
                         // Highest rank first: the picker reads the strongest role at the top, and `platform` sorts before the rest.
-                        .orderBy(asc(roles.scope), desc(roles.rank), asc(roles.name))
+                        .orderBy(
+                            asc(roles.scope),
+                            desc(roles.rank),
+                            asc(roles.name)
+                        )
 
                     return rows.map((row) => ({
                         id: row.id,
@@ -175,7 +188,9 @@ export class RoleRepository extends Context.Service<
         seed(rows): ReturnType<RoleRepositoryShape['seed']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(() => upsertRoles(database.db, rows))
+                return yield* Effect.promise(() =>
+                    upsertRoles(database.db, rows)
+                )
             })
         }
 
@@ -215,7 +230,9 @@ export class RoleRepository extends Context.Service<
                     const [updated] = await database.db
                         .update(roles)
                         .set({
-                            ...(patch.rank === undefined ? {} : { rank: patch.rank }),
+                            ...(patch.rank === undefined
+                                ? {}
+                                : { rank: patch.rank }),
                             ...(patch.label === undefined
                                 ? {}
                                 : { label: patch.label }),
@@ -256,7 +273,10 @@ export class RoleRepository extends Context.Service<
                         .where(eq(authzEpoch.id, 'global'))
                         .limit(1)
                     const rows = await database.db
-                        .select({ name: roles.name, permissions: roles.permissions })
+                        .select({
+                            name: roles.name,
+                            permissions: roles.permissions,
+                        })
                         .from(roles)
                         .where(eq(roles.scope, 'platform'))
                     return {
@@ -288,7 +308,9 @@ export class RoleRepository extends Context.Service<
             })
         }
 
-        countUsersWithRole(name): ReturnType<RoleRepositoryShape['countUsersWithRole']> {
+        countUsersWithRole(
+            name
+        ): ReturnType<RoleRepositoryShape['countUsersWithRole']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* Effect.promise(async () => {

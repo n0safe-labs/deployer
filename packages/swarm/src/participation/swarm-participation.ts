@@ -166,7 +166,9 @@ class SwarmParticipationImpl implements SwarmParticipationShape {
      * no mesh yet) everything binds loopback: reachable from this node, unreachable from anywhere else,
      * and re-anchored onto the mesh the first time a joiner needs it.
      */
-    private initOptions(cfg: SwarmParticipationConfig): Effect.Effect<
+    private initOptions(
+        cfg: SwarmParticipationConfig
+    ): Effect.Effect<
         SwarmInitOptions,
         never,
         SwarmParticipationDefaultsService
@@ -223,10 +225,19 @@ class SwarmParticipationImpl implements SwarmParticipationShape {
             }
             const desired =
                 policy === 'worker'
-                    ? { role: 'worker' as const, availability: 'active' as const }
+                    ? {
+                          role: 'worker' as const,
+                          availability: 'active' as const,
+                      }
                     : policy === 'manager'
-                      ? { role: 'manager' as const, availability: 'drain' as const }
-                      : { role: 'manager' as const, availability: 'active' as const }
+                      ? {
+                            role: 'manager' as const,
+                            availability: 'drain' as const,
+                        }
+                      : {
+                            role: 'manager' as const,
+                            availability: 'active' as const,
+                        }
 
             const node = yield* docker.swarmNodes.inspect(engineNodeId)
             const currentRole = resolveSwarmNodeRole(node)
@@ -273,7 +284,9 @@ class SwarmParticipationImpl implements SwarmParticipationShape {
         )
     }
 
-    private persistSnapshot(snapshot: ClusterSnapshot): Effect.Effect<
+    private persistSnapshot(
+        snapshot: ClusterSnapshot
+    ): Effect.Effect<
         void,
         never,
         SwarmCluster | DockerEngine | ClusterNodeRepository
@@ -300,7 +313,9 @@ class SwarmParticipationImpl implements SwarmParticipationShape {
         )
     }
 
-    private joinExisting(cfg: SwarmParticipationConfig): Effect.Effect<
+    private joinExisting(
+        cfg: SwarmParticipationConfig
+    ): Effect.Effect<
         ClusterSnapshot,
         ParticipationError,
         SwarmCluster | DockerEngine | SwarmParticipationDefaultsService
@@ -334,7 +349,9 @@ class SwarmParticipationImpl implements SwarmParticipationShape {
     }
 
     // eslint-disable-next-line @typescript-eslint/unbound-method -- `Effect.gen({ self: this })` binds it
-    private createNew(cfg: SwarmParticipationConfig): Effect.Effect<
+    private createNew(
+        cfg: SwarmParticipationConfig
+    ): Effect.Effect<
         ClusterSnapshot,
         ParticipationError,
         SwarmCluster | DockerEngine | SwarmParticipationDefaultsService

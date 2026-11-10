@@ -443,7 +443,6 @@
         "@deployer/mesh-client": "*",
         "@deployer/nest-effect": "*",
         "@deployer/nest-schema": "*",
-        "@deployer/nest-swarm": "*",
         "@deployer/node-agent-container": "*",
         "@deployer/node-state": "*",
         "@deployer/orpc-utils": "*",
@@ -467,6 +466,7 @@
         "@octokit/webhooks-types": "catalog:utils",
         "@orpc/client": "catalog:orpc",
         "@orpc/contract": "catalog:orpc",
+        "@orpc/effect": "catalog:orpc",
         "@orpc/json-schema": "catalog:orpc",
         "@orpc/nest": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc",
@@ -1503,37 +1503,6 @@
         "@nestjs/common": "catalog:api:nest",
       },
     },
-    "packages/nest/swarm": {
-      "name": "@deployer/nest-swarm",
-      "version": "0.0.0",
-      "dependencies": {
-        "@deployer/docker": "*",
-        "@deployer/nest-effect": "*",
-        "@deployer/node-state": "*",
-        "@deployer/swarm": "*",
-        "@nestjs/common": "catalog:api:nest",
-        "@nestjs/core": "catalog:api:nest",
-        "effect": "catalog:effect",
-        "reflect-metadata": "catalog:api:nest",
-      },
-      "devDependencies": {
-        "@deployer/config-eslint": "*",
-        "@deployer/config-prettier": "*",
-        "@deployer/config-typescript": "*",
-        "@deployer/config-vitest": "*",
-        "@deployer/pkg-build": "*",
-        "@types/node": "catalog:build",
-        "chokidar": "catalog:build",
-        "eslint": "catalog:linting",
-        "rimraf": "catalog:build",
-        "typescript": "catalog:build",
-        "vitest": "catalog:testing",
-      },
-      "peerDependencies": {
-        "@nestjs/common": "catalog:api:nest",
-        "@nestjs/core": "catalog:api:nest",
-      },
-    },
     "packages/node-state": {
       "name": "@deployer/node-state",
       "version": "1.0.0",
@@ -1784,6 +1753,7 @@
         "@orpc/tanstack-query": "catalog:orpc",
         "@standard-schema/spec": "^1.1.0",
         "@tanstack/react-query": "catalog:tanstack",
+        "effect": "catalog:effect",
         "rxjs": "catalog:api:nest",
         "zod": "catalog:utils",
       },
@@ -2030,6 +2000,7 @@
         "pkg-build": "./bin/pkg-build.mjs",
       },
       "dependencies": {
+        "@deployer/bin-progress": "*",
         "@nestjs/common": "catalog:api:nest",
         "@nestjs/core": "catalog:api:nest",
         "chokidar": "catalog:build",
@@ -2041,6 +2012,15 @@
         "@types/bun": "catalog:build",
         "@types/node": "catalog:build",
         "prettier": "catalog:linting",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing",
+      },
+    },
+    "tooling/bin-progress": {
+      "name": "@deployer/bin-progress",
+      "version": "1.0.0",
+      "devDependencies": {
+        "@types/node": "catalog:build",
         "typescript": "catalog:build",
         "vitest": "catalog:testing",
       },
@@ -2140,7 +2120,7 @@
       "name": "@deployer/config-eslint-plugins-progress",
       "version": "0.0.0",
       "dependencies": {
-        "picocolors": "^1.1.1",
+        "@deployer/bin-progress": "*",
       },
       "devDependencies": {
         "@deployer/pkg-build": "*",
@@ -2584,6 +2564,8 @@
 
     "@deployer/bff-contracts": ["@deployer/bff-contracts@workspace:packages/contracts/bff"],
 
+    "@deployer/bin-progress": ["@deployer/bin-progress@workspace:tooling/bin-progress"],
+
     "@deployer/cli-declarative-routing": ["@deployer/cli-declarative-routing@workspace:tooling/bin-declarative-routing"],
 
     "@deployer/config-eslint": ["@deployer/config-eslint@workspace:tooling/eslint"],
@@ -2651,8 +2633,6 @@
     "@deployer/nest-mesh": ["@deployer/nest-mesh@workspace:packages/nest/mesh"],
 
     "@deployer/nest-schema": ["@deployer/nest-schema@workspace:packages/nest/schema"],
-
-    "@deployer/nest-swarm": ["@deployer/nest-swarm@workspace:packages/nest/swarm"],
 
     "@deployer/node-agent-container": ["@deployer/node-agent-container@workspace:packages/node/agent-container"],
 

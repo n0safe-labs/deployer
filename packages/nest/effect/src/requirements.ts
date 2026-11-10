@@ -252,19 +252,19 @@ export function procedure<
                                       trackDecisions(
                                           options.context,
                                           EffectRuntimeApi.gen(function* () {
-                                          return yield* (
-                                              rawHandler as (
-                                                  o: unknown,
-                                                  i: unknown
-                                              ) => Generator<
-                                                  Effect.Effect<
-                                                      unknown,
-                                                      unknown,
+                                              return yield* (
+                                                  rawHandler as (
+                                                      o: unknown,
+                                                      i: unknown
+                                                  ) => Generator<
+                                                      Effect.Effect<
+                                                          unknown,
+                                                          unknown,
+                                                          unknown
+                                                      >,
                                                       unknown
-                                                  >,
-                                                  unknown
-                                              >
-                                          )(options, input)
+                                                  >
+                                              )(options, input)
                                           })
                                       )
                                   )
@@ -412,7 +412,9 @@ export const UnmetRequirementsOf = Symbol('module/unmet-requirements')
  * `Stream.make(1, 2)`. Testing `_tag` would silently miss every one, which is what the duck-type in
  * `orpc-utils` got wrong until an integration test caught it.
  */
-function isStream(value: unknown): value is Stream.Stream<unknown, unknown, unknown> {
+function isStream(
+    value: unknown
+): value is Stream.Stream<unknown, unknown, unknown> {
     return (
         typeof value === 'object' &&
         value !== null &&

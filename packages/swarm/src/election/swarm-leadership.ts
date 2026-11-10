@@ -3,8 +3,10 @@ import { Context, Effect, Layer } from 'effect'
 import { DockerEngine, type DockerError } from '@deployer/docker'
 import { ClusterNodeRepository } from '@deployer/node-state'
 
-
-import { SwarmBootstrap, type SwarmBootstrapPorts } from '../bootstrap/swarm-bootstrap'
+import {
+    SwarmBootstrap,
+    type SwarmBootstrapPorts,
+} from '../bootstrap/swarm-bootstrap'
 import { SwarmCluster, type SwarmClusterShape } from '../cluster/swarm-cluster'
 import { SwarmHostHooksService } from '../config'
 import { SwarmElectionConfigService } from '../config'
@@ -50,7 +52,11 @@ export type SwarmLeadershipPorts =
 
 export type SwarmLeadershipShape = {
     /** One full election pass. Public so a test drives it directly instead of waiting on intervals. */
-    readonly evaluateNow: () => Effect.Effect<void, unknown, SwarmLeadershipPorts>
+    readonly evaluateNow: () => Effect.Effect<
+        void,
+        unknown,
+        SwarmLeadershipPorts
+    >
 }
 
 /**
@@ -99,11 +105,7 @@ class SwarmLeadershipImpl implements SwarmLeadershipShape {
         })
     }
 
-    evaluateNow(): Effect.Effect<
-        void,
-        unknown,
-        SwarmLeadershipPorts
-    > {
+    evaluateNow(): Effect.Effect<void, unknown, SwarmLeadershipPorts> {
         return Effect.fn('SwarmLeadership.evaluateNow')(function* (
             self: SwarmLeadershipImpl
         ) {
@@ -124,7 +126,10 @@ class SwarmLeadershipImpl implements SwarmLeadershipShape {
 
             if (row?.isMaster && row.masterNodeId === snapshot.localNode.nodeId)
                 yield* clusterNode.touchMasterHeartbeat()
-            if (row?.isMaster && row.masterNodeId !== snapshot.localNode.nodeId) {
+            if (
+                row?.isMaster &&
+                row.masterNodeId !== snapshot.localNode.nodeId
+            ) {
                 return yield* Effect.logWarning(
                     `Local node believes it is master but persisted master is ${String(row.masterNodeId)} — stepping down`
                 )
@@ -231,13 +236,15 @@ class SwarmLeadershipImpl implements SwarmLeadershipShape {
             self: SwarmLeadershipImpl
         ) {
             const config = yield* SwarmElectionConfigService
-            const pass = self.evaluateNow().pipe(
-                Effect.catch((error: unknown) =>
-                    Effect.logError(
-                        `Election evaluation failed: ${error instanceof Error ? error.message : String(error)}`
+            const pass = self
+                .evaluateNow()
+                .pipe(
+                    Effect.catch((error: unknown) =>
+                        Effect.logError(
+                            `Election evaluation failed: ${error instanceof Error ? error.message : String(error)}`
+                        )
                     )
                 )
-            )
             yield* pass
             for (;;) {
                 yield* Effect.sleep(

@@ -38,12 +38,17 @@ export class MeshAgentCallFailed extends domainError(
 }
 
 /** The shapes of what an agent answers, parsed instead of trusted: the answer comes over a socket. */
-const agentInfoSchema = z.object({ nodeId: z.string().min(1), address: z.string() })
+const agentInfoSchema = z.object({
+    nodeId: z.string().min(1),
+    address: z.string(),
+})
 const viewSchema = z.object({
     self: agentInfoSchema,
     agents: z.array(agentInfoSchema),
 })
-const directorySnapshotSchema = z.object({ replicas: z.array(nodeAgentReplicaSchema) })
+const directorySnapshotSchema = z.object({
+    replicas: z.array(nodeAgentReplicaSchema),
+})
 const resolveSchema = z.object({
     replica: nodeAgentReplicaSchema,
     reason: nodeAgentLookupResultSchema.shape.reason.unwrap(),
@@ -57,14 +62,20 @@ const ask = <S extends z.ZodType>(
     path: string[],
     input: unknown,
     schema: S
-): Effect.Effect<z.infer<S>, MeshAgentCallFailed | { readonly code: unknown }> =>
+): Effect.Effect<
+    z.infer<S>,
+    MeshAgentCallFailed | { readonly code: unknown }
+> =>
     Effect.tryPromise({
         try: () => link.call(path, input, CALL),
         // The caller may need the agent's own code (NOT_FOUND on a lookup): keep a failure that carries one as it is.
         catch: (error): MeshAgentCallFailed | { readonly code: unknown } =>
             typeof error === 'object' && error !== null && 'code' in error
                 ? { code: error.code }
-                : new MeshAgentCallFailed({ path: path.join('.'), cause: error }),
+                : new MeshAgentCallFailed({
+                      path: path.join('.'),
+                      cause: error,
+                  }),
     }).pipe(
         Effect.flatMap((answer) => {
             const parsed = schema.safeParse(answer)
@@ -75,7 +86,10 @@ const ask = <S extends z.ZodType>(
     )
 
 /** A failure of `ask` that is not the agent's own code is the typed one; the agent's own code is for the caller to read. */
-const asCallFailure = (error: MeshAgentCallFailed | { readonly code: unknown }, path: string) =>
+const asCallFailure = (
+    error: MeshAgentCallFailed | { readonly code: unknown },
+    path: string
+) =>
     error instanceof MeshAgentCallFailed
         ? error
         : new MeshAgentCallFailed({ path, cause: error })
@@ -99,9 +113,12 @@ const localNodeWith = (agent: MeshAgentShape) =>
                 local: true,
             } satisfies NodeAgentNode
         }
-        const { self } = yield* ask(link, ['roster', 'view'], {}, viewSchema).pipe(
-            Effect.mapError((error) => asCallFailure(error, 'roster.view'))
-        )
+        const { self } = yield* ask(
+            link,
+            ['roster', 'view'],
+            {},
+            viewSchema
+        ).pipe(Effect.mapError((error) => asCallFailure(error, 'roster.view')))
         return { ...self, local: true } satisfies NodeAgentNode
     })
 
@@ -121,7 +138,11 @@ const snapshotWith = (agent: MeshAgentShape) =>
             ['directory', 'snapshot'],
             {},
             directorySnapshotSchema
-        ).pipe(Effect.mapError((error) => asCallFailure(error, 'directory.snapshot')))
+        ).pipe(
+            Effect.mapError((error) =>
+                asCallFailure(error, 'directory.snapshot')
+            )
+        )
         return {
             generatedAt: new Date().toISOString(),
             nodes,
@@ -130,9 +151,21 @@ const snapshotWith = (agent: MeshAgentShape) =>
     })
 
 export type MeshViewShape = {
-    readonly localNode: () => Effect.Effect<NodeAgentNode, MeshAgentCallFailed, MeshAgent>
-    readonly peers: () => Effect.Effect<NodeAgentNodesResult, MeshAgentCallFailed, MeshAgent>
-    readonly snapshot: () => Effect.Effect<NodeAgentSnapshot, MeshAgentCallFailed, MeshAgent>
+    readonly localNode: () => Effect.Effect<
+        NodeAgentNode,
+        MeshAgentCallFailed,
+        MeshAgent
+    >
+    readonly peers: () => Effect.Effect<
+        NodeAgentNodesResult,
+        MeshAgentCallFailed,
+        MeshAgent
+    >
+    readonly snapshot: () => Effect.Effect<
+        NodeAgentSnapshot,
+        MeshAgentCallFailed,
+        MeshAgent
+    >
     /** The swarm now, and again each time it differs from what was last sent. */
     readonly topology: (
         pollMs?: number
@@ -246,7 +279,9 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
                         !(error instanceof MeshAgentCallFailed) &&
                         error.code === 'NOT_FOUND'
                             ? Effect.succeed(none)
-                            : Effect.fail(asCallFailure(error, 'directory.resolve'))
+                            : Effect.fail(
+                                  asCallFailure(error, 'directory.resolve')
+                              )
                     )
                 )
             })
@@ -268,7 +303,9 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
                     input,
                     nodeAgentJoinTokenResultSchema
                 ).pipe(
-                    Effect.mapError((error) => asCallFailure(error, 'roster.token'))
+                    Effect.mapError((error) =>
+                        asCallFailure(error, 'roster.token')
+                    )
                 )
                 return token
             })

@@ -42,11 +42,7 @@ function memoryStore(
     return {
         rows,
         replaceCalls: [] as string[],
-        readUnsealed: (
-            _t: unknown,
-            afterId: string | null,
-            limit: number
-        ) =>
+        readUnsealed: (_t: unknown, afterId: string | null, limit: number) =>
             Promise.resolve(
                 [...rows.entries()]
                     .filter(unsealed)
@@ -68,7 +64,8 @@ function memoryStore(
             rows.set(id, next)
             return Promise.resolve(true)
         },
-        countUnsealed: () => Promise.resolve([...rows.entries()].filter(unsealed).length),
+        countUnsealed: () =>
+            Promise.resolve([...rows.entries()].filter(unsealed).length),
         countByKey: () => {
             const counts: Record<string, number> = {}
             for (const value of rows.values()) {
@@ -90,7 +87,10 @@ function memoryStore(
         ) =>
             Promise.resolve(
                 [...rows.entries()]
-                    .filter(([, value]) => value !== '' && !value.includes(`"kid":"${kid}"`))
+                    .filter(
+                        ([, value]) =>
+                            value !== '' && !value.includes(`"kid":"${kid}"`)
+                    )
                     .filter(([id]) => afterId === null || id > afterId)
                     .sort(([a], [b]) => (a < b ? -1 : 1))
                     .slice(0, limit)
@@ -413,9 +413,17 @@ describe('makePgResealStore: counting by key (SEC-101)', () => {
 
     it('groups by key id in SQL and reads counts, never values', async () => {
         const { reseal } = await fresh()
-        const store = reseal.makePgResealStore(respond([{ key: 'column:1', n: 3 }, { key: 'legacy', n: 1 }]))
+        const store = reseal.makePgResealStore(
+            respond([
+                { key: 'column:1', n: 3 },
+                { key: 'legacy', n: 1 },
+            ])
+        )
 
-        expect(await store.countByKey(target)).toEqual({ 'column:1': 3, legacy: 1 })
+        expect(await store.countByKey(target)).toEqual({
+            'column:1': 3,
+            legacy: 1,
+        })
         expect(calls.at(-1)?.text).toContain('GROUP BY 1')
         expect(calls.at(-1)?.text).not.toMatch(/SELECT\s+"token"/)
     })
@@ -500,7 +508,11 @@ function ringSealer() {
                 `enc:v1:${JSON.stringify({ v: 1, kid: state.current, d: Buffer.from(plaintext).toString('base64') })}`,
             open: (stored: string) =>
                 Buffer.from(
-                    (JSON.parse(stored.slice('enc:v1:'.length)) as { d: string }).d,
+                    (
+                        JSON.parse(stored.slice('enc:v1:'.length)) as {
+                            d: string
+                        }
+                    ).d,
                     'base64'
                 ).toString('utf8'),
         },
@@ -514,13 +526,20 @@ describe('countStoredKeys and rewriteToKey: moving rows to the current generatio
     beforeEach(async () => {
         m = await fresh()
         ring = ringSealer()
-        m.codec.configureSchemaCodecs({ encryption: { resolveKey: () => LEGACY_KEY }, sealing: ring.sealer })
+        m.codec.configureSchemaCodecs({
+            encryption: { resolveKey: () => LEGACY_KEY },
+            sealing: ring.sealer,
+        })
     })
 
     /** Three rows sealed under generation 1; then the ring rotates to 2. */
     const rotated = () => {
         const rows = new Map<string, string>()
-        for (const [id, text] of [['1', 'alpha'], ['2', 'beta'], ['3', 'gamma']] as const) {
+        for (const [id, text] of [
+            ['1', 'alpha'],
+            ['2', 'beta'],
+            ['3', 'gamma'],
+        ] as const) {
             rows.set(id, m.codec.encryptSecret(text))
         }
         rows.set('4', '')
@@ -530,20 +549,35 @@ describe('countStoredKeys and rewriteToKey: moving rows to the current generatio
     }
 
     it('counts the values under each key, and never reads one', async () => {
-        const report = await m.reseal.countStoredKeys(memoryStore(rotated()), [target])
+        const report = await m.reseal.countStoredKeys(memoryStore(rotated()), [
+            target,
+        ])
 
         expect(report.totals).toEqual({ 'column:1': 3, 'column:2': 1 })
-        expect(report.columns[0]).toMatchObject({ table: 'secrets', byKey: { 'column:1': 3, 'column:2': 1 } })
+        expect(report.columns[0]).toMatchObject({
+            table: 'secrets',
+            byKey: { 'column:1': 3, 'column:2': 1 },
+        })
     })
 
     it('rewrites every row not under the current key, keeps the plaintext, and ends with nothing remaining', async () => {
         const store = memoryStore(rotated())
 
-        const report = await m.reseal.rewriteToKey(store, [target], { kid: 'column:2', dryRun: false })
+        const report = await m.reseal.rewriteToKey(store, [target], {
+            kid: 'column:2',
+            dryRun: false,
+        })
 
         expect(report.remaining).toBe(0)
-        expect(report.columns[0]).toMatchObject({ scanned: 3, rewritten: 3, failed: [], conflicts: 0 })
-        expect((await m.reseal.countStoredKeys(store, [target])).totals).toEqual({ 'column:2': 4 })
+        expect(report.columns[0]).toMatchObject({
+            scanned: 3,
+            rewritten: 3,
+            failed: [],
+            conflicts: 0,
+        })
+        expect(
+            (await m.reseal.countStoredKeys(store, [target])).totals
+        ).toEqual({ 'column:2': 4 })
         expect(m.codec.decryptSecret(store.rows.get('1') ?? '')).toBe('alpha')
     })
 
@@ -551,7 +585,10 @@ describe('countStoredKeys and rewriteToKey: moving rows to the current generatio
         const store = memoryStore(rotated())
         const before = new Map(store.rows)
 
-        const report = await m.reseal.rewriteToKey(store, [target], { kid: 'column:2', dryRun: true })
+        const report = await m.reseal.rewriteToKey(store, [target], {
+            kid: 'column:2',
+            dryRun: true,
+        })
 
         expect(store.rows).toEqual(before)
         expect(report.remaining).toBe(3)
@@ -559,20 +596,34 @@ describe('countStoredKeys and rewriteToKey: moving rows to the current generatio
 
     it('never overwrites a row another writer changed, and a re-run picks it up', async () => {
         const rows = rotated()
-        const store = memoryStore(rows, { beforeReplace: (id) => { if (id === '2') rows.set('2', m.codec.encryptSecret('changed')) } })
+        const store = memoryStore(rows, {
+            beforeReplace: (id) => {
+                if (id === '2') rows.set('2', m.codec.encryptSecret('changed'))
+            },
+        })
 
-        const first = await m.reseal.rewriteToKey(store, [target], { kid: 'column:2', dryRun: false })
+        const first = await m.reseal.rewriteToKey(store, [target], {
+            kid: 'column:2',
+            dryRun: false,
+        })
         expect(first.columns[0]?.conflicts).toBe(1)
 
         // The concurrent writer sealed under the current key already, so nothing is left for the re-run.
-        const second = await m.reseal.rewriteToKey(store, [target], { kid: 'column:2', dryRun: false })
+        const second = await m.reseal.rewriteToKey(store, [target], {
+            kid: 'column:2',
+            dryRun: false,
+        })
         expect(second.remaining).toBe(0)
     })
 
     it('leaves a row it cannot open and says which', async () => {
         const rows = rotated()
         rows.set('1', 'enc:v1:{not json')
-        const report = await m.reseal.rewriteToKey(memoryStore(rows), [target], { kid: 'column:2', dryRun: false })
+        const report = await m.reseal.rewriteToKey(
+            memoryStore(rows),
+            [target],
+            { kid: 'column:2', dryRun: false }
+        )
 
         expect(report.columns[0]?.failed).toEqual(['1'])
         expect(report.remaining).toBeGreaterThan(0)
@@ -580,10 +631,16 @@ describe('countStoredKeys and rewriteToKey: moving rows to the current generatio
 
     it('refuses a key id that is not one, and a codec that would not seal under it', async () => {
         await expect(
-            m.reseal.rewriteToKey(memoryStore(rotated()), [target], { kid: "column:1' OR 1=1", dryRun: false })
+            m.reseal.rewriteToKey(memoryStore(rotated()), [target], {
+                kid: "column:1' OR 1=1",
+                dryRun: false,
+            })
         ).rejects.toThrow('not a key id')
         await expect(
-            m.reseal.rewriteToKey(memoryStore(rotated()), [target], { kid: 'column:9', dryRun: false })
+            m.reseal.rewriteToKey(memoryStore(rotated()), [target], {
+                kid: 'column:9',
+                dryRun: false,
+            })
         ).rejects.toThrow('does not seal under column:9')
     })
 })

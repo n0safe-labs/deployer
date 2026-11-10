@@ -18,7 +18,10 @@ export type PlatformSecretRingValue = z.infer<typeof platformSecretRingSchema>
 type ReadonlyRing = {
     readonly generation: number
     readonly value: string
-    readonly previous: readonly { readonly generation: number; readonly value: string }[]
+    readonly previous: readonly {
+        readonly generation: number
+        readonly value: string
+    }[]
 }
 
 /**
@@ -40,10 +43,16 @@ export function mergePlatformSecretRing(
     for (const entry of [
         ...(local === null
             ? []
-            : [{ generation: local.generation, value: local.value }, ...local.previous]),
+            : [
+                  { generation: local.generation, value: local.value },
+                  ...local.previous,
+              ]),
         ...incoming.previous,
     ]) {
-        if (entry.generation < incoming.generation && !earlier.has(entry.generation)) {
+        if (
+            entry.generation < incoming.generation &&
+            !earlier.has(entry.generation)
+        ) {
             earlier.set(entry.generation, entry.value)
         }
     }

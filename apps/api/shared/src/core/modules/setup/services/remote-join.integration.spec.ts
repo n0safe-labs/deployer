@@ -136,7 +136,9 @@ function makeFleet(
                     databaseUrl: DB_URL,
                     platformSecret: FLEET_SECRET,
                     platformSecretGeneration: 2,
-                    platformSecretPrevious: [{ generation: 1, value: 'older-fleet-secret' }],
+                    platformSecretPrevious: [
+                        { generation: 1, value: 'older-fleet-secret' },
+                    ],
                     swarmGrant: grant,
                     meshJoinToken: input.token,
                 })
@@ -343,7 +345,9 @@ describe('a new node joining a fleet from its setup', () => {
             // The fleet's secret, so this node verifies what the others sign.
             platformSecret: FLEET_SECRET,
             platformSecretGeneration: 2,
-            platformSecretPrevious: [{ generation: 1, value: 'older-fleet-secret' }],
+            platformSecretPrevious: [
+                { generation: 1, value: 'older-fleet-secret' },
+            ],
             databaseProvisioning: 'external',
             swarmConfig: {
                 mode: 'join',

@@ -38,8 +38,7 @@ const PROVIDER_TYPE = 'cloudflare'
 
 /** What a method here reads from the context: the app service, and what it reads in turn. */
 export type CloudflareDnsProviderRequirements =
-    | CloudflareAppService
-    | RequirementsOf<CloudflareAppServiceShape>
+    CloudflareAppService | RequirementsOf<CloudflareAppServiceShape>
 
 type RecordFilter = {
     type?:
@@ -69,18 +68,19 @@ type RecordFilter = {
 }
 
 /** Every zone the account can see. */
-const zonesOf = (apps: CloudflareAppServiceShape, account: DnsProviderAccountRef) =>
+const zonesOf = (
+    apps: CloudflareAppServiceShape,
+    account: DnsProviderAccountRef
+) =>
     Effect.gen(function* () {
         const client = yield* apps.buildClient(account.providerId)
         const page = yield* attempt(() => client.zones.list())
-        return page.result.map(
-            (z): DnsProviderZone => ({
-                id: z.id,
-                name: z.name,
-                status: z.status ?? 'unknown',
-                nameServers: z.name_servers,
-            })
-        )
+        return page.result.map((z): DnsProviderZone => ({
+            id: z.id,
+            name: z.name,
+            status: z.status ?? 'unknown',
+            nameServers: z.name_servers,
+        }))
     })
 
 /**
@@ -180,9 +180,7 @@ export class CloudflareDnsProviderService extends Context.Service<
     CloudflareDnsProviderService,
     CloudflareDnsProviderServiceShape
 >()('fleet/CloudflareDnsProviderService') {
-    static readonly live = class CloudflareDnsProviderServiceImpl
-        implements CloudflareDnsProviderServiceShape
-    {
+    static readonly live = class CloudflareDnsProviderServiceImpl implements CloudflareDnsProviderServiceShape {
         // ─── Provider accounts ───────────────────────────────────────────────
 
         listAccounts(): ReturnType<
@@ -191,12 +189,10 @@ export class CloudflareDnsProviderService extends Context.Service<
             return Effect.gen(function* () {
                 const apps = yield* CloudflareAppService
                 const views = yield* apps.listApps(PROVIDER_TYPE)
-                return views.map(
-                    (a): DnsProviderAccountRef => ({
-                        providerId: a.id,
-                        providerType: PROVIDER_TYPE,
-                    })
-                )
+                return views.map((a): DnsProviderAccountRef => ({
+                    providerId: a.id,
+                    providerType: PROVIDER_TYPE,
+                }))
             })
         }
 
@@ -263,12 +259,10 @@ export class CloudflareDnsProviderService extends Context.Service<
                 const page = yield* attempt(() =>
                     client.dns.records.list({ zone_id: zoneId })
                 )
-                return page.result.map(
-                    (r): DnsProviderRecord => ({
-                        ...toDnsRecordShape(r),
-                        zoneId,
-                    })
-                )
+                return page.result.map((r): DnsProviderRecord => ({
+                    ...toDnsRecordShape(r),
+                    zoneId,
+                }))
             })
         }
 

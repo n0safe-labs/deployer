@@ -43,7 +43,7 @@ export type SwarmJoinGrantShape = {
  *
  * A NAMED class: this package emits declarations, and TS4094 forbids private members on an
  * anonymous exported class. All three collaborators are constructor arguments.
- */class SwarmJoinGrantImpl implements SwarmJoinGrantShape {
+ */ class SwarmJoinGrantImpl implements SwarmJoinGrantShape {
     /** Module-level helper: the addresses a joiner can actually dial. */
     private reachable(addrs: string[]): string[] {
         return addrs.filter(
@@ -102,46 +102,46 @@ export type SwarmJoinGrantShape = {
         SwarmJoinGrantPorts
     > {
         return Effect.gen({ self: this }, function* () {
-                const cluster = yield* SwarmCluster
-                const config = yield* SwarmJoinConfigService
-                const snapshot = yield* cluster.getLocalClusterSnapshot()
-                if (snapshot.localNodeState !== 'active') {
-                    yield* Effect.logInfo(
-                        `No swarm join grant — this node's engine is ${snapshot.localNodeState} (not an active cluster)`
-                    )
-                    return null
-                }
-                const tokens = yield* cluster.getJoinTokens()
-                if (tokens === null) {
-                    yield* Effect.logWarning(
-                        'No swarm join grant — the cluster reports no join tokens'
-                    )
-                    return null
-                }
-                const { target, warning } = quorumTarget(config.quorumMax)
-                if (warning !== null) yield* Effect.logWarning(warning)
-                const { role, reason } = decideRole({
-                    requested,
-                    managerCount: snapshot.managerCount,
-                    target,
-                })
-                const controlPlaneAddrs = yield* this.controlPlaneAddrs()
-                if (controlPlaneAddrs.length === 0) {
-                    yield* Effect.logWarning(
-                        'No swarm join grant — no control-plane address could be resolved for the joiner'
-                    )
-                    return null
-                }
+            const cluster = yield* SwarmCluster
+            const config = yield* SwarmJoinConfigService
+            const snapshot = yield* cluster.getLocalClusterSnapshot()
+            if (snapshot.localNodeState !== 'active') {
                 yield* Effect.logInfo(
-                    `Swarm join grant: role=${role} (requested=${requested ?? 'auto'}, managers=${String(snapshot.managerCount)}/${String(target)}) — ${reason}`
+                    `No swarm join grant — this node's engine is ${snapshot.localNodeState} (not an active cluster)`
                 )
-                return {
-                    workerToken: tokens.worker,
-                    managerToken: role === 'manager' ? tokens.manager : null,
-                    controlPlaneAddrs,
-                    role,
-                    reason,
-                } satisfies MeshSwarmJoinGrant
+                return null
+            }
+            const tokens = yield* cluster.getJoinTokens()
+            if (tokens === null) {
+                yield* Effect.logWarning(
+                    'No swarm join grant — the cluster reports no join tokens'
+                )
+                return null
+            }
+            const { target, warning } = quorumTarget(config.quorumMax)
+            if (warning !== null) yield* Effect.logWarning(warning)
+            const { role, reason } = decideRole({
+                requested,
+                managerCount: snapshot.managerCount,
+                target,
+            })
+            const controlPlaneAddrs = yield* this.controlPlaneAddrs()
+            if (controlPlaneAddrs.length === 0) {
+                yield* Effect.logWarning(
+                    'No swarm join grant — no control-plane address could be resolved for the joiner'
+                )
+                return null
+            }
+            yield* Effect.logInfo(
+                `Swarm join grant: role=${role} (requested=${requested ?? 'auto'}, managers=${String(snapshot.managerCount)}/${String(target)}) — ${reason}`
+            )
+            return {
+                workerToken: tokens.worker,
+                managerToken: role === 'manager' ? tokens.manager : null,
+                controlPlaneAddrs,
+                role,
+                reason,
+            } satisfies MeshSwarmJoinGrant
         })
     }
 

@@ -40,7 +40,10 @@ export function contractPlugin(
 ): LinkPluginShape {
     return {
         name: transform.name,
-        async intercept(call: LinkCallArgs, next: (c: LinkCallArgs) => Promise<unknown>) {
+        async intercept(
+            call: LinkCallArgs,
+            next: (c: LinkCallArgs) => Promise<unknown>
+        ) {
             // `serviceLink` prefixes the contract id, so the contract is rooted one segment in.
             const path = call.path.slice(1)
             const procedure = get(contract, path as never)

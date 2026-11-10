@@ -41,10 +41,7 @@ import {
     legacyRootFrom,
     type SealingRing,
 } from '../../../config/drizzle/schema-codecs'
-import {
-    PlatformSecret,
-    type PlatformSecretShape,
-} from '../auth/orpc/secrets'
+import { PlatformSecret, type PlatformSecretShape } from '../auth/orpc/secrets'
 import { LocalDatabaseModule } from '../database/local/local-database.module'
 
 import { agentNodeRecords } from './agent-node-records'
@@ -77,7 +74,8 @@ const repositories = [
                 nodeConfig
                     .ensurePlatformSecret(
                         legacyRootFrom({
-                            DEPLOYER_ROOT_SECRET: process.env.DEPLOYER_ROOT_SECRET,
+                            DEPLOYER_ROOT_SECRET:
+                                process.env.DEPLOYER_ROOT_SECRET,
                             AUTH_SECRET: process.env.AUTH_SECRET,
                         })
                     )
@@ -96,14 +94,17 @@ const repositories = [
             )
             await Effect.runPromise(ring())
             return {
-                get: () => Effect.map(ring(), (current) => current?.value ?? null),
+                get: () =>
+                    Effect.map(ring(), (current) => current?.value ?? null),
                 accepted: () =>
                     Effect.map(ring(), (current) =>
                         current === null
                             ? []
                             : [
                                   current.value,
-                                  ...current.previous.map((entry) => entry.value),
+                                  ...current.previous.map(
+                                      (entry) => entry.value
+                                  ),
                               ]
                     ),
             }
@@ -134,7 +135,7 @@ export const NodeStateModule = createGlobalModule({
     exports: [
         NodeConfigRepository,
         NodeConfigSnapshot,
-            PlatformSecret,
+        PlatformSecret,
         ClusterNodeRepository,
         ClusterNodeInventoryRepository,
     ],

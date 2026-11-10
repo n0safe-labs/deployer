@@ -37,9 +37,7 @@ export class NodeNetworkConfigRepository extends Context.Service<
     NodeNetworkConfigRepository,
     NodeNetworkConfigRepositoryShape
 >()('shared/NodeNetworkConfigRepository') {
-    static readonly live = class NodeNetworkConfigRepositoryImpl
-        implements NodeNetworkConfigRepositoryShape
-    {
+    static readonly live = class NodeNetworkConfigRepositoryImpl implements NodeNetworkConfigRepositoryShape {
         constructor(
             private readonly database: Context.Service.Shape<
                 typeof DatabasePort
@@ -77,13 +75,10 @@ export class NodeNetworkConfigRepository extends Context.Service<
                 updatedAt: new Date(),
             }
             return storage(this.database, (db) =>
-                db
-                    .insert(nodeNetworkConfig)
-                    .values(values)
-                    .onConflictDoUpdate({
-                        target: nodeNetworkConfig.nodeId,
-                        set: values,
-                    })
+                db.insert(nodeNetworkConfig).values(values).onConflictDoUpdate({
+                    target: nodeNetworkConfig.nodeId,
+                    set: values,
+                })
             ).pipe(Effect.asVoid)
         }
     }

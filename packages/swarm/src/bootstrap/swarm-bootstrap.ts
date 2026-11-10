@@ -49,7 +49,6 @@ export type SwarmBootstrapShape = {
  * a field: it is yielded inside each member, so it comes from the runtime that runs the work.
  */
 class SwarmBootstrapImpl implements SwarmBootstrapShape {
-
     converge(
         trigger: 'boot' | 'setup'
     ): Effect.Effect<void, never, SwarmBootstrapPorts> {
@@ -127,4 +126,3 @@ export class SwarmBootstrap extends Context.Service<
         new SwarmBootstrap.live()
     )
 }
-

@@ -17,9 +17,11 @@ describe('streamed()', () => {
         const schema = streamed(chunk)
         expect(getStreamSchemaDetails(schema)).toBeDefined()
 
-        const standard = (schema as unknown as {
-            '~standard': Record<PropertyKey, unknown>
-        })['~standard']
+        const standard = (
+            schema as unknown as {
+                '~standard': Record<PropertyKey, unknown>
+            }
+        )['~standard']
         expect(standard[STREAM_DETAILS_SYMBOL]).toBeDefined()
     })
 

@@ -74,8 +74,7 @@ type RoutingRequirements = DomainRouting | RequirementsOf<DomainRoutingShape>
 
 /** What resolving the DNS target reads: this node's access point and what it reads in turn. */
 type AccessPointRequirements =
-    | PublicAccessPoint
-    | RequirementsOf<PublicAccessPointShape>
+    PublicAccessPoint | RequirementsOf<PublicAccessPointShape>
 
 /** What the DNS record steps read: the Cloudflare DNS provider and what it reads in turn. */
 type DnsRequirements =
@@ -84,8 +83,7 @@ type DnsRequirements =
 
 /** What recording and expiring preview rows read: the store and what it reads in turn. */
 type StoreRequirements =
-    | PreviewEnvironmentStore
-    | RequirementsOf<PreviewEnvironmentStoreShape>
+    PreviewEnvironmentStore | RequirementsOf<PreviewEnvironmentStoreShape>
 
 /** An expired preview as the TTL scheduler sees it. */
 export type ExpiredPreview = {
@@ -109,9 +107,7 @@ export class PreviewProvisioningService extends Context.Service<
     PreviewProvisioningService,
     PreviewProvisioningServiceShape
 >()('fleet/PreviewProvisioningService') {
-    static readonly live = class PreviewProvisioningServiceImpl
-        implements PreviewProvisioningServiceShape
-    {
+    static readonly live = class PreviewProvisioningServiceImpl implements PreviewProvisioningServiceShape {
         /** The preview host under the service's primary domain, or null when the service has no domain mapping. */
         private resolveHost(
             serviceId: string,
@@ -159,7 +155,9 @@ export class PreviewProvisioningService extends Context.Service<
          * Create the preview host's record on the first DNS provider account whose zone covers it.
          * Nothing is created (null) when no account, no zone or no DNS target is available.
          */
-        private createPreviewRecord(host: string): Effect.Effect<
+        private createPreviewRecord(
+            host: string
+        ): Effect.Effect<
             { name: string; type: string; content: string } | null,
             unknown,
             DnsRequirements | AccessPointRequirements
@@ -336,10 +334,12 @@ export class PreviewProvisioningService extends Context.Service<
                     type: string
                     content: string
                 } | null = null
-                const found = yield* recover(this.findPreviewRecord(host), (error) =>
-                    Effect.logWarning(
-                        `Preview DNS lookup during cleanup failed for ${host}: ${describeFailure(error)}`
-                    ).pipe(Effect.as(null))
+                const found = yield* recover(
+                    this.findPreviewRecord(host),
+                    (error) =>
+                        Effect.logWarning(
+                            `Preview DNS lookup during cleanup failed for ${host}: ${describeFailure(error)}`
+                        ).pipe(Effect.as(null))
                 )
                 if (found !== null) {
                     dnsRecord = {
@@ -399,14 +399,12 @@ export class PreviewProvisioningService extends Context.Service<
             return Effect.gen(function* () {
                 const store = yield* PreviewEnvironmentStore
                 const rows = yield* store.findExpired(now)
-                return rows.map(
-                    (r): ExpiredPreview => ({
-                        id: r.id,
-                        serviceId: r.serviceId,
-                        previewName: r.subdomain,
-                        fullDomain: r.fullDomain,
-                    })
-                )
+                return rows.map((r): ExpiredPreview => ({
+                    id: r.id,
+                    serviceId: r.serviceId,
+                    previewName: r.subdomain,
+                    fullDomain: r.fullDomain,
+                }))
             })
         }
     }
@@ -422,7 +420,10 @@ export type PreviewProvisioningServiceShape = {
     ) => Effect.Effect<
         PreviewProvisionResult,
         unknown,
-        RoutingRequirements | AccessPointRequirements | DnsRequirements | StoreRequirements
+        | RoutingRequirements
+        | AccessPointRequirements
+        | DnsRequirements
+        | StoreRequirements
     >
     readonly cleanupPreview: (
         input: PreviewProvisionInput

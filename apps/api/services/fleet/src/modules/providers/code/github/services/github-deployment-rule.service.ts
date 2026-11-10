@@ -193,9 +193,7 @@ export class GithubDeploymentRuleService extends Context.Service<
     GithubDeploymentRuleService,
     GithubDeploymentRuleServiceShape
 >()('fleet/GithubDeploymentRuleService') {
-    static readonly live = class GithubDeploymentRuleServiceImpl
-        implements GithubDeploymentRuleServiceShape
-    {
+    static readonly live = class GithubDeploymentRuleServiceImpl implements GithubDeploymentRuleServiceShape {
         resolveAction(
             input: GithubRuleEvaluationInput
         ): ReturnType<GithubDeploymentRuleServiceShape['resolveAction']> {

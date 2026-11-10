@@ -77,7 +77,10 @@ const legacyKeyProvider: EncryptedTextKeyProvider = {
 export type SealingRing = {
     readonly generation: number
     readonly value: string
-    readonly previous: readonly { readonly generation: number; readonly value: string }[]
+    readonly previous: readonly {
+        readonly generation: number
+        readonly value: string
+    }[]
 }
 
 /** Where the sealing ring comes from, read at USE time: null means this node has no platform secret yet. */
@@ -98,8 +101,10 @@ export type RootSource = () => SealingRing | null
  * the same way (`WeakRootSecret`), including one adopted from an old environment variable.
  */
 export function resolveSealer(source: RootSource): EncryptedTextSealer {
-    let current: { readonly key: string; readonly sealer: EncryptedTextSealer } | null =
-        null
+    let current: {
+        readonly key: string
+        readonly sealer: EncryptedTextSealer
+    } | null = null
     const sealer = (): EncryptedTextSealer => {
         const ring = source()
         if (ring === null || ring.value === '') {
@@ -118,8 +123,11 @@ export function resolveSealer(source: RootSource): EncryptedTextSealer {
 }
 
 function sealerFor(ring: SealingRing): EncryptedTextSealer {
-    const roots: Record<number, Redacted.Redacted> = { [ring.generation]: Redacted.make(ring.value) }
-    for (const entry of ring.previous) roots[entry.generation] = Redacted.make(entry.value)
+    const roots: Record<number, Redacted.Redacted> = {
+        [ring.generation]: Redacted.make(ring.value),
+    }
+    for (const entry of ring.previous)
+        roots[entry.generation] = Redacted.make(entry.value)
     const box = runSyncUnwrapped(
         makeSyncSecretBox({
             rootSecret: Redacted.make(ring.value),
@@ -156,7 +164,11 @@ export type LegacyRootEnv = {
 export function legacyRootFrom(env: LegacyRootEnv): string | null {
     for (const candidate of [env.DEPLOYER_ROOT_SECRET, env.AUTH_SECRET]) {
         const value = candidate?.trim()
-        if (value !== undefined && value !== '' && validateRootSecret(value) === undefined) {
+        if (
+            value !== undefined &&
+            value !== '' &&
+            validateRootSecret(value) === undefined
+        ) {
             return value
         }
     }

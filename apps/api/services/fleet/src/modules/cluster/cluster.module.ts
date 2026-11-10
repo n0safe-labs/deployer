@@ -69,7 +69,14 @@ export class ClusterModule extends createModuleContext({
                 fleet: SwarmFleetShape,
                 inventory: ClusterNodeInventoryRepositoryShape,
                 pool: CoreEventStreamPoolServiceShape
-            ) => new ClusterEvents.live({ docker, cluster, fleet, inventory, pool }),
+            ) =>
+                new ClusterEvents.live({
+                    docker,
+                    cluster,
+                    fleet,
+                    inventory,
+                    pool,
+                }),
             inject: [
                 DockerEngine,
                 SwarmCluster,

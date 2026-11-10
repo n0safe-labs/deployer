@@ -22,9 +22,7 @@ import {
     UserInvalid,
     UserNotFound,
 } from '../domain/user.errors'
-import {
-    UserRepository,
-} from '../repositories/user.repository'
+import { UserRepository } from '../repositories/user.repository'
 
 import {
     UserService,
@@ -98,9 +96,7 @@ describe('UserService', () => {
         get:
             (_target, key: keyof UserServiceShape) =>
             (actor: Acting, ...args: unknown[]) => {
-                const method = new UserService.live(
-                    repo
-                )[key] as (
+                const method = new UserService.live(repo)[key] as (
                     ...a: unknown[]
                 ) => Effect.Effect<
                     unknown,
@@ -115,10 +111,7 @@ describe('UserService', () => {
                     | ApprovalService
                 >
                 return method(...args).pipe(
-                    Effect.provideService(
-                        UserRepository,
-                        repo
-                    ),
+                    Effect.provideService(UserRepository, repo),
                     Effect.provideService(
                         CurrentActor,
                         Actor.user(actor.userId, actor.role)
@@ -252,10 +245,7 @@ describe('UserService', () => {
     describe('deleteSelf', () => {
         const asSystem = () =>
             new UserService.live(repo).deleteSelf().pipe(
-                Effect.provideService(
-                    UserRepository,
-                    repo
-                ),
+                Effect.provideService(UserRepository, repo),
                 Effect.provideService(CurrentActor, Actor.system('scheduler')),
                 Effect.provideService(Correlation, { id: 'test' }),
                 Effect.provideService(DatabasePort, {} as never),
@@ -353,10 +343,7 @@ describe('UserService', () => {
 
         it('refuses a system actor: it has no data of its own', async () => {
             const effect = new UserService.live(repo).exportSelf().pipe(
-                Effect.provideService(
-                    UserRepository,
-                    repo
-                ),
+                Effect.provideService(UserRepository, repo),
                 Effect.provideService(CurrentActor, Actor.system('scheduler')),
                 Effect.provideService(Correlation, { id: 'test' }),
                 Effect.provideService(DatabasePort, {} as never),
@@ -386,30 +373,29 @@ describe('UserService', () => {
                 Effect.succeed(userRow({ role: 'user' }))
             )
 
-            const effect = new UserService.live(repo).setRole('user-1', 'admin').pipe(
-                Effect.provideService(
-                    UserRepository,
-                    repo
-                ),
-                Effect.provideService(
-                    CurrentActor,
-                    Actor.user('admin-1', 'superAdmin')
-                ),
-                Effect.provideService(Correlation, { id: 'test' }),
-                Effect.provideService(DatabasePort, {} as never),
-                Effect.provideService(StepUpService, {
-                    assertCritical: () => Effect.void,
-                    status: () => Effect.die(new Error('unused')),
-                } as unknown as StepUpService['Service']),
-                // A deployment that renames a role in code but has not re-seeded must not write the old name.
-                Effect.provideService(RoleService, {
-                    isKnownPlatformRole: () => Effect.succeed(false),
-                    list: () => Effect.succeed([]),
-                } as unknown as RoleService['Service']),
-                Effect.provideService(AuditService, {
-                    record: () => Effect.void,
-                } as unknown as AuditService['Service'])
-            )
+            const effect = new UserService.live(repo)
+                .setRole('user-1', 'admin')
+                .pipe(
+                    Effect.provideService(UserRepository, repo),
+                    Effect.provideService(
+                        CurrentActor,
+                        Actor.user('admin-1', 'superAdmin')
+                    ),
+                    Effect.provideService(Correlation, { id: 'test' }),
+                    Effect.provideService(DatabasePort, {} as never),
+                    Effect.provideService(StepUpService, {
+                        assertCritical: () => Effect.void,
+                        status: () => Effect.die(new Error('unused')),
+                    } as unknown as StepUpService['Service']),
+                    // A deployment that renames a role in code but has not re-seeded must not write the old name.
+                    Effect.provideService(RoleService, {
+                        isKnownPlatformRole: () => Effect.succeed(false),
+                        list: () => Effect.succeed([]),
+                    } as unknown as RoleService['Service']),
+                    Effect.provideService(AuditService, {
+                        record: () => Effect.void,
+                    } as unknown as AuditService['Service'])
+                )
 
             await expect(run(Effect.flip(effect))).resolves.toBeInstanceOf(
                 UserInvalid
@@ -418,19 +404,14 @@ describe('UserService', () => {
         })
 
         it('refuses to create a privileged account without a fresh passkey proof', async () => {
-            const effect = new UserService.live(
-                repo
-            )
+            const effect = new UserService.live(repo)
                 .create({
                     name: 'New Admin',
                     email: 'admin@example.com',
                     role: 'admin',
                 })
                 .pipe(
-                    Effect.provideService(
-                        UserRepository,
-                        repo
-                    ),
+                    Effect.provideService(UserRepository, repo),
                     Effect.provideService(
                         CurrentActor,
                         Actor.user('admin-1', 'superAdmin')
@@ -465,15 +446,10 @@ describe('UserService', () => {
                 Effect.succeed(userRow({ email: 'old@example.com' }))
             )
 
-            const effect = new UserService.live(
-                repo
-            )
+            const effect = new UserService.live(repo)
                 .update('user-1', { email: 'new@example.com' }, {})
                 .pipe(
-                    Effect.provideService(
-                        UserRepository,
-                        repo
-                    ),
+                    Effect.provideService(UserRepository, repo),
                     Effect.provideService(
                         CurrentActor,
                         Actor.user('admin-1', 'superAdmin')
@@ -506,10 +482,7 @@ describe('UserService', () => {
             )
 
             const effect = new UserService.live(repo).delete('user-1').pipe(
-                Effect.provideService(
-                    UserRepository,
-                    repo
-                ),
+                Effect.provideService(UserRepository, repo),
                 Effect.provideService(
                     CurrentActor,
                     Actor.user('admin-1', 'admin')
@@ -547,30 +520,29 @@ describe('UserService', () => {
                 Effect.succeed(userRow({ role: 'user' }))
             )
 
-            const effect = new UserService.live(repo).setRole('user-1', 'admin').pipe(
-                Effect.provideService(
-                    UserRepository,
-                    repo
-                ),
-                Effect.provideService(
-                    CurrentActor,
-                    Actor.user('admin-1', 'superAdmin')
-                ),
-                Effect.provideService(Correlation, { id: 'test' }),
-                Effect.provideService(DatabasePort, {} as never),
-                Effect.provideService(StepUpService, {
-                    assertCritical: () =>
-                        Effect.fail(new ForbiddenError('step-up required')),
-                    status: () => Effect.die(new Error('unused')),
-                } as unknown as StepUpService['Service']),
-                Effect.provideService(RoleService, {
-                    isKnownPlatformRole: () => Effect.succeed(true),
-                    list: () => Effect.succeed([]),
-                } as unknown as RoleService['Service']),
-                Effect.provideService(AuditService, {
-                    record: () => Effect.void,
-                } as unknown as AuditService['Service'])
-            )
+            const effect = new UserService.live(repo)
+                .setRole('user-1', 'admin')
+                .pipe(
+                    Effect.provideService(UserRepository, repo),
+                    Effect.provideService(
+                        CurrentActor,
+                        Actor.user('admin-1', 'superAdmin')
+                    ),
+                    Effect.provideService(Correlation, { id: 'test' }),
+                    Effect.provideService(DatabasePort, {} as never),
+                    Effect.provideService(StepUpService, {
+                        assertCritical: () =>
+                            Effect.fail(new ForbiddenError('step-up required')),
+                        status: () => Effect.die(new Error('unused')),
+                    } as unknown as StepUpService['Service']),
+                    Effect.provideService(RoleService, {
+                        isKnownPlatformRole: () => Effect.succeed(true),
+                        list: () => Effect.succeed([]),
+                    } as unknown as RoleService['Service']),
+                    Effect.provideService(AuditService, {
+                        record: () => Effect.void,
+                    } as unknown as AuditService['Service'])
+                )
 
             await expect(run(Effect.flip(effect))).resolves.toBeInstanceOf(
                 UserForbidden

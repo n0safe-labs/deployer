@@ -4,7 +4,11 @@ import z from 'zod/v4'
 
 import { Actor, CurrentActor } from '@deployer/effect-core'
 import { actorFromContext } from '@deployer/effect-orpc'
-import { effectMiddleware, Forbidden, Unauthenticated } from '@deployer/nest-effect'
+import {
+    effectMiddleware,
+    Forbidden,
+    Unauthenticated,
+} from '@deployer/nest-effect'
 
 import { SYSTEM_ACTOR_HEADER, verifySystemActorClaim } from '../system-actor'
 
@@ -69,14 +73,18 @@ const sessionOf = (context: unknown) =>
         const headers = headersOf(context)
         if (headers === null) return null
         const sessions = yield* SessionResolver
-        const session = yield* sessions.resolve(headers).pipe(
-            Effect.catch((failure) =>
-                Effect.logWarning(
-                    `session lookup failed, treating the caller as anonymous: ${String(failure.cause)}`
-                ).pipe(Effect.as(null))
+        const session = yield* sessions
+            .resolve(headers)
+            .pipe(
+                Effect.catch((failure) =>
+                    Effect.logWarning(
+                        `session lookup failed, treating the caller as anonymous: ${String(failure.cause)}`
+                    ).pipe(Effect.as(null))
+                )
             )
-        )
-        return session === null ? null : assertAuthenticated(new AuthUtils(session))
+        return session === null
+            ? null
+            : assertAuthenticated(new AuthUtils(session))
     })
 
 /** The `Actor` a verified session stands for, with the same impersonation downgrade the boundary applies. */
@@ -91,10 +99,10 @@ const actorOfAuth = (auth: ORPCAuthContext<true>): Actor =>
  * session it fails with `Unauthenticated` before the handler, or anything after this middleware, runs.
  */
 export function requireAuth() {
-    return effectMiddleware<SessionResolver, { readonly auth: ORPCAuthContext<true> }>(function* ({
-        context,
-        next,
-    }) {
+    return effectMiddleware<
+        SessionResolver,
+        { readonly auth: ORPCAuthContext<true> }
+    >(function* ({ context, next }) {
         const auth = yield* sessionOf(context)
         if (auth === null) return yield* new Unauthenticated({})
         return yield* next({ context: { auth } }).pipe(
@@ -109,10 +117,10 @@ export function requireAuth() {
  * requirement nothing satisfies.
  */
 export function publicAccess() {
-    return effectMiddleware<SessionResolver, { readonly auth: ORPCAuthContext }>(function* ({
-        context,
-        next,
-    }) {
+    return effectMiddleware<
+        SessionResolver,
+        { readonly auth: ORPCAuthContext }
+    >(function* ({ context, next }) {
         const auth = yield* sessionOf(context)
         if (auth === null) {
             return yield* next({ context: { auth: new AuthUtilsEmpty() } })
@@ -136,16 +144,24 @@ export function publicAccess() {
 export function requireSystemActor(audience: string) {
     return effectMiddleware<
         PlatformSecret,
-        { readonly systemActor: NonNullable<ReturnType<typeof verifySystemActorClaim>> }
+        {
+            readonly systemActor: NonNullable<
+                ReturnType<typeof verifySystemActorClaim>
+            >
+        }
     >(function* ({ context, next }) {
         const token = headersOf(context)?.get(SYSTEM_ACTOR_HEADER) ?? null
         if (token === null || token === '') {
-            return yield* new Unauthenticated({ reason: 'System actor claim required' })
+            return yield* new Unauthenticated({
+                reason: 'System actor claim required',
+            })
         }
         const secrets = yield* PlatformSecret
         const accepted = yield* secrets.accepted()
         if (accepted.length === 0) {
-            return yield* new Forbidden({ reason: 'Platform secret is not configured' })
+            return yield* new Forbidden({
+                reason: 'Platform secret is not configured',
+            })
         }
         // A claim signed just before a rotation is still good: try every generation that is still accepted.
         let claim: ReturnType<typeof verifySystemActorClaim> = null
@@ -184,4 +200,3 @@ export function requirePlatformRole(allowedRoles: string[]) {
         return yield* next()
     })
 }
-

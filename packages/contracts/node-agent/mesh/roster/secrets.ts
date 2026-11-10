@@ -4,7 +4,10 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import { meshNodeSecretsSchema } from '../../node/secrets'
 
-const meshRosterSecretsOps = standard.zod(meshNodeSecretsSchema, 'meshRosterSecrets')
+const meshRosterSecretsOps = standard.zod(
+    meshNodeSecretsSchema,
+    'meshRosterSecrets'
+)
 
 /**
  * What THIS agent's node holds, by fingerprint, for a peer that is assembling the fleet's picture. Served on the peer door:

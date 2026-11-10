@@ -57,7 +57,8 @@ export const entityDebug = (
 }
 
 /** What one unary read needs: the domain service, plus whatever its method left open. */
-type EntityReadRequirements = DockerEntityDomainService | DockerEntityDomainPorts
+type EntityReadRequirements =
+    DockerEntityDomainService | DockerEntityDomainPorts
 
 /** The unary reads `docker.entity` serves: one list and one inspect per kind. */
 export type DockerEntityOrchestratorUnaryShape = {
@@ -134,9 +135,7 @@ export class DockerEntityOrchestratorService extends Context.Service<
     DockerEntityOrchestratorService,
     DockerEntityOrchestratorShape
 >()('runtime/DockerEntityOrchestratorService') {
-    static readonly live = class DockerEntityOrchestratorServiceImpl
-        implements DockerEntityOrchestratorShape
-    {
+    static readonly live = class DockerEntityOrchestratorServiceImpl implements DockerEntityOrchestratorShape {
         readonly streamEntities: DockerEntityStreamsShape['streamEntities']
 
         constructor(streams: DockerEntityStreamsShape) {

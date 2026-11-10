@@ -183,9 +183,7 @@ export class ApprovalRepository extends Context.Service<
     ApprovalRepository,
     ApprovalRepositoryShape
 >()('identity/ApprovalRepository') {
-    static readonly live = class ApprovalRepositoryImpl
-        implements ApprovalRepositoryShape
-    {
+    static readonly live = class ApprovalRepositoryImpl implements ApprovalRepositoryShape {
         create(request): ReturnType<ApprovalRepositoryShape['create']> {
             return Effect.gen({ self: this }, function* () {
                 const { db } = yield* DatabasePort
@@ -221,7 +219,9 @@ export class ApprovalRepository extends Context.Service<
             })
         }
 
-        countApprovers(roleNames): ReturnType<ApprovalRepositoryShape['countApprovers']> {
+        countApprovers(
+            roleNames
+        ): ReturnType<ApprovalRepositoryShape['countApprovers']> {
             return Effect.gen({ self: this }, function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -326,7 +326,10 @@ export class ApprovalRepository extends Context.Service<
                                 .where(
                                     and(
                                         eq(accessRequestVotes.requestId, id),
-                                        eq(accessRequestVotes.decision, 'approve')
+                                        eq(
+                                            accessRequestVotes.decision,
+                                            'approve'
+                                        )
                                     )
                                 )
 
@@ -349,7 +352,11 @@ export class ApprovalRepository extends Context.Service<
             })
         }
 
-        consume(requesterId, actionHash, now): ReturnType<ApprovalRepositoryShape['consume']> {
+        consume(
+            requesterId,
+            actionHash,
+            now
+        ): ReturnType<ApprovalRepositoryShape['consume']> {
             return Effect.gen({ self: this }, function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {

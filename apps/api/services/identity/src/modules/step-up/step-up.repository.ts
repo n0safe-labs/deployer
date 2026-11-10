@@ -33,9 +33,7 @@ export class StepUpRepository extends Context.Service<
     StepUpRepository,
     StepUpRepositoryShape
 >()('identity/StepUpRepository') {
-    static readonly live = class StepUpRepositoryImpl
-        implements StepUpRepositoryShape
-    {
+    static readonly live = class StepUpRepositoryImpl implements StepUpRepositoryShape {
         latestForSession(
             sessionId: string,
             since: Date

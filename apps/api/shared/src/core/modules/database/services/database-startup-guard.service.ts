@@ -54,9 +54,7 @@ export class DatabaseStartupGuard extends Context.Service<
      * Collaborators are constructor arguments: the shape's channel is
      * `DatabaseStartupBlocked` alone, which the method produces itself.
      */
-    static readonly live = class DatabaseStartupGuardImpl
-        implements DatabaseStartupGuardShape
-    {
+    static readonly live = class DatabaseStartupGuardImpl implements DatabaseStartupGuardShape {
         private readonly logger = new Logger('DatabaseStartupGuard')
 
         constructor(
@@ -72,9 +70,7 @@ export class DatabaseStartupGuard extends Context.Service<
             url: string,
             options?: { timeout?: number }
         ): Promise<ProbeResult> {
-            return runPromiseUnwrapped(
-                this.probeService.probe(url, options)
-            )
+            return runPromiseUnwrapped(this.probeService.probe(url, options))
         }
 
         ensureDatabaseAvailable(
@@ -245,8 +241,11 @@ export class DatabaseStartupGuard extends Context.Service<
                 this.logger.log('🔄 Restarting stopped Postgres container...')
                 await container.start()
                 const storedUrl =
-                    (await runPromiseUnwrapped(this.nodeConfigRepository.find()))
-                        ?.databaseUrl ?? ''
+                    (
+                        await runPromiseUnwrapped(
+                            this.nodeConfigRepository.find()
+                        )
+                    )?.databaseUrl ?? ''
                 for (let i = 0; i < 30; i++) {
                     const r = await this.probe(storedUrl, { timeout: 2_000 })
                     if (r.reachable) return true

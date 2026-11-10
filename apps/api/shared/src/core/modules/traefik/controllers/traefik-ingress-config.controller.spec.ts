@@ -47,7 +47,10 @@ describe('TraefikIngressConfigController', () => {
     it('still serves an ingress configured with the generation before a rotation', async () => {
         const { controller: c, response } = controller()
         expect(
-            await c.dynamicConfig(deriveIngressProviderToken('older-s3cret'), response)
+            await c.dynamicConfig(
+                deriveIngressProviderToken('older-s3cret'),
+                response
+            )
         ).toBe(config)
     })
 

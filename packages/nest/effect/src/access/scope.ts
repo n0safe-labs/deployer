@@ -68,8 +68,13 @@ export type ScopeTagOf<K extends ScopeKind> = K extends 'platform'
     : (typeof scopeTags)[Extract<K, keyof typeof scopeTags>]
 
 /** The Effect identifier a kind's plugin registers: the `R` the middleware adds to a procedure. `never` for the platform. */
-export type ScopeServiceOf<K extends ScopeKind> = [ScopeTagOf<K>] extends [never]
+export type ScopeServiceOf<K extends ScopeKind> = [ScopeTagOf<K>] extends [
+    never,
+]
     ? never
-    : ScopeTagOf<K> extends Context.Service<infer Identifier, ScopeResolverShape>
+    : ScopeTagOf<K> extends Context.Service<
+            infer Identifier,
+            ScopeResolverShape
+        >
       ? Identifier
       : never

@@ -44,9 +44,15 @@ describe('boot order on a restart (setup_done)', () => {
             .useValue({ ensureApi })
             // Without this the real service starts a Traefik container on the host engine.
             .overrideProvider(BootstrapIngressService)
-            .useValue({ onModuleInit: () => Effect.void, onModuleDestroy: () => Effect.void })
+            .useValue({
+                onModuleInit: () => Effect.void,
+                onModuleDestroy: () => Effect.void,
+            })
             .overrideProvider(IngressHandoverService)
-            .useValue({ onModuleInit: () => Effect.void, onModuleDestroy: () => Effect.void })
+            .useValue({
+                onModuleInit: () => Effect.void,
+                onModuleDestroy: () => Effect.void,
+            })
             .compile()
 
         await moduleRef.init()

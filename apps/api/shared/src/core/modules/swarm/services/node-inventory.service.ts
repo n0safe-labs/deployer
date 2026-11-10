@@ -49,9 +49,7 @@ export class NodeInventoryService extends Context.Service<
      * empty requirement channel (a lifecycle member cannot yield a tag).
      * `timing` stays overridable for a spec.
      */
-    static readonly live = class NodeInventoryServiceImpl
-        implements NodeInventoryServiceShape
-    {
+    static readonly live = class NodeInventoryServiceImpl implements NodeInventoryServiceShape {
         private readonly dbNotReady = new DatabaseNotReadyReporter()
         private readonly intervalMs: number
         private readonly startDelayMs: number

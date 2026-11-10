@@ -181,9 +181,10 @@ export class CoreEventServiceQueryBuilder<TRow extends CoreEventQueryRow> {
         )
 
         // A left join seeds the right side with `null`, so the first left emission already joins.
-        const rightWithLeftSeed$: Stream.Stream<
-            SelectedServiceEnvelope<TService, K> | null
-        > =
+        const rightWithLeftSeed$: Stream.Stream<SelectedServiceEnvelope<
+            TService,
+            K
+        > | null> =
             input.type === 'left'
                 ? Stream.concat(Stream.succeed(null), right$)
                 : right$
@@ -211,9 +212,8 @@ export class CoreEventServiceQueryBuilder<TRow extends CoreEventQueryRow> {
             Stream.filter((joined): joined is JoinedRow => joined !== null)
         )
 
-        const builder = this as unknown as CoreEventServiceQueryBuilder<
-            JoinedRow
-        >
+        const builder =
+            this as unknown as CoreEventServiceQueryBuilder<JoinedRow>
         builder.stream$ = next$
         return builder
     }
@@ -446,9 +446,9 @@ export class CoreEventSyncQueryBuilder<
     }
 
     execute(): Stream.Stream<TRow> {
-        return Stream.fromEffect(
-            Effect.promise(() => this.resolveRows())
-        ).pipe(Stream.flatMap((rows) => Stream.fromIterable(rows)))
+        return Stream.fromEffect(Effect.promise(() => this.resolveRows())).pipe(
+            Stream.flatMap((rows) => Stream.fromIterable(rows))
+        )
     }
 
     private async resolveRows(): Promise<TRow[]> {
@@ -885,51 +885,59 @@ export function makeCoreEventSyncService({
 
         streamSync: (input) =>
             Stream.fromEffect(getStreamById(input.id)).pipe(
-                Stream.flatMap((definition): Stream.Stream<
-                    CoreSyncedEventEnvelope,
-                    | CoreEventStreamInactive
-                    | CoreEventNamespaceUnregistered
-                    | CoreEventCollectionFailed
-                > => {
-                    if (!definition.isActive)
-                        return Stream.fail(
-                            new CoreEventStreamInactive({ id: definition.id })
-                        )
+                Stream.flatMap(
+                    (
+                        definition
+                    ): Stream.Stream<
+                        CoreSyncedEventEnvelope,
+                        | CoreEventStreamInactive
+                        | CoreEventNamespaceUnregistered
+                        | CoreEventCollectionFailed
+                    > => {
+                        if (!definition.isActive)
+                            return Stream.fail(
+                                new CoreEventStreamInactive({
+                                    id: definition.id,
+                                })
+                            )
 
-                    const adapter = namespaceAdapters.get(definition.namespace)
-                    if (!adapter)
-                        return Stream.fail(
-                            new CoreEventNamespaceUnregistered({
-                                namespace: definition.namespace,
-                            })
+                        const adapter = namespaceAdapters.get(
+                            definition.namespace
                         )
+                        if (!adapter)
+                            return Stream.fail(
+                                new CoreEventNamespaceUnregistered({
+                                    namespace: definition.namespace,
+                                })
+                            )
 
-                    const replayLimit = input.replayLimit ?? 1
-                    const streamFactory = () =>
-                        withEnvelope(
-                            definition,
-                            adapter({
+                        const replayLimit = input.replayLimit ?? 1
+                        const streamFactory = () =>
+                            withEnvelope(
                                 definition,
-                                replay: input.replay,
-                                replayLimit,
-                            })
-                        )
+                                adapter({
+                                    definition,
+                                    replay: input.replay,
+                                    replayLimit,
+                                })
+                            )
 
-                    if (input.replay) return streamFactory()
+                        if (input.replay) return streamFactory()
 
-                    // The pool takes the widest channel because it cannot know the producer's; here the
-                    // producer is `withEnvelope`, whose only failures are the domain ones declared above.
-                    return streamPool.observePooledStream(
-                        `${STREAM_DOMAIN}:core-event-sync-live:${definition.id}`,
-                        streamFactory,
-                        {
-                            onError: (error) =>
-                                error instanceof Error
-                                    ? error.message
-                                    : String(error),
-                        }
-                    ) as Stream.Stream<CoreSyncedEventEnvelope>
-                })
+                        // The pool takes the widest channel because it cannot know the producer's; here the
+                        // producer is `withEnvelope`, whose only failures are the domain ones declared above.
+                        return streamPool.observePooledStream(
+                            `${STREAM_DOMAIN}:core-event-sync-live:${definition.id}`,
+                            streamFactory,
+                            {
+                                onError: (error) =>
+                                    error instanceof Error
+                                        ? error.message
+                                        : String(error),
+                            }
+                        ) as Stream.Stream<CoreSyncedEventEnvelope>
+                    }
+                )
             ),
 
         collectNamespaceEvents: (source, replay, replayLimit) =>

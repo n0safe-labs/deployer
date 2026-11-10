@@ -147,9 +147,7 @@ export class DockerEntityDomainService extends Context.Service<
     DockerEntityDomainService,
     DockerEntityDomainShape
 >()('runtime/DockerEntityDomainService') {
-    static readonly live = class DockerEntityDomainServiceImpl
-        implements DockerEntityDomainShape
-    {
+    static readonly live = class DockerEntityDomainServiceImpl implements DockerEntityDomainShape {
         /**
          * A cached list: the fetch runs only on a miss, then the flat rows are wrapped as entities. The cache is a
          * port, so the fetch Effect runs against the context this operation already has.
@@ -276,16 +274,14 @@ export class DockerEntityDomainService extends Context.Service<
                 input,
                 Effect.flatMap(DockerContainerResolution, (resolution) =>
                     resolution.listContainers({ limit: 500, offset: 0 }).pipe(
-                        Effect.map(
-                            (list): DockerContainerEntity | null => {
-                                const found = list.data.find(
-                                    (container) => container.id === input.id
-                                )
-                                return found
-                                    ? { ...found, relations: undefined }
-                                    : null
-                            }
-                        )
+                        Effect.map((list): DockerContainerEntity | null => {
+                            const found = list.data.find(
+                                (container) => container.id === input.id
+                            )
+                            return found
+                                ? { ...found, relations: undefined }
+                                : null
+                        })
                     )
                 )
             )
@@ -389,7 +385,9 @@ export class DockerEntityDomainService extends Context.Service<
                         kind: 'image',
                         id,
                     })
-                    return entity ? buildEventChunk('image', entity, event) : null
+                    return entity
+                        ? buildEventChunk('image', entity, event)
+                        : null
                 }
                 if (event.source === 'network') {
                     const { entity } = yield* this.inspectNetworkEntity({

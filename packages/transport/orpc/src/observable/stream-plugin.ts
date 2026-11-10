@@ -52,9 +52,9 @@ export function isStreamedProcedure(procedure: unknown): boolean {
     if (typeof procedure !== 'object' || procedure === null) return false
     if (!('~orpc' in procedure)) return false
 
-    const def = (procedure as { '~orpc': { outputSchemas?: readonly unknown[] } })[
-        '~orpc'
-    ]
+    const def = (
+        procedure as { '~orpc': { outputSchemas?: readonly unknown[] } }
+    )['~orpc']
     const outputSchema = def.outputSchemas?.[0]
     if (outputSchema === undefined) return false
 

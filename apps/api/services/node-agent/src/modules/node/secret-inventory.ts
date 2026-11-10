@@ -45,7 +45,8 @@ export function secretInventoryOf(
     return [
         {
             id: 'platform',
-            purpose: 'Signs sessions and service-to-service claims, and seals stored credentials',
+            purpose:
+                'Signs sessions and service-to-service claims, and seals stored credentials',
             fingerprint: present(platform),
             generation: platform.generation,
             earlierGenerations: [...platform.earlier],
@@ -69,9 +70,16 @@ export function secretInventoryOf(
  * because no node is the source of truth (mesh first). A split fleet is shown, never guessed away.
  */
 export function adoptionOf(
-    nodes: readonly { readonly nodeId: string; readonly secrets: readonly MeshNodeSecret[] }[]
+    nodes: readonly {
+        readonly nodeId: string
+        readonly secrets: readonly MeshNodeSecret[]
+    }[]
 ): MeshSecretAdoption[] {
-    const ids = [...new Set(nodes.flatMap((node) => node.secrets.map((secret) => secret.id)))]
+    const ids = [
+        ...new Set(
+            nodes.flatMap((node) => node.secrets.map((secret) => secret.id))
+        ),
+    ]
     return ids.map((id) => {
         const held = nodes.map((node) => {
             const secret = node.secrets.find((candidate) => candidate.id === id)
@@ -82,10 +90,18 @@ export function adoptionOf(
                 adoptedAt: secret?.adoptedAt ?? null,
             }
         })
-        const top = Math.max(0, ...held.flatMap((entry) => (entry.fingerprint === null || entry.generation === null ? [] : [entry.generation])))
+        const top = Math.max(
+            0,
+            ...held.flatMap((entry) =>
+                entry.fingerprint === null || entry.generation === null
+                    ? []
+                    : [entry.generation]
+            )
+        )
         const candidates = held.filter(
             (entry) =>
-                entry.fingerprint !== null && (top === 0 || entry.generation === top)
+                entry.fingerprint !== null &&
+                (top === 0 || entry.generation === top)
         )
         const tally = new Map<string, { count: number; latest: string }>()
         for (const { fingerprint, adoptedAt } of candidates) {
@@ -93,12 +109,14 @@ export function adoptionOf(
             const seen = tally.get(fingerprint)
             tally.set(fingerprint, {
                 count: (seen?.count ?? 0) + 1,
-                latest: [seen?.latest ?? '', adoptedAt ?? ''].sort().at(-1) ?? '',
+                latest:
+                    [seen?.latest ?? '', adoptedAt ?? ''].sort().at(-1) ?? '',
             })
         }
         const current =
             [...tally.entries()].sort(
-                ([, a], [, b]) => b.count - a.count || b.latest.localeCompare(a.latest)
+                ([, a], [, b]) =>
+                    b.count - a.count || b.latest.localeCompare(a.latest)
             )[0]?.[0] ?? null
         return {
             id,

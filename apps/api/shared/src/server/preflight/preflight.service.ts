@@ -55,9 +55,7 @@ export class PreflightService extends Context.Service<
      * A pure value: the dependency set, the policy and the pool are fixed at
      * construction, and the verdict is instance state.
      */
-    static readonly live = class PreflightServiceImpl
-        implements PreflightServiceShape
-    {
+    static readonly live = class PreflightServiceImpl implements PreflightServiceShape {
         private verdict: PreflightReport | null = null
         private readonly dependencies: readonly PreflightDependency[]
         private readonly policy: PreflightPolicy | null
@@ -116,7 +114,8 @@ export class PreflightService extends Context.Service<
                             "no database pool is bound — declare DatabaseModule (or provide GLOBAL_DATABASE_POOL) in this app's root module"
                         )
                     }
-                    const result = await pool.query<Record<string, unknown>>(sql)
+                    const result =
+                        await pool.query<Record<string, unknown>>(sql)
                     return result.rows
                 },
                 tcp: (host, port, timeoutMs) =>

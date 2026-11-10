@@ -106,7 +106,10 @@ export type SecretRotation = z.infer<typeof secretRotationSchema>
 export type SecretRetirement = z.infer<typeof secretRetirementSchema>
 
 const secretRotationOps = standard.zod(secretRotationSchema, 'secretRotation')
-const secretRetirementOps = standard.zod(secretRetirementSchema, 'secretRetirement')
+const secretRetirementOps = standard.zod(
+    secretRetirementSchema,
+    'secretRetirement'
+)
 
 /** Makes a new generation of the platform secret current. Nothing is cut off: the earlier one stays accepted. */
 export const secretRotateContract = secretRotationOps

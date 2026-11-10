@@ -45,9 +45,7 @@ export class WebhookIdempotencyService extends Context.Service<
     WebhookIdempotencyService,
     WebhookIdempotencyServiceShape
 >()('fleet/WebhookIdempotencyService') {
-    static readonly live = class WebhookIdempotencyServiceImpl
-        implements WebhookIdempotencyServiceShape
-    {
+    static readonly live = class WebhookIdempotencyServiceImpl implements WebhookIdempotencyServiceShape {
         /** The delivery cache is one value for the process, shared by every call. */
         readonly #seen = new Set<string>()
 

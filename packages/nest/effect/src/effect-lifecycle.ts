@@ -118,9 +118,7 @@ export class ServiceLifecycleRunner<R = never>
 
     async onApplicationBootstrap(): Promise<void> {
         if (this.service.onApplicationBootstrap !== undefined) {
-            await this.host.runUnwrapped(
-                this.service.onApplicationBootstrap()
-            )
+            await this.host.runUnwrapped(this.service.onApplicationBootstrap())
         }
     }
 
@@ -131,13 +129,15 @@ export class ServiceLifecycleRunner<R = never>
             // Shutdown never throws: a service that refuses to stop is reported,
             // and the process still exits.
             await this.host.run(
-                this.service.onModuleDestroy().pipe(
-                    Effect.catchCause((cause) =>
-                        Effect.logWarning(
-                            `${this.label} stop failed: ${String(cause)}`
+                this.service
+                    .onModuleDestroy()
+                    .pipe(
+                        Effect.catchCause((cause) =>
+                            Effect.logWarning(
+                                `${this.label} stop failed: ${String(cause)}`
+                            )
                         )
                     )
-                )
             )
         }
     }
@@ -150,11 +150,7 @@ export class ServiceLifecycleRunner<R = never>
  * tag must be resolvable there (Nest injects the instance); it can come from an
  * imported module's exports.
  */
-export function serviceLifecycle<
-    I,
-    R,
-    S extends ServiceLifecycleShape<R>,
->(
+export function serviceLifecycle<I, R, S extends ServiceLifecycleShape<R>>(
     tag: Context.Service<I, S> &
         (DeclaresLifecycle<S> extends true ? unknown : NoLifecycleInShape)
 ): Provider {

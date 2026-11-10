@@ -12,9 +12,7 @@ import {
     PreviewNaming,
 } from '@/core/ports/preview-policy.port'
 
-import {
-    PreviewLifecycleEventService,
-} from '../events/preview-lifecycle-event.service'
+import { PreviewLifecycleEventService } from '../events/preview-lifecycle-event.service'
 
 import {
     GithubDeploymentRuleService,
@@ -111,9 +109,7 @@ export class GithubWebhookDispatchService extends Context.Service<
     GithubWebhookDispatchService,
     GithubWebhookDispatchServiceShape
 >()('fleet/GithubWebhookDispatchService') {
-    static readonly live = class GithubWebhookDispatchServiceImpl
-        implements GithubWebhookDispatchServiceShape
-    {
+    static readonly live = class GithubWebhookDispatchServiceImpl implements GithubWebhookDispatchServiceShape {
         private handlePrOpenedOrUpdated(input: {
             prNumber: number
             branchName: string

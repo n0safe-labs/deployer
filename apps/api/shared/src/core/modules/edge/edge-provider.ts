@@ -111,7 +111,9 @@ export type EdgeProvider = {
     teardown(): Effect.Effect<void, unknown>
 
     /** The process the cluster must run, or null when this edge needs none (or is not provisioned). */
-    connector(ctx: EdgeContext): Effect.Effect<EdgeConnectorSpec | null, unknown>
+    connector(
+        ctx: EdgeContext
+    ): Effect.Effect<EdgeConnectorSpec | null, unknown>
 
     dnsRecords(ctx: EdgeContext): Effect.Effect<EdgeDnsRecord[], unknown>
 

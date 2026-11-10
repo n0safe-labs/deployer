@@ -400,8 +400,7 @@ export class ApprovalService extends Context.Service<
     ApprovalServiceShape
 >()('identity/ApprovalService') {
     /** `make…` returns the shape, so the class is typed by that return; the members are bound at construction. */
-    static readonly live = class ApprovalServiceImpl
- {
+    static readonly live = class ApprovalServiceImpl {
         private readonly shape: ApprovalServiceShape
 
         constructor(repository: ApprovalRepository['Service']) {

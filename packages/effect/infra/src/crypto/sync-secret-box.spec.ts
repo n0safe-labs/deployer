@@ -252,19 +252,25 @@ describe('rotating the ROOT: each generation derives from its own secret', () =>
     })
 
     it('holds every root to the strength rule, not only the current one', () => {
-        expect(() =>
-            ringBox([1, 2], { 1: 'short', 2: ROOT })
-        ).toThrow()
+        expect(() => ringBox([1, 2], { 1: 'short', 2: ROOT })).toThrow()
     })
 
     it('the async ring derives the same keys from the same roots', async () => {
-        const stored = sync(ringBox([1, 2], { 1: OLD_ROOT, 2: ROOT }).seal('x', COLUMN_CODEC_AAD))
+        const stored = sync(
+            ringBox([1, 2], { 1: OLD_ROOT, 2: ROOT }).seal(
+                'x',
+                COLUMN_CODEC_AAD
+            )
+        )
         const box = parseSealedText(stored)
         const asyncBox = SecretBox.layer.pipe(
             Layer.provide(
                 KeyRing.layer({
                     rootSecret: Redacted.make(ROOT),
-                    rootsByGeneration: { 1: Redacted.make(OLD_ROOT), 2: Redacted.make(ROOT) },
+                    rootsByGeneration: {
+                        1: Redacted.make(OLD_ROOT),
+                        2: Redacted.make(ROOT),
+                    },
                     generations: column(2, [1, 2]),
                 })
             )

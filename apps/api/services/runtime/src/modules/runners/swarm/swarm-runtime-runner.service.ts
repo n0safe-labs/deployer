@@ -112,7 +112,11 @@ function buildSwarmRunner(ports: {
     // `assertClusterReady` is evaluated on every call, and the cluster shape yields `DockerEngine`;
     // the runner already HOLDS the engine, so it is supplied here rather than pushed to every caller.
     const assertClusterReady = Effect.suspend(() =>
-        Effect.provideService(cluster.assertClusterReady(), DockerEngine, docker)
+        Effect.provideService(
+            cluster.assertClusterReady(),
+            DockerEngine,
+            docker
+        )
     )
 
     const removeService = Effect.fn('SwarmRuntimeRunner.removeService')(

@@ -66,8 +66,7 @@ import {
  * runner forks after `onModuleInit` and interrupts on shutdown.
  */
 export type SwarmLifecycleShape = ServiceLifecycleShape<
-    | SwarmBootstrapPorts
-    | SwarmLeadershipPorts
+    SwarmBootstrapPorts | SwarmLeadershipPorts
 >
 
 export class SwarmLifecycle extends Context.Service<
@@ -104,8 +103,7 @@ const swarmProviders = (config: {
     },
     {
         provide: SwarmParticipationDefaultsService,
-        useFactory: (...deps: never[]) =>
-            config.configs(...deps).participation,
+        useFactory: (...deps: never[]) => config.configs(...deps).participation,
         inject: config.inject,
     },
     {

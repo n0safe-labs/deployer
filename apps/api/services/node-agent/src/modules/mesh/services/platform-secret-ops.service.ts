@@ -30,7 +30,9 @@ export type PlatformSecretOpsShape = {
     ) => Effect.Effect<
         MeshPlatformSecretRetirement,
         | SecretRotationRefused
-        | Effect.Error<ReturnType<NodeState['Service']['retirePlatformSecret']>>,
+        | Effect.Error<
+              ReturnType<NodeState['Service']['retirePlatformSecret']>
+          >,
         Needs
     >
 }
@@ -45,9 +47,7 @@ export class PlatformSecretOps extends Context.Service<
     PlatformSecretOps,
     PlatformSecretOpsShape
 >()('node-agent/PlatformSecretOps') {
-    static readonly live = class PlatformSecretOpsImpl
-        implements PlatformSecretOpsShape
-    {
+    static readonly live = class PlatformSecretOpsImpl implements PlatformSecretOpsShape {
         retire(generation: number) {
             return Effect.gen(function* () {
                 const state = yield* NodeState
@@ -56,7 +56,9 @@ export class PlatformSecretOps extends Context.Service<
                 const settings = yield* GossipSettings
 
                 const picture = yield* fleet.collect()
-                const platform = picture.adoption.find((entry) => entry.id === 'platform')
+                const platform = picture.adoption.find(
+                    (entry) => entry.id === 'platform'
+                )
                 const current = platform?.currentGeneration ?? null
                 const behind = (platform?.nodes ?? []).filter(
                     (node) =>
@@ -80,7 +82,11 @@ export class PlatformSecretOps extends Context.Service<
                         agents.linkTo(agent.nodeId).pipe(
                             Effect.flatMap((link) =>
                                 Effect.tryPromise(() =>
-                                    link.call(RETIRE_PATH, { generation }, { context: {} })
+                                    link.call(
+                                        RETIRE_PATH,
+                                        { generation },
+                                        { context: {} }
+                                    )
                                 )
                             ),
                             Effect.timeout(settings.callTimeoutMs),

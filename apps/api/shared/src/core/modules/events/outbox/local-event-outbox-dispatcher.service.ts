@@ -60,24 +60,21 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
      * Both collaborators are constructor arguments: the shape's channel is
      * `StorageFailure` alone, and `run` is a lifecycle member that cannot yield.
      */
-    static readonly live = class LocalEventOutboxDispatcherServiceImpl
-        implements LocalEventOutboxDispatcherServiceShape
-    {
+    static readonly live = class LocalEventOutboxDispatcherServiceImpl implements LocalEventOutboxDispatcherServiceShape {
         private readonly pollIntervalMs: number
 
         constructor(
             private readonly outbox: LocalEventOutboxRepositoryShape,
-            private readonly lifecycle: Pick<
-                AppLifecycleShape,
-                'stateNow'
-            >,
+            private readonly lifecycle: Pick<AppLifecycleShape, 'stateNow'>,
             pollIntervalMs?: number
         ) {
             this.pollIntervalMs = pollIntervalMs ?? POLL_INTERVAL_MS
         }
 
         /** Dispatch a row this process already owns (the claim returned the full row: re-reading it would be one extra query per event). */
-        private dispatchClaimed(row: OutboxRow): Effect.Effect<void, StorageFailure> {
+        private dispatchClaimed(
+            row: OutboxRow
+        ): Effect.Effect<void, StorageFailure> {
             const { outbox } = this
             return Effect.gen(function* () {
                 const parsed = coreDomainEventEnvelopeSchema.safeParse(
@@ -196,4 +193,3 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
         }
     }
 }
-

@@ -166,9 +166,7 @@ export class DockerContainers extends Context.Service<
     DockerContainers,
     DockerContainersShape
 >()('runtime/DockerContainers') {
-    static readonly live = class DockerContainersImpl
-        implements DockerContainersShape
-    {
+    static readonly live = class DockerContainersImpl implements DockerContainersShape {
         listLinked(
             input: DockerContainerLinkedListQueryInput,
             platformRole: string | null
@@ -213,10 +211,13 @@ export class DockerContainers extends Context.Service<
             DockerEngine
         > {
             return Effect.gen(function* () {
-                debug('DockerContainersOrchestratorService.runContainerAction', {
-                    containerId: input.containerId,
-                    action: input.action,
-                })
+                debug(
+                    'DockerContainersOrchestratorService.runContainerAction',
+                    {
+                        containerId: input.containerId,
+                        action: input.action,
+                    }
+                )
 
                 const dockerEngine = yield* DockerEngine
 

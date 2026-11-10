@@ -14,7 +14,9 @@ import { Enrollment } from './enrollment.service'
 export class EnrollmentController {
     @Implement(meshEnrollmentContract.describe)
     describe() {
-        return procedure(meshEnrollmentContract.describe).effect(function* ({ input }) {
+        return procedure(meshEnrollmentContract.describe).effect(function* ({
+            input,
+        }) {
             const enrollment = yield* Enrollment
             return yield* enrollment.describe(input.token)
         })
@@ -22,7 +24,9 @@ export class EnrollmentController {
 
     @Implement(meshEnrollmentContract.enroll)
     enroll() {
-        return procedure(meshEnrollmentContract.enroll).effect(function* ({ input }) {
+        return procedure(meshEnrollmentContract.enroll).effect(function* ({
+            input,
+        }) {
             const enrollment = yield* Enrollment
             return yield* enrollment.enroll(input)
         })

@@ -2,9 +2,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 
 import { DatabasePort } from '../../database/storage'
 
-import {
-    GithubDeploymentCacheRepository,
-} from './repositories/github-deployment-cache.repository'
+import { GithubDeploymentCacheRepository } from './repositories/github-deployment-cache.repository'
 import { GithubDeploymentRulesRepository } from './repositories/github-deployment-rules.repository'
 import { GithubRepositoryConfigRepository } from './repositories/github-repository-config.repository'
 import { GitHubService, makeGitHubService } from './services/github.service'
@@ -32,9 +30,18 @@ export class GitHubModule extends createModuleContext({
     providers: [
         // The App registry is in-memory state: one instance per process.
         { provide: GitHubService, useFactory: makeGitHubService },
-        { provide: GithubDeploymentCacheRepository, useClass: GithubDeploymentCacheRepository.live },
-        { provide: GithubDeploymentRulesRepository, useClass: GithubDeploymentRulesRepository.live },
-        { provide: GithubRepositoryConfigRepository, useClass: GithubRepositoryConfigRepository.live },
+        {
+            provide: GithubDeploymentCacheRepository,
+            useClass: GithubDeploymentCacheRepository.live,
+        },
+        {
+            provide: GithubDeploymentRulesRepository,
+            useClass: GithubDeploymentRulesRepository.live,
+        },
+        {
+            provide: GithubRepositoryConfigRepository,
+            useClass: GithubRepositoryConfigRepository.live,
+        },
     ],
     exports: [
         GitHubService,

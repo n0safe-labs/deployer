@@ -49,33 +49,33 @@ class LogsImpl implements LogsShape {
         const client = this.client
         return Effect.fn('DockerLogs.read')(function* (this: void) {
             return yield* engineCall(
-            `fetch logs for container ${idOrName}`,
-            async (signal) => {
-                const raw: unknown = await (
-                    client.getContainer(idOrName).logs as (
-                        opts: Record<string, unknown>
-                    ) => Promise<unknown>
-                )({
-                    stdout: options.stdout !== false,
-                    stderr: options.stderr !== false,
-                    tail: options.tail ?? 'all',
-                    since: options.since,
-                    until: options.until,
-                    timestamps: options.timestamps,
-                    follow: options.follow === true,
-                    abortSignal: signal,
-                })
-                if (typeof raw === 'string') return raw
-                if (Buffer.isBuffer(raw) || raw instanceof Uint8Array)
-                    return decodeLogsPayload(Buffer.from(raw))
-                if (!isReadableStream(raw))
-                    throw new Error(
-                        'container.logs() returned an unexpected non-stream value'
-                    )
-                return decodeLogsPayload(await readAll(raw))
-            },
-            `container '${idOrName}'`
-        )
+                `fetch logs for container ${idOrName}`,
+                async (signal) => {
+                    const raw: unknown = await (
+                        client.getContainer(idOrName).logs as (
+                            opts: Record<string, unknown>
+                        ) => Promise<unknown>
+                    )({
+                        stdout: options.stdout !== false,
+                        stderr: options.stderr !== false,
+                        tail: options.tail ?? 'all',
+                        since: options.since,
+                        until: options.until,
+                        timestamps: options.timestamps,
+                        follow: options.follow === true,
+                        abortSignal: signal,
+                    })
+                    if (typeof raw === 'string') return raw
+                    if (Buffer.isBuffer(raw) || raw instanceof Uint8Array)
+                        return decodeLogsPayload(Buffer.from(raw))
+                    if (!isReadableStream(raw))
+                        throw new Error(
+                            'container.logs() returned an unexpected non-stream value'
+                        )
+                    return decodeLogsPayload(await readAll(raw))
+                },
+                `container '${idOrName}'`
+            )
         })()
     }
 

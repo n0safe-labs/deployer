@@ -25,12 +25,8 @@ import {
     NodeMeshConfigRepository,
     type NodeMeshConfigRepositoryShape,
 } from './repositories/node-mesh-config.repository'
-import {
-    SystemMeshClusterRepository,
-} from './repositories/system-mesh-cluster.repository'
-import {
-    SystemMeshConfigService,
-} from './services/system-mesh-config.service'
+import { SystemMeshClusterRepository } from './repositories/system-mesh-cluster.repository'
+import { SystemMeshConfigService } from './services/system-mesh-config.service'
 
 import type { Context } from 'effect'
 

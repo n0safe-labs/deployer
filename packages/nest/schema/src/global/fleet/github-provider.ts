@@ -241,4 +241,3 @@ export const githubWebhookEvents = pgTable(
         index('github_webhook_events_processed_idx').on(table.processed),
     ]
 )
-

@@ -61,9 +61,7 @@ export class DockerRuntimeActivities extends Context.Service<
     DockerRuntimeActivities,
     DockerRuntimeActivitiesShape
 >()('runtime/DockerRuntimeActivities') {
-    static readonly live = class DockerRuntimeActivitiesImpl
-        implements DockerRuntimeActivitiesShape
-    {
+    static readonly live = class DockerRuntimeActivitiesImpl implements DockerRuntimeActivitiesShape {
         persist(
             event: DockerRuntimeEvent
         ): ReturnType<DockerRuntimeActivitiesShape['persist']> {

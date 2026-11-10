@@ -17,7 +17,10 @@ import type { ScopeNotFound, ScopeRef } from './scope'
 export const PLATFORM: ScopeRef = { kind: 'platform' }
 
 /** The scope a requirement names. A platform requirement has none: its id, when present, is a subject, not a scope. */
-export function scopeOf(spec: RequirementSpec, id: string | undefined): ScopeRef {
+export function scopeOf(
+    spec: RequirementSpec,
+    id: string | undefined
+): ScopeRef {
     return spec.scope === 'platform' || id === undefined
         ? { kind: spec.scope }
         : { kind: spec.scope, id }
@@ -53,10 +56,20 @@ export function evaluate<R>(
         const base = { permission: spec.permission, id }
 
         if (spec.orSelf && id !== undefined && id === caller.id) {
-            return { ...base, scope: scopeOf(spec, id), via: 'self', decision: null } as const
+            return {
+                ...base,
+                scope: scopeOf(spec, id),
+                via: 'self',
+                decision: null,
+            } as const
         }
         if (mode === 'off') {
-            return { ...base, scope: scopeOf(spec, id), via: 'off', decision: null } as const
+            return {
+                ...base,
+                scope: scopeOf(spec, id),
+                via: 'off',
+                decision: null,
+            } as const
         }
 
         const lineage: readonly ScopeRef[] =
@@ -65,13 +78,17 @@ export function evaluate<R>(
                 : [...(yield* lineageOf(id)), PLATFORM]
         const scope = lineage[0] ?? PLATFORM
         const capabilities = yield* Effect.promise(() =>
-            Promise.all(lineage.map((ref) => options.store.capabilities(caller, ref)))
+            Promise.all(
+                lineage.map((ref) => options.store.capabilities(caller, ref))
+            )
         )
         const decision: Decision = decide({
             permission: spec.permission,
             scope,
             capabilities: {
-                permissions: [...new Set(capabilities.flatMap((c) => c.permissions))],
+                permissions: [
+                    ...new Set(capabilities.flatMap((c) => c.permissions)),
+                ],
                 sources: capabilities.flatMap((c) => c.sources),
             },
             facts: { actorId: caller.id, now: Date.now() },

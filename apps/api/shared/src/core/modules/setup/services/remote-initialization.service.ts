@@ -221,7 +221,10 @@ const askFleet = (
             }),
     }).pipe(
         // The retry predicate reads the CAUSE, so the routing code must survive the mapping.
-        Effect.retry({ schedule: poll, while: (e) => isRoutingNotReady(e.cause) }),
+        Effect.retry({
+            schedule: poll,
+            while: (e) => isRoutingNotReady(e.cause),
+        }),
         Effect.tapError(() => log('Waiting for the agent to find the fleet…')),
         // Effect 4 has no `timeoutFail`: `timeoutOrElse` interrupts the source and runs the failing
         // branch, which is the same contract with an explicit failure value.
@@ -260,9 +263,7 @@ const waitForLink = (
             Effect.map(
                 (status) =>
                     status?.interfaceUp === true &&
-                    status.peers.some(
-                        (peer) => peer.latestHandshakeAt !== null
-                    )
+                    status.peers.some((peer) => peer.latestHandshakeAt !== null)
             ),
             // Ask again until a handshake lands, or the budget runs out.
             Effect.repeat({
@@ -275,7 +276,9 @@ const waitForLink = (
     })
 
 /** The URL this node advertises to the mesh: `APP_URL`, then `NEXT_PUBLIC_APP_URL`. */
-const resolveServerUrl = (env: { get(key: string): unknown }): string | null => {
+const resolveServerUrl = (env: {
+    get(key: string): unknown
+}): string | null => {
     const read = (key: string): string => {
         const value = env.get(key)
         return typeof value === 'string' ? value.trim() : ''
@@ -303,7 +306,9 @@ function runFlow(
     tracker: SetupStepTracker,
     emit: EmitEvent,
     seams: {
-        readonly nodeDoor: (env: { get(key: string): unknown }) => NodeDoorClient
+        readonly nodeDoor: (env: {
+            get(key: string): unknown
+        }) => NodeDoorClient
         readonly agentLink: () => ClientLink<ClientContext> | undefined
         readonly host: EffectHostShape
     }
@@ -470,112 +475,107 @@ function runFlow(
         const platformSecretPrevious = enrolled.platformSecretPrevious
         const swarmGrant: MeshSwarmJoinGrant | null = enrolled.swarmGrant
 
-        yield* runStepEffect(
-            tracker,
-            emit,
-            'finalize',
-            'Finalize',
-            (log) =>
-                Effect.gen(function* () {
-                    yield* log('Persisting node config…')
-                    const now = new Date().toISOString()
-                    yield* nodeConfigRepository.upsert({
-                        nodeId,
-                        strategy: 'remote',
-                        setupState: 'setup_done',
-                        deployerVersion: DEPLOYER_VERSION,
-                        meshUrlsSnapshot: [],
-                        databaseUrl,
-                        // Remote-join shares the mesh owner's database — externally managed, never
-                        // supervised by this node's GlobalDbSupervisorService.
-                        databaseProvisioning: 'external' as const,
-                        configuredAt: now,
-                        // The fleet's secret replaces any this node generated before it joined: one
-                        // value signs and verifies everywhere. Left alone only when the fleet
-                        // predates it.
-                        ...(platformSecret === null
-                            ? {}
+        yield* runStepEffect(tracker, emit, 'finalize', 'Finalize', (log) =>
+            Effect.gen(function* () {
+                yield* log('Persisting node config…')
+                const now = new Date().toISOString()
+                yield* nodeConfigRepository.upsert({
+                    nodeId,
+                    strategy: 'remote',
+                    setupState: 'setup_done',
+                    deployerVersion: DEPLOYER_VERSION,
+                    meshUrlsSnapshot: [],
+                    databaseUrl,
+                    // Remote-join shares the mesh owner's database — externally managed, never
+                    // supervised by this node's GlobalDbSupervisorService.
+                    databaseProvisioning: 'external' as const,
+                    configuredAt: now,
+                    // The fleet's secret replaces any this node generated before it joined: one
+                    // value signs and verifies everywhere. Left alone only when the fleet
+                    // predates it.
+                    ...(platformSecret === null
+                        ? {}
+                        : {
+                              platformSecret,
+                              platformSecretUpdatedAt: now,
+                              platformSecretGeneration,
+                              platformSecretPrevious,
+                          }),
+                    // The FLEET's role decision, persisted so a restart re-converges from the
+                    // same answer instead of re-asking the mesh.
+                    swarmConfig:
+                        swarmGrant === null
+                            ? undefined
                             : {
-                                  platformSecret,
-                                  platformSecretUpdatedAt: now,
-                                  platformSecretGeneration,
-                                  platformSecretPrevious,
-                              }),
-                        // The FLEET's role decision, persisted so a restart re-converges from the
-                        // same answer instead of re-asking the mesh.
-                        swarmConfig:
-                            swarmGrant === null
-                                ? undefined
-                                : {
-                                      mode: 'join' as const,
-                                      // "auto" = MAY be master. The mesh already answered whether
-                                      // this node actually is (swarmGrant.role), so a granted
-                                      // manager keeps the mixed policy.
-                                      policy:
-                                          swarmGrant.role === 'manager'
-                                              ? ('auto' as const)
-                                              : ('worker' as const),
-                                      advertiseAddr: null,
-                                      joinToken:
-                                          swarmGrant.role === 'manager'
-                                              ? (swarmGrant.managerToken ??
-                                                swarmGrant.workerToken)
-                                              : swarmGrant.workerToken,
-                                      joinAddrs: swarmGrant.controlPlaneAddrs,
-                                  },
-                        updatedAt: now,
-                    })
-                    yield* log('✅ Node config persisted')
-
-                    // ── Join the FLEET's swarm ─────────────────────────────────────
-                    // The role comes from the mesh, never from this node's own ambition: the manager
-                    // join token is withheld unless the fleet admitted this node to quorum. Deferred
-                    // (not fatal) when the mesh offered no cluster — a node whose fleet has no swarm
-                    // yet must still complete setup and can converge later from the Cluster page.
-                    if (swarmGrant === null) {
-                        yield* log(
-                            '⚠️  No Swarm cluster offered by the mesh — convergence deferred'
-                        )
-                        return
-                    }
-
-                    yield* log(
-                        `▸ Joining the mesh Swarm cluster as ${swarmGrant.role}…`
-                    )
-                    yield* log(
-                        `  control = ${swarmGrant.controlPlaneAddrs.join(', ')}`
-                    )
-                    // The managers advertise MESH addresses, so the join can only succeed once a
-                    // WireGuard link is up — wait for it rather than racing it.
-                    const linked = yield* waitForLink(door)
-                    yield* log(
-                        linked
-                            ? '✅ Mesh link established'
-                            : '⚠️  No mesh link yet — attempting the join anyway'
-                    )
-
-                    // `SwarmBootstrap.converge` yields `SwarmParticipation`, so it needs the app
-                    // runtime's context — the host is exactly that.
-                    yield* Effect.promise(() =>
-                        seams.host.runUnwrapped(swarmBootstrap.converge('setup'))
-                    )
-                    const snapshot = yield* swarmCluster.getLocalClusterSnapshot()
-
-                    if (snapshot.localNodeState === 'active') {
-                        yield* log('✅ Joined the Swarm cluster')
-                        yield* log(`  role   = ${snapshot.localNode.swarmRole}`)
-                        yield* log(
-                            `  master = ${snapshot.master?.nodeId ?? 'elected elsewhere'}`
-                        )
-                        yield* log(
-                            `  nodes  = ${String(snapshot.nodeCount)} (managers ${String(snapshot.managerCount)})`
-                        )
-                    } else {
-                        yield* log(
-                            `⚠️  Swarm join not active (state=${snapshot.localNodeState}) — retry from the Cluster page`
-                        )
-                    }
+                                  mode: 'join' as const,
+                                  // "auto" = MAY be master. The mesh already answered whether
+                                  // this node actually is (swarmGrant.role), so a granted
+                                  // manager keeps the mixed policy.
+                                  policy:
+                                      swarmGrant.role === 'manager'
+                                          ? ('auto' as const)
+                                          : ('worker' as const),
+                                  advertiseAddr: null,
+                                  joinToken:
+                                      swarmGrant.role === 'manager'
+                                          ? (swarmGrant.managerToken ??
+                                            swarmGrant.workerToken)
+                                          : swarmGrant.workerToken,
+                                  joinAddrs: swarmGrant.controlPlaneAddrs,
+                              },
+                    updatedAt: now,
                 })
+                yield* log('✅ Node config persisted')
+
+                // ── Join the FLEET's swarm ─────────────────────────────────────
+                // The role comes from the mesh, never from this node's own ambition: the manager
+                // join token is withheld unless the fleet admitted this node to quorum. Deferred
+                // (not fatal) when the mesh offered no cluster — a node whose fleet has no swarm
+                // yet must still complete setup and can converge later from the Cluster page.
+                if (swarmGrant === null) {
+                    yield* log(
+                        '⚠️  No Swarm cluster offered by the mesh — convergence deferred'
+                    )
+                    return
+                }
+
+                yield* log(
+                    `▸ Joining the mesh Swarm cluster as ${swarmGrant.role}…`
+                )
+                yield* log(
+                    `  control = ${swarmGrant.controlPlaneAddrs.join(', ')}`
+                )
+                // The managers advertise MESH addresses, so the join can only succeed once a
+                // WireGuard link is up — wait for it rather than racing it.
+                const linked = yield* waitForLink(door)
+                yield* log(
+                    linked
+                        ? '✅ Mesh link established'
+                        : '⚠️  No mesh link yet — attempting the join anyway'
+                )
+
+                // `SwarmBootstrap.converge` yields `SwarmParticipation`, so it needs the app
+                // runtime's context — the host is exactly that.
+                yield* Effect.promise(() =>
+                    seams.host.runUnwrapped(swarmBootstrap.converge('setup'))
+                )
+                const snapshot = yield* swarmCluster.getLocalClusterSnapshot()
+
+                if (snapshot.localNodeState === 'active') {
+                    yield* log('✅ Joined the Swarm cluster')
+                    yield* log(`  role   = ${snapshot.localNode.swarmRole}`)
+                    yield* log(
+                        `  master = ${snapshot.master?.nodeId ?? 'elected elsewhere'}`
+                    )
+                    yield* log(
+                        `  nodes  = ${String(snapshot.nodeCount)} (managers ${String(snapshot.managerCount)})`
+                    )
+                } else {
+                    yield* log(
+                        `⚠️  Swarm join not active (state=${snapshot.localNodeState}) — retry from the Cluster page`
+                    )
+                }
+            })
         )
 
         return { nodeId, databaseUrl }

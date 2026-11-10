@@ -5,14 +5,7 @@ import {
     type OnApplicationShutdown,
 } from '@nestjs/common'
 import { DiscoveryService, ModulesContainer } from '@nestjs/core'
-import {
-    Cause,
-    Context,
-    Effect,
-    Exit,
-    Scope,
-    ManagedRuntime,
-} from 'effect'
+import { Cause, Context, Effect, Exit, Scope, ManagedRuntime } from 'effect'
 
 import { collectEffectLayer } from './collect-effect-layer'
 
@@ -42,7 +35,8 @@ export class EffectRuntime implements OnApplicationShutdown {
      * Build order is a topological order — a holder's `inject` waits for its requirements — so closing
      * this list in reverse releases dependents before their dependencies.
      */
-    private readonly layerScopes: { name: string; scope: Scope.Closeable }[] = []
+    private readonly layerScopes: { name: string; scope: Scope.Closeable }[] =
+        []
 
     constructor(
         @Inject(DiscoveryService) private readonly discovery: DiscoveryService,
@@ -156,7 +150,9 @@ export class EffectRuntime implements OnApplicationShutdown {
         // Layers first, newest to oldest: lifecycle fibers were already interrupted in
         // `onModuleDestroy`, an earlier phase, so nothing is using these resources now.
         for (const { name, scope } of [...this.layerScopes].reverse()) {
-            const exit = await Effect.runPromiseExit(Scope.close(scope, Exit.void))
+            const exit = await Effect.runPromiseExit(
+                Scope.close(scope, Exit.void)
+            )
             if (Exit.isFailure(exit)) {
                 // Shutdown never throws: a failed finalizer is reported, not fatal.
                 await Effect.runPromise(
@@ -274,7 +270,6 @@ export class EffectRuntime implements OnApplicationShutdown {
         this.runtime = ManagedRuntime.make(collected.layer)
         return this.runtime
     }
-
 }
 
 /** A token as a human reads it: the class name, the string, or the Effect key. */

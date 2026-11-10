@@ -48,9 +48,7 @@ export type BuildArtifactInput = {
 
 /** What a build reads from the Effect context: the checkout, the state machine and the strategy registry. */
 export type DeploymentArtifactBuilderRequirements =
-    | BuilderGitPort
-    | BuilderStateMachinePort
-    | BuilderRegistry
+    BuilderGitPort | BuilderStateMachinePort | BuilderRegistry
 
 export type DeploymentArtifactBuilderShape = {
     /**
@@ -82,9 +80,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
     DeploymentArtifactBuilder,
     DeploymentArtifactBuilderShape
 >()('runtime/DeploymentArtifactBuilder') {
-    static readonly live = class DeploymentArtifactBuilderImpl
-        implements DeploymentArtifactBuilderShape
-    {
+    static readonly live = class DeploymentArtifactBuilderImpl implements DeploymentArtifactBuilderShape {
         buildContainerizedArtifact(
             input: BuildArtifactInput
         ): ReturnType<
@@ -165,12 +161,11 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     const uploadStat = yield* attempt(() => stat(uploadPath))
                     if (uploadStat.isFile()) {
                         const gitService = yield* BuilderGitPort
-                        buildContextPath = yield* gitService.extractUploadedFile(
-                            {
+                        buildContextPath =
+                            yield* gitService.extractUploadedFile({
                                 filePath: uploadPath,
                                 deploymentId: input.deploymentId,
-                            }
-                        )
+                            })
                     } else {
                         buildContextPath = uploadPath
                     }

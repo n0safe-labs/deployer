@@ -107,40 +107,39 @@ describe('ReachabilityService', () => {
         const publicEdge = new PublicEdgeService.live('')
         // Only the tags the operations yield are provided; the fakes read nothing else.
         service = promised(
-            provideTo(new ReachabilityService.live(), (effect) =>
-                effect.pipe(
-                    Effect.provideService(
-                        NodeConfigRepository,
-                        {
+            provideTo(
+                new ReachabilityService.live(),
+                (effect) =>
+                    effect.pipe(
+                        Effect.provideService(NodeConfigRepository, {
                             find: vi.fn(() =>
                                 Effect.succeed({
                                     nodeId: '00000000-0000-0000-0000-000000000001',
                                 })
                             ),
-                        } as never
-                    ),
-                    Effect.provideService(
-                        NodeNetworkConfigRepository,
-                        nodeNetworkConfigs as never
-                    ),
-                    Effect.provideService(
-                        IngressLanesService,
-                        lanesService as never
-                    ),
-                    Effect.provideService(
-                        ClusterSettings,
-                        {} as ClusterSettingsShape
-                    ),
-                    Effect.provideService(
-                        EdgeProviderRegistry,
-                        edges.registry as never
-                    ),
-                    Effect.provideService(
-                        PublicEdgeService,
-                        publicEdge as never
-                    ),
-                    Effect.provideService(EgressService, egress as never)
-                ) as Effect.Effect<unknown>
+                        } as never),
+                        Effect.provideService(
+                            NodeNetworkConfigRepository,
+                            nodeNetworkConfigs as never
+                        ),
+                        Effect.provideService(
+                            IngressLanesService,
+                            lanesService as never
+                        ),
+                        Effect.provideService(
+                            ClusterSettings,
+                            {} as ClusterSettingsShape
+                        ),
+                        Effect.provideService(
+                            EdgeProviderRegistry,
+                            edges.registry as never
+                        ),
+                        Effect.provideService(
+                            PublicEdgeService,
+                            publicEdge as never
+                        ),
+                        Effect.provideService(EgressService, egress as never)
+                    ) as Effect.Effect<unknown>
             )
         )
     })

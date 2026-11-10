@@ -263,16 +263,18 @@ describe('platform secret', () => {
 
         expect(first).toMatch(/^[0-9a-f]{64}$/)
         expect(await run(repository.ensurePlatformSecret())).toBe(first)
-        expect(await run(makeNodeConfigRepository(database).getPlatformSecret())).toBe(first)
+        expect(
+            await run(makeNodeConfigRepository(database).getPlatformSecret())
+        ).toBe(first)
     })
 
     it('adopts the secret an upgraded node already lived under, once', async () => {
         await run(seed())
         const repository = makeNodeConfigRepository(database)
 
-        expect(await run(repository.ensurePlatformSecret('old-root-secret'))).toBe(
-            'old-root-secret'
-        )
+        expect(
+            await run(repository.ensurePlatformSecret('old-root-secret'))
+        ).toBe('old-root-secret')
         expect(await run(repository.ensurePlatformSecret('another-one'))).toBe(
             'old-root-secret'
         )
@@ -284,9 +286,13 @@ describe('platform secret', () => {
         const row = await run(repository.find())
         if (row === null) throw new Error('seeded row missing')
         const { id: _id, ...rest } = row
-        await run(repository.upsert({ ...rest, platformSecret: 'from-the-mesh' }))
+        await run(
+            repository.upsert({ ...rest, platformSecret: 'from-the-mesh' })
+        )
 
-        expect(await run(repository.ensurePlatformSecret())).toBe('from-the-mesh')
+        expect(await run(repository.ensurePlatformSecret())).toBe(
+            'from-the-mesh'
+        )
     })
 })
 
@@ -343,7 +349,9 @@ describe('platform secret ring', () => {
         const retired = await run(repository.retirePlatformSecret(1))
         expect(retired?.previous.map((entry) => entry.generation)).toEqual([2])
 
-        const attempt = await run(repository.retirePlatformSecret(rotated?.generation ?? 0))
+        const attempt = await run(
+            repository.retirePlatformSecret(rotated?.generation ?? 0)
+        )
         expect(attempt?.generation).toBe(3)
         expect(attempt?.previous.map((entry) => entry.generation)).toEqual([2])
     })
@@ -371,7 +379,11 @@ describe('platform secret ring', () => {
 
         expect(
             await run(
-                repository.adoptPlatformSecretRing({ generation: 2, value: 'old', previous: [] })
+                repository.adoptPlatformSecretRing({
+                    generation: 2,
+                    value: 'old',
+                    previous: [],
+                })
             )
         ).toBe(false)
         expect((await run(repository.platformSecretRing()))?.generation).toBe(3)
@@ -382,7 +394,11 @@ describe('platform secret ring', () => {
         const own = await run(repository.ensurePlatformSecret())
 
         const changed = await run(
-            repository.adoptPlatformSecretRing({ generation: 1, value: 'someone-elses', previous: [] })
+            repository.adoptPlatformSecretRing({
+                generation: 1,
+                value: 'someone-elses',
+                previous: [],
+            })
         )
 
         expect(changed).toBe(false)
@@ -403,9 +419,9 @@ describe('platform secret ring', () => {
         )
 
         const ring = await run(repository.platformSecretRing())
-        expect(ring?.previous.find((entry) => entry.generation === 2)?.value).toBe(
-            second?.value
-        )
+        expect(
+            ring?.previous.find((entry) => entry.generation === 2)?.value
+        ).toBe(second?.value)
     })
 })
 

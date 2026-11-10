@@ -64,12 +64,16 @@ describe('NodeState', () => {
         }
         // Put the old shape straight into the agent's store, as an upgrade finds it.
         const store = agentStoreOver(new DatabaseSync(':memory:') as never)
-        await Effect.runPromise(store.putNodeConfig(JSON.stringify(legacy), Date.now()))
+        await Effect.runPromise(
+            store.putNodeConfig(JSON.stringify(legacy), Date.now())
+        )
         const state = await Effect.runPromise(
-            new NodeState.live().state().pipe(
-                Effect.provideService(AgentStore, store),
-                Effect.provideService(NodeIdentity, { nodeId: 'n' })
-            )
+            new NodeState.live()
+                .state()
+                .pipe(
+                    Effect.provideService(AgentStore, store),
+                    Effect.provideService(NodeIdentity, { nodeId: 'n' })
+                )
         )
         expect(state.config?.platformSecret).toBeNull()
     })
@@ -109,20 +113,28 @@ describe('NodeState', () => {
             } as never)
         )
 
-        const rotated = await node.run(new NodeState.live().rotatePlatformSecret())
+        const rotated = await node.run(
+            new NodeState.live().rotatePlatformSecret()
+        )
         expect(rotated).toEqual({ generation: 2 })
 
         const state = await node.run(new NodeState.live().state())
         expect(state.config?.platformSecret).not.toBe('first')
         expect(state.config?.platformSecretGeneration).toBe(2)
-        expect(state.config?.platformSecretPrevious).toEqual([{ generation: 1, value: 'first' }])
+        expect(state.config?.platformSecretPrevious).toEqual([
+            { generation: 1, value: 'first' },
+        ])
     })
 
     it('refuses to rotate a node that is not set up', async () => {
         const node = nodeFixture()
-        const outcome = await node.settle(new NodeState.live().rotatePlatformSecret())
+        const outcome = await node.settle(
+            new NodeState.live().rotatePlatformSecret()
+        )
 
-        expect(outcome).toMatchObject({ error: { _tag: 'SecretRotationRefused' } })
+        expect(outcome).toMatchObject({
+            error: { _tag: 'SecretRotationRefused' },
+        })
     })
 
     it('retires an earlier generation and refuses the current one', async () => {
@@ -140,11 +152,16 @@ describe('NodeState', () => {
             } as never)
         )
 
-        expect(await node.run(new NodeState.live().retirePlatformSecret(1))).toEqual({ generation: 3 })
         expect(
-            (await node.run(new NodeState.live().state())).config?.platformSecretPrevious
+            await node.run(new NodeState.live().retirePlatformSecret(1))
+        ).toEqual({ generation: 3 })
+        expect(
+            (await node.run(new NodeState.live().state())).config
+                ?.platformSecretPrevious
         ).toEqual([{ generation: 2, value: 'two' }])
-        expect(await node.settle(new NodeState.live().retirePlatformSecret(3))).toMatchObject({
+        expect(
+            await node.settle(new NodeState.live().retirePlatformSecret(3))
+        ).toMatchObject({
             error: { _tag: 'SecretRotationRefused' },
         })
     })
@@ -161,7 +178,10 @@ describe('NodeState', () => {
 
         const inventory = await node.run(new NodeState.live().secrets())
 
-        expect(inventory.secrets.find((entry) => entry.id === 'platform')?.fingerprint).toMatch(/^[0-9a-f]{12}$/)
+        expect(
+            inventory.secrets.find((entry) => entry.id === 'platform')
+                ?.fingerprint
+        ).toMatch(/^[0-9a-f]{12}$/)
         expect(JSON.stringify(inventory)).not.toContain('platform-value')
     })
 

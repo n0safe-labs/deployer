@@ -26,9 +26,7 @@ export class GithubSourceProviderService extends Context.Service<
     GithubSourceProviderService,
     GithubSourceProviderServiceShape
 >()('fleet/GithubSourceProviderService') {
-    static readonly live = class GithubSourceProviderServiceImpl
-        implements GithubSourceProviderServiceShape
-    {
+    static readonly live = class GithubSourceProviderServiceImpl implements GithubSourceProviderServiceShape {
         resolveSourceCheckout(
             input: DeploymentTriggerInput
         ): ReturnType<

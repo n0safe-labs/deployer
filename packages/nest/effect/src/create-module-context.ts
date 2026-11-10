@@ -47,10 +47,15 @@ export const AllServicesOf = Symbol('module/all-services')
  * is not an export token. `createModuleContext` expands a definition into real providers at runtime
  * and reads the same definition here to compute what the module provides.
  */
-type ProviderEntry = NonNullable<ModuleMetadata['providers']>[number] | AnyEffectLayer
-type ExportEntry = NonNullable<ModuleMetadata['exports']>[number] | AnyEffectLayer
+type ProviderEntry =
+    NonNullable<ModuleMetadata['providers']>[number] | AnyEffectLayer
+type ExportEntry =
+    NonNullable<ModuleMetadata['exports']>[number] | AnyEffectLayer
 
-export type EffectModuleMetadata = Omit<ModuleMetadata, 'providers' | 'exports'> & {
+export type EffectModuleMetadata = Omit<
+    ModuleMetadata,
+    'providers' | 'exports'
+> & {
     readonly providers?: readonly ProviderEntry[]
     readonly exports?: readonly ExportEntry[]
 }
@@ -197,28 +202,28 @@ type ProviderRequirementEntry<E, Visible> = E extends AnyEffectLayer
                 : [E, Missing]
             : never)
     : E extends {
-          readonly provide: infer Token
-      }
-    ? Token extends AnyService
+            readonly provide: infer Token
+        }
+      ? Token extends AnyService
+          ? Exclude<
+                NonNullable<Collaborators<Token>>,
+                Visible | Record<string, never> | Ambient
+            > extends infer Missing
+              ? [Missing] extends [never]
+                  ? never
+                  : [Token, Missing]
+              : never
+          : never
+      : E extends AnyService
         ? Exclude<
-              NonNullable<Collaborators<Token>>,
+              NonNullable<Collaborators<E>>,
               Visible | Record<string, never> | Ambient
           > extends infer Missing
             ? [Missing] extends [never]
                 ? never
-                : [Token, Missing]
+                : [E, Missing]
             : never
         : never
-    : E extends AnyService
-      ? Exclude<
-            NonNullable<Collaborators<E>>,
-            Visible | Record<string, never> | Ambient
-        > extends infer Missing
-          ? [Missing] extends [never]
-              ? never
-              : [E, Missing]
-          : never
-      : never
 
 /** Every provider of the module whose shape cannot resolve a collaborator it yields. */
 type ProviderUnmet<

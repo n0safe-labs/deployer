@@ -11,10 +11,7 @@ import { LANE_ENTRYPOINTS } from '../../platform-ingress/services/lane-traefik-c
 import { TraefikFileNotFound, TraefikFileWriteRefused } from '../errors'
 import { TraefikRepository } from '../repositories/traefik.repository'
 
-import type {
-    DatabasePort,
-    StorageFailure,
-} from '../../database/storage'
+import type { DatabasePort, StorageFailure } from '../../database/storage'
 import type {
     VirtualFileItem,
     VirtualDirectoryTree,
@@ -291,9 +288,7 @@ const fileItem = (
 })
 
 /** The stored `traefik.yml`, else the default main configuration. */
-const getVirtualMainConfig = (
-    repository: TraefikRepositoryShape
-) =>
+const getVirtualMainConfig = (repository: TraefikRepositoryShape) =>
     repository.getAllStaticFiles().pipe(
         Effect.map((files) => {
             const main = files.find((f) => f.fileName === 'traefik.yml')
@@ -470,7 +465,10 @@ const buildVirtualDirectoryTree = (
             )
         } else if (path === '/dynamic') {
             subdirectories.push(
-                yield* buildVirtualDirectoryTree(repository, '/dynamic/projects'),
+                yield* buildVirtualDirectoryTree(
+                    repository,
+                    '/dynamic/projects'
+                ),
                 yield* buildVirtualDirectoryTree(
                     repository,
                     '/dynamic/standalone'
@@ -534,7 +532,9 @@ const getVirtualFileContent = (
             const pathParts = filePath.split('/')
             const fileName = pathParts[pathParts.length - 1] ?? ''
             const projectName = pathParts[3] ?? ''
-            const parsed = fileName ? parseServiceConfigFileName(fileName) : null
+            const parsed = fileName
+                ? parseServiceConfigFileName(fileName)
+                : null
             if (parsed && projectName) {
                 const config = yield* findProjectConfig(
                     repository,
@@ -559,9 +559,10 @@ const getVirtualFileContent = (
         if (filePath.includes('/ssl/') && filePath.endsWith('.yml')) {
             const fileName = filePath.split('/').pop()
             if (fileName?.startsWith('ssl-')) {
-                const cert = (yield* repository.getAllNewSslCertificates()).find(
-                    (c) => filePath.includes(c.domain.replace('.', '_'))
-                )
+                const cert =
+                    (yield* repository.getAllNewSslCertificates()).find((c) =>
+                        filePath.includes(c.domain.replace('.', '_'))
+                    )
                 if (cert) return generateSslConfigContent(cert)
             }
         }
@@ -638,7 +639,11 @@ const writeVirtualFileContent = (
                           pathParts[pathParts.length - 1],
                           pathParts[pathParts.length - 2],
                       ]
-            if (fileName && projectName && parseServiceConfigFileName(fileName)) {
+            if (
+                fileName &&
+                projectName &&
+                parseServiceConfigFileName(fileName)
+            ) {
                 // Service configs have no content column of their own: they are kept as static files.
                 yield* repository.createStaticFile(
                     staticFileRecord(fileName, normalizedPath, content)
@@ -673,7 +678,9 @@ const deleteVirtualFile = (
             const pathParts = filePath.split('/')
             const fileName = pathParts[pathParts.length - 1] ?? ''
             const projectName = pathParts[3] ?? ''
-            const parsed = fileName ? parseServiceConfigFileName(fileName) : null
+            const parsed = fileName
+                ? parseServiceConfigFileName(fileName)
+                : null
             if (parsed && projectName) {
                 const config = yield* findProjectConfig(
                     repository,
@@ -800,9 +807,7 @@ const getVirtualProjectConfigFiles = (
 
 const reported =
     (filePath: string, action: string) =>
-    (error: {
-        readonly message: string
-    }) =>
+    (error: { readonly message: string }) =>
         Effect.logError(
             `Failed to ${action} virtual file ${filePath}: ${error.message}`
         ).pipe(
@@ -822,330 +827,275 @@ const reported =
  * database-backed virtual tree — is yielded per operation.
  */
 class TraefikFileSystemServiceImpl {
-        private paths: TraefikFileSystemPaths
+    private paths: TraefikFileSystemPaths
 
-        constructor(env: {
-            readonly basePath: string
-            readonly backupPath: string
-        }) {
-            this.paths = pathsFor(env)
-        }
+    constructor(env: {
+        readonly basePath: string
+        readonly backupPath: string
+    }) {
+        this.paths = pathsFor(env)
+    }
 
-        /** One file's content plus its size and type; `downloadFile` adds only the name. */
-        private fileContent(
-            filePath: string
-        ) {
-            return Effect.gen(function* () {
-                const repository = yield* TraefikRepository
-                const content = yield* getVirtualFileContent(
-                    repository,
-                    filePath
-                )
-                return {
-                    content,
-                    size: Buffer.byteLength(content, 'utf8'),
-                    mimeType: getMimeType(getFileExtension(filePath)),
-                }
-            })
-        }
+    /** One file's content plus its size and type; `downloadFile` adds only the name. */
+    private fileContent(filePath: string) {
+        return Effect.gen(function* () {
+            const repository = yield* TraefikRepository
+            const content = yield* getVirtualFileContent(repository, filePath)
+            return {
+                content,
+                size: Buffer.byteLength(content, 'utf8'),
+                mimeType: getMimeType(getFileExtension(filePath)),
+            }
+        })
+    }
 
-        getFileSystemPaths() {
-            return { ...this.paths }
-        }
+    getFileSystemPaths() {
+        return { ...this.paths }
+    }
 
-        getNamingConventions() {
-            return { ...NAMING }
-        }
+    getNamingConventions() {
+        return { ...NAMING }
+    }
 
-        generateServiceConfigFileName(
-            serviceId: string,
-            configId: string
-        ): string {
-            return generateServiceConfigFileName(serviceId, configId)
-        }
+    generateServiceConfigFileName(serviceId: string, configId: string): string {
+        return generateServiceConfigFileName(serviceId, configId)
+    }
 
-        generateServiceConfigPath(
-            serviceId: string,
-            configId: string,
-            projectName?: string
-        ): string {
-            const fileName = generateServiceConfigFileName(serviceId, configId)
-            return projectName
-                ? join(this.paths.projectsPath, projectName, fileName)
-                : join(this.paths.standalonePath, fileName)
-        }
+    generateServiceConfigPath(
+        serviceId: string,
+        configId: string,
+        projectName?: string
+    ): string {
+        const fileName = generateServiceConfigFileName(serviceId, configId)
+        return projectName
+            ? join(this.paths.projectsPath, projectName, fileName)
+            : join(this.paths.standalonePath, fileName)
+    }
 
-        generateMiddlewareFileName(
-            middlewareName: string,
-            middlewareId: string
-        ): string {
-            return generateMiddlewareFileName(middlewareName, middlewareId)
-        }
+    generateMiddlewareFileName(
+        middlewareName: string,
+        middlewareId: string
+    ): string {
+        return generateMiddlewareFileName(middlewareName, middlewareId)
+    }
 
-        generateMiddlewarePath(
-            middlewareName: string,
-            middlewareId: string,
-            isGlobal = false
-        ): string {
-            return join(
-                this.paths.middlewarePath,
-                isGlobal ? 'global' : 'local',
-                generateMiddlewareFileName(middlewareName, middlewareId)
+    generateMiddlewarePath(
+        middlewareName: string,
+        middlewareId: string,
+        isGlobal = false
+    ): string {
+        return join(
+            this.paths.middlewarePath,
+            isGlobal ? 'global' : 'local',
+            generateMiddlewareFileName(middlewareName, middlewareId)
+        )
+    }
+
+    generateSSLCertificateFileName(
+        domain: string,
+        certificateId: string
+    ): string {
+        return generateSSLCertificateFileName(domain, certificateId)
+    }
+
+    generateSSLCertificatePath(domain: string, certificateId: string): string {
+        return join(
+            this.paths.sslPath,
+            generateSSLCertificateFileName(domain, certificateId)
+        )
+    }
+
+    generateBackupPath(originalPath: string): string {
+        return join(
+            this.paths.backupPath,
+            `${basename(originalPath)}.${NAMING.backupSuffix}.${new Date().toISOString().replace(/[:.]/g, '-')}`
+        )
+    }
+
+    sanitizeFileName(name: string): string {
+        return sanitizeFileName(name)
+    }
+
+    sanitizeDomainName(domain: string): string {
+        return sanitizeDomainName(domain)
+    }
+
+    parseServiceConfigFileName(
+        fileName: string
+    ): ParsedServiceConfigFileName | null {
+        return parseServiceConfigFileName(fileName)
+    }
+
+    isProjectFile(filePath: string, projectName: string): boolean {
+        return filePath.startsWith(join(this.paths.projectsPath, projectName))
+    }
+
+    extractProjectFromPath(filePath: string): string | null {
+        if (!filePath.startsWith(this.paths.projectsPath)) return null
+        return relative(this.paths.projectsPath, filePath).split('/')[0] ?? null
+    }
+
+    calculateChecksum(content: string): string {
+        return calculateChecksum(content)
+    }
+
+    /** Re-root every path. Only the e2e harness calls it (to point a shared runtime at its own temp directories). */
+    setBasePaths(env: {
+        readonly basePath: string
+        readonly backupPath: string
+    }): void {
+        this.paths = pathsFor(env)
+    }
+
+    getTraefikFileSystem(path?: string) {
+        return Effect.gen(function* () {
+            const repository = yield* TraefikRepository
+            yield* Effect.logDebug(
+                `Getting virtual Traefik file system for path: ${path ?? '/'}`
             )
-        }
+            return yield* buildVirtualDirectoryTree(repository, path ?? '/')
+        })
+    }
 
-        generateSSLCertificateFileName(
-            domain: string,
-            certificateId: string
-        ): string {
-            return generateSSLCertificateFileName(domain, certificateId)
-        }
+    getProjectFileSystem(projectName: string) {
+        return Effect.gen(function* () {
+            const repository = yield* TraefikRepository
+            return yield* buildVirtualProjectTree(repository, projectName)
+        })
+    }
 
-        generateSSLCertificatePath(
-            domain: string,
-            certificateId: string
-        ): string {
-            return join(
-                this.paths.sslPath,
-                generateSSLCertificateFileName(domain, certificateId)
-            )
-        }
+    getFileContent(filePath: string) {
+        return this.fileContent(filePath)
+    }
 
-        generateBackupPath(originalPath: string): string {
-            return join(
-                this.paths.backupPath,
-                `${basename(originalPath)}.${NAMING.backupSuffix}.${new Date().toISOString().replace(/[:.]/g, '-')}`
-            )
-        }
+    downloadFile(filePath: string) {
+        return this.fileContent(filePath).pipe(
+            Effect.map((content) => ({
+                filename: filePath.split('/').pop() ?? 'unknown',
+                ...content,
+            }))
+        )
+    }
 
-        sanitizeFileName(name: string): string {
-            return sanitizeFileName(name)
-        }
+    listProjects() {
+        return Effect.gen(function* () {
+            const repository = yield* TraefikRepository
+            const projects = yield* repository.getAllProjects()
+            return projects.map((p) => p.name).sort()
+        })
+    }
 
-        sanitizeDomainName(domain: string): string {
-            return sanitizeDomainName(domain)
-        }
+    writeFile(filePath: string, content: string) {
+        return Effect.gen(function* () {
+            const repository = yield* TraefikRepository
+            const existed = yield* virtualFileExists(repository, filePath)
+            yield* writeVirtualFileContent(repository, filePath, content)
+            return {
+                success: true,
+                filePath,
+                action: existed ? 'updated' : 'created',
+                size: Buffer.byteLength(content, 'utf8'),
+                checksum: calculateChecksum(content),
+            } satisfies FileOperationResult
+        }).pipe(Effect.catch(reported(filePath, 'write')))
+    }
 
-        parseServiceConfigFileName(
-            fileName: string
-        ): ParsedServiceConfigFileName | null {
-            return parseServiceConfigFileName(fileName)
-        }
-
-        isProjectFile(filePath: string, projectName: string): boolean {
-            return filePath.startsWith(
-                join(this.paths.projectsPath, projectName)
-            )
-        }
-
-        extractProjectFromPath(filePath: string): string | null {
-            if (!filePath.startsWith(this.paths.projectsPath)) return null
-            return (
-                relative(this.paths.projectsPath, filePath).split('/')[0] ??
-                null
-            )
-        }
-
-        calculateChecksum(content: string): string {
-            return calculateChecksum(content)
-        }
-
-        /** Re-root every path. Only the e2e harness calls it (to point a shared runtime at its own temp directories). */
-        setBasePaths(env: {
-            readonly basePath: string
-            readonly backupPath: string
-        }): void {
-            this.paths = pathsFor(env)
-        }
-
-        getTraefikFileSystem(
-            path?: string
-        ) {
-            return Effect.gen(function* () {
-                const repository = yield* TraefikRepository
-                yield* Effect.logDebug(
-                    `Getting virtual Traefik file system for path: ${path ?? '/'}`
-                )
-                return yield* buildVirtualDirectoryTree(
-                    repository,
-                    path ?? '/'
-                )
-            })
-        }
-
-        getProjectFileSystem(
-            projectName: string
-        ) {
-            return Effect.gen(function* () {
-                const repository = yield* TraefikRepository
-                return yield* buildVirtualProjectTree(repository, projectName)
-            })
-        }
-
-        getFileContent(
-            filePath: string
-        ) {
-            return this.fileContent(filePath)
-        }
-
-        downloadFile(
-            filePath: string
-        ) {
-            return this.fileContent(filePath).pipe(
-                Effect.map((content) => ({
-                    filename: filePath.split('/').pop() ?? 'unknown',
-                    ...content,
-                }))
-            )
-        }
-
-        listProjects() {
-            return Effect.gen(function* () {
-                const repository = yield* TraefikRepository
-                const projects = yield* repository.getAllProjects()
-                return projects.map((p) => p.name).sort()
-            })
-        }
-
-        writeFile(
-            filePath: string,
-            content: string
-        ) {
-            return Effect.gen(function* () {
-                const repository = yield* TraefikRepository
-                const existed = yield* virtualFileExists(repository, filePath)
-                yield* writeVirtualFileContent(repository, filePath, content)
-                return {
-                    success: true,
-                    filePath,
-                    action: existed ? 'updated' : 'created',
-                    size: Buffer.byteLength(content, 'utf8'),
-                    checksum: calculateChecksum(content),
-                } satisfies FileOperationResult
-            }).pipe(Effect.catch(reported(filePath, 'write')))
-        }
-
-        deleteFile(
-            filePath: string
-        ) {
-            return Effect.gen(function* () {
-                const repository = yield* TraefikRepository
-                if (!(yield* virtualFileExists(repository, filePath))) {
-                    return {
-                        success: true,
-                        filePath,
-                        action: 'deleted',
-                        message: 'Virtual file did not exist',
-                    } satisfies FileOperationResult
-                }
-                yield* deleteVirtualFile(repository, filePath)
+    deleteFile(filePath: string) {
+        return Effect.gen(function* () {
+            const repository = yield* TraefikRepository
+            if (!(yield* virtualFileExists(repository, filePath))) {
                 return {
                     success: true,
                     filePath,
                     action: 'deleted',
+                    message: 'Virtual file did not exist',
                 } satisfies FileOperationResult
-            }).pipe(Effect.catch(reported(filePath, 'delete')))
-        }
+            }
+            yield* deleteVirtualFile(repository, filePath)
+            return {
+                success: true,
+                filePath,
+                action: 'deleted',
+            } satisfies FileOperationResult
+        }).pipe(Effect.catch(reported(filePath, 'delete')))
+    }
 
-        backupFile(
-            filePath: string
-        ) {
-            return Effect.gen(function* () {
-                const repository = yield* TraefikRepository
-                if (!(yield* virtualFileExists(repository, filePath))) {
-                    return {
-                        success: true,
-                        filePath,
-                        action: 'read',
-                        message:
-                            'Virtual file does not exist, no backup needed',
-                    } satisfies FileOperationResult
-                }
-                const content = yield* getVirtualFileContent(
-                    repository,
-                    filePath
-                )
-                const backup = yield* createVirtualBackup(
-                    repository,
-                    filePath,
-                    content
-                )
+    backupFile(filePath: string) {
+        return Effect.gen(function* () {
+            const repository = yield* TraefikRepository
+            if (!(yield* virtualFileExists(repository, filePath))) {
                 return {
                     success: true,
-                    filePath: backup.backupPath,
-                    action: 'created',
-                    size: Buffer.byteLength(content, 'utf8'),
+                    filePath,
+                    action: 'read',
+                    message: 'Virtual file does not exist, no backup needed',
                 } satisfies FileOperationResult
-            }).pipe(Effect.catch(reported(filePath, 'backup')))
-        }
-
-        getAllConfigFiles(
-            directoryPath?: string
-        ) {
-            return Effect.gen(function* () {
-                const repository = yield* TraefikRepository
-                return yield* getAllVirtualConfigFiles(
-                    repository,
-                    directoryPath
-                )
-            }).pipe(
-                Effect.catch((error) =>
-                    Effect.logError(
-                        `Failed to get virtual config files: ${error.message}`
-                    ).pipe(Effect.as([] as string[]))
-                )
+            }
+            const content = yield* getVirtualFileContent(repository, filePath)
+            const backup = yield* createVirtualBackup(
+                repository,
+                filePath,
+                content
             )
-        }
+            return {
+                success: true,
+                filePath: backup.backupPath,
+                action: 'created',
+                size: Buffer.byteLength(content, 'utf8'),
+            } satisfies FileOperationResult
+        }).pipe(Effect.catch(reported(filePath, 'backup')))
+    }
 
-        getProjectConfigFiles(
-            projectName: string
-        ) {
-            return Effect.gen(function* () {
-                const repository = yield* TraefikRepository
-                return yield* getVirtualProjectConfigFiles(
-                    repository,
-                    projectName
-                )
-            }).pipe(
-                Effect.catch((error) =>
-                    Effect.logError(
-                        `Failed to get virtual project config files for ${projectName}: ${error.message}`
-                    ).pipe(Effect.as([] as string[]))
-                )
+    getAllConfigFiles(directoryPath?: string) {
+        return Effect.gen(function* () {
+            const repository = yield* TraefikRepository
+            return yield* getAllVirtualConfigFiles(repository, directoryPath)
+        }).pipe(
+            Effect.catch((error) =>
+                Effect.logError(
+                    `Failed to get virtual config files: ${error.message}`
+                ).pipe(Effect.as([] as string[]))
             )
-        }
+        )
+    }
 
-        fileExists(
-            filePath: string
-        ) {
-            return Effect.gen(function* () {
-                const repository = yield* TraefikRepository
-                return yield* virtualFileExists(repository, filePath)
-            })
-        }
-
-        calculateFileChecksum(
-            filePath: string
-        ) {
-            return Effect.gen(function* () {
-                const repository = yield* TraefikRepository
-                const content = yield* getVirtualFileContent(
-                    repository,
-                    filePath
-                )
-                return calculateChecksum(content)
-            })
-        }
-
-        ensureDirectoryExists(dirPath: string): Effect.Effect<void> {
-            return Effect.logDebug(`Virtual directory ensured: ${dirPath}`)
-        }
-
-        initializeFileSystemStructure(): Effect.Effect<void> {
-            return Effect.logInfo(
-                'Virtual Traefik filesystem structure initialized (database-driven)'
+    getProjectConfigFiles(projectName: string) {
+        return Effect.gen(function* () {
+            const repository = yield* TraefikRepository
+            return yield* getVirtualProjectConfigFiles(repository, projectName)
+        }).pipe(
+            Effect.catch((error) =>
+                Effect.logError(
+                    `Failed to get virtual project config files for ${projectName}: ${error.message}`
+                ).pipe(Effect.as([] as string[]))
             )
-        }
+        )
+    }
+
+    fileExists(filePath: string) {
+        return Effect.gen(function* () {
+            const repository = yield* TraefikRepository
+            return yield* virtualFileExists(repository, filePath)
+        })
+    }
+
+    calculateFileChecksum(filePath: string) {
+        return Effect.gen(function* () {
+            const repository = yield* TraefikRepository
+            const content = yield* getVirtualFileContent(repository, filePath)
+            return calculateChecksum(content)
+        })
+    }
+
+    ensureDirectoryExists(dirPath: string): Effect.Effect<void> {
+        return Effect.logDebug(`Virtual directory ensured: ${dirPath}`)
+    }
+
+    initializeFileSystemStructure(): Effect.Effect<void> {
+        return Effect.logInfo(
+            'Virtual Traefik filesystem structure initialized (database-driven)'
+        )
+    }
 }
 
 export type TraefikFileSystemShape = TraefikFileSystemServiceImpl

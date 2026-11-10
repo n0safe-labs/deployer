@@ -36,10 +36,7 @@ import type {
     IngressState,
     UpdateIngressInput,
 } from '@deployer/fleet-contracts/modules/reachability/contracts'
-import type {
-    NodeDoorStatus,
-    NodeDoorView,
-} from '@deployer/mesh-client'
+import type { NodeDoorStatus, NodeDoorView } from '@deployer/mesh-client'
 import type { RequirementsOf } from '@deployer/effect-core'
 import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
 import {
@@ -101,7 +98,11 @@ type IngressEdgePorts =
     | DnsProviderRegistryServices
 
 export type IngressEdgeServiceShape = {
-    readonly getState: () => Effect.Effect<IngressState, unknown, IngressEdgePorts>
+    readonly getState: () => Effect.Effect<
+        IngressState,
+        unknown,
+        IngressEdgePorts
+    >
     /** Apply a partial lanes change; only the fields sent change. */
     readonly update: (
         input: UpdateIngressInput
@@ -161,9 +162,7 @@ export class IngressEdgeService extends Context.Service<
      * Collaborators are yielded per call, so this is a class the module provides with `useClass`.
      * The periodic DNS reconcile is `startIngressDnsReconciler`'s job: an instance has no lifetime of its own.
      */
-    static readonly live = class IngressEdgeServiceImpl
-        implements IngressEdgeServiceShape
-    {
+    static readonly live = class IngressEdgeServiceImpl implements IngressEdgeServiceShape {
         /**
          * What this node's agent answers on its door: the kernel's view of the interface (`status`)
          * and the roster it knows (`view`). Both are null when the node runs no new agent — that is
@@ -230,15 +229,17 @@ export class IngressEdgeService extends Context.Service<
                 const edges = yield* EdgeProviderRegistry
                 const provider = edges.find(providerId)
                 if (provider === null) return
-                yield* provider.teardown().pipe(
-                    Effect.catch((error) =>
-                        strict
-                            ? Effect.fail(error)
-                            : Effect.logWarning(
-                                  `${provider.descriptor.label} not torn down (it no longer carries the public lane): ${describe(error)}`
-                              )
+                yield* provider
+                    .teardown()
+                    .pipe(
+                        Effect.catch((error) =>
+                            strict
+                                ? Effect.fail(error)
+                                : Effect.logWarning(
+                                      `${provider.descriptor.label} not torn down (it no longer carries the public lane): ${describe(error)}`
+                                  )
+                        )
                     )
-                )
             })
         }
 
@@ -260,7 +261,9 @@ export class IngressEdgeService extends Context.Service<
                     domain: input.domain,
                     acknowledgedInboundPorts:
                         input.acknowledgedInboundPorts ??
-                        (sameProvider ? current.acknowledgedInboundPorts : false),
+                        (sameProvider
+                            ? current.acknowledgedInboundPorts
+                            : false),
                     options:
                         input.options ?? (sameProvider ? current.options : {}),
                 })

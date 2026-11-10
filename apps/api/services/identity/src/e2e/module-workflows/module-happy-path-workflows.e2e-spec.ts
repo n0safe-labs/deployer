@@ -79,14 +79,9 @@ function runUsers<T>(
         }).pipe(
             Effect.provideService(
                 UserService,
-                new UserService.live(
-                    new UserRepository.live()
-                )
+                new UserService.live(new UserRepository.live())
             ),
-            Effect.provideService(
-                UserRepository,
-                new UserRepository.live()
-            ),
+            Effect.provideService(UserRepository, new UserRepository.live()),
             Effect.provideService(DatabasePort, database),
             Effect.provideService(
                 CurrentActor,
@@ -101,9 +96,7 @@ function runUsers<T>(
             } as unknown as StepUpService['Service']),
             Effect.provideService(
                 RoleService,
-                new RoleService.live(
-                    new RoleRepository.live()
-                )
+                new RoleService.live(new RoleRepository.live())
             ),
             // The trail is not what this e2e proves; the write is fire-and-forget by design.
             Effect.provideService(AuditService, {
@@ -113,10 +106,7 @@ function runUsers<T>(
             Effect.provideService(ApprovalService, {
                 require: () => Effect.void,
             } as unknown as ApprovalService['Service']),
-            Effect.provideService(
-                RoleRepository,
-                new RoleRepository.live()
-            )
+            Effect.provideService(RoleRepository, new RoleRepository.live())
         )
     )
 }
@@ -133,7 +123,10 @@ function runAnalytics<A, E>(
             const analytics = yield* AnalyticsService
             return yield* use(analytics)
         }).pipe(
-            Effect.provideService(AnalyticsService, new AnalyticsService.live()),
+            Effect.provideService(
+                AnalyticsService,
+                new AnalyticsService.live()
+            ),
             Effect.provideService(
                 AnalyticsRepository,
                 new AnalyticsRepository.live()

@@ -29,31 +29,36 @@ export type AppInstanceContext = {
  * guaranteed present, so handlers never null-check it.
  */
 export function requireAppInstance() {
-    return effectMiddleware<AppInstanceService, AppInstanceContext, unknown, RequestContext>(
-        function* ({ context, next }) {
-            const rawToken = readHeader(context.request, 'x-app-instance-token')
+    return effectMiddleware<
+        AppInstanceService,
+        AppInstanceContext,
+        unknown,
+        RequestContext
+    >(function* ({ context, next }) {
+        const rawToken = readHeader(context.request, 'x-app-instance-token')
 
-            // The two failures mean different things (a client that forgot the header versus a token that no longer resolves),
-            // and a single message makes the first indistinguishable from a revoked instance in a log or an e2e run.
-            if (rawToken === null || rawToken.length === 0) {
-                return yield* new Unauthenticated({ reason: 'Missing X-App-Instance-Token header' })
-            }
-            const appInstances = yield* AppInstanceService
-            const instance = yield* appInstances.verifyByToken(rawToken)
-            if (instance === null) {
-                return yield* new Unauthenticated({
-                    reason: 'Invalid X-App-Instance-Token: no active instance matches it',
-                })
-            }
-            return yield* next({
-                context: {
-                    appInstance: {
-                        id: instance.id,
-                        label: instance.label,
-                        kind: instance.kind,
-                    },
-                },
+        // The two failures mean different things (a client that forgot the header versus a token that no longer resolves),
+        // and a single message makes the first indistinguishable from a revoked instance in a log or an e2e run.
+        if (rawToken === null || rawToken.length === 0) {
+            return yield* new Unauthenticated({
+                reason: 'Missing X-App-Instance-Token header',
             })
         }
-    )
+        const appInstances = yield* AppInstanceService
+        const instance = yield* appInstances.verifyByToken(rawToken)
+        if (instance === null) {
+            return yield* new Unauthenticated({
+                reason: 'Invalid X-App-Instance-Token: no active instance matches it',
+            })
+        }
+        return yield* next({
+            context: {
+                appInstance: {
+                    id: instance.id,
+                    label: instance.label,
+                    kind: instance.kind,
+                },
+            },
+        })
+    })
 }

@@ -123,10 +123,7 @@ export function buildVariablesMetadata(
 
 class TraefikTemplateServiceImpl {
     /** The service's own template, else the provider's; shared by the read and the render. */
-    private resolveTemplate(
-        serviceId: string,
-        providerType: string
-    ) {
+    private resolveTemplate(serviceId: string, providerType: string) {
         return Effect.gen(function* () {
             const repository = yield* TraefikTemplateRepository
             const serviceTemplate =
@@ -134,8 +131,7 @@ class TraefikTemplateServiceImpl {
             if (serviceTemplate) {
                 return {
                     template: serviceTemplate.templateContent,
-                    variables:
-                        serviceTemplate.variables as TemplateVariables,
+                    variables: serviceTemplate.variables as TemplateVariables,
                 }
             }
             const providerTemplate =
@@ -143,8 +139,7 @@ class TraefikTemplateServiceImpl {
             if (providerTemplate) {
                 return {
                     template: providerTemplate.templateContent,
-                    variables:
-                        providerTemplate.variables as TemplateVariables,
+                    variables: providerTemplate.variables as TemplateVariables,
                 }
             }
             yield* Effect.logWarning(
@@ -154,25 +149,18 @@ class TraefikTemplateServiceImpl {
         })
     }
 
-    getProviderTemplate(
-        providerType: string
-    ) {
+    getProviderTemplate(providerType: string) {
         return Effect.gen(function* () {
             const repository = yield* TraefikTemplateRepository
             return yield* repository.findProviderByType(providerType)
         })
     }
 
-    getTemplateForDeployment(
-        serviceId: string,
-        providerType: string
-    ) {
+    getTemplateForDeployment(serviceId: string, providerType: string) {
         return this.resolveTemplate(serviceId, providerType)
     }
 
-    getServiceTemplate(
-        serviceId: string
-    ) {
+    getServiceTemplate(serviceId: string) {
         return Effect.gen(function* () {
             const repository = yield* TraefikTemplateRepository
             return yield* repository.findActiveByServiceId(serviceId)
@@ -184,9 +172,7 @@ class TraefikTemplateServiceImpl {
             const repository = yield* TraefikTemplateRepository
             const variables =
                 data.variables ??
-                buildVariablesMetadata(
-                    extractVariables(data.templateContent)
-                )
+                buildVariablesMetadata(extractVariables(data.templateContent))
             const template = yield* repository.createProviderTemplate({
                 id: data.id ?? nanoid(),
                 providerType: data.providerType,
@@ -212,9 +198,7 @@ class TraefikTemplateServiceImpl {
             const repository = yield* TraefikTemplateRepository
             const variables =
                 data.variables ??
-                buildVariablesMetadata(
-                    extractVariables(data.templateContent)
-                )
+                buildVariablesMetadata(extractVariables(data.templateContent))
             const template = yield* repository.createServiceTemplate({
                 id: data.id ?? nanoid(),
                 serviceId: data.serviceId,

@@ -25,7 +25,9 @@ export const meshRosterPlatformSecretContract = ops
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-const retireOutput = z.object({ generation: z.number().int().positive().nullable() })
+const retireOutput = z.object({
+    generation: z.number().int().positive().nullable(),
+})
 const retireOps = standard.zod(retireOutput, 'meshRosterRetirePlatformSecret')
 
 /**

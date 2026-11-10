@@ -94,7 +94,9 @@ export const makeSyncSecretBox = (
             ]) {
                 const weak = validateRootSecret(root)
                 if (weak !== undefined)
-                    return yield* Effect.fail(new WeakRootSecret({ message: weak }))
+                    return yield* Effect.fail(
+                        new WeakRootSecret({ message: weak })
+                    )
             }
         }
 

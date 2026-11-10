@@ -24,21 +24,23 @@ const routing = (
     mappings: Partial<ServiceDomainMappingRepository['Service']>,
     traefik: Partial<TraefikRepository['Service']> = {}
 ) =>
-    provideTo(new DomainRoutingService.live(), (effect) =>
-        effect.pipe(
-            Effect.provideService(
-                ServiceDomainMappingRepository,
-                mappings as ServiceDomainMappingRepository['Service']
-            ),
-            Effect.provideService(
-                TraefikRepository,
-                traefik as TraefikRepository['Service']
-            ),
-            Effect.provideService(
-                TraefikVariableResolverService,
-                TraefikVariableResolverService.live
-            )
-        ) as Effect.Effect<unknown>
+    provideTo(
+        new DomainRoutingService.live(),
+        (effect) =>
+            effect.pipe(
+                Effect.provideService(
+                    ServiceDomainMappingRepository,
+                    mappings as ServiceDomainMappingRepository['Service']
+                ),
+                Effect.provideService(
+                    TraefikRepository,
+                    traefik as TraefikRepository['Service']
+                ),
+                Effect.provideService(
+                    TraefikVariableResolverService,
+                    TraefikVariableResolverService.live
+                )
+            ) as Effect.Effect<unknown>
     )
 
 describe('DomainRoutingService', () => {
@@ -67,9 +69,9 @@ describe('DomainRoutingService', () => {
         const service = routing({
             findServiceUrlRows: () => Effect.succeed([urlRow]),
         })
-        expect(
-            await Effect.runPromise(service.resolvePrimaryUrl('s1'))
-        ).toBe('https://api.example.com/v1')
+        expect(await Effect.runPromise(service.resolvePrimaryUrl('s1'))).toBe(
+            'https://api.example.com/v1'
+        )
     })
 
     it('answers null when the service has no mapping', async () => {

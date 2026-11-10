@@ -53,9 +53,7 @@ export class PostSetupDestinationService extends Context.Service<
     PostSetupDestinationService,
     PostSetupDestinationServiceShape
 >()('bff/PostSetupDestinationService') {
-    static readonly live = class PostSetupDestinationServiceImpl
-        implements PostSetupDestinationServiceShape
-    {
+    static readonly live = class PostSetupDestinationServiceImpl implements PostSetupDestinationServiceShape {
         resolve(): Effect.Effect<
             SetupPostSetupDestination,
             never,

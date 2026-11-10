@@ -26,7 +26,10 @@ describe('resetLocal', () => {
         const sqlite = new BunSqliteDatabase(':memory:')
         return {
             sqlite,
-            db: drizzle({ client: sqlite, relations: defineRelations(localSchema) }),
+            db: drizzle({
+                client: sqlite,
+                relations: defineRelations(localSchema),
+            }),
         }
     }
 

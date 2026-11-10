@@ -60,7 +60,10 @@ type AuthEnvValues = Omit<
 export type AuthSecretRing = {
     readonly generation: number
     readonly value: string
-    readonly previous: readonly { readonly generation: number; readonly value: string }[]
+    readonly previous: readonly {
+        readonly generation: number
+        readonly value: string
+    }[]
 }
 
 /**

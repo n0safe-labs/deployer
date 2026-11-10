@@ -47,7 +47,11 @@ export type DomainVerificationServiceShape = ServiceLifecycleShape & {
         DatabasePort
     >
     /** One sweep over every pending domain. Never fails: a domain that errors is logged and skipped. */
-    readonly autoVerifyPendingDomains: () => Effect.Effect<void, never, DatabasePort>
+    readonly autoVerifyPendingDomains: () => Effect.Effect<
+        void,
+        never,
+        DatabasePort
+    >
     /** The hourly sweep. Never completes; `serviceLifecycle` forks it and interrupts it on stop. */
     /**
      * The hourly sweep. `ServiceLifecycleShape` gives a lifecycle member an empty requirement channel, so

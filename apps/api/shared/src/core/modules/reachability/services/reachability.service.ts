@@ -75,9 +75,7 @@ type NodeLookupPorts = NodeConfigRepository | NodeNetworkConfigRepository
 
 /** The lanes (and the cluster store they live in) plus the edge registry: what deriving the public URL reads. */
 type PublicUrlPorts =
-    | IngressLanesService
-    | EdgeProviderRegistry
-    | ClusterSettings
+    IngressLanesService | EdgeProviderRegistry | ClusterSettings
 
 export type ReachabilityServiceShape = {
     /** The current node's id (from its agent's record, or the local SQLite file); the network config is keyed by it. */
@@ -189,9 +187,7 @@ export class ReachabilityService extends Context.Service<
     ReachabilityService,
     ReachabilityServiceShape
 >()('shared/ReachabilityService') {
-    static readonly live = class ReachabilityServiceImpl
-        implements ReachabilityServiceShape
-    {
+    static readonly live = class ReachabilityServiceImpl implements ReachabilityServiceShape {
         getCurrentNodeId(): ReturnType<
             ReachabilityServiceShape['getCurrentNodeId']
         > {

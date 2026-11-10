@@ -415,7 +415,10 @@ class TraefikRepositoryImpl {
         })
     }
 
-    updateServiceTargetHealth(id: string, healthStatus: 'healthy' | 'unhealthy' | 'unknown') {
+    updateServiceTargetHealth(
+        id: string,
+        healthStatus: 'healthy' | 'unhealthy' | 'unknown'
+    ) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
             return yield* storage(database, async (db) => {
@@ -511,7 +514,10 @@ class TraefikRepositoryImpl {
         })
     }
 
-    updateSSLCertificate(id: string, input: Partial<CreateSSLCertificateInput>) {
+    updateSSLCertificate(
+        id: string,
+        input: Partial<CreateSSLCertificateInput>
+    ) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
             return yield* storage(database, async (db) => {
@@ -599,13 +605,16 @@ class TraefikRepositoryImpl {
         })
     }
 
-    updateConfigFile(id: string, input: Partial<
+    updateConfigFile(
+        id: string,
+        input: Partial<
             CreateConfigFileInput & {
                 syncStatus?: 'pending' | 'synced' | 'error'
                 syncError?: string
                 lastSynced?: Date
             }
-        >) {
+        >
+    ) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
             return yield* storage(database, async (db) => {
@@ -623,7 +632,11 @@ class TraefikRepositoryImpl {
         })
     }
 
-    updateConfigFileSyncStatus(id: string, syncStatus: 'pending' | 'synced' | 'error', syncError?: string) {
+    updateConfigFileSyncStatus(
+        id: string,
+        syncStatus: 'pending' | 'synced' | 'error',
+        syncError?: string
+    ) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
             return yield* storage(database, async (db) => {
@@ -1421,7 +1434,8 @@ class TraefikRepositoryImpl {
                 const existingConfig = yield* this.getServiceConfig(input.id)
                 if (existingConfig) {
                     const domain = input.domain ?? existingConfig.domain
-                    const subdomain = input.subdomain ?? existingConfig.subdomain
+                    const subdomain =
+                        input.subdomain ?? existingConfig.subdomain
                     updateData.fullDomain = subdomain
                         ? `${subdomain}.${domain}`
                         : domain

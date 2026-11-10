@@ -194,7 +194,9 @@ export class UserService extends Context.Service<
         constructor(users: UserRepositoryShape) {
             this.shape = makeUserService(users)
             // The spec reads a method off the instance and calls it detached, so each one is bound.
-            for (const key of Object.keys(this.shape) as (keyof UserServiceShape)[]) {
+            for (const key of Object.keys(
+                this.shape
+            ) as (keyof UserServiceShape)[]) {
                 const member = this.shape[key]
                 if (typeof member === 'function')
                     Object.defineProperty(this, key, {

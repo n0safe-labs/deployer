@@ -28,8 +28,7 @@ export const TTL_CLEANUP_INTERVAL_MS = 10 * 60 * 1000 // 10 minutes
 
 /** What expiring a preview reads: the provisioning service and what its operations read in turn. */
 type CleanupRequirements =
-    | PreviewProvisioningService
-    | RequirementsOf<PreviewProvisioningServiceShape>
+    PreviewProvisioningService | RequirementsOf<PreviewProvisioningServiceShape>
 
 /** The scheduled sweep: expire every preview whose TTL has passed. */
 export type PreviewTtlCleanupServiceShape = {
@@ -41,21 +40,18 @@ export class PreviewTtlCleanupService extends Context.Service<
     PreviewTtlCleanupService,
     PreviewTtlCleanupServiceShape
 >()('fleet/PreviewTtlCleanupService') {
-    static readonly live = class PreviewTtlCleanupServiceImpl
-        implements PreviewTtlCleanupServiceShape
-    {
+    static readonly live = class PreviewTtlCleanupServiceImpl implements PreviewTtlCleanupServiceShape {
         /**
          * Expire every preview whose TTL has passed. One preview failing is logged and the next one
          * still runs; the run itself never fails.
          */
-        runCleanup(): ReturnType<
-            PreviewTtlCleanupServiceShape['runCleanup']
-        > {
+        runCleanup(): ReturnType<PreviewTtlCleanupServiceShape['runCleanup']> {
             return Effect.asVoid(
                 recover(
                     Effect.gen(function* () {
                         const provisioning = yield* PreviewProvisioningService
-                        const expired = yield* provisioning.findExpiredPreviews()
+                        const expired =
+                            yield* provisioning.findExpiredPreviews()
                         for (const preview of expired) {
                             yield* recover(
                                 provisioning.expirePreview(

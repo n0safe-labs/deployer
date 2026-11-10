@@ -61,7 +61,5 @@ export {
     DEGRADED_RETRY_INTERVAL_MS,
     RECONCILE_SWEEP_INTERVAL_MS,
 } from './orchestration/drift-control'
-export {
-    SupervisorOrchestrator,
-} from './orchestration/orchestrator'
+export { SupervisorOrchestrator } from './orchestration/orchestrator'
 export type { SupervisorOrchestratorShape } from './orchestration/orchestrator'

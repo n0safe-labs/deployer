@@ -306,27 +306,32 @@ export class CloudflareController {
                     // When this is the STACK's tunnel, remove its wildcard CNAME too, and
                     // make the edge forget it so no dead tunnel id keeps claiming the
                     // public lane (the Ingress page then shows it as not provisioned).
-                    const hostname = yield* tunnelEdge.stackWildcard(providerId, id)
+                    const hostname = yield* tunnelEdge.stackWildcard(
+                        providerId,
+                        id
+                    )
                     const success = yield* tunnels.deleteTunnel(
                         providerId,
                         id,
                         { hostname }
                     )
                     if (success) {
-                        yield* tunnelEdge.forgetDeletedTunnel(providerId, id).pipe(
-                            Effect.flatMap((forgotten) =>
-                                forgotten
-                                    ? Effect.logInfo(
-                                          `Deleted tunnel ${id} was the stack's public edge — forgotten`
-                                      )
-                                    : Effect.void
-                            ),
-                            Effect.catch((err) =>
-                                Effect.logWarning(
-                                    `Edge cleanup for tunnel ${id} failed: ${describe(err)}`
+                        yield* tunnelEdge
+                            .forgetDeletedTunnel(providerId, id)
+                            .pipe(
+                                Effect.flatMap((forgotten) =>
+                                    forgotten
+                                        ? Effect.logInfo(
+                                              `Deleted tunnel ${id} was the stack's public edge — forgotten`
+                                          )
+                                        : Effect.void
+                                ),
+                                Effect.catch((err) =>
+                                    Effect.logWarning(
+                                        `Edge cleanup for tunnel ${id} failed: ${describe(err)}`
+                                    )
                                 )
                             )
-                        )
                     }
                     return { success }
                 })

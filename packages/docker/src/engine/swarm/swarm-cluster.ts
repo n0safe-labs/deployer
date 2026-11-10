@@ -113,7 +113,9 @@ export class SwarmCluster extends Context.Service<
                 return yield* engineCall('read Swarm info', async () => {
                     const raw: unknown = await client.info()
                     const swarm =
-                        typeof raw === 'object' && raw !== null && 'Swarm' in raw
+                        typeof raw === 'object' &&
+                        raw !== null &&
+                        'Swarm' in raw
                             ? raw.Swarm
                             : undefined
                     return dockerodeSwarmInfoSchema.parse(
@@ -184,10 +186,9 @@ export class SwarmCluster extends Context.Service<
     }
 }
 
-export class SwarmNodes extends Context.Service<
-    SwarmNodes,
-    SwarmNodesShape
->()('docker/SwarmNodes') {
+export class SwarmNodes extends Context.Service<SwarmNodes, SwarmNodesShape>()(
+    'docker/SwarmNodes'
+) {
     static readonly live = class SwarmNodesImpl implements SwarmNodesShape {
         readonly client: Docker
 
@@ -206,7 +207,9 @@ export class SwarmNodes extends Context.Service<
             })()
         }
 
-        inspect(nodeId: string): Effect.Effect<DockerodeNodeSummary, DockerError> {
+        inspect(
+            nodeId: string
+        ): Effect.Effect<DockerodeNodeSummary, DockerError> {
             const { client } = this
             return Effect.fn('DockerSwarmNodes.inspect')(function* () {
                 return yield* engineCall(

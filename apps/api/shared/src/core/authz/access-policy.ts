@@ -62,7 +62,6 @@ export function authzFromEnv(): AuthzOptions | null {
     }
 }
 
-
 /**
  * The policy the access checks depend on (`AccessPolicy`): always one, because a missing policy is not "unprotected", it is a
  * module that does not compile. `off` is what an app that has not opted in gets.

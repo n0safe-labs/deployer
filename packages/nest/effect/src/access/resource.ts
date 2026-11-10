@@ -1,6 +1,10 @@
 import { Effect, Option } from 'effect'
 
-import { isPermission, type Permission, type ScopeKind } from '@deployer/auth/authz'
+import {
+    isPermission,
+    type Permission,
+    type ScopeKind,
+} from '@deployer/auth/authz'
 import { CurrentActor } from '@deployer/effect-core'
 
 import { Authorized, mint } from './authorized'
@@ -157,7 +161,9 @@ export class RequirementBuilder<
         K,
         DK
     > {
-        const key = this.spec.mapped ? 'mapped' : (this.spec.key ?? this.spec.defaultKey)
+        const key = this.spec.mapped
+            ? 'mapped'
+            : (this.spec.key ?? this.spec.defaultKey)
         if (key === null) {
             throw new Error(
                 `${this.spec.permission}: .orSelf() needs an id to compare with the caller; map it with .on(({ input }) => input.…)`
@@ -184,20 +190,19 @@ export type AnyRequirement = RequirementBuilder<
 >
 
 /** The input a list of requirements needs: every requirement's input, together. */
-export type InputOf<Rs extends readonly AnyRequirement[]> =
-    UnionToIntersection<
-        Rs[number] extends infer R
-            ? R extends RequirementBuilder<
-                  Permission,
-                  infer I,
-                  string,
-                  ScopeKind,
-                  string | undefined
-              >
-                ? I
-                : never
+export type InputOf<Rs extends readonly AnyRequirement[]> = UnionToIntersection<
+    Rs[number] extends infer R
+        ? R extends RequirementBuilder<
+              Permission,
+              infer I,
+              string,
+              ScopeKind,
+              string | undefined
+          >
+            ? I
             : never
-    >
+        : never
+>
 
 export type NameOf<R> =
     R extends RequirementBuilder<
@@ -320,7 +325,10 @@ export function defineResource<
     const idKey = definition.idKey
     const scopeKind = definition.scope
 
-    const requireNow = (action: string, ...ids: readonly (string | undefined)[]) => {
+    const requireNow = (
+        action: string,
+        ...ids: readonly (string | undefined)[]
+    ) => {
         const permission = `${name}:${action}`
         if (!isPermission(permission)) {
             throw new Error(`${permission} is not in the permission catalog`)
@@ -340,12 +348,16 @@ export function defineResource<
             const entry = yield* evaluate(
                 spec,
                 ids[0],
-                { id: actor.id, role: actor.kind === 'user' ? actor.role : 'system' },
+                {
+                    id: actor.id,
+                    role: actor.kind === 'user' ? actor.role : 'system',
+                },
                 (scopeId) =>
                     scopeKind === 'platform'
                         ? Effect.succeed([])
-                        : Effect.flatMap(resolverService(scopeKind), (resolver) =>
-                              resolver.lineage(scopeId)
+                        : Effect.flatMap(
+                              resolverService(scopeKind),
+                              (resolver) => resolver.lineage(scopeId)
                           )
             )
             const ledger = yield* Effect.serviceOption(DecisionLedger)
@@ -373,7 +385,9 @@ export function defineResource<
         can: <const A extends ActionOf<R>>(action: A) => {
             const permission = `${name}:${action}`
             if (!isPermission(permission)) {
-                throw new Error(`${permission} is not in the permission catalog`)
+                throw new Error(
+                    `${permission} is not in the permission catalog`
+                )
             }
             return new RequirementBuilder<
                 Extract<`${R}:${A}`, Permission>,

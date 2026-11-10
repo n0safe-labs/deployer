@@ -13,7 +13,10 @@ import { Effect } from 'effect'
 import { domainError } from '@deployer/effect-core'
 import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
 
-import { PlatformSecret, type PlatformSecretShape } from '../../auth/orpc/secrets'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '../../auth/orpc/secrets'
 import {
     INGRESS_TOKEN_HEADER,
     ingressTokenMatches,
@@ -65,7 +68,9 @@ export class TraefikIngressConfigController {
             )
             if (accepted.length === 0) requireIngressSecret(null)
             // Traefik sends the token of the generation it was last configured with: any accepted one is good.
-            return yield* accepted.some((secret) => ingressTokenMatches(token, secret))
+            return yield* accepted.some((secret) =>
+                ingressTokenMatches(token, secret)
+            )
                 ? config.buildDynamicConfig()
                 : Effect.fail(new IngressTokenInvalid({}))
         })

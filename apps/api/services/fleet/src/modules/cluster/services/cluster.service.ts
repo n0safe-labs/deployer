@@ -18,10 +18,7 @@ import type {
     SwarmParticipationInput,
 } from '@deployer/contracts-entities'
 import { DockerEngine, resolveSwarmNodeRole } from '@deployer/docker'
-import {
-    runPromiseUnwrapped,
-    runSyncUnwrapped,
-} from '@deployer/effect-core'
+import { runPromiseUnwrapped, runSyncUnwrapped } from '@deployer/effect-core'
 import { type ClusterMasterView } from '@deployer/fleet-contracts'
 import { clusterNodeInventoryRowSchema } from '@deployer/fleet-contracts'
 import type { ClusterNodesRow } from '@deployer/nest-schema/local'
@@ -78,9 +75,7 @@ const NODE_RESOURCES_POLL = '10 seconds'
  * provided by hand — the runtime already has them.
  */
 export type SwarmPortNeeds =
-    | DockerEngine
-    | SwarmCluster
-    | SwarmParticipationPorts
+    DockerEngine | SwarmCluster | SwarmParticipationPorts
 
 export type ClusterServiceShape = {
     /** Swarm participation read-model (mode/policy/engine state). */
@@ -92,12 +87,11 @@ export type ClusterServiceShape = {
     /** Persist + converge the participation config; returns the fresh view. */
     readonly setSwarmConfig: (
         input: SwarmParticipationInput
-    ) =>
-        Effect.Effect<
-            SwarmConfigView,
-            unknown,
-            SwarmParticipationPort | SwarmPortNeeds
-        >
+    ) => Effect.Effect<
+        SwarmConfigView,
+        unknown,
+        SwarmParticipationPort | SwarmPortNeeds
+    >
     /** Local engine's current Swarm snapshot (typed). */
     readonly getSnapshot: () => Effect.Effect<
         ClusterSnapshot,
@@ -114,12 +108,11 @@ export type ClusterServiceShape = {
      */
     readonly nodeResourcesStream: (
         nodeId: string
-    ) =>
-        Effect.Effect<
-            Stream.Stream<SwarmNodeResources, unknown, SwarmPortNeeds>,
-            never,
-            SwarmFleetPort | SwarmPortNeeds
-        >
+    ) => Effect.Effect<
+        Stream.Stream<SwarmNodeResources, unknown, SwarmPortNeeds>,
+        never,
+        SwarmFleetPort | SwarmPortNeeds
+    >
     /**
      * Fleet inventory from the persisted `cluster_nodes` table (fast, no live engine call). Falls
      * back to a live sweep when the table is empty.
@@ -152,12 +145,11 @@ export type ClusterServiceShape = {
     readonly updateNodeLabels: (
         nodeId: string,
         input: { platformRole?: ClusterPlatformRole; ingress?: boolean }
-    ) =>
-        Effect.Effect<
-            ClusterNode,
-            unknown,
-            SwarmClusterPort | NodeInventoryPort | SwarmPortNeeds
-        >
+    ) => Effect.Effect<
+        ClusterNode,
+        unknown,
+        SwarmClusterPort | NodeInventoryPort | SwarmPortNeeds
+    >
     /** Mesh-wide swarm services with mode + desired/running task counts. */
     readonly listServices: () => Effect.Effect<
         SwarmServiceRuntime[],
@@ -168,21 +160,19 @@ export type ClusterServiceShape = {
     readonly listTasks: (filter: {
         serviceId?: string
         nodeId?: string
-    }) =>
-        Effect.Effect<
-            SwarmTaskRuntime[],
-            unknown,
-            SwarmFleetPort | SwarmPortNeeds
-        >
+    }) => Effect.Effect<
+        SwarmTaskRuntime[],
+        unknown,
+        SwarmFleetPort | SwarmPortNeeds
+    >
     /** Per-node aggregation (swarm services/tasks + local engine artifacts). */
     readonly getNodeResources: (
         nodeId: string
-    ) =>
-        Effect.Effect<
-            SwarmNodeResources,
-            unknown,
-            SwarmFleetPort | SwarmPortNeeds
-        >
+    ) => Effect.Effect<
+        SwarmNodeResources,
+        unknown,
+        SwarmFleetPort | SwarmPortNeeds
+    >
 }
 
 /** The inventory rows the local cache answers with. */
@@ -350,17 +340,19 @@ export class ClusterService extends Context.Service<
 
                 yield* attempt(() =>
                     runPromiseUnwrapped(
-                        cluster.updateSwarmNodeLabels(
-                            nodeId,
-                            before.Version.Index,
-                            withIngress(
-                                withPlatformRole(
-                                    before.Spec.Labels,
-                                    input.platformRole ?? null
-                                ),
-                                input.ingress ?? null
+                        cluster
+                            .updateSwarmNodeLabels(
+                                nodeId,
+                                before.Version.Index,
+                                withIngress(
+                                    withPlatformRole(
+                                        before.Spec.Labels,
+                                        input.platformRole ?? null
+                                    ),
+                                    input.ingress ?? null
+                                )
                             )
-                        ).pipe(Effect.provideContext(context))
+                            .pipe(Effect.provideContext(context))
                     )
                 )
 
@@ -434,9 +426,10 @@ export class ClusterService extends Context.Service<
             })
         }
 
-        listTasks(
-            filter: { serviceId?: string; nodeId?: string }
-        ): ReturnType<ClusterServiceShape['listTasks']> {
+        listTasks(filter: {
+            serviceId?: string
+            nodeId?: string
+        }): ReturnType<ClusterServiceShape['listTasks']> {
             return Effect.gen(function* () {
                 const fleet = yield* SwarmFleetPort
                 return yield* fleet.listTasks(filter)

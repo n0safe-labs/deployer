@@ -463,13 +463,11 @@ export function makeInitializationService(
      */
     function getInitializeStream(): Stream.Stream<SetupStreamEvent> {
         const heartbeat = Stream.fromEffectSchedule(
-            Effect.sync(
-                (): SetupStreamEvent => ({
-                    type: 'heartbeat' as const,
-                    seq: 0,
-                    ts: new Date().toISOString(),
-                })
-            ),
+            Effect.sync((): SetupStreamEvent => ({
+                type: 'heartbeat' as const,
+                seq: 0,
+                ts: new Date().toISOString(),
+            })),
             Schedule.spaced(HEARTBEAT_INTERVAL_MS)
         )
 

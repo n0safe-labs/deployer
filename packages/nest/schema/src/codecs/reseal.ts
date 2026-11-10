@@ -252,7 +252,11 @@ export async function countStoredKeys(
     store: ResealStore,
     targets: readonly EncryptedColumnTarget[]
 ): Promise<StoredKeyReport> {
-    const columns: { table: string; column: string; byKey: Record<string, number> }[] = []
+    const columns: {
+        table: string
+        column: string
+        byKey: Record<string, number>
+    }[] = []
     const totals: Record<string, number> = {}
     for (const target of targets) {
         const byKey = { ...(await store.countByKey(target)) }
@@ -294,7 +298,11 @@ const KID = /^[a-z]+:[1-9][0-9]{0,8}$/
 export async function rewriteToKey(
     store: ResealStore,
     targets: readonly EncryptedColumnTarget[],
-    options: { readonly kid: string; readonly dryRun: boolean; readonly batchSize?: number }
+    options: {
+        readonly kid: string
+        readonly dryRun: boolean
+        readonly batchSize?: number
+    }
 ): Promise<RewriteReport> {
     if (!KID.test(options.kid)) throw new Error(`not a key id: ${options.kid}`)
     const batch = options.batchSize ?? DEFAULT_BATCH
@@ -309,7 +317,12 @@ export async function rewriteToKey(
         let after: string | null = null
 
         for (;;) {
-            const rows = await store.readNotUnderKey(target, options.kid, after, batch)
+            const rows = await store.readNotUnderKey(
+                target,
+                options.kid,
+                after,
+                batch
+            )
             if (rows.length === 0) break
             for (const row of rows) {
                 scanned++
@@ -328,15 +341,25 @@ export async function rewriteToKey(
                         `rewrite refused: the codec does not seal under ${options.kid}, so nothing would move`
                     )
                 }
-                if (await store.replace(target, row.id, row.value, next)) rewritten++
+                if (await store.replace(target, row.id, row.value, next))
+                    rewritten++
                 else conflicts++
             }
             if (rows.length < batch) break
         }
 
-        columns.push({ table: target.table, column: target.column, scanned, rewritten, failed, conflicts })
+        columns.push({
+            table: target.table,
+            column: target.column,
+            scanned,
+            rewritten,
+            failed,
+            conflicts,
+        })
         // Counted, not read: how many values are under any other key now.
-        for (const [key, count] of Object.entries(await store.countByKey(target))) {
+        for (const [key, count] of Object.entries(
+            await store.countByKey(target)
+        )) {
             if (key !== options.kid) remaining += count
         }
     }

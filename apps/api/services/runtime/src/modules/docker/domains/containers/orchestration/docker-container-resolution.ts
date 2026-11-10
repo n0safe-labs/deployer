@@ -83,12 +83,8 @@ export class DockerContainerResolution extends Context.Service<
     DockerContainerResolution,
     DockerContainerResolutionShape
 >()('runtime/DockerContainerResolution') {
-    static readonly live = class DockerContainerResolutionImpl
-        implements DockerContainerResolutionShape
-    {
-        private readonly logger = new Logger(
-            'DockerContainerResolutionService'
-        )
+    static readonly live = class DockerContainerResolutionImpl implements DockerContainerResolutionShape {
+        private readonly logger = new Logger('DockerContainerResolutionService')
 
         /** This node's own page: what a fallback returns when the mesh answers with nothing, or fails. */
         private localPage(
@@ -122,11 +118,12 @@ export class DockerContainerResolution extends Context.Service<
                     },
                 }
 
-                const meshResult = yield* attempt(async () =>
-                    await mesh.listContainersAcrossInstances(meshPayload, {
-                        timeoutMs: 1_500,
-                        maxCollectedResponses: 128,
-                    })
+                const meshResult = yield* attempt(
+                    async () =>
+                        await mesh.listContainersAcrossInstances(meshPayload, {
+                            timeoutMs: 1_500,
+                            maxCollectedResponses: 128,
+                        })
                 ).pipe(
                     Effect.catch((error) =>
                         Effect.sync(() => {
@@ -201,18 +198,14 @@ export class DockerContainerResolution extends Context.Service<
                     )
                 )
 
-                return (
-                    page ?? (yield* this.localPage(collaborators, input))
-                )
+                return page ?? (yield* this.localPage(collaborators, input))
             })
         }
 
         listContainersGrouped(
             input: DockerContainerGroupedListInput,
             options?: DockerContainerResolutionOptions
-        ): ReturnType<
-            DockerContainerResolutionShape['listContainersGrouped']
-        > {
+        ): ReturnType<DockerContainerResolutionShape['listContainersGrouped']> {
             return Effect.gen({ self: this }, function* () {
                 const mesh = yield* ContainersMeshPort
                 const local = yield* ContainersLocalPort
@@ -246,11 +239,12 @@ export class DockerContainerResolution extends Context.Service<
                     query: fullScanInput,
                 }
 
-                const meshResult = yield* attempt(async () =>
-                    await mesh.listContainersAcrossInstances(meshPayload, {
-                        timeoutMs: 1_500,
-                        maxCollectedResponses: 128,
-                    })
+                const meshResult = yield* attempt(
+                    async () =>
+                        await mesh.listContainersAcrossInstances(meshPayload, {
+                            timeoutMs: 1_500,
+                            maxCollectedResponses: 128,
+                        })
                 ).pipe(
                     Effect.catch((error) =>
                         Effect.sync(() => {
@@ -357,7 +351,9 @@ export class DockerContainerResolution extends Context.Service<
                 const local = yield* ContainersLocalPort
 
                 const localExit = yield* Effect.exit(
-                    attempt(async () => await local.inspectContainer(containerId))
+                    attempt(
+                        async () => await local.inspectContainer(containerId)
+                    )
                 )
                 if (Exit.isSuccess(localExit)) {
                     return localExit.value
@@ -370,11 +366,15 @@ export class DockerContainerResolution extends Context.Service<
                     },
                 }
 
-                const meshResult = yield* attempt(async () =>
-                    await mesh.inspectContainerAcrossInstances(meshPayload, {
-                        timeoutMs: 1_500,
-                        maxCollectedResponses: 16,
-                    })
+                const meshResult = yield* attempt(
+                    async () =>
+                        await mesh.inspectContainerAcrossInstances(
+                            meshPayload,
+                            {
+                                timeoutMs: 1_500,
+                                maxCollectedResponses: 16,
+                            }
+                        )
                 ).pipe(
                     Effect.catch((error) =>
                         Effect.sync(() => {
@@ -481,7 +481,7 @@ export type DockerContainerResolutionShape = {
         DockerContainerListResult,
         unknown,
         DockerContainerResolutionPorts
-    >    /** The inventory grouped by runtime fingerprint, with shared-daemon diagnostics. */
+    > /** The inventory grouped by runtime fingerprint, with shared-daemon diagnostics. */
     readonly listContainersGrouped: (
         input: DockerContainerGroupedListInput,
         options?: DockerContainerResolutionOptions
@@ -499,5 +499,3 @@ export type DockerContainerResolutionShape = {
         DockerContainerResolutionPorts
     >
 }
-
-

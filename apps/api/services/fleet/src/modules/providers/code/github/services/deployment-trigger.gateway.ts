@@ -42,17 +42,13 @@ export class DeploymentTriggerGateway extends Context.Service<
     DeploymentTriggerGateway,
     DeploymentTriggerGatewayShape
 >()('fleet/DeploymentTriggerGateway') {
-    static readonly live = class DeploymentTriggerGatewayImpl
-        implements DeploymentTriggerGatewayShape
-    {
-        relay(
-            event: {
-                provider: string
-                eventName: string
-                deliveryId: string
-                payload: unknown
-            }
-        ): ReturnType<DeploymentTriggerGatewayShape['relay']> {
+    static readonly live = class DeploymentTriggerGatewayImpl implements DeploymentTriggerGatewayShape {
+        relay(event: {
+            provider: string
+            eventName: string
+            deliveryId: string
+            payload: unknown
+        }): ReturnType<DeploymentTriggerGatewayShape['relay']> {
             return Effect.gen(function* () {
                 const secrets = yield* PlatformSecret
                 const secret = yield* secrets.get()

@@ -49,11 +49,7 @@ export type ServiceDomainMappingRepositoryShape = {
     readonly findByServiceAndProjectDomain: (
         serviceId: string,
         projectDomainId: string
-    ) => Effect.Effect<
-        ServiceDomainMapping | null,
-        Failure,
-        DatabasePort
-    >
+    ) => Effect.Effect<ServiceDomainMapping | null, Failure, DatabasePort>
     /** True when no other row uses this subdomain + base path on the project domain. */
     readonly isCombinationAvailable: (
         projectDomainId: string,
@@ -78,11 +74,7 @@ export type ServiceDomainMappingRepositoryShape = {
     readonly update: (
         id: string,
         data: Partial<ServiceDomainMapping>
-    ) => Effect.Effect<
-        ServiceDomainMapping | null,
-        Failure,
-        DatabasePort
-    >
+    ) => Effect.Effect<ServiceDomainMapping | null, Failure, DatabasePort>
     /** Whether a row was deleted. */
     readonly delete: (
         id: string
@@ -137,9 +129,7 @@ export class ServiceDomainMappingRepository extends Context.Service<
     ServiceDomainMappingRepository,
     ServiceDomainMappingRepositoryShape
 >()('shared/ServiceDomainMappingRepository') {
-    static readonly live = class ServiceDomainMappingRepositoryImpl
-        implements ServiceDomainMappingRepositoryShape
-    {
+    static readonly live = class ServiceDomainMappingRepositoryImpl implements ServiceDomainMappingRepositoryShape {
         /** Whether the query returns any row; the query decides, so nothing is materialized. */
         private existsAny(
             run: (
@@ -395,9 +385,7 @@ export class ServiceDomainMappingRepository extends Context.Service<
 
         countByServiceId(
             serviceId: string
-        ): ReturnType<
-            ServiceDomainMappingRepositoryShape['countByServiceId']
-        > {
+        ): ReturnType<ServiceDomainMappingRepositoryShape['countByServiceId']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 const rows = yield* storage(database, (db) =>
@@ -435,9 +423,7 @@ export class ServiceDomainMappingRepository extends Context.Service<
         findBySubdomain(
             projectDomainId: string,
             subdomain: string | null
-        ): ReturnType<
-            ServiceDomainMappingRepositoryShape['findBySubdomain']
-        > {
+        ): ReturnType<ServiceDomainMappingRepositoryShape['findBySubdomain']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* storage(database, (db) =>

@@ -166,7 +166,9 @@ export default function SettingsSecretsPage() {
                 }
                 badge={
                     inventory === undefined ? undefined : (
-                        <Badge variant={behind === 0 ? 'secondary' : 'destructive'}>
+                        <Badge
+                            variant={behind === 0 ? 'secondary' : 'destructive'}
+                        >
                             {behind === 0
                                 ? 'All nodes agree'
                                 : `${String(behind)} to check`}

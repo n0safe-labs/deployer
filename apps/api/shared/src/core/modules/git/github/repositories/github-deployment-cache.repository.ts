@@ -36,20 +36,12 @@ export type GithubDeploymentCacheRepositoryShape = {
         projectId: string,
         repositoryId: string,
         branch: string
-    ) => Effect.Effect<
-        DeploymentCache | null,
-        StorageFailure,
-        DatabasePort
-    >
+    ) => Effect.Effect<DeploymentCache | null, StorageFailure, DatabasePort>
     readonly findByCommitSha: (
         projectId: string,
         repositoryId: string,
         commitSha: string
-    ) => Effect.Effect<
-        DeploymentCache | null,
-        StorageFailure,
-        DatabasePort
-    >
+    ) => Effect.Effect<DeploymentCache | null, StorageFailure, DatabasePort>
     readonly findByProjectId: (
         projectId: string
     ) => Effect.Effect<DeploymentCache[], StorageFailure, DatabasePort>
@@ -60,11 +52,7 @@ export type GithubDeploymentCacheRepositoryShape = {
     readonly updateDeploymentId: (
         id: string,
         deploymentId: string
-    ) => Effect.Effect<
-        DeploymentCache | null,
-        StorageFailure,
-        DatabasePort
-    >
+    ) => Effect.Effect<DeploymentCache | null, StorageFailure, DatabasePort>
     readonly delete: (
         id: string
     ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
@@ -88,9 +76,7 @@ export class GithubDeploymentCacheRepository extends Context.Service<
     GithubDeploymentCacheRepository,
     GithubDeploymentCacheRepositoryShape
 >()('shared/GithubDeploymentCacheRepository') {
-    static readonly live = class GithubDeploymentCacheRepositoryImpl
-        implements GithubDeploymentCacheRepositoryShape
-    {
+    static readonly live = class GithubDeploymentCacheRepositoryImpl implements GithubDeploymentCacheRepositoryShape {
         /**
          * Create a new cache entry
          */
@@ -126,7 +112,9 @@ export class GithubDeploymentCacheRepository extends Context.Service<
             projectId: string,
             repositoryId: string,
             branch: string
-        ): ReturnType<GithubDeploymentCacheRepositoryShape['findLatestByBranch']> {
+        ): ReturnType<
+            GithubDeploymentCacheRepositoryShape['findLatestByBranch']
+        > {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 yield* Effect.logDebug(
@@ -209,7 +197,9 @@ export class GithubDeploymentCacheRepository extends Context.Service<
         findByRepository(
             projectId: string,
             repositoryId: string
-        ): ReturnType<GithubDeploymentCacheRepositoryShape['findByRepository']> {
+        ): ReturnType<
+            GithubDeploymentCacheRepositoryShape['findByRepository']
+        > {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 yield* Effect.logDebug(
@@ -236,7 +226,9 @@ export class GithubDeploymentCacheRepository extends Context.Service<
         updateDeploymentId(
             id: string,
             deploymentId: string
-        ): ReturnType<GithubDeploymentCacheRepositoryShape['updateDeploymentId']> {
+        ): ReturnType<
+            GithubDeploymentCacheRepositoryShape['updateDeploymentId']
+        > {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 yield* Effect.logInfo(

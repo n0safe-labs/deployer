@@ -11,12 +11,16 @@ import { domainError } from '@deployer/effect-core'
 import { effectMiddleware } from './effect-middleware'
 import { procedure, type RequiredBy } from './requirements'
 
-class Clock2 extends Context.Service<Clock2, { readonly now: () => number }>()('test/Clock2') {}
+class Clock2 extends Context.Service<Clock2, { readonly now: () => number }>()(
+    'test/Clock2'
+) {}
 
 const contract = oc.input(z.object({}))
 
 const stamped = () =>
-    effectMiddleware<Clock2, { readonly stampedAt: number }>(function* ({ next }) {
+    effectMiddleware<Clock2, { readonly stampedAt: number }>(function* ({
+        next,
+    }) {
         const clock = yield* Clock2
         return yield* next({ context: { stampedAt: clock.now() } })
     })
@@ -33,7 +37,9 @@ describe('effectMiddleware', () => {
             })
 
     it('runs as an Effect on the request context and hands its output to the handler', async () => {
-        const context = { 'effect/context': Context.make(Clock2, { now: () => 42 }) }
+        const context = {
+            'effect/context': Context.make(Clock2, { now: () => 42 }),
+        }
         await expect(call(p(), {}, { context })).resolves.toBe(42)
     })
 
@@ -50,8 +56,12 @@ describe('effectMiddleware', () => {
                 yield* Effect.void
                 return 1
             })
-        const context = { 'effect/context': Context.make(Clock2, { now: () => 0 }) }
-        await expect(call(refused, {}, { context })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        const context = {
+            'effect/context': Context.make(Clock2, { now: () => 0 }),
+        }
+        await expect(call(refused, {}, { context })).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        })
         expect(ran).toBe(false)
     })
 

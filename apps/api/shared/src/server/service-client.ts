@@ -106,9 +106,7 @@ export function makeServiceClient(): ServiceClientShape {
      * a node with an agent and a node working alone convert identically.
      */
     const effectLinkFor = (name: ApiServiceName, contract: RouterContract) =>
-        withLinkPlugins(linkFor(name, contract), [
-            streamLinkPlugin(contract),
-        ])
+        withLinkPlugins(linkFor(name, contract), [streamLinkPlugin(contract)])
 
     return {
         clientFor: (name, contract) => {

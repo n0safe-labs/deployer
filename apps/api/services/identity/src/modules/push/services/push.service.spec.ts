@@ -57,9 +57,7 @@ const service = new Proxy({} as ActingService, {
         (_target, key: keyof PushServiceShape) =>
         (actor: Acting, ...args: unknown[]) =>
             (
-                new PushService.live(
-                    currentRepository!
-                )[key] as (
+                new PushService.live(currentRepository!)[key] as (
                     ...a: unknown[]
                 ) => Effect.Effect<
                     unknown,

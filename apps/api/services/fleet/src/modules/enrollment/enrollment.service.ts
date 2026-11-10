@@ -16,14 +16,20 @@ import {
 } from './enrollment.ports'
 
 /** The join token is not one this node's agent vouches for (or there is no agent to ask). */
-export class JoinTokenInvalid extends domainError('JoinTokenInvalid', 'unauthorized')() {
+export class JoinTokenInvalid extends domainError(
+    'JoinTokenInvalid',
+    'unauthorized'
+)() {
     override publicMessage() {
         return 'The join token is not valid'
     }
 }
 
 /** This node cannot yet hand a joiner what it needs; `reason` says what is missing, for the operator. */
-export class FleetNotSetUp extends domainError('FleetNotSetUp', 'dependency_missing')<{
+export class FleetNotSetUp extends domainError(
+    'FleetNotSetUp',
+    'dependency_missing'
+)<{
     readonly reason: string
 }>() {
     override publicMessage() {
@@ -36,10 +42,12 @@ import type { SwarmJoinGrantPorts } from '@deployer/swarm'
 export type EnrollmentShape = {
     readonly describe: (
         token: string
-    ) => Effect.Effect<MeshEnrollmentDescribeResult, JoinTokenInvalid, JoinTokenVoucher>
-    readonly enroll: (
-        input: MeshEnrollmentEnrollInput
     ) => Effect.Effect<
+        MeshEnrollmentDescribeResult,
+        JoinTokenInvalid,
+        JoinTokenVoucher
+    >
+    readonly enroll: (input: MeshEnrollmentEnrollInput) => Effect.Effect<
         MeshEnrollmentEnrollResult,
         unknown,
         | JoinTokenVoucher

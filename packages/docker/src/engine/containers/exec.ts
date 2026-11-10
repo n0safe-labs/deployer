@@ -156,7 +156,8 @@ class ExecImpl implements ExecShape {
                 /http code\s*101/i.test(engineMessage(failure.cause ?? failure))
                     ? engineCall(
                           `exec in container ${idOrName} (without hijack)`,
-                          (signal) => this.once(idOrName, cmd, input, false, signal)
+                          (signal) =>
+                              this.once(idOrName, cmd, input, false, signal)
                       )
                     : Effect.fail(failure)
             )

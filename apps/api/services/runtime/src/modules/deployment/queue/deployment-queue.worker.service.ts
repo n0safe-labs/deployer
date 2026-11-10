@@ -743,10 +743,7 @@ function mergeRuntimeRunnerOptions(
     }
 
     // Deep-merge the runner-specific nested options when both sides carry one.
-    if (
-        fallback.runner === 'dockerfile' &&
-        primary.runner === 'dockerfile'
-    ) {
+    if (fallback.runner === 'dockerfile' && primary.runner === 'dockerfile') {
         const a = fallback.dockerfile
         const b = primary.dockerfile
         if (a || b) {

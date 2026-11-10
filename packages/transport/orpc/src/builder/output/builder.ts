@@ -422,7 +422,9 @@ export abstract class DetailedOutputBuilder<
                 typeof schemaOrBuilder === 'function'
                     ? schemaOrBuilder(currentBody)
                     : schemaOrBuilder
-            const streamedBody = eventIterator(baseSchema) as StreamContractSchema<TNewBody>
+            const streamedBody = eventIterator(
+                baseSchema
+            ) as StreamContractSchema<TNewBody>
             const status = detailed
                 ? this._extractStatus()
                 : this._defaultStatus()
@@ -631,7 +633,9 @@ export abstract class DetailedOutputBuilder<
             typeof schemaOrBuilder === 'function'
                 ? schemaOrBuilder(currentBody)
                 : schemaOrBuilder
-        const streamedBody = eventIterator(baseSchema) as StreamContractSchema<TNewBody>
+        const streamedBody = eventIterator(
+            baseSchema
+        ) as StreamContractSchema<TNewBody>
         const status = detailed ? this._extractStatus() : this._defaultStatus()
         const headers = detailed
             ? this._extractHeaders()

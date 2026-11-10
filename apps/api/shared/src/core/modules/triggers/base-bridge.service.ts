@@ -216,9 +216,7 @@ export class BaseTriggerService<
      * Was an RxJS `Subscription`; the fiber IS the subscription now, and interrupting it is how a caller
      * stops listening — the same contract, without a second subscription type in the codebase.
      */
-    onValue(
-        next: (value: z.output<TSchema>) => void
-    ): Fiber.Fiber<void> {
+    onValue(next: (value: z.output<TSchema>) => void): Fiber.Fiber<void> {
         return Effect.runFork(
             Stream.runForEach(this.subscribe$('emit', {}), (value) =>
                 Effect.sync(() => next(value))

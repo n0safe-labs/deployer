@@ -23,8 +23,9 @@ export type SwarmClusterShape = {
     /** Succeeds when the local engine is an active swarm member: the readiness gate for runners. */
     readonly assertClusterReady: () => Effect.Effect<
         void,
-        SwarmUnavailable | DockerError
-    , DockerEngine>
+        SwarmUnavailable | DockerError,
+        DockerEngine
+    >
     /**
      * Makes the local engine a member of a cluster, idempotently: nothing to do when active, a wait
      * when a join is pending, `swarm init` when inactive.
@@ -33,8 +34,9 @@ export type SwarmClusterShape = {
         options: SwarmInitOptions
     ) => Effect.Effect<
         ClusterSnapshot,
-        SwarmUnavailable | SwarmTimeout | DockerError
-    , DockerEngine>
+        SwarmUnavailable | SwarmTimeout | DockerError,
+        DockerEngine
+    >
     /** Joins an existing cluster with a token issued by its controlling node. */
     readonly joinCluster: (options: {
         readonly joinToken: string
@@ -50,9 +52,17 @@ export type SwarmClusterShape = {
      */
     readonly reanchorLoneCluster: (
         meshAddress: string
-    ) => Effect.Effect<void, SwarmUnavailable | SwarmTimeout | DockerError, DockerEngine>
+    ) => Effect.Effect<
+        void,
+        SwarmUnavailable | SwarmTimeout | DockerError,
+        DockerEngine
+    >
     /** The addresses the managers advertise (`host:2377`), from the engine. */
-    readonly managerAddresses: () => Effect.Effect<string[], DockerError, DockerEngine>
+    readonly managerAddresses: () => Effect.Effect<
+        string[],
+        DockerError,
+        DockerEngine
+    >
     /**
      * The platform's typed view of the local swarm, derived entirely from engine probes. When the engine
      * is not in an active cluster only the cheap `info` probe runs (inspect and node list answer 503 on
@@ -60,21 +70,24 @@ export type SwarmClusterShape = {
      */
     readonly getLocalClusterSnapshot: () => Effect.Effect<
         ClusterSnapshot,
-        DockerError
-    , DockerEngine>
+        DockerError,
+        DockerEngine
+    >
     /** Join tokens for onboarding more nodes; null when the engine is not in an active cluster. */
     readonly getJoinTokens: () => Effect.Effect<
         { worker: string; manager: string } | null,
-        DockerError
-    , DockerEngine>
+        DockerError,
+        DockerEngine
+    >
     /** The services labelled with `deployer.deployment_id` = `deploymentId`. */
     readonly listSwarmServicesForDeployment: (
         deploymentId: string
     ) => Effect.Effect<DockerodeServiceSummary[], DockerError, DockerEngine>
     readonly listSwarmNodes: () => Effect.Effect<
         DockerodeNodeSummary[],
-        DockerError
-    , DockerEngine>
+        DockerError,
+        DockerEngine
+    >
     readonly inspectSwarmNode: (
         nodeId: string
     ) => Effect.Effect<DockerodeNodeSummary, DockerError, DockerEngine>
@@ -90,8 +103,9 @@ export type SwarmClusterShape = {
      */
     readonly waitForActiveCluster: () => Effect.Effect<
         ClusterSnapshot,
-        SwarmTimeout | DockerError
-    , DockerEngine>
+        SwarmTimeout | DockerError,
+        DockerEngine
+    >
 }
 
 /**
@@ -104,7 +118,7 @@ export type SwarmClusterShape = {
  */
 class SwarmClusterImpl implements SwarmClusterShape {
     private static readonly MESH_PORT = '2377'
-    
+
     /** The one failure every membership check shares. */
     private unavailable(state: string): SwarmUnavailable {
         return new SwarmUnavailable({
@@ -121,9 +135,7 @@ class SwarmClusterImpl implements SwarmClusterShape {
             const engine = yield* DockerEngine
             const info = yield* engine.swarmCluster.info()
             if (info.LocalNodeState !== 'active')
-                return yield* Effect.fail(
-                    this.unavailable(info.LocalNodeState)
-                )
+                return yield* Effect.fail(this.unavailable(info.LocalNodeState))
         })
     }
 
@@ -131,8 +143,9 @@ class SwarmClusterImpl implements SwarmClusterShape {
         options: SwarmInitOptions
     ): Effect.Effect<
         ClusterSnapshot,
-        SwarmUnavailable | SwarmTimeout | DockerError
-    , DockerEngine> {
+        SwarmUnavailable | SwarmTimeout | DockerError,
+        DockerEngine
+    > {
         return Effect.gen({ self: this }, function* () {
             const engine = yield* DockerEngine
             const info = yield* engine.swarmCluster.info()
@@ -150,9 +163,7 @@ class SwarmClusterImpl implements SwarmClusterShape {
                 )
                 return yield* this.getLocalClusterSnapshot()
             }
-            return yield* Effect.fail(
-                this.unavailable(info.LocalNodeState)
-            )
+            return yield* Effect.fail(this.unavailable(info.LocalNodeState))
         })
     }
 
@@ -181,7 +192,11 @@ class SwarmClusterImpl implements SwarmClusterShape {
 
     reanchorLoneCluster(
         meshAddress: string
-    ): Effect.Effect<void, SwarmUnavailable | SwarmTimeout | DockerError, DockerEngine> {
+    ): Effect.Effect<
+        void,
+        SwarmUnavailable | SwarmTimeout | DockerError,
+        DockerEngine
+    > {
         return Effect.gen({ self: this }, function* () {
             const engine = yield* DockerEngine
             const snapshot = yield* this.getLocalClusterSnapshot()
@@ -217,25 +232,24 @@ class SwarmClusterImpl implements SwarmClusterShape {
         )
     }
 
-    getLocalClusterSnapshot(): Effect.Effect<ClusterSnapshot, DockerError, DockerEngine> {
+    getLocalClusterSnapshot(): Effect.Effect<
+        ClusterSnapshot,
+        DockerError,
+        DockerEngine
+    > {
         return Effect.gen({ self: this }, function* () {
             const engine = yield* DockerEngine
             const info = yield* engine.swarmCluster.info()
-            if (info.LocalNodeState !== 'active')
-                return inactiveSnapshot(info)
+            if (info.LocalNodeState !== 'active') return inactiveSnapshot(info)
 
             const [inspect, nodes] = yield* Effect.all(
-                [
-                    engine.swarmCluster.inspect(),
-                    engine.swarmNodes.list(),
-                ],
+                [engine.swarmCluster.inspect(), engine.swarmNodes.list()],
                 { concurrency: 'unbounded' }
             )
             const localNode = buildLocalNode(info.NodeID, nodes)
             const leader =
-                nodes.find(
-                    (node) => node.ManagerStatus?.Leader === true
-                ) ?? null
+                nodes.find((node) => node.ManagerStatus?.Leader === true) ??
+                null
             const now = new Date().toISOString()
             return clusterSnapshotSchema.parse({
                 clusterId: inspect.ID.length > 0 ? inspect.ID : null,
@@ -263,8 +277,9 @@ class SwarmClusterImpl implements SwarmClusterShape {
 
     getJoinTokens(): Effect.Effect<
         { worker: string; manager: string } | null,
-        DockerError
-    , DockerEngine> {
+        DockerError,
+        DockerEngine
+    > {
         return Effect.gen({ self: this }, function* () {
             const engine = yield* DockerEngine
             const info = yield* engine.swarmCluster.info()
@@ -351,15 +366,18 @@ class SwarmClusterImpl implements SwarmClusterShape {
     /** A join the engine accepted but has not settled: poll until it is usable. */
     private waitForPendingJoin(
         options: SwarmInitOptions
-    ): Effect.Effect<ClusterSnapshot, SwarmTimeout | DockerError, DockerEngine> {
+    ): Effect.Effect<
+        ClusterSnapshot,
+        SwarmTimeout | DockerError,
+        DockerEngine
+    > {
         return Effect.gen({ self: this }, function* () {
             const engine = yield* DockerEngine
             for (let attempt = 1; attempt <= JOIN_WAIT_ATTEMPTS; attempt++) {
                 yield* Effect.logInfo(
                     `Waiting for Swarm cluster state to settle (attempt ${String(attempt)})`
                 )
-                if (attempt > 1)
-                    yield* Effect.sleep(JOIN_WAIT_INTERVAL_MS)
+                if (attempt > 1) yield* Effect.sleep(JOIN_WAIT_INTERVAL_MS)
                 const info = yield* engine.swarmCluster.info()
                 if (info.LocalNodeState === 'active')
                     return yield* this.getLocalClusterSnapshot()
@@ -456,4 +474,3 @@ const buildLocalNode = (
         lastHeartbeatAt: new Date().toISOString(),
     }
 }
-

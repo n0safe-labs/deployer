@@ -83,9 +83,7 @@ export class UploadSourceProviderService extends Context.Service<
     UploadSourceProviderService,
     UploadSourceProviderServiceShape
 >()('fleet/UploadSourceProviderService') {
-    static readonly live = class UploadSourceProviderServiceImpl
-        implements UploadSourceProviderServiceShape
-    {
+    static readonly live = class UploadSourceProviderServiceImpl implements UploadSourceProviderServiceShape {
         resolveSourceCheckout(
             input: DeploymentTriggerInput
         ): ReturnType<

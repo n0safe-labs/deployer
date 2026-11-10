@@ -22,11 +22,7 @@ export type ProjectDomainRepositoryShape = {
     readonly findByProjectAndDomain: (
         projectId: string,
         domain: string
-    ) => Effect.Effect<
-        ProjectDomain | null,
-        StorageFailure,
-        DatabasePort
-    >
+    ) => Effect.Effect<ProjectDomain | null, StorageFailure, DatabasePort>
     /** Whether the project already has this domain name (optionally ignoring one row). */
     readonly hasProjectDomain: (
         projectId: string,
@@ -51,19 +47,11 @@ export type ProjectDomainRepositoryShape = {
     readonly update: (
         id: string,
         data: Partial<ProjectDomain>
-    ) => Effect.Effect<
-        ProjectDomain | null,
-        StorageFailure,
-        DatabasePort
-    >
+    ) => Effect.Effect<ProjectDomain | null, StorageFailure, DatabasePort>
     readonly updateAllowedSubdomains: (
         id: string,
         allowedSubdomains: string[]
-    ) => Effect.Effect<
-        ProjectDomain | null,
-        StorageFailure,
-        DatabasePort
-    >
+    ) => Effect.Effect<ProjectDomain | null, StorageFailure, DatabasePort>
     /** Whether a row was deleted. */
     readonly delete: (
         id: string
@@ -79,9 +67,7 @@ export class ProjectDomainRepository extends Context.Service<
     ProjectDomainRepository,
     ProjectDomainRepositoryShape
 >()('shared/ProjectDomainRepository') {
-    static readonly live = class ProjectDomainRepositoryImpl
-        implements ProjectDomainRepositoryShape
-    {
+    static readonly live = class ProjectDomainRepositoryImpl implements ProjectDomainRepositoryShape {
         create(
             data: InsertProjectDomain
         ): ReturnType<ProjectDomainRepositoryShape['create']> {
@@ -249,9 +235,7 @@ export class ProjectDomainRepository extends Context.Service<
         updateAllowedSubdomains(
             id: string,
             allowedSubdomains: string[]
-        ): ReturnType<
-            ProjectDomainRepositoryShape['updateAllowedSubdomains']
-        > {
+        ): ReturnType<ProjectDomainRepositoryShape['updateAllowedSubdomains']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 const rows = yield* storage(database, (db) =>
@@ -270,9 +254,7 @@ export class ProjectDomainRepository extends Context.Service<
             })
         }
 
-        delete(
-            id: string
-        ): ReturnType<ProjectDomainRepositoryShape['delete']> {
+        delete(id: string): ReturnType<ProjectDomainRepositoryShape['delete']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 const result = yield* storage(database, (db) =>

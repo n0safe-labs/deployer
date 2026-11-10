@@ -6,7 +6,9 @@ import { accessDescriptorOf, type AccessDescriptor } from './descriptor'
 const procedureSchema = z.object({
     '~orpc': z.object({
         handler: z.custom<unknown>((value) => typeof value === 'function'),
-        orderedMiddlewares: z.array(z.object({ middleware: z.unknown() })).default([]),
+        orderedMiddlewares: z
+            .array(z.object({ middleware: z.unknown() }))
+            .default([]),
     }),
 })
 
@@ -14,7 +16,9 @@ const procedureSchema = z.object({
 function middlewaresOf(procedure: unknown): readonly unknown[] | undefined {
     const parsed = procedureSchema.safeParse(procedure)
     return parsed.success
-        ? parsed.data['~orpc'].orderedMiddlewares.map((entry) => entry.middleware)
+        ? parsed.data['~orpc'].orderedMiddlewares.map(
+              (entry) => entry.middleware
+          )
         : undefined
 }
 
@@ -35,7 +39,10 @@ export type AccessAudit = {
     /** Procedures with no access middleware: the ones the boot refuses once the ledger is empty. */
     readonly undeclared: readonly string[]
     /** `accessPublic`, with the reason: the generated public surface, reviewed in pull requests. */
-    readonly publicSurface: readonly { readonly path: string; readonly reason: string }[]
+    readonly publicSurface: readonly {
+        readonly path: string
+        readonly reason: string
+    }[]
     /** `accessDeferred` procedures: the boundary must see a decision from each. */
     readonly deferred: readonly string[]
 }
@@ -83,7 +90,10 @@ export function auditRouter(router: unknown, prefix = ''): AccessAudit {
 export function assertAccessDeclared(
     audit: AccessAudit,
     ledger: readonly string[] = []
-): { readonly violations: readonly string[]; readonly stale: readonly string[] } {
+): {
+    readonly violations: readonly string[]
+    readonly stale: readonly string[]
+} {
     const allowed = new Set(ledger)
     const violations = audit.undeclared.filter((path) => !allowed.has(path))
     const declared = new Set(audit.declared)

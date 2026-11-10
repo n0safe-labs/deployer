@@ -80,15 +80,17 @@ export class SecretInventory extends Context.Service<
     SecretInventory,
     SecretInventoryShape
 >()('fleet/SecretInventory') {
-    static readonly live = class SecretInventoryImpl
-        implements SecretInventoryShape
-    {
+    static readonly live = class SecretInventoryImpl implements SecretInventoryShape {
         stored(): ReturnType<SecretInventoryShape['stored']> {
             return Effect.gen(function* () {
                 const stored = yield* StoredSecretsPort
-                const report = yield* stored.report().pipe(
-                    Effect.mapError((cause) => new StoredSecretsUnavailable({ cause }))
-                )
+                const report = yield* stored
+                    .report()
+                    .pipe(
+                        Effect.mapError(
+                            (cause) => new StoredSecretsUnavailable({ cause })
+                        )
+                    )
                 return {
                     totals: { ...report.totals },
                     columns: report.columns.map((column) => ({
@@ -104,7 +106,8 @@ export class SecretInventory extends Context.Service<
             return Effect.gen(function* () {
                 const door = yield* SecretsDoor
                 const fleet = yield* door.fleetSecrets()
-                if (fleet === null) return yield* new SecretInventoryUnavailable({})
+                if (fleet === null)
+                    return yield* new SecretInventoryUnavailable({})
                 const view: SecretInventoryView = {
                     nodes: fleet.nodes.map((node) => ({
                         nodeId: node.nodeId,
@@ -128,9 +131,12 @@ export class SecretInventory extends Context.Service<
             return Effect.gen(function* () {
                 const door = yield* SecretsDoor
                 const outcome = yield* door.rotate()
-                if (outcome.kind === 'absent') return yield* new SecretInventoryUnavailable({})
+                if (outcome.kind === 'absent')
+                    return yield* new SecretInventoryUnavailable({})
                 if (outcome.kind === 'refused') {
-                    return yield* new SecretRotationNotAllowed({ reason: outcome.message })
+                    return yield* new SecretRotationNotAllowed({
+                        reason: outcome.message,
+                    })
                 }
                 return outcome.value
             })
@@ -142,9 +148,13 @@ export class SecretInventory extends Context.Service<
                 const stored = yield* StoredSecretsPort
                 // Retiring makes what is sealed under the generation unreadable, so it is refused while any row still is. The
                 // figure is read first and the act comes second: a refusal changes nothing.
-                const report = yield* stored.report().pipe(
-                    Effect.mapError((cause) => new StoredSecretsUnavailable({ cause }))
-                )
+                const report = yield* stored
+                    .report()
+                    .pipe(
+                        Effect.mapError(
+                            (cause) => new StoredSecretsUnavailable({ cause })
+                        )
+                    )
                 const left = report.totals[`column:${String(generation)}`] ?? 0
                 if (left > 0) {
                     return yield* new SecretRotationNotAllowed({
@@ -152,9 +162,12 @@ export class SecretInventory extends Context.Service<
                     })
                 }
                 const outcome = yield* door.retire(generation)
-                if (outcome.kind === 'absent') return yield* new SecretInventoryUnavailable({})
+                if (outcome.kind === 'absent')
+                    return yield* new SecretInventoryUnavailable({})
                 if (outcome.kind === 'refused') {
-                    return yield* new SecretRotationNotAllowed({ reason: outcome.message })
+                    return yield* new SecretRotationNotAllowed({
+                        reason: outcome.message,
+                    })
                 }
                 return {
                     generation: outcome.value.generation,

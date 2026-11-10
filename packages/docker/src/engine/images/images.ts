@@ -82,35 +82,35 @@ class ImagesImpl implements ImagesShape {
     ): Effect.Effect<void, DockerError> {
         const pullOnce = (i: string, o: PullOptions) => this.pullOnce(i, o)
         return Effect.fn('DockerImages.pull')(function* () {
-        const retries = options.retries ?? 3
-        let backoffMs = options.backoffMs ?? 2000
-        let lastFailure: DockerError | null = null
-        for (let attempt = 1; attempt <= retries; attempt++) {
-            const outcome = yield* pullOnce(image, options).pipe(
-                Effect.map(() => null),
-                Effect.catch((failure) => Effect.succeed(failure))
-            )
-            if (outcome === null) {
-                yield* Effect.logInfo(
-                    `Pulled ${image} on attempt ${String(attempt)}`
+            const retries = options.retries ?? 3
+            let backoffMs = options.backoffMs ?? 2000
+            let lastFailure: DockerError | null = null
+            for (let attempt = 1; attempt <= retries; attempt++) {
+                const outcome = yield* pullOnce(image, options).pipe(
+                    Effect.map(() => null),
+                    Effect.catch((failure) => Effect.succeed(failure))
                 )
-                return
+                if (outcome === null) {
+                    yield* Effect.logInfo(
+                        `Pulled ${image} on attempt ${String(attempt)}`
+                    )
+                    return
+                }
+                lastFailure = outcome
+                yield* Effect.logWarning(
+                    `Pull attempt ${String(attempt)} failed for ${image}: ${engineMessage(outcome)}`
+                )
+                if (attempt < retries) {
+                    yield* Effect.sleep(backoffMs)
+                    backoffMs *= 2
+                }
             }
-            lastFailure = outcome
-            yield* Effect.logWarning(
-                `Pull attempt ${String(attempt)} failed for ${image}: ${engineMessage(outcome)}`
+            return yield* Effect.fail(
+                new DockerUnavailable({
+                    reason: `Failed to pull image ${image}: ${lastFailure ? engineMessage(lastFailure) : 'unknown error'}`,
+                    cause: lastFailure,
+                })
             )
-            if (attempt < retries) {
-                yield* Effect.sleep(backoffMs)
-                backoffMs *= 2
-            }
-        }
-        return yield* Effect.fail(
-            new DockerUnavailable({
-                reason: `Failed to pull image ${image}: ${lastFailure ? engineMessage(lastFailure) : 'unknown error'}`,
-                cause: lastFailure,
-            })
-        )
         })()
     }
 
@@ -122,23 +122,24 @@ class ImagesImpl implements ImagesShape {
         const client = this.client
         const pull = (i: string, o: PullOptions) => this.pull(i, o)
         return Effect.fn('DockerImages.ensurePresent')(function* () {
-        if (policy !== 'Always') {
-            const present = yield* engineCall(`inspect image ${image}`, () =>
-                client.getImage(image).inspect()
-            ).pipe(
-                Effect.as(true),
-                Effect.catch(() => Effect.succeed(false))
-            )
-            if (present) return
-            if (policy === 'Never') {
-                return yield* Effect.fail(
-                    new DockerInvalid({
-                        reason: `Image ${image} not present locally and imagePullPolicy is 'Never'`,
-                    })
+            if (policy !== 'Always') {
+                const present = yield* engineCall(
+                    `inspect image ${image}`,
+                    () => client.getImage(image).inspect()
+                ).pipe(
+                    Effect.as(true),
+                    Effect.catch(() => Effect.succeed(false))
                 )
+                if (present) return
+                if (policy === 'Never') {
+                    return yield* Effect.fail(
+                        new DockerInvalid({
+                            reason: `Image ${image} not present locally and imagePullPolicy is 'Never'`,
+                        })
+                    )
+                }
             }
-        }
-        yield* pull(image, { registryAuth })
+            yield* pull(image, { registryAuth })
         })()
     }
 
@@ -154,7 +155,10 @@ class ImagesImpl implements ImagesShape {
         })()
     }
 
-    list(): Effect.Effect<z.infer<typeof dockerodeImageSummarySchema>[], DockerError> {
+    list(): Effect.Effect<
+        z.infer<typeof dockerodeImageSummarySchema>[],
+        DockerError
+    > {
         const client = this.client
         return Effect.fn('DockerImages.list')(function* () {
             return yield* engineCall('list engine images', async () =>
@@ -175,7 +179,9 @@ class ImagesImpl implements ImagesShape {
         )
     }
 
-    inspect(image: string): Effect.Effect<Docker.ImageInspectInfo, DockerError> {
+    inspect(
+        image: string
+    ): Effect.Effect<Docker.ImageInspectInfo, DockerError> {
         const client = this.client
         return engineCall(
             `inspect image ${image}`,

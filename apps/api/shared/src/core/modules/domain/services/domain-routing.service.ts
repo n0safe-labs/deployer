@@ -167,9 +167,7 @@ export class DomainRoutingService extends Context.Service<
     DomainRoutingService,
     DomainRoutingServiceShape
 >()('shared/DomainRoutingService') {
-    static readonly live = class DomainRoutingServiceImpl
-        implements DomainRoutingServiceShape
-    {
+    static readonly live = class DomainRoutingServiceImpl implements DomainRoutingServiceShape {
         resolveServiceUrls(
             serviceId: string
         ): ReturnType<DomainRoutingServiceShape['resolveServiceUrls']> {

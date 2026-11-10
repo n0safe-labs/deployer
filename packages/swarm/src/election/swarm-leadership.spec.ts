@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { DockerEngine } from '@deployer/docker'
 import { ClusterNodeRepository } from '@deployer/node-state'
 
-import { SwarmLeadership, type ClusterMetricsProvider } from './swarm-leadership'
+import {
+    SwarmLeadership,
+    type ClusterMetricsProvider,
+} from './swarm-leadership'
 
 import { SwarmCluster, type SwarmClusterShape } from '../cluster/swarm-cluster'
 import { SwarmElectionConfigService, type SwarmElectionConfig } from '../config'

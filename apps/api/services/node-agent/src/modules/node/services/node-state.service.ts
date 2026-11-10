@@ -168,9 +168,10 @@ export class NodeState extends Context.Service<NodeState, NodeStateShape>()(
                     })
                 }
                 yield* applyPatch({
-                    platformSecretPrevious: config.platformSecretPrevious.filter(
-                        (entry) => entry.generation !== generation
-                    ),
+                    platformSecretPrevious:
+                        config.platformSecretPrevious.filter(
+                            (entry) => entry.generation !== generation
+                        ),
                 })
                 return { generation: config.platformSecretGeneration }
             })

@@ -5,10 +5,7 @@ import type {
     SwarmServiceRuntime,
     SwarmTaskRuntime,
 } from '@deployer/contracts-entities'
-import {
-    DockerEngine,
-    type DockerEngineShape,
-} from '@deployer/docker'
+import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import {
     clusterNodeInventoryRowSchema,
     type ClusterMasterView,
@@ -44,9 +41,7 @@ class Latest<T> {
      * most recent value, so the hub's "a subscriber never waits for the first event" guarantee holds
      * without a separate replay step.
      */
-    private readonly pubsub = Effect.runSync(
-        PubSub.unbounded<T>({ replay: 1 })
-    )
+    private readonly pubsub = Effect.runSync(PubSub.unbounded<T>({ replay: 1 }))
 
     constructor(initial: T) {
         Effect.runSync(PubSub.publish(this.pubsub, initial))
@@ -105,12 +100,17 @@ const describe = (error: unknown): string =>
  * Stateful on purpose: the subjects ARE the current state every subscriber replays, so the collaborators are constructor
  * arguments (the module passes them) and the lifecycle members cannot ask the Effect context for them.
  */
-export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsShape>()(
-    'fleet/ClusterEvents'
-) {
+export class ClusterEvents extends Context.Service<
+    ClusterEvents,
+    ClusterEventsShape
+>()('fleet/ClusterEvents') {
     static readonly live = class ClusterEventsImpl implements ClusterEventsShape {
-        private readonly snapshotSubject = new Latest<ClusterSnapshot | null>(null)
-        private readonly nodesSubject = new Latest<ClusterNodeInventoryRow[]>([])
+        private readonly snapshotSubject = new Latest<ClusterSnapshot | null>(
+            null
+        )
+        private readonly nodesSubject = new Latest<ClusterNodeInventoryRow[]>(
+            []
+        )
         private readonly masterSubject = new Latest<ClusterMasterView>(null)
         private readonly servicesSubject = new Latest<SwarmServiceRuntime[]>([])
         private readonly tasksSubject = new Latest<SwarmTaskRuntime[]>([])
@@ -185,8 +185,10 @@ export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsS
                     ],
                     { concurrency: 'unbounded' }
                 )
-                if (Exit.isSuccess(snapshot)) subjects.snapshot.set(snapshot.value)
-                if (Exit.isSuccess(services)) subjects.services.set(services.value)
+                if (Exit.isSuccess(snapshot))
+                    subjects.snapshot.set(snapshot.value)
+                if (Exit.isSuccess(services))
+                    subjects.services.set(services.value)
                 if (Exit.isSuccess(tasks)) subjects.tasks.set(tasks.value)
 
                 subjects.nodes.set(yield* readNodes)
@@ -204,7 +206,9 @@ export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsS
                 }
             }).pipe(
                 Effect.catchCause((cause) =>
-                    Effect.logWarning(`Cluster state refresh failed: ${String(cause)}`)
+                    Effect.logWarning(
+                        `Cluster state refresh failed: ${String(cause)}`
+                    )
                 )
             )
         }
@@ -214,12 +218,16 @@ export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsS
             const { docker } = this.deps
             const refresh = this.refreshAll()
             return Effect.clockWith((clock) =>
-                Effect.succeed(Math.floor(clock.currentTimeMillisUnsafe() / 1000))
+                Effect.succeed(
+                    Math.floor(clock.currentTimeMillisUnsafe() / 1000)
+                )
             ).pipe(
                 Effect.flatMap((since) =>
                     docker.events.stream({ since }).pipe(
                         Stream.filter(
-                            (event) => event.Type !== undefined && SWARM_EVENT_TYPES.has(event.Type)
+                            (event) =>
+                                event.Type !== undefined &&
+                                SWARM_EVENT_TYPES.has(event.Type)
                         ),
                         Stream.tap((event) =>
                             Effect.logDebug(
@@ -227,7 +235,10 @@ export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsS
                             )
                         ),
                         // One refresh per burst, not per event: rolling updates fire rapidly.
-                        Stream.groupedWithin(Number.MAX_SAFE_INTEGER, REFRESH_WINDOW),
+                        Stream.groupedWithin(
+                            Number.MAX_SAFE_INTEGER,
+                            REFRESH_WINDOW
+                        ),
                         Stream.runForEach(() => refresh)
                     )
                 )
@@ -245,12 +256,16 @@ export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsS
          */
         run(): Effect.Effect<void, unknown, DockerEngine> {
             const watch = this.watch()
-            return Effect.logInfo('Subscribing to the Docker engine event stream for cluster events').pipe(
+            return Effect.logInfo(
+                'Subscribing to the Docker engine event stream for cluster events'
+            ).pipe(
                 Effect.andThen(
                     Effect.forever(
                         watch.pipe(
                             Effect.catchCause((cause) =>
-                                Effect.logError(`Docker event stream ended: ${String(cause)}`)
+                                Effect.logError(
+                                    `Docker event stream ended: ${String(cause)}`
+                                )
                             ),
                             Effect.andThen(Effect.sleep(RECONNECT_DELAY))
                         )
@@ -299,16 +314,22 @@ export class ClusterEvents extends Context.Service<ClusterEvents, ClusterEventsS
             serviceId?: string,
             nodeId?: string
         ): Stream.Stream<SwarmTaskRuntime[]> {
-            return this.pooled(`tasks:${serviceId ?? '*'}:${nodeId ?? '*'}`, () =>
-                this.tasksSubject.stream.pipe(
-                    Stream.map((tasks) =>
-                        tasks.filter(
-                            (task) =>
-                                (serviceId === undefined || serviceId === '' || task.serviceId === serviceId) &&
-                                (nodeId === undefined || nodeId === '' || task.nodeId === nodeId)
+            return this.pooled(
+                `tasks:${serviceId ?? '*'}:${nodeId ?? '*'}`,
+                () =>
+                    this.tasksSubject.stream.pipe(
+                        Stream.map((tasks) =>
+                            tasks.filter(
+                                (task) =>
+                                    (serviceId === undefined ||
+                                        serviceId === '' ||
+                                        task.serviceId === serviceId) &&
+                                    (nodeId === undefined ||
+                                        nodeId === '' ||
+                                        task.nodeId === nodeId)
+                            )
                         )
                     )
-                )
             )
         }
     }

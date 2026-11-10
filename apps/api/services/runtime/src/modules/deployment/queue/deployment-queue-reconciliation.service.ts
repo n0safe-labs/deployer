@@ -36,10 +36,10 @@ const ORPHAN_SCAN_LIMIT = 500
 // yields `DockerEngine`, so the lifecycle and the public member both carry it.
 export type DeploymentQueueReconciliationShape =
     ServiceLifecycleShape<DockerEngine> & {
-    /**
-     * Mark every `building` deployment row as failed (or adopted, when its Swarm service survived).
-     * Resolves to the ids of reconciled deployments; fails with whatever the repository refused with.
-     */
+        /**
+         * Mark every `building` deployment row as failed (or adopted, when its Swarm service survived).
+         * Resolves to the ids of reconciled deployments; fails with whatever the repository refused with.
+         */
         readonly reconcileOrphanedInFlightDeployments: () => Effect.Effect<
             string[],
             unknown,

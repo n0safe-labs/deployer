@@ -171,9 +171,7 @@ export class GlobalDatabasePool extends Context.Service<
      * Both collaborators are constructor arguments: `pg` builds a client synchronously, so the pool has
      * to exist as a value, not as something a method yields.
      */
-    static readonly live = class GlobalDatabasePoolImpl
-        implements GlobalDatabasePoolShape
-    {
+    static readonly live = class GlobalDatabasePoolImpl implements GlobalDatabasePoolShape {
         readonly pool: Pool
 
         constructor(snapshot: NodeConfigSnapshotShape, env: EnvService) {
@@ -245,10 +243,8 @@ export const GlobalDatabaseModule = createGlobalModule({
         serviceLifecycle(GlobalDatabasePoolLifecycle),
         {
             provide: GlobalDatabasePool,
-            useFactory: (
-                snapshot: NodeConfigSnapshotShape,
-                env: EnvService
-            ) => new GlobalDatabasePool.live(snapshot, env),
+            useFactory: (snapshot: NodeConfigSnapshotShape, env: EnvService) =>
+                new GlobalDatabasePool.live(snapshot, env),
             inject: [NodeConfigSnapshot, EnvService],
         },
         {
@@ -258,14 +254,21 @@ export const GlobalDatabaseModule = createGlobalModule({
         },
         {
             provide: GLOBAL_DATABASE_CONNECTION,
-            useFactory: (pool: Pool) => drizzle({ client: pool, relations: defineRelations(globalSchema) }),
+            useFactory: (pool: Pool) =>
+                drizzle({
+                    client: pool,
+                    relations: defineRelations(globalSchema),
+                }),
             inject: [GLOBAL_DATABASE_POOL],
         },
         {
             provide: GlobalDatabaseService,
             useFactory: (pool: Pool) =>
                 new GlobalDatabaseService.live(
-                    drizzle({ client: pool, relations: defineRelations(globalSchema) })
+                    drizzle({
+                        client: pool,
+                        relations: defineRelations(globalSchema),
+                    })
                 ),
             inject: [GLOBAL_DATABASE_POOL],
         },

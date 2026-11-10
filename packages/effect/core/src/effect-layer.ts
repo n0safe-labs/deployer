@@ -83,38 +83,40 @@ export type EffectLayerRequirements<D> =
 type CheckedProvides<
     L extends Layer.Layer<any, any, any>,
     P extends readonly AnyServiceKey[],
-> = Same<IdentifierOf<P[number]>, Layer.Success<L>> extends true
-    ? unknown
-    : {
-          readonly 'provides must list exactly what the layer builds': {
-              readonly missing: ExcludeKnown<
-                  Layer.Success<L>,
-                  IdentifierOf<P[number]>
-              >
-              readonly extra: ExcludeKnown<
-                  IdentifierOf<P[number]>,
-                  Layer.Success<L>
-              >
+> =
+    Same<IdentifierOf<P[number]>, Layer.Success<L>> extends true
+        ? unknown
+        : {
+              readonly 'provides must list exactly what the layer builds': {
+                  readonly missing: ExcludeKnown<
+                      Layer.Success<L>,
+                      IdentifierOf<P[number]>
+                  >
+                  readonly extra: ExcludeKnown<
+                      IdentifierOf<P[number]>,
+                      Layer.Success<L>
+                  >
+              }
           }
-      }
 
 type CheckedRequires<
     L extends Layer.Layer<any, any, any>,
     Q extends readonly AnyServiceKey[],
-> = Same<IdentifierOf<Q[number]>, Layer.Services<L>> extends true
-    ? unknown
-    : {
-          readonly 'requires must list exactly what the layer needs to build': {
-              readonly missing: ExcludeKnown<
-                  Layer.Services<L>,
-                  IdentifierOf<Q[number]>
-              >
-              readonly extra: ExcludeKnown<
-                  IdentifierOf<Q[number]>,
-                  Layer.Services<L>
-              >
+> =
+    Same<IdentifierOf<Q[number]>, Layer.Services<L>> extends true
+        ? unknown
+        : {
+              readonly 'requires must list exactly what the layer needs to build': {
+                  readonly missing: ExcludeKnown<
+                      Layer.Services<L>,
+                      IdentifierOf<Q[number]>
+                  >
+                  readonly extra: ExcludeKnown<
+                      IdentifierOf<Q[number]>,
+                      Layer.Services<L>
+                  >
+              }
           }
-      }
 
 /** Both directions of both lists. Split only so the compiler reports the FIRST failure. */
 type Checked<
@@ -161,17 +163,15 @@ export function defineEffectLayer<
         layer: definition.layer,
         provides: definition.provides,
         requires: (definition.requires ?? []) as unknown as Q,
-    }) as EffectLayer<
-        Layer.Success<L>,
-        Layer.Error<L>,
-        Layer.Services<L>,
-        P,
-        Q
-    >
+    }) as EffectLayer<Layer.Success<L>, Layer.Error<L>, Layer.Services<L>, P, Q>
 }
 
 /** Whether a value is a definition rather than a plain `Layer`, a class or a provider object. */
 export function isEffectLayer(value: unknown): value is AnyEffectLayer {
-    return typeof value === 'object' && value !== null && EffectLayerTypeId in value
+    return (
+        typeof value === 'object' &&
+        value !== null &&
+        EffectLayerTypeId in value
+    )
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */

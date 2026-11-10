@@ -46,9 +46,7 @@ export class PlatformSecretSync extends Context.Service<
     PlatformSecretSync,
     PlatformSecretSyncShape
 >()('node-agent/PlatformSecretSync') {
-    static readonly live = class PlatformSecretSyncImpl
-        implements PlatformSecretSyncShape
-    {
+    static readonly live = class PlatformSecretSyncImpl implements PlatformSecretSyncShape {
         round() {
             return Effect.gen(function* () {
                 const state = yield* NodeState
@@ -97,7 +95,9 @@ export class PlatformSecretSync extends Context.Service<
 
                 // The highest generation any peer holds that this node does not.
                 const best = answers
-                    .filter((ring): ring is PlatformSecretRingValue => ring !== null)
+                    .filter(
+                        (ring): ring is PlatformSecretRingValue => ring !== null
+                    )
                     .sort((a, b) => b.generation - a.generation)[0]
                 if (best === undefined) return false
                 const merged = mergePlatformSecretRing(local, best)
@@ -108,9 +108,11 @@ export class PlatformSecretSync extends Context.Service<
                         platformSecret: merged.value,
                         platformSecretUpdatedAt: new Date().toISOString(),
                         platformSecretGeneration: merged.generation,
-                        platformSecretPrevious: merged.previous.map((entry) => ({
-                            ...entry,
-                        })),
+                        platformSecretPrevious: merged.previous.map(
+                            (entry) => ({
+                                ...entry,
+                            })
+                        ),
                     })
                     .pipe(Effect.catch(() => Effect.succeed(undefined)))
                 yield* Effect.logInfo(

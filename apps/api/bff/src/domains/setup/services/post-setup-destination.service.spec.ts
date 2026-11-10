@@ -6,7 +6,6 @@ import { provideTo } from '@deployer/effect-core'
 import type { HostnameService } from '@/core/modules/platform-ingress/services/hostname.service'
 import type { PlatformConfigServiceShape } from '@/core/modules/platform-ingress/services/platform-config.service'
 
-
 import { SetupHostnamePort, SetupPlatformConfigPort } from '../setup.ports'
 
 import { PostSetupDestinationService } from './post-setup-destination.service'
@@ -69,7 +68,9 @@ describe('PostSetupDestinationService', () => {
             origin: 'app.example.com',
         })
 
-        expect((await Effect.runPromise(service.resolve())).url).toBe('http://app.example.com')
+        expect((await Effect.runPromise(service.resolve())).url).toBe(
+            'http://app.example.com'
+        )
     })
 
     it('sends the operator to the API console when no dashboard is enabled', async () => {
@@ -104,6 +105,8 @@ describe('PostSetupDestinationService', () => {
             origin: 'app.example.com',
         })
 
-        expect((await Effect.runPromise(service.resolve())).url).toMatch(/^http:\/\//)
+        expect((await Effect.runPromise(service.resolve())).url).toMatch(
+            /^http:\/\//
+        )
     })
 })

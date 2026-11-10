@@ -36,7 +36,8 @@ async function nodeWith(
             Effect.succeed({
                 call: () => {
                     const answer = peers[nodeId]
-                    if (answer === 'down') return Promise.reject(new Error('refused'))
+                    if (answer === 'down')
+                        return Promise.reject(new Error('refused'))
                     if (answer === 'slow') return new Promise(() => undefined)
                     return Promise.resolve(answer)
                 },
@@ -50,7 +51,10 @@ async function nodeWith(
                 Effect.provideService(NodeIdentity, identity),
                 Effect.provideService(NodeState, state as never),
                 Effect.provideService(NodeAgents, nodeAgents as never),
-                Effect.provideService(GossipSettings, { fanout: 0, callTimeoutMs: 50 })
+                Effect.provideService(GossipSettings, {
+                    fanout: 0,
+                    callTimeoutMs: 50,
+                })
             ) as Effect.Effect<A>
         )
     if (own !== null) {
@@ -69,16 +73,23 @@ async function nodeWith(
     }
 }
 
-const ring = (generation: number, value: string, previous: { generation: number; value: string }[] = []) => ({
+const ring = (
+    generation: number,
+    value: string,
+    previous: { generation: number; value: string }[] = []
+) => ({
     ring: { generation, value, previous },
 })
 
 describe('PlatformSecretSync', () => {
     it('adopts the highest generation a peer holds, keeping its own as an earlier one', async () => {
-        const node = await nodeWith({ platformSecret: 'mine-g1', generation: 1 }, {
-            b: ring(2, 'two', [{ generation: 1, value: 'mine-g1' }]),
-            c: ring(3, 'three', [{ generation: 2, value: 'two' }]),
-        })
+        const node = await nodeWith(
+            { platformSecret: 'mine-g1', generation: 1 },
+            {
+                b: ring(2, 'two', [{ generation: 1, value: 'mine-g1' }]),
+                c: ring(3, 'three', [{ generation: 2, value: 'two' }]),
+            }
+        )
 
         expect(await node.round()).toBe(true)
         expect(await node.ring()).toMatchObject({
@@ -92,22 +103,31 @@ describe('PlatformSecretSync', () => {
     })
 
     it('does nothing when no peer is ahead, and never goes back', async () => {
-        const node = await nodeWith({ platformSecret: 'mine-g3', generation: 3 }, {
-            b: ring(2, 'two'),
-            c: ring(3, 'someone-elses-three'),
-        })
+        const node = await nodeWith(
+            { platformSecret: 'mine-g3', generation: 3 },
+            {
+                b: ring(2, 'two'),
+                c: ring(3, 'someone-elses-three'),
+            }
+        )
 
         expect(await node.round()).toBe(false)
-        expect(await node.ring()).toMatchObject({ platformSecret: 'mine-g3', platformSecretGeneration: 3 })
+        expect(await node.ring()).toMatchObject({
+            platformSecret: 'mine-g3',
+            platformSecretGeneration: 3,
+        })
     })
 
     it('counts a peer that is down, slow, or answers nonsense for nothing', async () => {
-        const node = await nodeWith({ platformSecret: 'mine-g1', generation: 1 }, {
-            b: 'down',
-            c: 'slow',
-            d: { ring: { generation: 'high', value: 1 } },
-            e: ring(2, 'two'),
-        })
+        const node = await nodeWith(
+            { platformSecret: 'mine-g1', generation: 1 },
+            {
+                b: 'down',
+                c: 'slow',
+                d: { ring: { generation: 'high', value: 1 } },
+                e: ring(2, 'two'),
+            }
+        )
 
         expect(await node.round()).toBe(true)
         expect(await node.ring()).toMatchObject({ platformSecretGeneration: 2 })
@@ -117,11 +137,14 @@ describe('PlatformSecretSync', () => {
         const node = await nodeWith(null, { b: ring(2, 'two') })
 
         expect(await node.round()).toBe(false)
-        expect((await node.ring())).toBeNull()
+        expect(await node.ring()).toBeNull()
     })
 
     it('takes a ring from a peer when this node holds none yet', async () => {
-        const node = await nodeWith({ platformSecret: null, generation: 1 }, { b: ring(1, 'fleet-one') })
+        const node = await nodeWith(
+            { platformSecret: null, generation: 1 },
+            { b: ring(1, 'fleet-one') }
+        )
 
         expect(await node.round()).toBe(true)
         expect(await node.ring()).toMatchObject({ platformSecret: 'fleet-one' })

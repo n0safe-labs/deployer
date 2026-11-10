@@ -79,7 +79,10 @@ export async function ensureDefaultAdmin(
 
     const pool = new Pool({ connectionString: databaseUrl, max: 1 })
     try {
-        const db = drizzle({ client: pool, relations: defineRelations(globalSchema) })
+        const db = drizzle({
+            client: pool,
+            relations: defineRelations(globalSchema),
+        })
 
         // Existing user → report it and stop. Never promote by email: a row whose
         // address happens to match a configured variable is not evidence that the
@@ -100,16 +103,20 @@ export async function ensureDefaultAdmin(
         // still the single source of truth for the credential account + password
         // hash, and the role is written at creation, so the account never exists in
         // an unprivileged state.
-        const { auth } = createBetterAuth(db, {
-            DEV_AUTH_KEY: process.env.DEV_AUTH_KEY,
-            DEFAULT_ADMIN_EMAIL: email,
-            NODE_ENV: process.env.NODE_ENV ?? 'development',
-            BASE_URL: process.env.NEXT_PUBLIC_API_URL,
-            APP_URL: process.env.APP_URL,
-            NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
-            TRUSTED_ORIGINS: process.env.TRUSTED_ORIGINS,
-            AUTH_BASE_DOMAIN: process.env.AUTH_BASE_DOMAIN,
-        }, provisioningSecret())
+        const { auth } = createBetterAuth(
+            db,
+            {
+                DEV_AUTH_KEY: process.env.DEV_AUTH_KEY,
+                DEFAULT_ADMIN_EMAIL: email,
+                NODE_ENV: process.env.NODE_ENV ?? 'development',
+                BASE_URL: process.env.NEXT_PUBLIC_API_URL,
+                APP_URL: process.env.APP_URL,
+                NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
+                TRUSTED_ORIGINS: process.env.TRUSTED_ORIGINS,
+                AUTH_BASE_DOMAIN: process.env.AUTH_BASE_DOMAIN,
+            },
+            provisioningSecret()
+        )
 
         const userId = await provisionUserAccount(auth, {
             email,

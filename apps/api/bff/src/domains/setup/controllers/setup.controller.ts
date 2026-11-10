@@ -36,13 +36,6 @@ const POST_SETUP_VERIFICATION_STREAM_INTERVAL_MS = 2_000
  */
 @Controller()
 export class SetupController {
-    constructor(
-        private readonly reachabilityService: ReachabilityService,
-        private readonly egress: EgressService
-    ) {}
-
-    // ─── State ────────────────────────────────────────────────────────────────
-
     @Implement(setupContract.getState)
     getState() {
         return procedure(setupContract.getState)

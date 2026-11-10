@@ -120,9 +120,7 @@ export class PostSetupVerificationService extends Context.Service<
     PostSetupVerificationService,
     PostSetupVerificationServiceShape
 >()('bff/PostSetupVerificationService') {
-    static readonly live = class PostSetupVerificationServiceImpl
-        implements PostSetupVerificationServiceShape
-    {
+    static readonly live = class PostSetupVerificationServiceImpl implements PostSetupVerificationServiceShape {
         /** Fails only with `ManagedWebFlagUnreadable`: a failed probe is the answer, not an error. */
         verify(): Effect.Effect<
             SetupPostSetupVerification,
@@ -213,7 +211,9 @@ function webOrigin(
 }
 
 /** Ingress addresses to try: the platform's swarm service, then a compose-managed one. */
-function ingressAddresses(env: EnvService): { address: string; port: number }[] {
+function ingressAddresses(
+    env: EnvService
+): { address: string; port: number }[] {
     const port = env.get('MANAGED_TRAEFIK_HTTP_PORT')
     const candidates = [
         {

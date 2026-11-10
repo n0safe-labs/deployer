@@ -94,10 +94,9 @@ describe('SwarmLayer', () => {
 
         for (const key of SwarmLayer.provides) {
             // The provides list is a heterogeneous union, so the accessor is widened deliberately.
-            const option = Context.getOption(
-                built,
-                key as never
-            ) as { readonly _tag: string }
+            const option = Context.getOption(built, key as never) as {
+                readonly _tag: string
+            }
             expect(option._tag).toBe('Some')
         }
 

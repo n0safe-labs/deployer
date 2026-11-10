@@ -1,9 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import type { DatabasePort, StorageFailure } from '../../database/storage'
-import {
-    ServiceDomainMappingRepository,
-} from '../repositories/service-domain-mapping.repository'
+import { ServiceDomainMappingRepository } from '../repositories/service-domain-mapping.repository'
 
 import type {
     SubdomainAvailabilityResult,
@@ -21,8 +19,7 @@ export type DomainConflictServiceShape = {
     ) => Effect.Effect<
         SubdomainAvailabilityResult,
         StorageFailure,
-        | ServiceDomainMappingRepository
-        | DatabasePort
+        ServiceDomainMappingRepository | DatabasePort
     >
 }
 
@@ -165,9 +162,7 @@ export class DomainConflictService extends Context.Service<
     DomainConflictService,
     DomainConflictServiceShape
 >()('shared/DomainConflictService') {
-    static readonly live = class DomainConflictServiceImpl
-        implements DomainConflictServiceShape
-    {
+    static readonly live = class DomainConflictServiceImpl implements DomainConflictServiceShape {
         checkSubdomainAvailability(
             projectDomainId: string,
             subdomain: string | null,

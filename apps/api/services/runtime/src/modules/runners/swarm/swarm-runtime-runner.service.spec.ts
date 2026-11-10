@@ -145,9 +145,11 @@ describe('SwarmRuntimeRunner', () => {
     it('creates the service when it does not exist and waits for running tasks', async () => {
         const result = await run(
             Effect.provideService(
-                service.executeRuntime(
-                    baseInput
-                ) as Effect.Effect<RuntimeExecutionResult, unknown, DockerEngine>,
+                service.executeRuntime(baseInput) as Effect.Effect<
+                    RuntimeExecutionResult,
+                    unknown,
+                    DockerEngine
+                >,
                 DockerEngine,
                 {} as never
             )
@@ -222,9 +224,11 @@ describe('SwarmRuntimeRunner', () => {
 
         const result = await run(
             Effect.provideService(
-                service.executeRuntime(
-                    baseInput
-                ) as Effect.Effect<RuntimeExecutionResult, unknown, DockerEngine>,
+                service.executeRuntime(baseInput) as Effect.Effect<
+                    RuntimeExecutionResult,
+                    unknown,
+                    DockerEngine
+                >,
                 DockerEngine,
                 {} as never
             )

@@ -48,9 +48,7 @@ class SupervisorEventBusImpl implements SupervisorEventBusShape {
         return this.of(filter).pipe(
             Stream.runHead,
             Effect.flatMap((head) =>
-                head._tag === 'Some'
-                    ? Effect.succeed(head.value)
-                    : Effect.never
+                head._tag === 'Some' ? Effect.succeed(head.value) : Effect.never
             )
         )
     }
@@ -62,10 +60,10 @@ export class SupervisorEventBus extends Context.Service<
     SupervisorEventBusShape
 >()('supervision/SupervisorEventBus') {
     /** The implementation, resolved once per runtime with its own hub. */
-    static readonly live: Effect.Effect<SupervisorEventBusShape> =
-        Effect.map(PubSub.unbounded<SupervisorEvent>(), (pubsub) =>
-            new SupervisorEventBusImpl(pubsub)
-        )
+    static readonly live: Effect.Effect<SupervisorEventBusShape> = Effect.map(
+        PubSub.unbounded<SupervisorEvent>(),
+        (pubsub) => new SupervisorEventBusImpl(pubsub)
+    )
 
     static readonly Live: Layer.Layer<SupervisorEventBus> = Layer.effect(
         SupervisorEventBus,

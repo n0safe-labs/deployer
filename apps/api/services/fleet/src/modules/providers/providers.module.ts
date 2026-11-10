@@ -116,7 +116,9 @@ import {
 // GitHub webhook / preview stack (absorbed from the former modules/github)
 
 /** The DI token of the registered Cloudflare tunnel edge. */
-const CLOUDFLARE_TUNNEL_EDGE_REGISTRATION = Symbol('CLOUDFLARE_TUNNEL_EDGE_REGISTRATION')
+const CLOUDFLARE_TUNNEL_EDGE_REGISTRATION = Symbol(
+    'CLOUDFLARE_TUNNEL_EDGE_REGISTRATION'
+)
 
 export class ProvidersModule extends createModuleContext(
     {
@@ -192,7 +194,10 @@ export class ProvidersModule extends createModuleContext(
                 useClass: DnsProviderRegistryService.live,
             },
             // The Cloudflare tunnel edge: an Effect service over the tunnel API, the edge state and the connector settings.
-            { provide: CloudflareTunnelEdge, useClass: CloudflareTunnelEdge.live },
+            {
+                provide: CloudflareTunnelEdge,
+                useClass: CloudflareTunnelEdge.live,
+            },
             {
                 provide: CloudflaredSettings,
                 useFactory: (env: EnvService): CloudflaredSettingsShape => ({
@@ -205,7 +210,10 @@ export class ProvidersModule extends createModuleContext(
                 // Registered into the core registry when built (before any lifecycle hook): the shared plugin contract is
                 // Promise-based, so this is where the Effect service is handed over through its one adapter.
                 provide: CLOUDFLARE_TUNNEL_EDGE_REGISTRATION,
-                useFactory: (registry: EdgeProviderRegistryShape, host: EffectHostShape) => {
+                useFactory: (
+                    registry: EdgeProviderRegistryShape,
+                    host: EffectHostShape
+                ) => {
                     const provider = edgeProviderOver(host)
                     Effect.runSync(registry.register(provider)) // a duplicate id is a wiring mistake at boot
                     return provider

@@ -65,7 +65,8 @@ export function makeLocalDatabaseHost(
 
     return {
         database,
-        onModuleInit: () => migrateLocalDatabase(database, options.migrationsDir),
+        onModuleInit: () =>
+            migrateLocalDatabase(database, options.migrationsDir),
         onModuleDestroy: () =>
             Scope.close(scope, Exit.void).pipe(
                 Effect.catchCause((cause) =>

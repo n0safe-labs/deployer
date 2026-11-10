@@ -76,7 +76,10 @@ export class TraefikCoreModule extends createModuleContext({
     providers: [
         effectHostProvider(),
         // Services
-        { provide: TraefikTemplateService, useClass: TraefikTemplateService.live },
+        {
+            provide: TraefikTemplateService,
+            useClass: TraefikTemplateService.live,
+        },
         {
             provide: TraefikVariableResolverService,
             useValue: TraefikVariableResolverService.live,

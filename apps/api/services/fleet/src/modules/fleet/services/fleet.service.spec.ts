@@ -121,9 +121,9 @@ describe('FleetService', () => {
         service = provideTo(
             new FleetService.live(asEffects(repo) as never),
             (effect) =>
-            effect.pipe(
-                Effect.provideService(FleetRepository, asEffects(repo)),
-                // The fake repository never reaches the database; the port is discharged so the run stays `R = never`.
+                effect.pipe(
+                    Effect.provideService(FleetRepository, asEffects(repo)),
+                    // The fake repository never reaches the database; the port is discharged so the run stays `R = never`.
                     Effect.provideService(FleetDatabasePort, {} as never)
                 )
         )

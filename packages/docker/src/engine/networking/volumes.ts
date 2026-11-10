@@ -50,7 +50,9 @@ class VolumesImpl implements VolumesShape {
         })
     }
 
-    inspect(name: string): Effect.Effect<Docker.VolumeInspectInfo, DockerError> {
+    inspect(
+        name: string
+    ): Effect.Effect<Docker.VolumeInspectInfo, DockerError> {
         return engineCall(
             `inspect volume ${name}`,
             () => this.client.getVolume(name).inspect(),
@@ -60,10 +62,12 @@ class VolumesImpl implements VolumesShape {
 
     list(): Effect.Effect<DockerodeVolumeListResponse['Volumes'], DockerError> {
         return Effect.gen({ self: this }, function* () {
-            return yield* engineCall('list engine volumes', async () =>
-                dockerodeVolumeListResponseSchema.parse(
-                    await this.client.listVolumes()
-                ).Volumes
+            return yield* engineCall(
+                'list engine volumes',
+                async () =>
+                    dockerodeVolumeListResponseSchema.parse(
+                        await this.client.listVolumes()
+                    ).Volumes
             )
         })
     }

@@ -18,9 +18,7 @@ export class DockerContainersOrchestratorService extends Context.Service<
     DockerContainersOrchestratorService,
     DockerContainersOrchestratorShape
 >()('runtime/DockerContainersOrchestratorService') {
-    static readonly live = class DockerContainersStreamsImpl
-        implements DockerContainersOrchestratorShape
-    {
+    static readonly live = class DockerContainersStreamsImpl implements DockerContainersOrchestratorShape {
         readonly streamContainerLogs: DockerContainerStreamsShape['streamContainerLogs']
         readonly streamContainerProcesses: DockerContainerStreamsShape['streamContainerProcesses']
         readonly streamContainerProcessLogs: DockerContainerStreamsShape['streamContainerProcessLogs']

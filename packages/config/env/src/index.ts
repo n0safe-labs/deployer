@@ -924,86 +924,76 @@ export function splitManagedEnv(source: ManagedEnvSource): ManagedServicesEnv {
  * Web App (Next.js) Environment Variables
  * Used by apps/web
  */
-export const webEnvSchema = zod
-    .object({
-        // React Scan Configuration
-        REACT_SCAN_GIT_COMMIT_HASH: zod.string().optional(),
-        REACT_SCAN_GIT_BRANCH: zod.string().optional(),
-        REACT_SCAN_TOKEN: zod.string().optional(),
+export const webEnvSchema = zod.object({
+    // React Scan Configuration
+    REACT_SCAN_GIT_COMMIT_HASH: zod.string().optional(),
+    REACT_SCAN_GIT_BRANCH: zod.string().optional(),
+    REACT_SCAN_TOKEN: zod.string().optional(),
 
-        API_URL: guardedUrl('API_URL', LOCAL_API_FALLBACK),
+    API_URL: guardedUrl('API_URL', LOCAL_API_FALLBACK),
 
-        // ─── App-instance identity (api-centric deployment) ───
-        // Managed mode: the API provisions this token into the container env.
-        APP_INSTANCE_TOKEN: zod.string().min(1).optional(),
-        // BYO mode: credentials of ANY account on the target API, used once
-        // at boot to register this web instance and mint its own token.
-        // `emptyableString` tolerates compose's `${VAR:-}` which yields "".
-        DEPLOYER_INSTANCE_LABEL: emptyableString(),
-        DEPLOYER_INSTANCE_EMAIL: emptyableString(3),
-        DEPLOYER_INSTANCE_PASSWORD: emptyableString(),
-        // Override the server-side token persistence path.
-        APP_INSTANCE_TOKEN_PATH: emptyableString(),
+    // ─── App-instance identity (api-centric deployment) ───
+    // Managed mode: the API provisions this token into the container env.
+    APP_INSTANCE_TOKEN: zod.string().min(1).optional(),
+    // BYO mode: credentials of ANY account on the target API, used once
+    // at boot to register this web instance and mint its own token.
+    // `emptyableString` tolerates compose's `${VAR:-}` which yields "".
+    DEPLOYER_INSTANCE_LABEL: emptyableString(),
+    DEPLOYER_INSTANCE_EMAIL: emptyableString(3),
+    DEPLOYER_INSTANCE_PASSWORD: emptyableString(),
+    // Override the server-side token persistence path.
+    APP_INSTANCE_TOKEN_PATH: emptyableString(),
 
-        // Public API Configuration
-        NEXT_PUBLIC_API_URL: guardedUrl(
-            'NEXT_PUBLIC_API_URL',
-            LOCAL_API_FALLBACK
-        ),
-        NEXT_PUBLIC_API_PORT: zod.coerce
-            .number()
-            .int()
-            .min(1)
-            .max(65535)
-            .optional(),
-        NEXT_PUBLIC_APP_PORT: zod.coerce
-            .number()
-            .int()
-            .min(1)
-            .max(65535)
-            .optional(),
+    // Public API Configuration
+    NEXT_PUBLIC_API_URL: guardedUrl('NEXT_PUBLIC_API_URL', LOCAL_API_FALLBACK),
+    NEXT_PUBLIC_API_PORT: zod.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(65535)
+        .optional(),
+    NEXT_PUBLIC_APP_PORT: zod.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(65535)
+        .optional(),
 
-        // Authentication: the web app holds no secret. It asks the API for the session (SEC-100).
-        AUTH_BASE_DOMAIN: zod.string().optional(),
-        DEV_AUTH_KEY: zod.string().optional(),
-        NEXT_PUBLIC_SHOW_AUTH_LOGS: zod.coerce
-            .boolean()
-            .optional()
-            .default(false),
+    // Authentication: the web app holds no secret. It asks the API for the session (SEC-100).
+    AUTH_BASE_DOMAIN: zod.string().optional(),
+    DEV_AUTH_KEY: zod.string().optional(),
+    NEXT_PUBLIC_SHOW_AUTH_LOGS: zod.coerce.boolean().optional().default(false),
 
-        // Debug configuration - supports advanced patterns:
-        // - "middleware/auth" (exact match)
-        // - "middleware/*" (direct children only)
-        // - "middleware/**" (all nested children)
-        // - "middleware/{auth,router,cors}/*" (multiple sub-scopes)
-        // - "*" (everything)
-        // - "middleware/*,auth/test,api/{users,posts}/**" (multiple patterns)
-        NEXT_PUBLIC_DEBUG: zod
-            .string()
-            .optional()
-            .default('')
-            .transform(parseDebugScopes),
+    // Debug configuration - supports advanced patterns:
+    // - "middleware/auth" (exact match)
+    // - "middleware/*" (direct children only)
+    // - "middleware/**" (all nested children)
+    // - "middleware/{auth,router,cors}/*" (multiple sub-scopes)
+    // - "*" (everything)
+    // - "middleware/*,auth/test,api/{users,posts}/**" (multiple patterns)
+    NEXT_PUBLIC_DEBUG: zod
+        .string()
+        .optional()
+        .default('')
+        .transform(parseDebugScopes),
 
-        // Context-aware debug filter used by browser/server web loggers.
-        NEXT_PUBLIC_APP_DEBUG_CONTEXT_FILTER: zod
-            .string()
-            .optional()
-            .default(''),
+    // Context-aware debug filter used by browser/server web loggers.
+    NEXT_PUBLIC_APP_DEBUG_CONTEXT_FILTER: zod.string().optional().default(''),
 
-        // Optional docs site config; when set, used to render a Docs link in the navbar
-        NEXT_PUBLIC_DOC_URL: zod
-            .string()
-            .url()
-            .optional()
-            .transform((url) => (url ? trimTrailingSlash(url) : url)),
-        NEXT_PUBLIC_DOC_PORT: zod.coerce.number().optional(),
+    // Optional docs site config; when set, used to render a Docs link in the navbar
+    NEXT_PUBLIC_DOC_URL: zod
+        .string()
+        .url()
+        .optional()
+        .transform((url) => (url ? trimTrailingSlash(url) : url)),
+    NEXT_PUBLIC_DOC_PORT: zod.coerce.number().optional(),
 
-        // Development Tools
-        REACT_SCAN: zod.coerce.boolean().optional().default(false),
-        MILLION_LINT: zod.coerce.boolean().optional().default(false),
+    // Development Tools
+    REACT_SCAN: zod.coerce.boolean().optional().default(false),
+    MILLION_LINT: zod.coerce.boolean().optional().default(false),
 
-        ...sharedEnvVars,
-    })
+    ...sharedEnvVars,
+})
 
 /**
  * Doc App (Fumadocs) Environment Variables

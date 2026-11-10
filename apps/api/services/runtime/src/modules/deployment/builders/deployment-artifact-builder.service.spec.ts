@@ -10,7 +10,10 @@ import { DeploymentProviderBuilderRunnerStateMachineService } from '@deployer/sh
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { provideTo, run } from '../../runners/testing'
 
-import { BuilderRegistry, makeBuilderRegistry } from './builder-registry.service'
+import {
+    BuilderRegistry,
+    makeBuilderRegistry,
+} from './builder-registry.service'
 import { BuilderGitPort, BuilderStateMachinePort } from './builders.ports'
 import {
     DeploymentArtifactBuilder,

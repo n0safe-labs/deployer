@@ -33,8 +33,12 @@ describe('system actor claim', () => {
             SECRET,
             NOW
         )
-        expect(verifySystemActorClaim(about, SECRET, 'identity', NOW)?.subject).toBe('session-1')
-        expect(verifySystemActorClaim(token, SECRET, 'runtime', NOW)?.subject).toBeNull()
+        expect(
+            verifySystemActorClaim(about, SECRET, 'identity', NOW)?.subject
+        ).toBe('session-1')
+        expect(
+            verifySystemActorClaim(token, SECRET, 'runtime', NOW)?.subject
+        ).toBeNull()
     })
 
     it('rejects a different secret', () => {

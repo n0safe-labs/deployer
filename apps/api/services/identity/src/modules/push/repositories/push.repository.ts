@@ -90,10 +90,10 @@ export class PushRepository extends Context.Service<
     PushRepository,
     PushRepositoryShape
 >()('identity/PushRepository') {
-    static readonly live = class PushRepositoryImpl
-        implements PushRepositoryShape
-    {
-        findByEndpoint(endpoint: string): ReturnType<PushRepositoryShape['findByEndpoint']> {
+    static readonly live = class PushRepositoryImpl implements PushRepositoryShape {
+        findByEndpoint(
+            endpoint: string
+        ): ReturnType<PushRepositoryShape['findByEndpoint']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -107,13 +107,18 @@ export class PushRepository extends Context.Service<
             })
         }
 
-        listByUser(userId: string, onlyActive: boolean): ReturnType<PushRepositoryShape['listByUser']> {
+        listByUser(
+            userId: string,
+            onlyActive: boolean
+        ): ReturnType<PushRepositoryShape['listByUser']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
                     const where = allOf(
                         eq(pushSubscription.userId, userId),
-                        onlyActive ? eq(pushSubscription.isActive, true) : undefined
+                        onlyActive
+                            ? eq(pushSubscription.isActive, true)
+                            : undefined
                     )
                     return db
                         .select()
@@ -128,13 +133,18 @@ export class PushRepository extends Context.Service<
          * A `count()` rather than loading rows: a user with 200 stale device rows must
          * not pull 200 rows to display "2".
          */
-        countByUser(userId: string, onlyActive: boolean): ReturnType<PushRepositoryShape['countByUser']> {
+        countByUser(
+            userId: string,
+            onlyActive: boolean
+        ): ReturnType<PushRepositoryShape['countByUser']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
                     const where = allOf(
                         eq(pushSubscription.userId, userId),
-                        onlyActive ? eq(pushSubscription.isActive, true) : undefined
+                        onlyActive
+                            ? eq(pushSubscription.isActive, true)
+                            : undefined
                     )
                     const rows = await db
                         .select({ value: count() })
@@ -155,7 +165,9 @@ export class PushRepository extends Context.Service<
          * paginated list. A `user.banned = NULL` row means "never banned" (the column
          * defaults to `false`), so `eq(banned, false)` is the correct test.
          */
-        countDeliverable(): ReturnType<PushRepositoryShape['countDeliverable']> {
+        countDeliverable(): ReturnType<
+            PushRepositoryShape['countDeliverable']
+        > {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -186,7 +198,9 @@ export class PushRepository extends Context.Service<
          * and every later notification would fail with 400, so the conflicting row is
          * re-bound to the caller and its keys are refreshed.
          */
-        upsert(input: NewSubscription): ReturnType<PushRepositoryShape['upsert']> {
+        upsert(
+            input: NewSubscription
+        ): ReturnType<PushRepositoryShape['upsert']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -233,7 +247,10 @@ export class PushRepository extends Context.Service<
         }
 
         /** Delete one endpoint, scoped to its owner so a caller cannot remove another's. */
-        deleteByEndpointForUser(userId: string, endpoint: string): ReturnType<PushRepositoryShape['deleteByEndpointForUser']> {
+        deleteByEndpointForUser(
+            userId: string,
+            endpoint: string
+        ): ReturnType<PushRepositoryShape['deleteByEndpointForUser']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -284,7 +301,9 @@ export class PushRepository extends Context.Service<
             })
         }
 
-        findVapidKeys(userId: string): ReturnType<PushRepositoryShape['findVapidKeys']> {
+        findVapidKeys(
+            userId: string
+        ): ReturnType<PushRepositoryShape['findVapidKeys']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -313,7 +332,9 @@ export class PushRepository extends Context.Service<
          * Two racing callers then both receive the SAME keypair — the winner's — instead of
          * the loser failing its request.
          */
-        insertVapidKeys(keys: VapidKeys): ReturnType<PushRepositoryShape['insertVapidKeys']> {
+        insertVapidKeys(
+            keys: VapidKeys
+        ): ReturnType<PushRepositoryShape['insertVapidKeys']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {

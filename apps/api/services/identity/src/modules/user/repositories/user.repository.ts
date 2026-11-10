@@ -140,11 +140,10 @@ export class UserRepository extends Context.Service<
     UserRepository,
     UserRepositoryShape
 >()('identity/UserRepository') {
-    static readonly live = class UserRepositoryImpl
-        implements UserRepositoryShape
-    {
-
-        countByRole(role: string): ReturnType<UserRepositoryShape['countByRole']> {
+    static readonly live = class UserRepositoryImpl implements UserRepositoryShape {
+        countByRole(
+            role: string
+        ): ReturnType<UserRepositoryShape['countByRole']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -157,7 +156,9 @@ export class UserRepository extends Context.Service<
             })
         }
 
-        exportFor(userId: string): ReturnType<UserRepositoryShape['exportFor']> {
+        exportFor(
+            userId: string
+        ): ReturnType<UserRepositoryShape['exportFor']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -214,7 +215,9 @@ export class UserRepository extends Context.Service<
             })
         }
 
-        findByEmail(email: string): ReturnType<UserRepositoryShape['findByEmail']> {
+        findByEmail(
+            email: string
+        ): ReturnType<UserRepositoryShape['findByEmail']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -229,7 +232,10 @@ export class UserRepository extends Context.Service<
             })
         }
 
-        emailExists(email: string, excludingId?: string): ReturnType<UserRepositoryShape['emailExists']> {
+        emailExists(
+            email: string,
+            excludingId?: string
+        ): ReturnType<UserRepositoryShape['emailExists']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -250,7 +256,9 @@ export class UserRepository extends Context.Service<
                     const where = buildWhere(filter)
                     const column = USER_SORT_COLUMNS[filter.sortField]
                     const order =
-                        filter.sortDirection === 'asc' ? asc(column) : desc(column)
+                        filter.sortDirection === 'asc'
+                            ? asc(column)
+                            : desc(column)
 
                     const [rows, total] = await Promise.all([
                         db
@@ -263,7 +271,10 @@ export class UserRepository extends Context.Service<
                         db.select({ value: count() }).from(user).where(where),
                     ])
 
-                    return { data: rows.map(toUser), total: total[0]?.value ?? 0 }
+                    return {
+                        data: rows.map(toUser),
+                        total: total[0]?.value ?? 0,
+                    }
                 })
             })
         }
@@ -281,7 +292,9 @@ export class UserRepository extends Context.Service<
             })
         }
 
-        insert(input: NewUser & { email: string }): ReturnType<UserRepositoryShape['insert']> {
+        insert(
+            input: NewUser & { email: string }
+        ): ReturnType<UserRepositoryShape['insert']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -309,7 +322,10 @@ export class UserRepository extends Context.Service<
             })
         }
 
-        update(id: string, patch: UserPatch): ReturnType<UserRepositoryShape['update']> {
+        update(
+            id: string,
+            patch: UserPatch
+        ): ReturnType<UserRepositoryShape['update']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -338,7 +354,10 @@ export class UserRepository extends Context.Service<
             })
         }
 
-        setPassword(userId: string, passwordHash: string): ReturnType<UserRepositoryShape['setPassword']> {
+        setPassword(
+            userId: string,
+            passwordHash: string
+        ): ReturnType<UserRepositoryShape['setPassword']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -375,33 +394,37 @@ export class UserRepository extends Context.Service<
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(() =>
-                db.transaction(async (tx) => {
-                    const rows = await tx
-                        .update(user)
-                        .set(userPatchSet(patch))
-                        .where(eq(user.id, id))
-                        .returning()
+                    db.transaction(async (tx) => {
+                        const rows = await tx
+                            .update(user)
+                            .set(userPatchSet(patch))
+                            .where(eq(user.id, id))
+                            .returning()
 
-                    const row = rows[0]
-                    if (row === undefined)
-                        throw new Error(`user "${id}" was not found`)
+                        const row = rows[0]
+                        if (row === undefined)
+                            throw new Error(`user "${id}" was not found`)
 
-                    // A role change invalidates every session; a ban additionally invalidates every key. An unban
-                    // invalidates nothing, so signing back in still works.
-                    if (patch.role !== undefined || patch.banned === true) {
-                        await tx.delete(session).where(eq(session.userId, id))
-                        await tx
-                            .delete(apikey)
-                            .where(eq(apikey.referenceId, id))
-                    }
+                        // A role change invalidates every session; a ban additionally invalidates every key. An unban
+                        // invalidates nothing, so signing back in still works.
+                        if (patch.role !== undefined || patch.banned === true) {
+                            await tx
+                                .delete(session)
+                                .where(eq(session.userId, id))
+                            await tx
+                                .delete(apikey)
+                                .where(eq(apikey.referenceId, id))
+                        }
 
-                    return toUser(row)
-                })
+                        return toUser(row)
+                    })
                 )
             })
         }
 
-        listSessions(userId: string): ReturnType<UserRepositoryShape['listSessions']> {
+        listSessions(
+            userId: string
+        ): ReturnType<UserRepositoryShape['listSessions']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -422,7 +445,10 @@ export class UserRepository extends Context.Service<
             })
         }
 
-        revokeSession(userId: string, sessionId: string): ReturnType<UserRepositoryShape['revokeSession']> {
+        revokeSession(
+            userId: string,
+            sessionId: string
+        ): ReturnType<UserRepositoryShape['revokeSession']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -440,7 +466,9 @@ export class UserRepository extends Context.Service<
             })
         }
 
-        revokeCredentials(id: string): ReturnType<UserRepositoryShape['revokeCredentials']> {
+        revokeCredentials(
+            id: string
+        ): ReturnType<UserRepositoryShape['revokeCredentials']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {

@@ -38,9 +38,7 @@ export { SwarmFleet } from './fleet/swarm-fleet'
 export type { SwarmFleetShape } from './fleet/swarm-fleet'
 export { SwarmBootstrap } from './bootstrap/swarm-bootstrap'
 export type { SwarmBootstrapShape } from './bootstrap/swarm-bootstrap'
-export {
-    SwarmParticipation,
-} from './participation/swarm-participation'
+export { SwarmParticipation } from './participation/swarm-participation'
 export type {
     ParticipationError,
     SwarmParticipationShape,

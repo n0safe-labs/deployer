@@ -427,9 +427,7 @@ function authAuditHook(sink: AuthAuditSink) {
     })
 }
 
-export const betterAuthFactory = <
-    TSchema extends AnyRelations = AnyRelations,
->(
+export const betterAuthFactory = <TSchema extends AnyRelations = AnyRelations>(
     database: NodePgDatabase<TSchema>,
     env: AuthFactoryEnv,
     options: AuthFactoryOptions = {}

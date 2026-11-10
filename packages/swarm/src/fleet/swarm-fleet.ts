@@ -6,10 +6,7 @@ import {
     type SwarmServiceRuntime,
     type SwarmTaskRuntime,
 } from '@deployer/contracts-entities'
-import {
-    DockerEngine,
-    type DockerError,
-} from '@deployer/docker'
+import { DockerEngine, type DockerError } from '@deployer/docker'
 
 import { toServiceRuntime, toTaskRuntime } from './runtime-views'
 
@@ -56,10 +53,12 @@ class SwarmFleetImpl implements SwarmFleetShape {
         })()
     }
 
-    listTasks(filter: {
-        serviceId?: string
-        nodeId?: string
-    } = {}): Effect.Effect<SwarmTaskRuntime[], DockerError, DockerEngine> {
+    listTasks(
+        filter: {
+            serviceId?: string
+            nodeId?: string
+        } = {}
+    ): Effect.Effect<SwarmTaskRuntime[], DockerError, DockerEngine> {
         return Effect.fn('SwarmFleet.listTasks')(function* () {
             const docker = yield* DockerEngine
             const [tasks, services] = yield* Effect.all(
@@ -90,80 +89,78 @@ class SwarmFleetImpl implements SwarmFleetShape {
     ): Effect.Effect<SwarmNodeResources, DockerError, DockerEngine> {
         return Effect.fn('SwarmFleet.getNodeResources')(function* () {
             const docker = yield* DockerEngine
-                const [info, services, tasks] = yield* Effect.all(
-                    [
-                        docker.swarmCluster.info(),
-                        docker.swarmServices.list(),
-                        docker.swarmServices.listAllTasks({ nodeId }),
-                    ],
-                    { concurrency: 'unbounded' }
-                )
-                const isLocal = info.NodeID === nodeId
-                const taskServiceIds = new Set(
-                    tasks.map((task) => task.ServiceID)
-                )
-                const base = {
-                    nodeId,
-                    dockerScope: isLocal ? 'local' : 'remote',
-                    services: services
-                        .filter(
-                            (service) =>
-                                Boolean(service.Spec.Mode?.Global) ||
-                                (service.ID !== undefined &&
-                                    taskServiceIds.has(service.ID))
+            const [info, services, tasks] = yield* Effect.all(
+                [
+                    docker.swarmCluster.info(),
+                    docker.swarmServices.list(),
+                    docker.swarmServices.listAllTasks({ nodeId }),
+                ],
+                { concurrency: 'unbounded' }
+            )
+            const isLocal = info.NodeID === nodeId
+            const taskServiceIds = new Set(tasks.map((task) => task.ServiceID))
+            const base = {
+                nodeId,
+                dockerScope: isLocal ? 'local' : 'remote',
+                services: services
+                    .filter(
+                        (service) =>
+                            Boolean(service.Spec.Mode?.Global) ||
+                            (service.ID !== undefined &&
+                                taskServiceIds.has(service.ID))
+                    )
+                    .map((service) => toServiceRuntime(service, tasks)),
+                tasks: tasks.map((task) =>
+                    toTaskRuntime(
+                        task,
+                        services.find(
+                            (service) => service.ID === task.ServiceID
                         )
-                        .map((service) => toServiceRuntime(service, tasks)),
-                    tasks: tasks.map((task) =>
-                        toTaskRuntime(
-                            task,
-                            services.find(
-                                (service) => service.ID === task.ServiceID
-                            )
-                        )
-                    ),
-                }
-                if (!isLocal)
-                    return swarmNodeResourcesSchema.parse({
-                        ...base,
-                        images: [],
-                        networks: [],
-                        volumes: [],
-                    })
-
-                // A failed engine listing leaves that list empty rather than failing the whole view.
-                const [images, networks, volumes] = yield* Effect.all(
-                    [
-                        docker.images
-                            .list()
-                            .pipe(Effect.catch(() => Effect.succeed([]))),
-                        docker.networks
-                            .list()
-                            .pipe(Effect.catch(() => Effect.succeed([]))),
-                        docker.volumes
-                            .list()
-                            .pipe(Effect.catch(() => Effect.succeed([]))),
-                    ],
-                    { concurrency: 'unbounded' }
-                )
+                    )
+                ),
+            }
+            if (!isLocal)
                 return swarmNodeResourcesSchema.parse({
                     ...base,
-                    images: images.map((image) => ({
-                        id: image.Id,
-                        repoTags: image.RepoTags,
-                        sizeBytes: image.Size ?? null,
-                    })),
-                    networks: networks.map((network) => ({
-                        id: network.Id,
-                        name: network.Name,
-                        driver: network.Driver ?? '',
-                        scope: network.Scope ?? '',
-                    })),
-                    volumes: volumes.map((volume) => ({
-                        name: volume.Name,
-                        driver: volume.Driver ?? '',
-                        mountpoint: volume.Mountpoint ?? '',
-                    })),
+                    images: [],
+                    networks: [],
+                    volumes: [],
                 })
+
+            // A failed engine listing leaves that list empty rather than failing the whole view.
+            const [images, networks, volumes] = yield* Effect.all(
+                [
+                    docker.images
+                        .list()
+                        .pipe(Effect.catch(() => Effect.succeed([]))),
+                    docker.networks
+                        .list()
+                        .pipe(Effect.catch(() => Effect.succeed([]))),
+                    docker.volumes
+                        .list()
+                        .pipe(Effect.catch(() => Effect.succeed([]))),
+                ],
+                { concurrency: 'unbounded' }
+            )
+            return swarmNodeResourcesSchema.parse({
+                ...base,
+                images: images.map((image) => ({
+                    id: image.Id,
+                    repoTags: image.RepoTags,
+                    sizeBytes: image.Size ?? null,
+                })),
+                networks: networks.map((network) => ({
+                    id: network.Id,
+                    name: network.Name,
+                    driver: network.Driver ?? '',
+                    scope: network.Scope ?? '',
+                })),
+                volumes: volumes.map((volume) => ({
+                    name: volume.Name,
+                    driver: volume.Driver ?? '',
+                    mountpoint: volume.Mountpoint ?? '',
+                })),
+            })
         })()
     }
 }

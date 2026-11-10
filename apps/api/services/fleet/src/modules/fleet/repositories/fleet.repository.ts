@@ -38,9 +38,7 @@ export class FleetRepository extends Context.Service<
     FleetRepository,
     FleetRepositoryShape
 >()('fleet/FleetRepository') {
-    static readonly live = class FleetRepositoryImpl
-        implements FleetRepositoryShape
-    {
+    static readonly live = class FleetRepositoryImpl implements FleetRepositoryShape {
         listServersWithMetrics(): ReturnType<
             FleetRepositoryShape['listServersWithMetrics']
         > {
@@ -64,16 +62,9 @@ export class FleetRepository extends Context.Service<
                         .from(clusterNodes)
                         .leftJoin(
                             clusterNodeMetrics,
-                            eq(
-                                clusterNodeMetrics.nodeId,
-                                clusterNodes.nodeId
-                            )
+                            eq(clusterNodeMetrics.nodeId, clusterNodes.nodeId)
                         )
-                        .orderBy(
-                            asc(
-                                clusterNodes.displayName
-                            )
-                        )
+                        .orderBy(asc(clusterNodes.displayName))
                 })
             })
         }
@@ -86,8 +77,7 @@ export class FleetRepository extends Context.Service<
                 return yield* attempt(async () => {
                     return database.db
                         .select({
-                            serverNodeId:
-                                clusterServerAllocations.serverNodeId,
+                            serverNodeId: clusterServerAllocations.serverNodeId,
                             cpuMillicores:
                                 clusterServerAllocations.cpuMillicores,
                             memoryMb: clusterServerAllocations.memoryMb,
@@ -120,9 +110,9 @@ export class FleetRepository extends Context.Service<
             })
         }
 
-        listAllocationsWithNames(
-            filters: { serverNodeId?: string }
-        ): ReturnType<FleetRepositoryShape['listAllocationsWithNames']> {
+        listAllocationsWithNames(filters: {
+            serverNodeId?: string
+        }): ReturnType<FleetRepositoryShape['listAllocationsWithNames']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
                 return yield* attempt(async () => {
@@ -328,8 +318,7 @@ export class FleetRepository extends Context.Service<
                         .insert(clusterAdmissionRequests)
                         .values({
                             status: 'pending',
-                            requestedServerNodeId:
-                                values.requestedServerNodeId,
+                            requestedServerNodeId: values.requestedServerNodeId,
                             requestedCpuMillicores:
                                 values.requestedCpuMillicores,
                             requestedMemoryMb: values.requestedMemoryMb,
@@ -377,9 +366,7 @@ export class FleetRepository extends Context.Service<
             decision: string,
             reviewerNote: string | null,
             decisionServerNodeId: string | null
-        ): ReturnType<
-            FleetRepositoryShape['updateAdmissionRequestDecision']
-        > {
+        ): ReturnType<FleetRepositoryShape['updateAdmissionRequestDecision']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
                 return yield* attempt(async () => {
@@ -519,7 +506,9 @@ export type FleetRepositoryShape = {
         unknown,
         FleetDatabasePort
     >
-    readonly listAdmissionRequests: (status?: string) => Effect.Effect<
+    readonly listAdmissionRequests: (
+        status?: string
+    ) => Effect.Effect<
         { request: typeof clusterAdmissionRequests.$inferSelect }[],
         unknown,
         FleetDatabasePort

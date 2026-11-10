@@ -9,9 +9,7 @@ import {
 import { DatabasePort, storage } from '../../database/storage'
 
 class TraefikTemplateRepositoryImpl {
-    findProviderByType(
-        providerType: string
-    ) {
+    findProviderByType(providerType: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
             return yield* storage(database, (db) =>
@@ -19,19 +17,14 @@ class TraefikTemplateRepositoryImpl {
                     .select()
                     .from(providerTraefikTemplates)
                     .where(
-                        eq(
-                            providerTraefikTemplates.providerType,
-                            providerType
-                        )
+                        eq(providerTraefikTemplates.providerType, providerType)
                     )
                     .limit(1)
             ).pipe(Effect.map(([template]) => template ?? null))
         })
     }
 
-    findActiveByServiceId(
-        serviceId: string
-    ) {
+    findActiveByServiceId(serviceId: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
             return yield* storage(database, (db) =>
@@ -61,10 +54,7 @@ class TraefikTemplateRepositoryImpl {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
             return yield* storage(database, (db) =>
-                db
-                    .insert(providerTraefikTemplates)
-                    .values(data)
-                    .returning()
+                db.insert(providerTraefikTemplates).values(data).returning()
             ).pipe(Effect.map(([template]) => template ?? null))
         })
     }

@@ -92,9 +92,7 @@ export class PlatformConfigService extends Context.Service<
     PlatformConfigService,
     PlatformConfigServiceShape
 >()('shared/PlatformConfigService') {
-    static readonly live = class PlatformConfigServiceImpl
-        implements PlatformConfigServiceShape
-    {
+    static readonly live = class PlatformConfigServiceImpl implements PlatformConfigServiceShape {
         constructor(
             private readonly database: Context.Service.Shape<
                 typeof DatabasePort
@@ -212,7 +210,11 @@ export class PlatformConfigService extends Context.Service<
         ): ReturnType<PlatformConfigServiceShape['setManagedWebTunnel']> {
             return Effect.gen({ self: this }, function* () {
                 yield* Effect.all([
-                    this.upsert(MANAGED_WEB_TUNNEL_ID_KEY, tunnel.tunnelId, null),
+                    this.upsert(
+                        MANAGED_WEB_TUNNEL_ID_KEY,
+                        tunnel.tunnelId,
+                        null
+                    ),
                     this.upsert(
                         MANAGED_WEB_TUNNEL_HOSTNAME_KEY,
                         normalizeHost(tunnel.hostname),

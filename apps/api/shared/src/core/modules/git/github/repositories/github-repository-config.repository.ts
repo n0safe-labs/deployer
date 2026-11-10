@@ -67,9 +67,7 @@ export class GithubRepositoryConfigRepository extends Context.Service<
      * The pool is the only collaborator, so it is a constructor argument: the
      * shape's channel is `StorageFailure` alone.
      */
-    static readonly live = class GithubRepositoryConfigRepositoryImpl
-        implements GithubRepositoryConfigRepositoryShape
-    {
+    static readonly live = class GithubRepositoryConfigRepositoryImpl implements GithubRepositoryConfigRepositoryShape {
         constructor(
             private readonly database: Context.Service.Shape<
                 typeof DatabasePort

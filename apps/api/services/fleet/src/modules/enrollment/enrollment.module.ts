@@ -40,7 +40,9 @@ export class EnrollmentModule extends createModuleContext(
                 // Checked by THIS node's agent, over the admin door; an absent door answers null.
                 useFactory: (env: EnvService): JoinTokenVoucherShape => ({
                     check: (token) =>
-                        Effect.promise(() => nodeDoorFromEnv(env).checkJoinToken(token)),
+                        Effect.promise(() =>
+                            nodeDoorFromEnv(env).checkJoinToken(token)
+                        ),
                 }),
                 inject: [EnvService],
             },
@@ -48,14 +50,18 @@ export class EnrollmentModule extends createModuleContext(
                 provide: SwarmGrants,
                 // The grant yields `SwarmCluster` and the swarm config; this module imports
                 // `SwarmCoreModule`, which exports both, so the requirement is resolved here.
-                useFactory: (grants: SwarmJoinGrantShape): SwarmGrantsShape => ({
+                useFactory: (
+                    grants: SwarmJoinGrantShape
+                ): SwarmGrantsShape => ({
                     grantFor: (policy) => grants.buildGrant(policy),
                 }),
                 inject: [SwarmJoinGrant],
             },
             {
                 provide: FleetConfig,
-                useFactory: (nodeConfig: NodeConfigRepositoryShape): FleetConfigShape => ({
+                useFactory: (
+                    nodeConfig: NodeConfigRepositoryShape
+                ): FleetConfigShape => ({
                     databaseUrl: () =>
                         Effect.map(
                             nodeConfig.find(),
@@ -65,13 +71,17 @@ export class EnrollmentModule extends createModuleContext(
                     platformSecretRing: () =>
                         nodeConfig
                             .ensurePlatformSecret()
-                            .pipe(Effect.andThen(nodeConfig.platformSecretRing())),
+                            .pipe(
+                                Effect.andThen(nodeConfig.platformSecretRing())
+                            ),
                 }),
                 inject: [NodeConfigRepository],
             },
             {
                 provide: NodeRegistry,
-                useFactory: (clusters: SystemMeshClusterRepositoryShape): NodeRegistryShape => ({
+                useFactory: (
+                    clusters: SystemMeshClusterRepositoryShape
+                ): NodeRegistryShape => ({
                     register: (input) =>
                         Effect.map(
                             clusters.registerOrUpdateNode({

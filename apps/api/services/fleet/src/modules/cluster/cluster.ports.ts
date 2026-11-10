@@ -12,7 +12,6 @@ import type {
     SwarmParticipationShape,
 } from '@deployer/swarm'
 
-
 /**
  * What the cluster module depends on, as Effect ports.
  *

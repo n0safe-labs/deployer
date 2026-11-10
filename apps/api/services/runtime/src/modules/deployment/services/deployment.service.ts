@@ -3221,7 +3221,10 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             'streamNodeLifecycleEvents',
         ] as const
     )
-    return { ...methods, onModuleInit: () => Effect.sync(registerEventNamespace) }
+    return {
+        ...methods,
+        onModuleInit: () => Effect.sync(registerEventNamespace),
+    }
 }
 
 /**

@@ -16,4 +16,7 @@ export type PlatformSecretShape = SecretShape & {
     readonly accepted: () => Effect.Effect<readonly string[]>
 }
 
-export class PlatformSecret extends Context.Service<PlatformSecret, PlatformSecretShape>()('auth/PlatformSecret') {}
+export class PlatformSecret extends Context.Service<
+    PlatformSecret,
+    PlatformSecretShape
+>()('auth/PlatformSecret') {}

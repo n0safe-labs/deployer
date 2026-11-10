@@ -23,12 +23,18 @@ export class MeshViewModule extends createModuleContext(
         providers: [
             {
                 provide: MeshAgent,
-                useFactory: (nodeConfig: NodeConfigRepositoryShape): MeshAgentShape => ({
+                useFactory: (
+                    nodeConfig: NodeConfigRepositoryShape
+                ): MeshAgentShape => ({
                     link: sharedAgentLink,
                     standalone: () =>
                         nodeConfig.find().pipe(
-                            Effect.map((row) => ({ nodeId: row?.nodeId ?? 'standalone' })),
-                            Effect.catch(() => Effect.succeed({ nodeId: 'standalone' }))
+                            Effect.map((row) => ({
+                                nodeId: row?.nodeId ?? 'standalone',
+                            })),
+                            Effect.catch(() =>
+                                Effect.succeed({ nodeId: 'standalone' })
+                            )
                         ),
                 }),
                 inject: [NodeConfigRepository],

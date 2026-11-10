@@ -71,16 +71,26 @@ function setup(initial: unknown = null) {
         image: () => 'cloudflare/cloudflared:2025.1.0',
         replicas: () => 2,
     }
-    const world = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E> =>
+    const world = <A, E, R>(
+        effect: Effect.Effect<A, E, R>
+    ): Effect.Effect<A, E> =>
         effect.pipe(
-            Effect.provideService(CloudflareTunnelEdge, new CloudflareTunnelEdge.live()),
+            Effect.provideService(
+                CloudflareTunnelEdge,
+                new CloudflareTunnelEdge.live()
+            ),
             Effect.provideService(CloudflareTunnelService, tunnels),
             Effect.provideService(EdgeStateStore, store),
             Effect.provideService(CloudflaredSettings, settings)
         ) as Effect.Effect<A, E>
-    const edge = provideTo(new CloudflareTunnelEdge.live(), (effect) => world(effect))
+    const edge = provideTo(new CloudflareTunnelEdge.live(), (effect) =>
+        world(effect)
+    )
     // The host the registered adapter takes its context from: the app's, which holds every service over the same fakes.
-    const appContext = Context.make(CloudflareTunnelEdge, new CloudflareTunnelEdge.live()).pipe(
+    const appContext = Context.make(
+        CloudflareTunnelEdge,
+        new CloudflareTunnelEdge.live()
+    ).pipe(
         Context.add(CloudflareTunnelService, tunnels),
         Context.add(EdgeStateStore, store),
         Context.add(CloudflaredSettings, settings)
@@ -90,7 +100,14 @@ function setup(initial: unknown = null) {
     } as unknown as EffectHostShape
     const registry = makeEdgeProviderRegistry()
     Effect.runSync(registry.register(edgeProviderOver(host)))
-    return { edge, registry, tunnels, store, getState: () => state, provider: registry.find(CLOUDFLARE_TUNNEL_EDGE_ID)! }
+    return {
+        edge,
+        registry,
+        tunnels,
+        store,
+        getState: () => state,
+        provider: registry.find(CLOUDFLARE_TUNNEL_EDGE_ID)!,
+    }
 }
 
 const existing = {
@@ -152,7 +169,9 @@ describe('CloudflareTunnelEdge', () => {
 
     it('reuses the tunnel on re-provision and only re-routes a new domain', async () => {
         const { edge, tunnels, getState } = setup(existing)
-        await Effect.runPromise(edge.provision(ctx(lane('acc-1', 'new.example.com'))))
+        await Effect.runPromise(
+            edge.provision(ctx(lane('acc-1', 'new.example.com')))
+        )
         expect(tunnels.createTunnel).not.toHaveBeenCalled()
         expect(tunnels.configureIngress).toHaveBeenCalledWith(
             'acc-1',
@@ -183,12 +202,16 @@ describe('CloudflareTunnelEdge', () => {
             'tok-1'
         )
         // A tunnel on another account than the lane names is not ours to run.
-        expect(await Effect.runPromise(edge.connector(ctx(lane('acc-2'))))).toBeNull()
+        expect(
+            await Effect.runPromise(edge.connector(ctx(lane('acc-2'))))
+        ).toBeNull()
     })
 
     it("asks for a proxied wildcard CNAME on the tunnel's own account", async () => {
         const { edge } = setup(existing)
-        expect(await Effect.runPromise(edge.dnsRecords(ctx(lane('acc-1'))))).toEqual([
+        expect(
+            await Effect.runPromise(edge.dnsRecords(ctx(lane('acc-1'))))
+        ).toEqual([
             {
                 name: '*.apps.example.com',
                 type: 'CNAME',
@@ -209,9 +232,13 @@ describe('CloudflareTunnelEdge', () => {
             target: 'https://api.apps.example.com',
         })
         const empty = setup()
-        const none = await Effect.runPromise(empty.edge.status(ctx(lane('acc-1'))))
+        const none = await Effect.runPromise(
+            empty.edge.status(ctx(lane('acc-1')))
+        )
         expect(none.provisioned).toBe(false)
-        expect(empty.provider.joinPath(ctx(lane('acc-1')), none).available).toBe(false)
+        expect(
+            empty.provider.joinPath(ctx(lane('acc-1')), none).available
+        ).toBe(false)
     })
 
     it('tears down provider-first, then forgets', async () => {
@@ -226,9 +253,13 @@ describe('CloudflareTunnelEdge', () => {
 
     it('forgets the stack tunnel only when the deleted one is it', async () => {
         const { edge, store } = setup(existing)
-        expect(await Effect.runPromise(edge.forgetDeletedTunnel('acc-1', 'other'))).toBe(false)
+        expect(
+            await Effect.runPromise(edge.forgetDeletedTunnel('acc-1', 'other'))
+        ).toBe(false)
         expect(store.clear).not.toHaveBeenCalled()
-        expect(await Effect.runPromise(edge.forgetDeletedTunnel('acc-1', 'tun-1'))).toBe(true)
+        expect(
+            await Effect.runPromise(edge.forgetDeletedTunnel('acc-1', 'tun-1'))
+        ).toBe(true)
         expect(store.clear).toHaveBeenCalled()
     })
 
@@ -239,7 +270,8 @@ describe('CloudflareTunnelEdge', () => {
         const exit = await Effect.runPromiseExit(edge.provision(ctx(noAccount)))
 
         expect(Exit.isFailure(exit)).toBe(true)
-        if (Exit.isFailure(exit)) expect(Cause.squash(exit.cause)).toBeInstanceOf(FleetInvalid)
+        if (Exit.isFailure(exit))
+            expect(Cause.squash(exit.cause)).toBeInstanceOf(FleetInvalid)
         expect(tunnels.createTunnel).not.toHaveBeenCalled()
         expect(store.write).not.toHaveBeenCalled()
     })
@@ -254,7 +286,9 @@ describe('CloudflareTunnelEdge', () => {
         vi.mocked(failing.tunnels.createTunnel).mockImplementationOnce(
             () => Effect.fail(boom) as never
         )
-        const exit = await Effect.runPromiseExit(failing.provider.provision(ctx(lane('acc-1'))))
+        const exit = await Effect.runPromiseExit(
+            failing.provider.provision(ctx(lane('acc-1')))
+        )
         expect(Exit.isFailure(exit)).toBe(true)
         if (Exit.isFailure(exit)) expect(Cause.squash(exit.cause)).toBe(boom)
     })

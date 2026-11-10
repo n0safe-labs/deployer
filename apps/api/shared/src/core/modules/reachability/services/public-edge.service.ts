@@ -59,31 +59,41 @@ export type PublicEdgeServiceShape = {
     /** Traefik's `public` entrypoint on the platform overlay: the one target every edge forwards to. */
     readonly ingressTarget: () => string
     /** The provider and context for the lanes' public lane, or null when there is none / it is not registered. Never fails: unreadable node addresses read as none. */
-    readonly resolve: (lanes: IngressLanes) => Effect.Effect<
+    readonly resolve: (
+        lanes: IngressLanes
+    ) => Effect.Effect<
         { provider: EdgeProvider; ctx: EdgeContext } | null,
         never,
         EdgeProviderRegistry | NodeNetworkConfigRepository
     >
     /** The public edge as the UI shows it, or null when there is no public lane. Never fails: a provider that errors reads as an unknown edge. */
-    readonly view: (lanes: IngressLanes) => Effect.Effect<
+    readonly view: (
+        lanes: IngressLanes
+    ) => Effect.Effect<
         PublicEdgeView | null,
         never,
         EdgeProviderRegistry | NodeNetworkConfigRepository
     >
     /** How a stranger joins through the public lane, or null when there is none. */
-    readonly joinPath: (lanes: IngressLanes) => Effect.Effect<
+    readonly joinPath: (
+        lanes: IngressLanes
+    ) => Effect.Effect<
         PublicJoinPath | null,
         EdgeProviderFailure,
         EdgeProviderRegistry | NodeNetworkConfigRepository
     >
     /** Records the public lane needs. Empty when there is no public lane. */
-    readonly dnsRecords: (lanes: IngressLanes) => Effect.Effect<
+    readonly dnsRecords: (
+        lanes: IngressLanes
+    ) => Effect.Effect<
         EdgeDnsRecord[],
         EdgeProviderFailure,
         EdgeProviderRegistry | NodeNetworkConfigRepository
     >
     /** The process the cluster must run for the edge, labelled with its provider. */
-    readonly connector: (lanes: IngressLanes) => Effect.Effect<
+    readonly connector: (
+        lanes: IngressLanes
+    ) => Effect.Effect<
         { providerId: string; spec: EdgeConnectorSpec } | null,
         EdgeProviderFailure,
         EdgeProviderRegistry | NodeNetworkConfigRepository
@@ -100,9 +110,7 @@ export class PublicEdgeService extends Context.Service<
     PublicEdgeService,
     PublicEdgeServiceShape
 >()('shared/PublicEdgeService') {
-    static readonly live = class PublicEdgeServiceImpl
-        implements PublicEdgeServiceShape
-    {
+    static readonly live = class PublicEdgeServiceImpl implements PublicEdgeServiceShape {
         constructor(private readonly prefix: string | undefined) {}
 
         ingressTarget(): string {
@@ -118,13 +126,15 @@ export class PublicEdgeService extends Context.Service<
                 const provider = registry.find(lanes.public.provider)
                 if (provider === null) return null
                 const nodeConfigs = yield* NodeNetworkConfigRepository
-                const rows = yield* nodeConfigs.list().pipe(
-                    Effect.catch((error) =>
-                        Effect.logWarning(
-                            `Node addresses unavailable: ${error.message}`
-                        ).pipe(Effect.as([] as NodeNetworkConfigRow[]))
+                const rows = yield* nodeConfigs
+                    .list()
+                    .pipe(
+                        Effect.catch((error) =>
+                            Effect.logWarning(
+                                `Node addresses unavailable: ${error.message}`
+                            ).pipe(Effect.as([] as NodeNetworkConfigRow[]))
+                        )
                     )
-                )
                 return {
                     provider,
                     ctx: {
@@ -178,9 +188,7 @@ export class PublicEdgeService extends Context.Service<
             )
         }
 
-        view(
-            lanes: IngressLanes
-        ): ReturnType<PublicEdgeServiceShape['view']> {
+        view(lanes: IngressLanes): ReturnType<PublicEdgeServiceShape['view']> {
             return Effect.gen({ self: this }, function* () {
                 if (lanes.public === null) return null
                 const resolved = yield* this.resolve(lanes)
