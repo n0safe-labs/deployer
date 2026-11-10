@@ -76,6 +76,39 @@ export type ServiceLinkOptions = {
     readonly contract: unknown
     /** The caller's credentials, read at every call. */
     readonly headers?: () => Readonly<Record<string, string>>
+    /**
+     * Transforms applied to every call, in order.
+     *
+     * A bare `ClientLink` has no interceptor chain of its own — it is only `{ call }` — so this is the seam
+     * a streaming plugin needs to turn the decoded `AsyncIterable` into a `Stream` (or an `Observable`)
+     * before the caller sees it. A plugin that does not recognise a procedure returns its input
+     * unchanged, so passing a whole list here is safe.
+     *
+     * Typed STRUCTURALLY rather than by importing the interface: `orpc-utils` is the package that owns
+     * contracts and transforms, and making it depend on the mesh client for a one-line type would point the
+     * dependency the wrong way.
+     */
+    readonly plugins?: readonly ServiceLinkPlugin[]
+}
+
+/**
+ * One transform over a link call: sees the path and input, may rewrite the input, then sees the output.
+ *
+ * Deliberately smaller than oRPC's `StandardLinkPlugin` (which needs a `StandardLink` to install into):
+ * `serviceLink` composes a relay and a grant-following link by hand, so it offers the same idea at the
+ * granularity it can actually honour.
+ */
+export type ServiceLinkPlugin = {
+    readonly name: string
+    readonly intercept: (
+        call: ServiceLinkCall,
+        next: (call: ServiceLinkCall) => Promise<unknown>
+    ) => Promise<unknown>
+}
+
+export type ServiceLinkCall = {
+    readonly path: readonly string[]
+    readonly input: unknown
 }
 
 /**
@@ -118,5 +151,45 @@ export function serviceLink<C extends ClientContext>(
             }),
     })
     // The grant follower replays the call it was given on the replica, which serves the same prefixed path.
-    return followed
+    return withPlugins(followed, options.plugins)
+}
+
+/**
+ * Wraps a link's `call` with the plugin chain, innermost last.
+ *
+ * A plugin sees the PREFIXED path — the contract id is already on the front — because that is what the
+ * caller will actually be able to look a procedure up by. No plugins means the link is returned as-is, so
+ * a plugin-free call is byte-identical to before this seam existed.
+ */
+function withPlugins<C extends ClientContext>(
+    link: ClientLink<C>,
+    plugins: readonly ServiceLinkPlugin[] | undefined
+): ClientLink<C> {
+    if (plugins === undefined || plugins.length === 0) return link
+
+    const run = (
+        call: ServiceLinkCall,
+        callOptions: unknown,
+        index: number
+    ): Promise<unknown> => {
+        if (index === plugins.length) {
+            return Promise.resolve(
+                link.call(
+                    call.path as never,
+                    call.input as never,
+                    callOptions as never
+                )
+            )
+        }
+
+        const plugin = plugins[index] as ServiceLinkPlugin
+        return plugin.intercept(call, (next) =>
+            run(next, callOptions, index + 1)
+        )
+    }
+
+    return {
+        call: (path, input, callOptions) =>
+            run({ path, input }, callOptions, 0) as never,
+    } as ClientLink<C>
 }

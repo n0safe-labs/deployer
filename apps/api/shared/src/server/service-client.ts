@@ -7,6 +7,7 @@ import { Context } from 'effect'
 import { apiServiceUrl, type ApiServiceName } from '@deployer/env'
 import { nodeAgentLink, serviceLink } from '@deployer/mesh-client'
 import { declareModule } from '@deployer/nest-effect'
+import { streamLinkPlugin } from '@deployer/orpc-utils'
 
 import { ApprovalGuard } from '../core/modules/approval/approval.guard'
 import {
@@ -96,6 +97,24 @@ export function makeServiceClient(): ServiceClientShape {
             ? new OpenAPILink(contract, { origin: apiServiceUrl(name) })
             : serviceLink({ agent: nodeAgent, service: name, contract })
 
+    /**
+     * The same link, with the stream plugin installed, for an Effect caller.
+     *
+     * Only the MESH branch converts: `ServiceLinkOptions.plugins` is a seam this repo owns. The direct HTTP
+     * branch (`OpenAPILink`) has no plugin hook — oRPC puts those on `StandardLink` — so a streamed
+     * procedure there still arrives as an `AsyncIterable`. That is a real limitation, recorded in
+     * `docs/audit-2026-10-25/effect-streaming-integration-plan.md`, not an oversight.
+     */
+    const effectLinkFor = (name: ApiServiceName, contract: RouterContract) =>
+        nodeAgent === undefined
+            ? new OpenAPILink(contract, { origin: apiServiceUrl(name) })
+            : serviceLink({
+                  agent: nodeAgent,
+                  service: name,
+                  contract,
+                  plugins: [streamLinkPlugin(contract)],
+              })
+
     return {
         clientFor: (name, contract) => {
             const perContract =
@@ -129,7 +148,7 @@ export function makeServiceClient(): ServiceClientShape {
 
             const client = createEffectClient(
                 createORPCClient<ContractRouterClient<typeof contract>>(
-                    linkFor(name, contract)
+                    effectLinkFor(name, contract)
                 )
             ) as EffectClient<ContractRouterClient<typeof contract>>
             perContract.set(cacheKey as ApiServiceName, client)

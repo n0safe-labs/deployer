@@ -124,11 +124,19 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
     )
 }
 
+/**
+ * A duck-type check for `Stream`.
+ *
+ * Effect 4's `Stream` is a plain object whose ONLY key is `channel` — there is no `_tag` discriminant,
+ * unlike most Effect types. Verified against `Stream.make(1, 2)`: `Object.keys` is `['channel']`.
+ * Requiring `_tag` here silently made every Stream look like a non-Stream.
+ */
 function isStreamLike(value: unknown): value is Stream.Stream<unknown> {
     return (
         typeof value === 'object' &&
         value !== null &&
-        (value as { readonly _tag?: unknown })._tag !== undefined &&
-        'channel' in value
+        'channel' in value &&
+        !('subscribe' in value) &&
+        !(Symbol.asyncIterator in value)
     )
 }

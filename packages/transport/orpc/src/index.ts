@@ -84,6 +84,17 @@ export {
     type StreamSchemaDetails,
 } from './observable/stream'
 export {
+    contractPlugin,
+    type ContractTransform,
+    type LinkCallArgs,
+    type LinkPluginShape,
+} from './observable/contract-plugin'
+export {
+    isStreamedProcedure,
+    streamLinkPlugin,
+    streamTransform,
+} from './observable/stream-plugin'
+export {
     createObservableQueryUtils,
     type ObservableQueryMode,
     type ObservablePipeTransform,
