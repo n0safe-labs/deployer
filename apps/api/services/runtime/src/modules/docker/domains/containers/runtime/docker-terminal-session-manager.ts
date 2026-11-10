@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto'
 
-import { ReplaySubject } from 'rxjs'
+import { Effect, PubSub, Stream } from 'effect'
 
 import {
     dockerTerminalProfileSchema,
@@ -50,7 +50,7 @@ export class TerminalSessionManager {
     }
 
     shutdown(): void {
-        // 1. Destroy active streams + complete ReplaySubjects for all open sessions
+        // 1. Destroy active streams and shut down each session's PubSub
         for (const session of this.terminalSessions.values()) {
             try {
                 if (session.stream) {
@@ -61,9 +61,11 @@ export class TerminalSessionManager {
             }
             session.stream = null
             try {
-                session.events.complete()
+                // `PubSub.shutdown` is the `complete()` equivalent: it ends every
+                // subscriber's stream. Idempotent, so re-shutting-down is safe.
+                Effect.runSync(PubSub.shutdown(session.events))
             } catch {
-                // ReplaySubject.complete() is idempotent — safe to ignore.
+                // Ignore — the PubSub may already be shut down.
             }
         }
 
@@ -101,7 +103,12 @@ export class TerminalSessionManager {
             }),
         ]
 
-        const events = new ReplaySubject<TerminalSessionEvent>(200)
+        // `replay: 200` is the ReplaySubject(200) this replaced: a late subscriber still
+        // sees the last 200 events. Created synchronously because the session object is
+        // built here and every later publish is fire-and-forget.
+        const events = Effect.runSync(
+            PubSub.unbounded<TerminalSessionEvent>({ replay: 200 })
+        )
 
         const session: TerminalSession = {
             sessionId,
@@ -146,7 +153,7 @@ export class TerminalSessionManager {
         input: DockerContainerTerminalStreamQueryInput
     ) {
         const session = this.getTerminalSessionOrThrow(input.sessionId)
-        return session.events.asObservable()
+        return Stream.fromPubSub(session.events)
     }
 
     listContainerTerminalSessionEvents(input: {
@@ -493,7 +500,7 @@ export class TerminalSessionManager {
         }
 
         session.stream = null
-        session.events.complete()
+        Effect.runSync(PubSub.shutdown(session.events))
 
         const existingTimer = this.terminalSessionCleanupTimers.get(
             session.sessionId

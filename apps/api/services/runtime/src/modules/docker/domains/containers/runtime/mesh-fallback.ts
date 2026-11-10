@@ -3,15 +3,7 @@
  * container (or the terminal session), the same call is made across the mesh and the first answer is used. The error
  * tests, the fallback combinator and the polling streams over mesh snapshots are pure, so they are tested with fakes.
  */
-import { Effect } from 'effect'
-import {
-    Observable,
-    from,
-    interval,
-    startWith,
-    switchMap,
-    type Observable as Obs,
-} from 'rxjs'
+import { Chunk, Duration, Effect, Ref, Schedule, Stream } from 'effect'
 
 import type { DockerContainerLogEntry } from '@deployer/contracts-entities'
 
@@ -88,42 +80,45 @@ export function withMeshFallback<A, R>(
 export function streamMeshLogs(
     fetchEntries: () => Promise<readonly DockerContainerLogEntry[]>,
     refreshIntervalMs: number | undefined
-): Observable<DockerContainerLogEntry> {
-    return new Observable((subscriber) => {
-        const dedupe = createLogDeduper()
-        const subscription = interval(
-            refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS
-        )
-            .pipe(
-                startWith(0),
-                switchMap(() => from(fetchEntries()))
+): Stream.Stream<DockerContainerLogEntry, unknown> {
+    return Stream.unwrap(
+        Effect.sync(createLogDeduper).pipe(
+            Effect.map((dedupe) =>
+                Stream.fromEffectSchedule(
+                    // The deduper is created ONCE per subscription and closed over here, so
+                    // its memory spans the polls. Creating it inside the scheduled effect
+                    // would reset it every tick, and every line would be re-emitted.
+                    Effect.promise(fetchEntries).pipe(
+                        Effect.map((entries) => dedupe([...entries]))
+                    ),
+                    Schedule.spaced(
+                        Duration.millis(
+                            refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS
+                        )
+                    )
+                ).pipe(
+                    Stream.flatMap((entries) =>
+                        Stream.fromIterable(entries)
+                    )
+                )
             )
-            .subscribe({
-                next: (entries) => {
-                    for (const entry of dedupe(entries)) subscriber.next(entry)
-                },
-                error: (error) => {
-                    subscriber.error(error)
-                },
-            })
-        return () => {
-            subscription.unsubscribe()
-        }
-    })
+        )
+    )
 }
 
 /** Process snapshots polled from the mesh; a poll nobody answers emits nothing. */
 export function streamMeshSnapshots<T>(
     fetchSnapshot: () => Promise<T | null>,
     refreshIntervalMs: number | undefined
-): Obs<T> {
-    return interval(refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS).pipe(
-        startWith(0),
-        switchMap(() => from(fetchSnapshot())),
-        switchMap((snapshot) =>
-            snapshot === null ? from([] as T[]) : from([snapshot])
+): Stream.Stream<T, unknown> {
+    return Stream.fromEffectSchedule(
+        Effect.promise(fetchSnapshot).pipe(
+            Effect.map((snapshot) => (snapshot === null ? [] : [snapshot]))
+        ),
+        Schedule.spaced(
+            Duration.millis(refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS)
         )
-    )
+    ).pipe(Stream.flattenIterable)
 }
 
 export type MeshTerminalSnapshot<E> = {
@@ -137,38 +132,57 @@ export function streamMeshTerminalEvents<E extends { sequence: number }, O>(
         afterSequence: number
     ) => Promise<MeshTerminalSnapshot<E> | null>,
     toEvent: (event: E) => O
-): Observable<O> {
-    return new Observable<O>((subscriber) => {
-        let latestSequence = 0
+): Stream.Stream<O, unknown> {
+    return Stream.unwrap(
+        Effect.gen(function* () {
+            // Per subscription, like the deduper above: a shared cursor would make one
+            // subscriber consume the events the other had not seen yet.
+            const cursor = yield* Ref.make(0)
 
-        const subscription = interval(TERMINAL_STREAM_REFRESH_INTERVAL_MS)
-            .pipe(
-                startWith(0),
-                switchMap(() => from(fetchSnapshot(latestSequence)))
-            )
-            .subscribe({
-                next: (snapshot) => {
-                    if (!snapshot) return
+            const tick = Effect.gen(function* () {
+                const after = yield* Ref.get(cursor)
+                const snapshot = yield* Effect.promise(() =>
+                    fetchSnapshot(after)
+                )
+                if (snapshot === null) {
+                    return { events: Chunk.empty<O>(), closed: false }
+                }
 
-                    for (const event of [...snapshot.events].sort(
-                        (left, right) => left.sequence - right.sequence
-                    )) {
-                        latestSequence = Math.max(
-                            latestSequence,
-                            event.sequence
-                        )
-                        subscriber.next(toEvent(event))
-                    }
+                // Sorted, so a mesh answer arriving out of order cannot make the cursor
+                // jump past an event that has not been emitted yet.
+                const ordered = [...snapshot.events].sort(
+                    (left, right) => left.sequence - right.sequence
+                )
+                yield* Ref.set(
+                    cursor,
+                    ordered.reduce(
+                        (highest, event) => Math.max(highest, event.sequence),
+                        after
+                    )
+                )
 
-                    if (snapshot.closed) subscriber.complete()
-                },
-                error: (error) => {
-                    subscriber.error(error)
-                },
+                return {
+                    events: Chunk.fromIterable(ordered.map(toEvent)),
+                    closed: snapshot.closed,
+                }
             })
 
-        return () => {
-            subscription.unsubscribe()
-        }
-    })
+            return Stream.fromEffectSchedule(
+                tick,
+                Schedule.spaced(
+                    Duration.millis(TERMINAL_STREAM_REFRESH_INTERVAL_MS)
+                )
+            ).pipe(
+                // `excludeLast: false` keeps the batch that ended the session, so the final
+                // events are emitted rather than dropped — the RxJS version completed AFTER
+                // emitting them, and this is that same order.
+                Stream.takeUntil((batch) => batch.closed, {
+                    excludeLast: false,
+                }),
+                Stream.flatMap((batch) =>
+                    Stream.fromIterable(batch.events)
+                )
+            )
+        })
+    )
 }

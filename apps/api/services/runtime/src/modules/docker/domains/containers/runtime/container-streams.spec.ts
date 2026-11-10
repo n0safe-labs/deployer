@@ -1,4 +1,4 @@
-import { Subject, firstValueFrom, take, toArray } from 'rxjs'
+import { Effect, Stream } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { streamLogs, streamProcessLogs } from './container-streams'
@@ -29,12 +29,14 @@ describe('container streams', () => {
             }
         )
 
-        const out = await firstValueFrom(
-            streamLogs(collect, { refreshIntervalMs: 5 }).pipe(
-                take(2),
-                toArray()
-            )
-        )
+        const out = [
+            ...(await Effect.runPromise(
+                streamLogs(collect, { refreshIntervalMs: 5 }).pipe(
+                    Stream.take(2),
+                    Stream.runCollect
+                )
+            )),
+        ]
 
         expect(out.map((line) => line.message)).toEqual(['a', 'b'])
         expect(calls[0]).toBeUndefined()
@@ -48,37 +50,42 @@ describe('container streams', () => {
             entry('2026-10-01T10:00:00.000Z', '[42] hello'),
             entry('2026-10-01T10:00:01.000Z', 'other service'),
         ]
-        const correlated = await firstValueFrom(
-            streamProcessLogs(async () => lines, {
-                pid: 42,
-                refreshIntervalMs: 5,
-            }).pipe(take(1), toArray())
-        )
+        const correlated = [
+            ...(await Effect.runPromise(
+                streamProcessLogs(async () => lines, {
+                    pid: 42,
+                    refreshIntervalMs: 5,
+                }).pipe(Stream.take(1), Stream.runCollect)
+            )),
+        ]
         expect(correlated.map((line) => line.message)).toEqual(['[42] hello'])
 
-        const uncorrelated = await firstValueFrom(
-            streamProcessLogs(async () => [lines[1]!], {
-                pid: 7,
-                refreshIntervalMs: 5,
-            }).pipe(take(1), toArray())
-        )
+        const uncorrelated = [
+            ...(await Effect.runPromise(
+                streamProcessLogs(async () => [lines[1]!], {
+                    pid: 7,
+                    refreshIntervalMs: 5,
+                }).pipe(Stream.take(1), Stream.runCollect)
+            )),
+        ]
         expect(uncorrelated.map((line) => line.message)).toEqual([
             'other service',
         ])
     })
 
     it('surfaces a collector failure as a stream error', async () => {
-        const failing = new Subject<never>()
-        failing
-        await expect(
-            firstValueFrom(
-                streamLogs(
-                    async () => {
-                        throw new Error('engine down')
-                    },
-                    { refreshIntervalMs: 5 }
-                )
-            )
-        ).rejects.toThrow('engine down')
+        // The failure is a typed DEFECT here, because `Effect.promise` carries a
+        // rejection as a throw rather than as an error-channel value. Asserting the exit
+        // is what proves the failure is not swallowed into an empty stream.
+        const exit = await Effect.runPromiseExit(
+            streamLogs(
+                async () => {
+                    throw new Error('engine down')
+                },
+                { refreshIntervalMs: 5 }
+            ).pipe(Stream.runCollect)
+        )
+
+        expect(exit._tag).toBe('Failure')
     })
 })

@@ -1,5 +1,5 @@
 import { Context, Effect } from 'effect'
-import { Observable, catchError, map, throwError } from 'rxjs'
+import { Stream } from 'effect'
 
 import type {
     DockerContainerLogEntry,
@@ -87,6 +87,19 @@ export type TerminalStreamEvent = {
 }
 
 type E<A> = Effect.Effect<A, unknown, ContainerAccessServices>
+/**
+ * A stream that still needs the access services when it RUNS.
+ *
+ * A unary read finishes inside the effect, so its `R` is consumed by the time the value is
+ * returned. A stream defers the work to subscription, so the services it reads stay in its
+ * `R` — declaring `never` here would claim the stream is self-contained and the controller
+ * would have no way to provide the engine.
+ */
+type EStream<A> = Effect.Effect<
+    Stream.Stream<A, unknown, ContainerAccessServices>,
+    unknown,
+    ContainerAccessServices
+>
 type Success<F extends (...args: never[]) => unknown> = Effect.Success<
     ReturnType<F>
 >
@@ -97,7 +110,7 @@ type Snapshot = { generatedAt: string; data: DockerContainerProcessEntry[] }
 export type DockerContainerAccessShape = {
     readonly streamLogs: (
         input: DockerContainerLogsStreamQueryInput
-    ) => E<Observable<DockerContainerLogEntry>>
+    ) => EStream<DockerContainerLogEntry>
     readonly listLogs: (
         input: DockerContainerLogsStreamQueryInput
     ) => E<Success<Ops['logsSnapshot']>>
@@ -106,10 +119,10 @@ export type DockerContainerAccessShape = {
     ) => E<Snapshot>
     readonly streamProcesses: (
         input: DockerContainerProcessesStreamQueryInput
-    ) => E<Observable<Snapshot>>
+    ) => EStream<Snapshot>
     readonly streamProcessLogs: (
         input: DockerContainerProcessLogsStreamQueryInput
-    ) => E<Observable<DockerContainerLogEntry>>
+    ) => EStream<DockerContainerLogEntry>
     readonly listFiles: (
         input: DockerContainerFilesQueryInput
     ) => E<Success<Ops['listFiles']>>
@@ -133,7 +146,7 @@ export type DockerContainerAccessShape = {
     ) => E<DockerContainerTerminalOpenResult>
     readonly streamTerminal: (
         input: DockerContainerTerminalStreamQueryInput
-    ) => E<Observable<TerminalStreamEvent>>
+    ) => EStream<TerminalStreamEvent>
     readonly sendTerminalInput: (
         input: DockerContainerTerminalInputBodyInput
     ) => E<Success<Sessions['sendInput']>>
@@ -186,21 +199,21 @@ export class DockerContainerAccess extends Context.Service<
                 const mesh = yield* ContainerAccessMeshPort
                 const collect = yield* ops.logsCollector(input.containerId)
                 return streamLogs(collect, input).pipe(
-                    catchError((error: unknown) =>
-                        isContainerNotFoundLikeError(error)
-                            ? streamMeshLogs(
-                                  async () =>
-                                      (
-                                          await firstResponse(
-                                              mesh.listContainerLogsSnapshotAcrossInstances(
-                                                  { query: input },
-                                                  MESH_FIRST_RESPONSE
-                                              )
-                                          )
-                                      )?.snapshot.entries ?? [],
-                                  input.refreshIntervalMs
-                              )
-                            : throwError(() => error)
+                    // Only a not-found falls back: any other engine failure is the answer,
+                    // and swallowing it would report an empty log for a broken engine.
+                    Stream.catchIf(isContainerNotFoundLikeError, () =>
+                        streamMeshLogs(
+                            async () =>
+                                (
+                                    await firstResponse(
+                                        mesh.listContainerLogsSnapshotAcrossInstances(
+                                            { query: input },
+                                            MESH_FIRST_RESPONSE
+                                        )
+                                    )
+                                )?.snapshot.entries ?? [],
+                            input.refreshIntervalMs
+                        )
                     )
                 )
             })
@@ -241,19 +254,12 @@ export class DockerContainerAccess extends Context.Service<
             Effect.gen(function* () {
                 const ops = yield* DockerContainerOps
                 const mesh = yield* ContainerAccessMeshPort
-                const context = yield* Effect.context<
-                    DockerEngine | DockerContainerOps
-                >()
-                const local = () =>
-                    Effect.runPromise(
-                        ops
-                            .processes({ containerId: input.containerId })
-                            .pipe(Effect.provideContext(context))
-                    )
+                // The snapshot is passed as an Effect, so the poll's schedule provides the
+                // engine and ops itself — no context capture and no `runPromise` here.
+                const local = ops.processes({ containerId: input.containerId })
                 return pollSnapshot(local, input.refreshIntervalMs).pipe(
-                    catchError((error: unknown) =>
-                        isContainerNotFoundLikeError(error)
-                            ? streamMeshSnapshots<Snapshot>(async () => {
+                    Stream.catchIf(isContainerNotFoundLikeError, () =>
+                        streamMeshSnapshots<Snapshot>(async () => {
                                   const snapshot = (
                                       await firstResponse(
                                           mesh.listContainerProcessesSnapshotAcrossInstances(
@@ -273,8 +279,7 @@ export class DockerContainerAccess extends Context.Service<
                                             data: snapshot.data,
                                         }
                                       : null
-                              }, input.refreshIntervalMs)
-                            : throwError(() => error)
+                        }, input.refreshIntervalMs)
                     )
                 )
             })
@@ -287,21 +292,19 @@ export class DockerContainerAccess extends Context.Service<
                 const mesh = yield* ContainerAccessMeshPort
                 const collect = yield* ops.logsCollector(input.containerId)
                 return streamProcessLogs(collect, input).pipe(
-                    catchError((error: unknown) =>
-                        isContainerNotFoundLikeError(error)
-                            ? streamMeshLogs(
-                                  async () =>
-                                      (
-                                          await firstResponse(
-                                              mesh.listContainerProcessLogsSnapshotAcrossInstances(
-                                                  { query: input },
-                                                  MESH_FIRST_RESPONSE
-                                              )
-                                          )
-                                      )?.snapshot.entries ?? [],
-                                  input.refreshIntervalMs
-                              )
-                            : throwError(() => error)
+                    Stream.catchIf(isContainerNotFoundLikeError, () =>
+                        streamMeshLogs(
+                            async () =>
+                                (
+                                    await firstResponse(
+                                        mesh.listContainerProcessLogsSnapshotAcrossInstances(
+                                            { query: input },
+                                            MESH_FIRST_RESPONSE
+                                        )
+                                    )
+                                )?.snapshot.entries ?? [],
+                            input.refreshIntervalMs
+                        )
                     )
                 )
             })
@@ -427,38 +430,38 @@ export class DockerContainerAccess extends Context.Service<
                 const mesh = yield* ContainerAccessMeshPort
                 const local = yield* sessions.stream(input)
                 return local.pipe(
-                    map((event): TerminalStreamEvent => ({
+                    Stream.map((event): TerminalStreamEvent => ({
                         sessionId: event.sessionId,
                         timestamp: toDate(event.timestamp),
                         type: event.type,
                         data: event.data,
                     })),
-                    catchError((error: unknown) =>
-                        isTerminalSessionNotFoundError(error)
-                            ? streamMeshTerminalEvents(
-                                  async (afterSequence) =>
-                                      (
-                                          await firstResponse(
-                                              mesh.listContainerTerminalSessionEventsAcrossInstances(
-                                                  {
-                                                      query: {
-                                                          sessionId:
-                                                              input.sessionId,
-                                                          afterSequence,
-                                                      },
-                                                  },
-                                                  MESH_FIRST_RESPONSE
-                                              )
-                                          )
-                                      )?.snapshot ?? null,
-                                  (event): TerminalStreamEvent => ({
-                                      sessionId: event.sessionId,
-                                      timestamp: new Date(event.timestamp),
-                                      type: event.type,
-                                      data: event.data,
-                                  })
-                              )
-                            : throwError(() => error)
+                    // A missing SESSION falls back to the owning node; any other failure is
+                    // the answer, so the predicate is what keeps the two apart.
+                    Stream.catchIf(isTerminalSessionNotFoundError, () =>
+                        streamMeshTerminalEvents(
+                            async (afterSequence) =>
+                                (
+                                    await firstResponse(
+                                        mesh.listContainerTerminalSessionEventsAcrossInstances(
+                                            {
+                                                query: {
+                                                    sessionId:
+                                                        input.sessionId,
+                                                    afterSequence,
+                                                },
+                                            },
+                                            MESH_FIRST_RESPONSE
+                                        )
+                                    )
+                                )?.snapshot ?? null,
+                            (event): TerminalStreamEvent => ({
+                                sessionId: event.sessionId,
+                                timestamp: new Date(event.timestamp),
+                                type: event.type,
+                                data: event.data,
+                            })
+                        )
                     )
                 )
             })

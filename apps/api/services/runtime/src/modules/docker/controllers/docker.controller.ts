@@ -1,7 +1,6 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
-import { Effect } from 'effect'
-import { map } from 'rxjs'
+import { Effect, Stream } from 'effect'
 
 import { procedure } from '@deployer/nest-effect'
 import { standardErrorOptions } from '@deployer/orpc-utils'
@@ -149,6 +148,10 @@ export class DockerController {
     streamInspectContainer() {
         return procedure(dockerContract.containers.streams.inspect)
             .use(requireAuth())
+            // Still a `.handler()` on purpose: `DockerRuntimeOrchestratorService` is a
+            // plain class whose stream is RxJS, so there is no `Context.Service` to yield
+            // and `.effect()` cannot carry the Observable. It converts with the runtime
+            // streams, which is the next unit.
             .handler(({ input }) =>
                 this.dockerRuntimeOrchestratorService.streamContainerInspect(
                     input.query
@@ -160,11 +163,10 @@ export class DockerController {
     streamContainerLogs() {
         return procedure(dockerContract.containers.streams.logs)
             .use(requireAuth())
-            .handler(({ input }) =>
-                this.dockerContainersOrchestratorService.streamContainerLogs(
-                    input.query
-                )
-            )
+            .effect(function* ({ input }) {
+                const containers = yield* DockerContainersOrchestratorService
+                return containers.streamContainerLogs(input.query)
+            })
     }
 
     @Implement(dockerContract.containers.logs.list)
@@ -205,27 +207,29 @@ export class DockerController {
     streamContainerProcesses() {
         return procedure(dockerContract.containers.streams.processes)
             .use(requireAuth())
-            .handler(({ input }) =>
-                this.dockerContainersOrchestratorService
+            .effect(function* ({ input }) {
+                const containers = yield* DockerContainersOrchestratorService
+                return containers
                     .streamContainerProcesses(input.query)
                     .pipe(
-                        map((snapshot) => ({
+                        // `Stream.map` is the RxJS `map` here: one projection per emitted
+                        // snapshot, with the timestamp normalised to a `Date`.
+                        Stream.map((snapshot) => ({
                             ...snapshot,
                             generatedAt: timestampOf(snapshot.generatedAt),
                         }))
                     )
-            )
+            })
     }
 
     @Implement(dockerContract.containers.streams.processLogs)
     streamContainerProcessLogs() {
         return procedure(dockerContract.containers.streams.processLogs)
             .use(requireAuth())
-            .handler(({ input }) =>
-                this.dockerContainersOrchestratorService.streamContainerProcessLogs(
-                    input.query
-                )
-            )
+            .effect(function* ({ input }) {
+                const containers = yield* DockerContainersOrchestratorService
+                return containers.streamContainerProcessLogs(input.query)
+            })
     }
 
     @Implement(dockerContract.containers.filesystem.list)

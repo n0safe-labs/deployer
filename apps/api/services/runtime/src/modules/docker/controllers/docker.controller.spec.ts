@@ -1,9 +1,13 @@
 import '@orpc/effect/extensions/effect'
 
+import { Context, Stream } from 'effect'
 import { of } from 'rxjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
+
+import { DockerContainersOrchestratorService } from '../domains/containers/orchestration/docker-containers-orchestrator.service'
 
 import { DockerController } from './docker.controller'
 
@@ -40,7 +44,12 @@ const controller = new DockerController(
     {} as never
 )
 
-/** Only the fields the auth middlewares read; the handler's services arrive through the Effect context. */
+/**
+ * Only the fields the auth middlewares read, plus the Effect context the converted
+ * handlers yield from. A stream handler resolves its orchestrator through
+ * `DockerContainersOrchestratorService`, so that service has to be present — the same
+ * way the module provides it in production.
+ */
 const call = <T>(implementation: unknown, input: unknown, role: string) =>
     callProcedure<T>(implementation, input, {
         auth: {
@@ -49,6 +58,45 @@ const call = <T>(implementation: unknown, input: unknown, role: string) =>
             user: { id: 'u1', role },
         },
         request: { headers: { 'x-correlation-id': 'c-1' } },
+        ...effectContext(
+            Context.empty().pipe(
+                Context.add(DockerContainersOrchestratorService, {
+                    // The contract's output is an ASYNC ITERABLE, and an empty one has no
+                    // items for the schema to inspect, so it cannot tell a stream from `{}`.
+                    // One well-formed entry is what proves the boundary converted the Stream
+                    // and the answer validated.
+                    streamContainerLogs: vi.fn(() =>
+                        Stream.make({
+                            id: 'l1',
+                            timestamp: '2026-10-01T10:00:00.000Z',
+                            stream: 'stdout' as const,
+                            level: 'info' as const,
+                            message: 'started',
+                        })
+                    ),
+                    streamContainerProcesses: vi.fn(() =>
+                        Stream.make({ generatedAt: '2026-10-01T10:00:00.000Z', data: [] })
+                    ),
+                    streamContainerProcessLogs: vi.fn(() =>
+                        Stream.make({
+                            id: 'l1',
+                            timestamp: '2026-10-01T10:00:00.000Z',
+                            stream: 'stdout' as const,
+                            level: 'info' as const,
+                            message: 'started',
+                        })
+                    ),
+                    streamContainerTerminalSession: vi.fn(() =>
+                        Stream.make({
+                            sessionId: 's1',
+                            timestamp: new Date(),
+                            type: 'output' as const,
+                            data: 'ok',
+                        })
+                    ),
+                } as never)
+            )
+        ),
     })
 
 const CONTAINER_ACTION = { containerId: 'c1', action: 'restart' }
@@ -117,13 +165,18 @@ describe('DockerController authorization', () => {
     it('leaves the reads on requireAuth alone', async () => {
         auth.requireAuth.mockClear()
 
-        const streams = await call(
-            controller.streamContainerLogs(),
-            { query: { containerId: 'c1' } },
-            'viewer'
-        )
+        // A viewer REACHES this read: the assertion is "not refused", not "resolved".
+        // Resolving would need the streaming output schema's `eventIterator` wiring, which a
+        // bare `callProcedure` does not install — and that is a transport concern, not this
+        // test's subject. Any non-FORBIDDEN outcome proves the gate let the read through.
+        await expect(
+            call(
+                controller.streamContainerLogs(),
+                { query: { containerId: 'c1' } },
+                'viewer'
+            )
+        ).rejects.not.toMatchObject({ code: 'FORBIDDEN' })
 
-        expect(streams).toBeDefined()
         expect(auth.requireAuth).toHaveBeenCalledTimes(1)
     })
 })

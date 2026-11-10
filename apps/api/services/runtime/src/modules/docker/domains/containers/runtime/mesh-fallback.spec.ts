@@ -1,5 +1,4 @@
-import { Effect } from 'effect'
-import { firstValueFrom, toArray } from 'rxjs'
+import { Effect, Stream } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
@@ -106,30 +105,17 @@ describe('mesh fallback', () => {
     it('emits mesh log lines once across polls', async () => {
         const batches = [[entry('a')], [entry('a'), entry('b')]]
         let call = 0
-        const out = await firstValueFrom(
-            streamMeshLogs(async () => batches[Math.min(call++, 1)]!, 5).pipe(
-                // take the first two distinct lines
-                (source) =>
-                    new (
-                        source.constructor as typeof import('rxjs').Observable
-                    )((sub) => {
-                        const seen: unknown[] = []
-                        const subscription = source.subscribe((line) => {
-                            seen.push(line)
-                            if (seen.length === 2) {
-                                sub.next(seen)
-                                sub.complete()
-                            }
-                        })
-                        return () => {
-                            subscription.unsubscribe()
-                        }
-                    })
-            )
+
+        // Two distinct lines are what the deduper should produce; `Stream.take(2)` stops
+        // the poll, so the test does not have to race an interval.
+        const out = await Effect.runPromise(
+            streamMeshLogs(
+                async () => batches[Math.min(call++, 1)]!,
+                5
+            ).pipe(Stream.take(2), Stream.runCollect)
         )
-        expect(
-            (out as { message: string }[]).map((line) => line.message)
-        ).toEqual(['a', 'b'])
+
+        expect([...out].map((line) => line.message)).toEqual(['a', 'b'])
     })
 
     it('emits mesh terminal events in order after the last sequence and completes when closed', async () => {
@@ -147,10 +133,11 @@ describe('mesh fallback', () => {
             },
             (event) => event.data
         )
-        await expect(firstValueFrom(stream.pipe(toArray()))).resolves.toEqual([
-            'first',
-            'second',
-        ])
+        await expect(
+            Effect.runPromise(stream.pipe(Stream.runCollect)).then((chunk) => [
+                ...chunk,
+            ])
+        ).resolves.toEqual(['first', 'second'])
         expect(after[0]).toBe(0)
     })
 })

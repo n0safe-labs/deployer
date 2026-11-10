@@ -11,7 +11,7 @@ import type {
 import { TerminalSessionManager } from './docker-terminal-session-manager'
 
 import type { TerminalSessionEvent } from './container-runtime-helpers'
-import type { Observable } from 'rxjs'
+import type { Stream } from 'effect'
 
 export type DockerTerminalSessionsShape = {
     readonly open: (
@@ -23,10 +23,10 @@ export type DockerTerminalSessionsShape = {
         unknown,
         DockerEngine
     >
-    /** The session's output as an Observable; fails with NotFound when there is no such session. */
+    /** The session's output as a Stream; fails with NotFound when there is no such session. */
     readonly stream: (
         input: DockerContainerTerminalStreamQueryInput
-    ) => Effect.Effect<Observable<TerminalSessionEvent>, unknown>
+    ) => Effect.Effect<Stream.Stream<TerminalSessionEvent, unknown>, unknown>
     readonly events: (input: {
         sessionId: string
         afterSequence?: number

@@ -5,7 +5,7 @@
  */
 import type { DockerEngineShape } from '@deployer/docker'
 
-import { ReplaySubject } from 'rxjs'
+import { PubSub, Stream } from 'effect'
 
 import type { ExecShape } from '@deployer/docker'
 import { runPromiseUnwrapped } from '@deployer/effect-core'
@@ -43,7 +43,16 @@ export type TerminalSession = {
     openedAt: string
     /** The engine the session was opened on, used for its later exec calls. */
     engine: DockerEngineShape
-    events: ReplaySubject<TerminalSessionEvent>
+    /**
+     * The session's live output.
+     *
+     * ── WHY A `PubSub` WITH A REPLAY WINDOW ────────────────────────────────
+     * `PubSub.unbounded({ replay: N })` IS the `ReplaySubject(N)` this replaced: a
+     * subscriber that arrives late still sees the last N events, and every subscriber
+     * gets every event published after it subscribes. `Stream.fromPubSub` turns it into
+     * a stream, which is what a procedure can return.
+     */
+    events: PubSub.PubSub<TerminalSessionEvent>
     eventSequence: number
     eventHistory: TerminalSessionStoredEvent[]
     stream: TerminalSessionStream | null
@@ -95,7 +104,7 @@ export function emitTerminalEvent(
         )
     }
 
-    session.events.next(event)
+    PubSub.publishUnsafe(event)(session.events)
 }
 
 export function escapeShellArg(value: string): string {

@@ -92,15 +92,15 @@ export class DockerContainersModule extends createModuleContext({
                 makeLocalNodeOperations(host, repository),
             inject: [EffectHost, DockerRepository],
         },
-        // The container surface: unary calls live on `DockerContainers` (each yields its collaborator); the streams keep
-        // the RxJS shape and the host is only the adapter's runtime touchpoint.
+        // The container surface: unary calls live on `DockerContainers` (each yields its
+        // collaborator); the streams are Streams, so the adapter needs no host and no
+        // runtime — the procedures provide their own environment.
         {
             provide: DockerContainersOrchestratorService,
-            useFactory: (host: EffectHostShape) =>
+            useFactory: () =>
                 new DockerContainersOrchestratorService.live(
-                    containerStreamsOver(host)
+                    containerStreamsOver()
                 ),
-            inject: [EffectHost],
         },
         { provide: DockerContainers, useValue: DockerContainers.live },
     ],
