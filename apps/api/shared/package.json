@@ -88,6 +88,7 @@
         "@octokit/webhooks-types": "catalog:utils",
         "@orpc/client": "catalog:orpc",
         "@orpc/contract": "catalog:orpc",
+        "@orpc/effect": "catalog:orpc",
         "@orpc/json-schema": "catalog:orpc",
         "@orpc/nest": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc",

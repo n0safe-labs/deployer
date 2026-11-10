@@ -65,6 +65,7 @@
         "@deployer/type-guards": "*",
         "@standard-schema/spec": "^1.1.0",
         "@tanstack/react-query": "catalog:tanstack",
+        "effect": "catalog:effect",
         "rxjs": "catalog:api:nest",
         "zod": "catalog:utils",
         "@orpc/server": "catalog:orpc"

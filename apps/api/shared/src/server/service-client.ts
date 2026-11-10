@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common'
 import { createORPCClient } from '@orpc/client'
+import { createEffectClient, type EffectClient } from '@orpc/effect'
 import { OpenAPILink } from '@orpc/openapi/fetch'
 import { Context } from 'effect'
 
@@ -43,11 +44,28 @@ export type ServiceClientShape = {
      * Generic in the contract rather than fixed per service: a caller that imports `providersContract` gets inference on
      * that call, while this service never has to know about any contract — the coupling that would otherwise make it a
      * routing table. One client per (service, contract) pair.
+     *
+     * The methods return PROMISES. Prefer `effectClientFor` inside an Effect program: it keeps the call in
+     * the effect runtime, so interruption, retry, timeouts and typed errors apply, and a failure stays in the
+     * error channel instead of becoming a rejection.
      */
     readonly clientFor: <TContract extends RouterContract>(
         name: ApiServiceName,
         contract: TContract
     ) => ContractRouterClient<TContract>
+    /**
+     * The same client, with every procedure returning a lazy `Effect` instead of a `Promise`.
+     *
+     * This is the form an Effect service should use: `yield*` the call and the runtime handles interruption
+     * and error propagation, so a service never has to `await` inside a generator or lose the failure type.
+     * Interrupting the effect aborts the underlying RPC (see `@orpc/effect`'s `createEffectClient`).
+     *
+     * Same cache as `clientFor`: one client per (service, contract, mode).
+     */
+    readonly effectClientFor: <TContract extends RouterContract>(
+        name: ApiServiceName,
+        contract: TContract
+    ) => EffectClient<ContractRouterClient<TContract>>
     /**
      * A client that calls `name` AS THE SYSTEM: every request carries `token`, a signed system-actor claim (see
      * `auth/system-actor`), for procedures no user session may reach. Not cached: a claim is short-lived and per event,
@@ -72,6 +90,12 @@ export function makeServiceClient(): ServiceClientShape {
      */
     const clients = new WeakMap<object, Map<ApiServiceName, unknown>>()
 
+    /** A link for `name` + `contract`, choosing mesh or direct HTTP the same way for both client modes. */
+    const linkFor = (name: ApiServiceName, contract: RouterContract) =>
+        nodeAgent === undefined
+            ? new OpenAPILink(contract, { origin: apiServiceUrl(name) })
+            : serviceLink({ agent: nodeAgent, service: name, contract })
+
     return {
         clientFor: (name, contract) => {
             const perContract =
@@ -84,12 +108,31 @@ export function makeServiceClient(): ServiceClientShape {
 
             const client = createORPCClient<
                 ContractRouterClient<typeof contract>
-            >(
-                nodeAgent === undefined
-                    ? new OpenAPILink(contract, { origin: apiServiceUrl(name) })
-                    : serviceLink({ agent: nodeAgent, service: name, contract })
-            )
+            >(linkFor(name, contract))
             perContract.set(name, client)
+            return client
+        },
+
+        effectClientFor: (name, contract) => {
+            const perContract =
+                clients.get(contract) ?? new Map<ApiServiceName, unknown>()
+            clients.set(contract, perContract)
+
+            // Distinct key: the Effect client is a different object over the same link, and handing a
+            // caller the Promise one would silently drop interruption and the typed error channel.
+            const cacheKey = `effect:${name}`
+            const existing = perContract.get(cacheKey as ApiServiceName)
+            if (existing !== undefined)
+                return existing as EffectClient<
+                    ContractRouterClient<typeof contract>
+                >
+
+            const client = createEffectClient(
+                createORPCClient<ContractRouterClient<typeof contract>>(
+                    linkFor(name, contract)
+                )
+            ) as EffectClient<ContractRouterClient<typeof contract>>
+            perContract.set(cacheKey as ApiServiceName, client)
             return client
         },
 

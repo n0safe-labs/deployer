@@ -73,6 +73,17 @@ export {
 } from '@deployer/orpc-utils/observable/event-iterator'
 export { ObservableLinkPlugin } from '@deployer/orpc-utils/utils/observable/link-plugin'
 export {
+    StreamLinkPlugin,
+} from './observable/stream-link-plugin'
+export {
+    STREAM_DETAILS_SYMBOL,
+    getStreamSchemaDetails,
+    streamFromAsyncIterable,
+    streamFromObservable,
+    streamed,
+    type StreamSchemaDetails,
+} from './observable/stream'
+export {
     createObservableQueryUtils,
     type ObservableQueryMode,
     type ObservablePipeTransform,
