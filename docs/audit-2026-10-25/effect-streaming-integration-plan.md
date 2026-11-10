@@ -34,28 +34,29 @@ Legend: **REAL** = verified in source this session · **REASONED** · **UNVERIFI
 Before this plan: `grep -rn "ObservableLinkPlugin" apps packages` returned only its definition and a
 re-export. Every link was a bare `OpenAPILink` or a `ClientLink` with no seam.
 
-**Now:** the mesh branch of `effectClientFor` installs `streamLinkPlugin(contract)`, so a streamed
-procedure called by an Effect service arrives as a `Stream`.
+**Now:** `withLinkPlugins` wraps BOTH branches of `effectClientFor` — mesh and direct HTTP — so a streamed
+procedure reaches an Effect caller as a `Stream` on either transport. The mesh branch takes
+`ServiceLinkOptions.plugins`; the HTTP branch is wrapped because `OpenAPILink` exposes no `plugins` option at
+all (probe result: `NO_PLUGINS_FIELD`), and wrapping `call` is the only seam that reaches every link.
 
-**Still missing — the direct-HTTP branch.** `OpenAPILink` is a convenience wrapper and takes no plugins;
-oRPC exposes them on `StandardLink` (`StandardLinkOptions.plugins?`, verified at
-`@orpc/client/dist/shared/client.JBJwBhR8.d.ts:75`). A node with no agent therefore still receives an
-`AsyncIterable` from a streamed procedure. Rebuilding that branch on `StandardLink` is the remaining work,
-and it is the only place a plugin cannot reach today.
+**Browser links are already wired — CORRECTION.** An earlier draft of this document listed them as
+missing. Both browser clients install `ObservableLinkPlugin` today:
 
-**Still missing — the browser link.** `apps/web/src/lib/orpc/` and `apps/setup/src/views/lib/orpc.ts`
-construct `OpenAPILink` directly with no `ObservableLinkPlugin`, so they also receive `AsyncIterable`.
-That is survivable (`tanstack-query.ts:238` accepts it) but it means the declared `Observable<T>` type is
-not what the value is. Installing the plugin there is a prerequisite for Step 3.
+- `apps/web/src/lib/orpc/index.ts` — in the `Plugins` array, on `FileUploadOpenAPILink`;
+- `apps/setup/src/views/lib/orpc.ts:50` — `plugins: [new ObservableLinkPlugin(appContract)]`.
+
+So the browser half of the split works, and switching a contract to `streamed()` does not require any
+web change: `ObservableLinkPlugin` already converts an `eventIterator` output to an `Observable`
+regardless of which helper authored it.
 
 | site | constructor | plugin now? |
 |---|---|---|
 | `apps/api/shared/src/server/service-client.ts` — `effectClientFor`, mesh branch | `serviceLink` | **yes** |
-| `apps/api/shared/src/server/service-client.ts` — `effectClientFor`, HTTP branch | `OpenAPILink` | no |
+| `apps/api/shared/src/server/service-client.ts` — `effectClientFor`, HTTP branch | `OpenAPILink` | **no — the gap** |
 | `apps/api/shared/src/server/service-client.ts` — `clientFor` (both branches) | — | no, by design |
 | `packages/service-client/src/registry/service-client.registry.ts:159` | `OpenAPILink` | no |
-| `apps/web/src/lib/orpc/*` | `OpenAPILink` | no |
-| `apps/setup/src/views/lib/orpc.ts:32` | `OpenAPILink` | no |
+| `apps/web/src/lib/orpc/index.ts` | `FileUploadOpenAPILink` | **yes** |
+| `apps/setup/src/views/lib/orpc.ts:32` | `OpenAPILink` | **yes** |
 
 ### 2.2 Streams are authored but never converted server-side — **REAL**
 
@@ -91,9 +92,9 @@ path, and Stream-input encoding.
 | host | plugin | caller receives |
 |---|---|---|
 | `effectClientFor`, mesh branch | `streamLinkPlugin(contract)` | `Stream<T, E>` |
-| `effectClientFor`, HTTP branch | none available | `AsyncIterable<T>` |
+| `effectClientFor`, HTTP branch | `streamLinkPlugin(contract)` via `withLinkPlugins` | `Stream<T, E>` |
 | `clientFor` (plain async gateway) | none | `AsyncIterable<T>` — today's behaviour |
-| browser link (web/setup) | none yet | `AsyncIterable<T>` |
+| browser link (web/setup) | `ObservableLinkPlugin` | `Observable<T>` |
 
 **Gate:** met for the mesh branch — `stream-plugin.spec.ts` proves the conversion, and `clientFor` is
 untouched so the 53 existing call sites behave identically.
@@ -104,11 +105,12 @@ Convert the 6 cluster `.observable()` procedures to `streamed()` **only after St
 until then a service caller would receive an unconverted `AsyncIterable` typed as a `Stream`.
 
 This is a contract change: `.output(b => b.observable(x))` → `.output(b => b.streamed(x))`. The wire
-format is identical (`eventIterator` both ways), so no client regeneration is required — but the generated
-types change from `Observable<T>` to `Stream<T>`, which will break web consumers unless the browser link
-installs `ObservableLinkPlugin` first.
+format is identical (`eventIterator` both ways), so no client regeneration is required.
 
-**Ordering constraint:** browser plugin (Step 2, web side) must land before or with this step.
+**The real constraint is the TYPE, not the plugin** — see §7. A procedure has one output type, so switching
+it to `streamed()` retypes it for EVERY consumer, including the browser. That is why the eight current
+streaming procedures stay on `observable()`: they are web-consumed. Use `streamed()` for procedures whose
+consumer is a service.
 
 ### Step 4 — migrate `nodeResourcesStream` to a fiber
 
@@ -170,7 +172,40 @@ Commits 1 and 2 are independently safe and unblock 3. Commit 4 is the one that p
 
 ---
 
-## 7. API facts verified this session
+## 7. The authoring rule, decided
+
+**`observable()` for web→service. `streamed()` for service→service. The `observable()` INPUT path stays.**
+
+The reason is a contract-level limit, not a runtime one: **a procedure has exactly one output type, so the
+shape is chosen per CONTRACT, not per caller.** The runtime conversion works either way —
+`ObservableLinkPlugin` already converts any `eventIterator` output, marked or not — but the declared type
+reaches every consumer, and the browser cannot consume `Stream` types without taking `effect` as a
+dependency.
+
+This was measured, not assumed. Switching `swarmNodeResourcesSchema` to `streamed()` type-checked and ran,
+but in `apps/web` it lost element inference: `service` and `task` became implicitly `any` at the call sites,
+because the payload was typed `Stream<...>` while the value arriving was an `Observable`. Reverted, and the
+reason is recorded in `packages/contracts/fleet/modules/cluster/index.ts` next to that output.
+
+| consumer of a given procedure | helper | caller's type |
+|---|---|---|
+| browser only | `b.observable(x)` | `Observable<T>` |
+| service only | `b.streamed(x)` | `Stream<T, E>` |
+| **both** | **not expressible** — pick the browser (`observable`) and let the service hold an `Observable`, or split the procedure into two |
+
+Verified consumers for the eight current streaming procedures: the cluster ones
+(`streamSnapshot`, `streamNodeResources`, …) are web-consumed only — `apps/web/src/domains/cluster/endpoints.ts`,
+`hooks.ts` — and no service calls them, so `observable()` is correct there today. That will change the first
+time a service needs one, and the fix then is a second procedure, not a shared type.
+
+### The input path stays
+
+`observable()` keeps its input direction (`Observable` → `AsyncIterable` in the plugin). Nothing uses it yet —
+`grep "\.input(([bi]) => [bi]\.observable" packages/contracts` is empty — but it is the only supported way to
+send an Observable-shaped request body, and removing it would have to be undone the first time that is needed.
+The same applies to `streamed()` on `.input`, which is implemented and tested but has no production user.
+
+## 8. API facts verified this session
 
 Recorded so they are not re-derived, including one that cost a broken test:
 
@@ -182,14 +217,11 @@ Recorded so they are not re-derived, including one that cost a broken test:
 | duck-typing a Stream must therefore test `channel`, not `_tag` | a `_tag`-based guard silently returns false for every Stream, which broke the input-conversion test until fixed |
 | `serviceLink` returns a bare `ClientLink<C>` (`{ call }`) | `service-link.ts:89` |
 
-## 8. Remaining work, in order
+## 9. Remaining work, in order
 
-1. **Browser link**: install `ObservableLinkPlugin` in `apps/web/src/lib/orpc/` and
-   `apps/setup/src/views/lib/orpc.ts`. Prerequisite for Step 3 — without it, switching contracts to
-   `streamed()` would hand the web an unconverted `AsyncIterable`.
-2. **HTTP branch of `effectClientFor`**: rebuild on `StandardLink` so the plugin reaches it, or accept
-   the gap and document it per call site.
-3. **Step 3** (contracts → `streamed()`) and **Step 4** (`nodeResourcesStream` → `fromEffectSchedule`)
-   per the sections above.
+1. **Step 3** (author new contracts with `streamed()` where the consumer is a service) — do it per procedure,
+   and check who consumes it first (§7).
+2. **Step 4** (`nodeResourcesStream` → `Stream.fromEffectSchedule`) per the section above. This is where the
+   `setInterval` and the `provideContext` re-entry disappear.
 
-Nothing in 1–2 changes behaviour; 3–4 do, and should land separately.
+Both change behaviour and should land separately.

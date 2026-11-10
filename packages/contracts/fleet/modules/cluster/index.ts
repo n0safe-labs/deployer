@@ -183,6 +183,12 @@ export const clusterStreamNodeResourcesContract = nodeResourcesOps
     .list()
     .path('/node-resources/stream')
     .input((b) => b.query(clusterGetNodeResourcesQuerySchema))
+    // STAYS `observable()`. The web app consumes this stream directly
+    // (`node-fleet-tab.tsx`), and a contract can only have ONE output type: switching it to `streamed()`
+    // typed the payload as `Stream` for the browser too, which lost the element inference and made
+    // `service`/`task` implicitly `any` at the call sites. The runtime conversion did work — the browser
+    // plugin converts either way — but the TYPE cannot serve both hosts. That is the real limit of
+    // "one wire format, two host shapes": the shape is chosen per contract, not per caller.
     .output((b) => b.observable(swarmNodeResourcesSchema))
     .meta(access({ permission: 'cluster:read' }))
     .build()

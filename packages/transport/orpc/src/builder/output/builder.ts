@@ -32,6 +32,8 @@ import {
     type PluginExtractOutputHeaders,
     type PluginOutputProxySchema,
 } from '@deployer/orpc-utils/builder/plugin/index'
+import { Stream } from 'effect'
+
 import {
     observable,
     type Observable,
@@ -89,6 +91,19 @@ export type OutputSchemaProxySchema<
 type ObservableContractSchema<TSchema extends AnySchema> =
     TSchema extends Schema<infer TIn, infer TOut>
         ? Schema<Observable<TIn>, Observable<TOut>>
+        : AnySchema
+
+/**
+ * The same wrapper, for a caller that wants an Effect `Stream` instead of an RxJS `Observable`.
+ *
+ * The wire schema is identical — both go through `eventIterator` — so the choice is which shape the
+ * CALLER holds, and therefore which plugin its client installs. Without this the `streamed()` output
+ * was `AnySchema`, so a service caller received `unknown` and no compile-time check that it was
+ * streamed at all.
+ */
+type StreamContractSchema<TSchema extends AnySchema> =
+    TSchema extends Schema<infer TIn, infer TOut>
+        ? Schema<Stream.Stream<TIn>, Stream.Stream<TOut>>
         : AnySchema
 
 /**
@@ -399,7 +414,7 @@ export abstract class DetailedOutputBuilder<
                 typeof schemaOrBuilder === 'function'
                     ? schemaOrBuilder(currentBody)
                     : schemaOrBuilder
-            const streamedBody = eventIterator(baseSchema) as AnySchema
+            const streamedBody = eventIterator(baseSchema) as StreamContractSchema<TNewBody>
             const status = detailed
                 ? this._extractStatus()
                 : this._defaultStatus()
@@ -564,7 +579,7 @@ export abstract class DetailedOutputBuilder<
         DetailedOutput<
             ExtractOutputStatus<TPlugin, TData>,
             ExtractOutputHeaders<TPlugin, TData>,
-            AnySchema,
+            StreamContractSchema<TNewBody>,
             TPlugin
         >,
         TMethod,
@@ -578,7 +593,7 @@ export abstract class DetailedOutputBuilder<
         DetailedOutput<
             ExtractOutputStatus<TPlugin, TData>,
             ExtractOutputHeaders<TPlugin, TData>,
-            AnySchema,
+            StreamContractSchema<TNewBody>,
             TPlugin
         >,
         TMethod,
@@ -594,7 +609,7 @@ export abstract class DetailedOutputBuilder<
         DetailedOutput<
             ExtractOutputStatus<TPlugin, TData>,
             ExtractOutputHeaders<TPlugin, TData>,
-            AnySchema,
+            StreamContractSchema<TNewBody>,
             TPlugin
         >,
         TMethod,
@@ -608,7 +623,7 @@ export abstract class DetailedOutputBuilder<
             typeof schemaOrBuilder === 'function'
                 ? schemaOrBuilder(currentBody)
                 : schemaOrBuilder
-        const streamedBody = eventIterator(baseSchema) as AnySchema
+        const streamedBody = eventIterator(baseSchema) as StreamContractSchema<TNewBody>
         const status = detailed ? this._extractStatus() : this._defaultStatus()
         const headers = detailed
             ? this._extractHeaders()

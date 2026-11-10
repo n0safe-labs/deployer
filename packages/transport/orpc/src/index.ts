@@ -89,6 +89,7 @@ export {
     type LinkCallArgs,
     type LinkPluginShape,
 } from './observable/contract-plugin'
+export { withLinkPlugins } from './observable/link-plugins'
 export {
     isStreamedProcedure,
     streamLinkPlugin,

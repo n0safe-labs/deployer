@@ -1,23 +1,8 @@
 import { get } from '@orpc/shared'
 
-/**
- * The shape a bare `ClientLink` can carry, declared HERE rather than imported from `@deployer/mesh-client`.
- *
- * The two packages agree structurally instead of by import: `serviceLink` accepts anything with this
- * shape, and this package never gains a runtime or build edge on the mesh client.
- */
-export type LinkCallArgs = {
-    readonly path: readonly string[]
-    readonly input: unknown
-}
+import type { LinkCallArgs, LinkPluginShape } from './link-plugins'
 
-export type LinkPluginShape = {
-    readonly name: string
-    readonly intercept: (
-        call: LinkCallArgs,
-        next: (call: LinkCallArgs) => Promise<unknown>
-    ) => Promise<unknown>
-}
+export type { LinkCallArgs, LinkPluginShape } from './link-plugins'
 
 /**
  * Adapts a CONTRACT-AWARE transform into the small plugin a bare `ClientLink` can carry.
