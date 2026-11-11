@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Deferred, Effect, Fiber, Stream } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { RuntimeNotFound } from '../../../core/runtime.errors'
@@ -29,6 +29,31 @@ describe('DeploymentQueueLifecycleService', () => {
     let repository: ReturnType<typeof makeInMemoryDeploymentQueueRepository>
     const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect)
 
+    /** Readers started by a test, interrupted when it ends. */
+    const readers: Fiber.Fiber<unknown>[] = []
+
+    /**
+     * Reads a stream from NOW on and resolves once it is attached: a Stream subscribes on its first
+     * pull, so a test must wait for that before publishing or it publishes into nothing.
+     */
+    const collect = <A>(stream: Stream.Stream<A>) => {
+        const seen: A[] = []
+        const attached = Effect.runSync(Deferred.make<undefined>())
+        readers.push(
+            Effect.runFork(
+                stream.pipe(
+                    Stream.onStart(Deferred.succeed(attached, undefined)),
+                    Stream.runForEach((value) =>
+                        Effect.sync(() => {
+                            seen.push(value)
+                        })
+                    )
+                )
+            )
+        )
+        return { seen, ready: () => run(Deferred.await(attached)) }
+    }
+
     const claimInput = { workerId: 'w1', limit: 1, leaseDurationSec: 60 }
     const enqueue = (key: string, extra: { maxAttempts?: number } = {}) =>
         run(
@@ -52,6 +77,9 @@ describe('DeploymentQueueLifecycleService', () => {
     })
 
     afterEach(async () => {
+        for (const reader of readers.splice(0)) {
+            await run(Fiber.interrupt(reader))
+        }
         await run(service.onModuleDestroy?.() ?? Effect.void)
         vi.useRealTimers()
     })
@@ -64,14 +92,15 @@ describe('DeploymentQueueLifecycleService', () => {
     })
 
     it('announces a new job on onJobQueued, but not a deduplicated enqueue', async () => {
-        const seen: string[] = []
-        service.jobQueued$.subscribe((job) => seen.push(job.id))
+        const queue = collect(service.jobQueued)
+        await queue.ready()
+        const seen = queue.seen
 
         const first = await enqueue('k-dedupe')
         const second = await enqueue('k-dedupe')
 
         expect(second.deduplicated).toBe(true)
-        expect(seen).toEqual([first.job.id])
+        expect(seen.map((item) => item.id)).toEqual([first.job.id])
         expect(emitted('jobEnqueued')).toHaveLength(1)
     })
 
@@ -111,8 +140,9 @@ describe('DeploymentQueueLifecycleService', () => {
 
     it('re-announces a retry when it becomes claimable, and dead-letters once attempts are spent', async () => {
         vi.useFakeTimers()
-        const seen: string[] = []
-        service.jobQueued$.subscribe((job) => seen.push(job.id))
+        const queue = collect(service.jobQueued)
+        await queue.ready()
+        const seen = queue.seen
         const { job } = await enqueue('k-retry', { maxAttempts: 2 })
         const first = await run(
             service.claimQueueJobByIdempotencyKey('k-retry', claimInput)
@@ -127,10 +157,10 @@ describe('DeploymentQueueLifecycleService', () => {
             })
         )
         expect(retried?.movedToDeadLetter).toBe(false)
-        expect(seen).toEqual([job.id])
+        expect(seen.map((item) => item.id)).toEqual([job.id])
 
         await vi.advanceTimersByTimeAsync(5_001)
-        expect(seen).toEqual([job.id, job.id])
+        expect(seen.map((item) => item.id)).toEqual([job.id, job.id])
 
         const second = await run(
             service.claimQueueJobByIdempotencyKey('k-retry', {
@@ -158,7 +188,6 @@ describe('DeploymentQueueLifecycleService', () => {
 
     it('cancelling a queued retry stops its re-announcement', async () => {
         vi.useFakeTimers()
-        const seen: string[] = []
         const { job } = await enqueue('k-cancel')
         const claimed = await run(
             service.claimQueueJobByIdempotencyKey('k-cancel', claimInput)
@@ -171,13 +200,15 @@ describe('DeploymentQueueLifecycleService', () => {
                 retryable: true,
             })
         )
-        service.jobQueued$.subscribe((queued) => seen.push(queued.id))
+        const queue = collect(service.jobQueued)
+        await queue.ready()
+        const seen = queue.seen
 
         const cancelled = await run(service.cancelQueueJob(job.id, 'operator'))
         await vi.advanceTimersByTimeAsync(10_000)
 
         expect(cancelled?.status).toBe('cancelled')
-        expect(seen).toEqual([])
+        expect(seen.map((item) => item.id)).toEqual([])
     })
 
     it('reaps an expired lease back to the pool and reports it as a non-dead-letter failure', async () => {
@@ -204,12 +235,13 @@ describe('DeploymentQueueLifecycleService', () => {
             repository,
             events: eventService as never,
         })
-        const seen: string[] = []
-        restarted.jobQueued$.subscribe((queued) => seen.push(queued.id))
+        const queue = collect(restarted.jobQueued)
+        await queue.ready()
+        const seen = queue.seen
 
         await run(restarted.sweep())
 
-        expect(seen).toEqual([job.id])
+        expect(seen.map((item) => item.id)).toEqual([job.id])
     })
 
     it('replays a dead letter as a fresh job and refuses an unknown one', async () => {
@@ -262,8 +294,9 @@ describe('DeploymentQueueLifecycleService', () => {
                 claimInput
             )
         )
-        const cancelled: string[] = []
-        service.jobCancelled$.subscribe((item) => cancelled.push(item.id))
+        const queue = collect(service.jobCancelled)
+        await queue.ready()
+        const cancelled = queue.seen
 
         const result = await run(
             service.cancelJobsForDeployment(
@@ -273,7 +306,7 @@ describe('DeploymentQueueLifecycleService', () => {
         )
 
         expect(result.map((item) => item.id)).toEqual([job.id])
-        expect(cancelled).toEqual([job.id])
+        expect(cancelled.map((item) => item.id)).toEqual([job.id])
         expect((await run(service.findQueueJobById(job.id)))?.status).toBe(
             'cancelled'
         )

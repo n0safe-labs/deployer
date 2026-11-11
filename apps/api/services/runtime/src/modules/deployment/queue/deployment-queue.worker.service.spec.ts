@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs'
 import path from 'node:path'
 
-import { Cause, Context, Effect, Exit } from 'effect'
+import { Cause, Context, Effect, Exit, Fiber, Queue, Stream } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DeploymentQueueJob } from '@deployer/contracts-entities'
@@ -30,7 +30,10 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     let deploymentArtifactBuilderService: {
         buildContainerizedArtifact: ReturnType<typeof vi.fn>
     }
-    let queueLifecycle: { jobQueued$: unknown; jobCancelled$: unknown }
+    let queueLifecycle: {
+        jobQueued: Stream.Stream<DeploymentQueueJob>
+        jobCancelled: Stream.Stream<DeploymentQueueJob>
+    }
     let worker: DeploymentQueueWorkerShape
 
     /** The builder the jobs run against: the promise-based mock, behind the Effect shape (its signal is the fiber's). */
@@ -79,7 +82,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                             }),
                     ])
                 ) as never,
-                lifecycle: queueLifecycle as never,
+                lifecycle: queueLifecycle,
                 host: {
                     context: () => Promise.resolve(builderContext() as never),
                 },
@@ -104,7 +107,10 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         deploymentArtifactBuilderService = {
             buildContainerizedArtifact: vi.fn().mockResolvedValue(null),
         }
-        queueLifecycle = { jobQueued$: undefined, jobCancelled$: undefined }
+        queueLifecycle = {
+            jobQueued: Stream.empty,
+            jobCancelled: Stream.empty,
+        }
         worker = makeWorker()
     })
 
@@ -763,15 +769,10 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         const peakParallelBuilds = async (
             concurrency?: number
         ): Promise<number> => {
-            const subscribers: ((job: DeploymentQueueJob) => void)[] = []
-            queueLifecycle.jobQueued$ = {
-                subscribe: (next: (job: DeploymentQueueJob) => void) => {
-                    subscribers.push(next)
-                    return { unsubscribe: vi.fn() }
-                },
-            }
-            queueLifecycle.jobCancelled$ = {
-                subscribe: () => ({ unsubscribe: vi.fn() }),
+            const jobs = Effect.runSync(Queue.unbounded<DeploymentQueueJob>())
+            queueLifecycle = {
+                jobQueued: Stream.fromQueue(jobs),
+                jobCancelled: Stream.empty,
             }
             const instance = makeWorker(
                 concurrency === undefined ? {} : { concurrency }
@@ -795,11 +796,16 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                     return null
                 }
             )
-            await Effect.runPromise(instance.onModuleInit?.() ?? Effect.void)
+            const worker = Effect.runFork(instance.run?.() ?? Effect.void)
+            // The reader attaches on its first pull; offering before that would publish into nothing.
+            await Effect.runPromise(Effect.yieldNow)
             for (const id of ['a', 'b', 'c'])
-                subscribers[0]?.(createQueueJob(`job-${id}`, `key-${id}`))
+                Queue.offerUnsafe(
+                    jobs,
+                    createQueueJob(`job-${id}`, `key-${id}`)
+                )
             await new Promise((resolve) => setTimeout(resolve, 400))
-            await Effect.runPromise(instance.onModuleDestroy?.() ?? Effect.void)
+            await Effect.runPromise(Fiber.interrupt(worker))
             return peak
         }
 

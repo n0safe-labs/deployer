@@ -1,5 +1,4 @@
-import { Cause, Context, Effect, Fiber, Schedule } from 'effect'
-import { Subject } from 'rxjs'
+import { Cause, Context, Effect, Fiber, PubSub, Schedule, Stream } from 'effect'
 
 import type {
     DeploymentDeadLetterJob,
@@ -27,7 +26,6 @@ import type {
     DeploymentQueueRepositoryShape,
     QueueListFilters,
 } from './repositories/deployment-queue.repository'
-import type { Observable } from 'rxjs'
 
 type QueueListOutput = {
     items: DeploymentQueueJob[]
@@ -45,20 +43,20 @@ const SWEEP_BATCH = 100
  *
  * Every transition is a guarded database write (`DeploymentQueueRepository`): claims use `FOR UPDATE SKIP
  * LOCKED`, and a worker that lost its lease can no longer heartbeat, complete or fail the job. What stays
- * here is what is not storage: the typed events, the best-effort mesh replication, and the RxJS
- * `jobQueued$` channel the worker subscribes to. Jobs survive a restart: a sweep at boot and then on a
+ * here is what is not storage: the typed events, the best-effort mesh replication, and the
+ * `jobQueued` Stream the worker reads. Jobs survive a restart: a sweep at boot and then on a
  * cadence (`run`) returns expired leases to the pool and re-announces every job that is claimable.
  *
  * A method fails with `DbError` when the table refuses, and with `RuntimeNotFound` when a dead letter is unknown.
  */
 export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
     /**
-     * Every newly claimable job, as the typed Zod shape: the single source the worker subscribes to. A
+     * Every newly claimable job, as the typed Zod shape: the single source the worker reads. A
      * deduplicated enqueue does NOT re-emit.
      */
-    readonly jobQueued$: Observable<DeploymentQueueJob>
-    /** Jobs that were cancelled; the worker subscribes to stop the one it is executing. */
-    readonly jobCancelled$: Observable<DeploymentQueueJob>
+    readonly jobQueued: Stream.Stream<DeploymentQueueJob>
+    /** Jobs that were cancelled; the worker reads it to stop the one it is executing. */
+    readonly jobCancelled: Stream.Stream<DeploymentQueueJob>
     /** One reap and announce pass. Never fails: a database blip is retried on the next tick. */
     readonly sweep: () => Effect.Effect<void>
     readonly hasLiveJobForDeployment: (
@@ -142,13 +140,21 @@ export type DeploymentQueueLifecyclePorts = {
     readonly events: Pick<DeploymentQueueEventService, 'emit'>
 }
 
-/** Builds the lifecycle over its ports; the Rx channels and the retry fibers live in this closure. */
+/**
+ * Builds the lifecycle over its ports; the channels and the retry fibers live in this closure.
+ *
+ * ── WHY A `PubSub` AND NOT A `Subject` ──────────────────────────────────────
+ * The worker reads a `Stream` now, and `Stream.fromPubSub` is what a Stream can be built from; a
+ * Subject would have to be converted back by the consumer that needs one. The constructor is
+ * synchronous, so the two unbounded channels are allocated here — same shape the runtime's event
+ * relay uses, and a `PubSub` is a plain value with no scope of its own.
+ */
 export function makeDeploymentQueueLifecycle({
     repository: queue,
     events,
 }: DeploymentQueueLifecyclePorts): DeploymentQueueLifecycleShape {
-    const jobQueued$ = new Subject<DeploymentQueueJob>()
-    const jobCancelled$ = new Subject<DeploymentQueueJob>()
+    const jobQueued = Effect.runSync(PubSub.unbounded<DeploymentQueueJob>())
+    const jobCancelled = Effect.runSync(PubSub.unbounded<DeploymentQueueJob>())
     /** One fiber per re-queued job, waiting for the moment it becomes claimable again. */
     const retryFibers = new Map<string, Fiber.Fiber<void>>()
 
@@ -202,7 +208,7 @@ export function makeDeploymentQueueLifecycle({
                             current?.status === 'queued' &&
                             current.attempts === retryJob.attempts
                         )
-                            jobQueued$.next(current)
+                            PubSub.publishUnsafe(current)(jobQueued)
                     })
                 ),
                 Effect.ignore,
@@ -248,7 +254,7 @@ export function makeDeploymentQueueLifecycle({
             const now = Date.now()
             for (const job of claimable.items) {
                 if (new Date(job.availableAt).getTime() <= now)
-                    jobQueued$.next(job)
+                    PubSub.publishUnsafe(job)(jobQueued)
             }
         }).pipe(
             Effect.catchCause((cause) =>
@@ -264,13 +270,13 @@ export function makeDeploymentQueueLifecycle({
             const job = yield* queue.cancel(jobId, reason)
             if (job === null) return null
             yield* clearRetry(job.id)
-            jobCancelled$.next(job)
+            PubSub.publishUnsafe(job)(jobCancelled)
             return job
         })
 
     return {
-        jobQueued$: jobQueued$.asObservable(),
-        jobCancelled$: jobCancelled$.asObservable(),
+        jobQueued: Stream.fromPubSub(jobQueued),
+        jobCancelled: Stream.fromPubSub(jobCancelled),
 
         // Boot reconcile and the steady-state sweep are the same pass: release abandoned leases, then announce
         // what is claimable (including jobs enqueued before a restart).
@@ -296,7 +302,7 @@ export function makeDeploymentQueueLifecycle({
                 if (deduplicated)
                     return { enqueued: true, deduplicated: true, job }
 
-                jobQueued$.next(job)
+                PubSub.publishUnsafe(job)(jobQueued)
                 events.emit(
                     'jobEnqueued',
                     { queue: 'deployment' },
@@ -457,7 +463,7 @@ export function makeDeploymentQueueLifecycle({
                     })
                 }
 
-                jobQueued$.next(replayed.job)
+                PubSub.publishUnsafe(replayed.job)(jobQueued)
                 events.emit(
                     'deadLetterReplayed',
                     { queue: 'deployment' },

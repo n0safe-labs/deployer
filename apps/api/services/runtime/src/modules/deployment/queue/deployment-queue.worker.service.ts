@@ -4,10 +4,10 @@
  * Replaces the Redis-backed Bull bridge. The queue is fully typed + in-process:
  *
  *   enqueueQueueJob() → DeploymentQueueLifecycle (Zod-typed store)
- *                     → jobQueued$ typed channel
+ *                     → jobQueued Stream
  *                     → THIS worker (claims → executes → completes)
  *
- * The worker subscribes to the typed channel when it starts (`onModuleInit`) and runs the full execution body:
+ * The worker reads the typed channels while it runs (`run`, forked by `serviceLifecycle`) and runs the full execution body:
  * claim by idempotency key, heartbeats, storage/execution-plan/runtime-runner hydration, container-image
  * build-with-retry-policy, then `completeQueueJob`/`failQueueJob` — all over the typed `DeploymentQueueJob`
  * Zod shape. No external queue IO.
@@ -18,7 +18,7 @@
 
 import { randomUUID } from 'crypto'
 
-import { Cause, Context, Effect, Fiber, Semaphore } from 'effect'
+import { Cause, Context, Effect, Semaphore, Stream } from 'effect'
 import z from 'zod/v4'
 
 import {
@@ -62,7 +62,6 @@ import { makeJobRunner } from './worker/job-runner'
 
 import type { QueueDeploymentsPort, QueueEnvPort } from '../deployment.ports'
 import type { DeploymentQueueLifecycleShape } from './deployment-queue-lifecycle.service'
-import type { Subscription } from 'rxjs'
 
 type ClaimedJob = {
     readonly id: string
@@ -181,7 +180,7 @@ export type DeploymentQueueWorkerPorts = {
     readonly deployments: Context.Service.Shape<typeof QueueDeploymentsPort>
     readonly lifecycle: Pick<
         DeploymentQueueLifecycleShape,
-        'jobQueued$' | 'jobCancelled$'
+        'jobQueued' | 'jobCancelled'
     >
     /** The app-wide Effect context the jobs run in (it holds the artifact builder and what it reads). */
     readonly host: Pick<EffectHostShape, 'context'>
@@ -202,8 +201,6 @@ export function makeDeploymentQueueWorker(
     const slots = Semaphore.makeUnsafe(
         env?.get('DEPLOYMENT_WORKER_CONCURRENCY') ?? 1
     )
-    const running = new Set<Fiber.Fiber<unknown, unknown>>()
-    let subscriptions: Subscription[] = []
 
     /** What this worker needs from the queue, as the Effect runner's ports. */
     const runner = makeJobRunner<
@@ -537,52 +534,55 @@ export function makeDeploymentQueueWorker(
         processQueueJob,
         cancelRunningJob,
 
-        onModuleInit: () =>
+        /**
+         * The queue's two readers, forked by `serviceLifecycle` and interrupted on shutdown.
+         *
+         * ── WHY `flatMap`, NOT `runForEach` ─────────────────────────────────
+         * Each delivery gets its own fiber while the semaphore bounds how many actually execute, which is what the
+         * per-delivery `runFork` did. A `runForEach` body would read the next delivery only after this job finished,
+         * collapsing `DEPLOYMENT_WORKER_CONCURRENCY` back to one.
+         *
+         * Interruption of this fiber reaches the job fibers it owns, so a shutdown interrupts builds and child
+         * processes; the lease expiry returns whatever was executing to the pool. No `onModuleDestroy` is needed.
+         */
+        run: () =>
             Effect.gen(function* () {
                 const context = (yield* Effect.promise(() =>
                     host.context()
                 )) as Context.Context<DeploymentArtifactBuilder>
-                const spawn = (program: Effect.Effect<void>) => {
-                    const fiber = Effect.runFork(program)
-                    running.add(fiber)
-                    fiber.addObserver(() => running.delete(fiber))
-                }
 
-                subscriptions = [
-                    // A cancelled job stops the fiber executing it (its build and child processes with it).
-                    lifecycle.jobCancelled$.subscribe((job) => {
-                        spawn(Effect.asVoid(cancelRunningJob(job.id)))
-                    }),
-                    lifecycle.jobQueued$.subscribe((job) => {
-                        // Each delivery waits for a free slot, then runs as its own job fiber.
-                        spawn(
-                            slots
-                                .withPermits(1)(processQueueJob(job))
-                                .pipe(
-                                    Effect.provide(context),
-                                    Effect.catchCause((cause) =>
-                                        Effect.logError(
-                                            `Queue job ${job.id} (${job.type}) processing failed: ${Cause.pretty(cause)}`
-                                        )
-                                    )
-                                )
-                        )
-                    }),
-                ]
-                yield* Effect.logInfo(
-                    `Deployment queue worker started (${workerId}) — executing typed queue jobs`
+                yield* Effect.all(
+                    [
+                        // A cancelled job stops the fiber executing it (its build and child processes with it).
+                        lifecycle.jobCancelled.pipe(
+                            Stream.runForEach((job) =>
+                                Effect.asVoid(cancelRunningJob(job.id))
+                            )
+                        ),
+                        lifecycle.jobQueued.pipe(
+                            Stream.flatMap(
+                                (job) =>
+                                    Stream.fromEffect(
+                                        slots
+                                            .withPermits(1)(
+                                                processQueueJob(job)
+                                            )
+                                            .pipe(
+                                                Effect.provide(context),
+                                                Effect.catchCause((cause) =>
+                                                    Effect.logError(
+                                                        `Queue job ${job.id} (${job.type}) processing failed: ${Cause.pretty(cause)}`
+                                                    )
+                                                )
+                                            )
+                                    ),
+                                { concurrency: 'unbounded' }
+                            ),
+                            Stream.runDrain
+                        ),
+                    ],
+                    { concurrency: 'unbounded', discard: true }
                 )
-            }),
-
-        // Jobs still running are interrupted: the runner writes nothing and the lease expiry returns them to the pool.
-        onModuleDestroy: () =>
-            Effect.suspend(() => {
-                for (const subscription of subscriptions)
-                    subscription.unsubscribe()
-                subscriptions = []
-                const pending = [...running]
-                running.clear()
-                return Fiber.interruptAll(pending)
             }),
     }
 }

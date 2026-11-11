@@ -105,22 +105,21 @@ import {
     makeDeploymentService,
 } from './services/deployment.service'
 import { StoragePolicyResolverRegistry } from './storage/policy/storage-policy-resolver-registry.service'
+import { StorageProviderRegistry } from './storage/storage-provider-registry.service'
 import { DeploymentStorageProvidersModule } from './storage/storage-providers.module'
 import { ApiTriggerSource } from './triggers/api-trigger.source'
-import { GithubPushTriggerSource } from './triggers/github-push-trigger.source'
+import { DeploymentEventTriggerService } from './triggers/deployment-event-trigger.service'
 import {
     DeploymentTriggerRegistry,
     makeDeploymentTriggerRegistry,
 } from './triggers/deployment-trigger-registry.service'
-import { DeploymentEventTriggerService } from './triggers/deployment-event-trigger.service'
 import {
     SystemDeploymentsPort,
     TriggerServiceLinkPort,
 } from './triggers/deployment-trigger.ports'
+import { GithubPushTriggerSource } from './triggers/github-push-trigger.source'
 
 import type { BuilderStrategy } from './builders/base/builder-strategy.interface'
-import { StorageProviderRegistry } from './storage/storage-provider-registry.service'
-
 import type { Context } from 'effect'
 
 export class DeploymentDomainModule extends createModuleContext({
@@ -151,8 +150,8 @@ export class DeploymentDomainModule extends createModuleContext({
         EventsModule,
         TraefikCoreModule,
         // D-6: NO Bull — the queue is the typed in-process lifecycle store +
-        // this module's typed worker (DeploymentQueueWorker), driven by
-        // the jobQueued$ RxJS channel. No Redis/queue IO to configure.
+        // this module's typed worker (DeploymentQueueWorker), driven by the
+        // lifecycle's `jobQueued` Stream. No Redis/queue IO to configure.
     ],
     controllers: [DeploymentController],
     providers: [
