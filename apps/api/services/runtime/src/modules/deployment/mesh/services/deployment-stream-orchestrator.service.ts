@@ -1,10 +1,8 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Stream } from 'effect'
 
 import type { DeploymentProgressEvent } from '@deployer/runtime-contracts/modules/deployment/stream'
 
 import { DeploymentStreamsPort } from '../../deployment.ports'
-
-import type { Observable } from 'rxjs'
 
 export type OpenDeploymentStreamInput = {
     deploymentId: string
@@ -16,7 +14,7 @@ export type DeploymentStreamOrchestratorServiceShape = {
     readonly openDeploymentStream: (
         input: OpenDeploymentStreamInput
     ) => Effect.Effect<
-        Observable<DeploymentProgressEvent>,
+        Stream.Stream<DeploymentProgressEvent, unknown>,
         never,
         DeploymentStreamsPort
     >

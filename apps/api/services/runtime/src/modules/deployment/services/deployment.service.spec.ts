@@ -1,5 +1,5 @@
-import { Effect } from 'effect'
-import { firstValueFrom, take, toArray } from 'rxjs'
+import { Effect, Option, Stream } from 'effect'
+
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
@@ -265,7 +265,9 @@ describe('DeploymentService', () => {
 
         mockDeploymentEventService = {
             emit: vi.fn(),
-            subscribe: vi.fn(),
+            // The service reads `subscribe$` (a Stream); the double forwards it to the same
+            // mock so a test that stubs `subscribe` keeps working unchanged.
+            subscribe$: vi.fn(),
         }
 
         mockCoreEventSyncService = {
@@ -2623,18 +2625,18 @@ describe('DeploymentService', () => {
             ])
             mockRepository.findRecentLogs.mockResolvedValue([])
 
-            mockDeploymentEventService.subscribe.mockImplementation(
-                (name: string) => {
-                    if (name === 'statusChanged') {
-                        return fromArray([
-                            {
-                                deploymentId: 'deploy-1',
-                                status: 'deploying',
-                            },
-                        ])
-                    }
-                    return fromArray([])
-                }
+            mockDeploymentEventService.subscribe$.mockImplementation(
+                (name: string) =>
+                    Stream.fromIterable(
+                        name === 'statusChanged'
+                            ? [
+                                  {
+                                      deploymentId: 'deploy-1',
+                                      status: 'deploying',
+                                  },
+                              ]
+                            : []
+                    )
             )
 
             const iterable = service.streamQueryEvents({
@@ -2644,9 +2646,13 @@ describe('DeploymentService', () => {
                 replayLimit: 10,
             })
 
-            const [first, second] = await firstValueFrom(
-                iterable.pipe(take(2), toArray())
-            )
+            // `take(2)` + `runCollect` is the RxJS `take(2)` + `toArray()`: the stream is
+            // live, so reading exactly two elements is what ends it.
+            const [first, second] = [
+                ...(await Effect.runPromise(
+                    iterable.pipe(Stream.take(2), Stream.runCollect)
+                )),
+            ]
 
             expect(first).toMatchObject({
                 type: 'statusChanged',
@@ -2664,22 +2670,22 @@ describe('DeploymentService', () => {
         it('should resume sequence from cursor and filter live events by type/aggregate', async () => {
             vi.spyOn(service, 'getFilteredReplayEvents').mockResolvedValue([])
 
-            mockDeploymentEventService.subscribe.mockImplementation(
-                (name: string) => {
-                    if (name === 'statusChanged') {
-                        return fromArray([
-                            {
-                                deploymentId: 'deploy-allowed',
-                                status: 'deploying',
-                            },
-                            {
-                                deploymentId: 'deploy-blocked',
-                                status: 'failed',
-                            },
-                        ])
-                    }
-                    return fromArray([])
-                }
+            mockDeploymentEventService.subscribe$.mockImplementation(
+                (name: string) =>
+                    Stream.fromIterable(
+                        name === 'statusChanged'
+                            ? [
+                                  {
+                                      deploymentId: 'deploy-allowed',
+                                      status: 'deploying',
+                                  },
+                                  {
+                                      deploymentId: 'deploy-blocked',
+                                      status: 'failed',
+                                  },
+                              ]
+                            : []
+                    )
             )
 
             const iterable = service.streamQueryEvents({
@@ -2691,7 +2697,12 @@ describe('DeploymentService', () => {
                 cursor: 9,
             })
 
-            const first = await firstValueFrom(iterable)
+            const first = await Effect.runPromise(
+                iterable.pipe(
+                    Stream.runHead,
+                    Effect.map((option) => Option.getOrThrow(option))
+                )
+            )
 
             expect(first).toMatchObject({
                 type: 'statusChanged',

@@ -2,18 +2,7 @@ import { createHash, randomUUID } from 'crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { Context, Effect } from 'effect'
-import {
-    EMPTY,
-    Observable,
-    concat,
-    defer,
-    filter as rxFilter,
-    from,
-    map,
-    merge,
-    mergeMap,
-} from 'rxjs'
+import { Context, Effect, Option, Result, Stream } from 'effect'
 
 import type { PlatformRole, ProjectRole } from '@deployer/auth'
 import type {
@@ -2258,7 +2247,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         fromSequence?: number
         replay: boolean
         replayLimit: number
-    }): Observable<DeploymentNodeLifecycleEvent> {
+    }): Stream.Stream<DeploymentNodeLifecycleEvent> {
         const events = (nodeLifecycleByRun.get(input.runId) ?? [])
             .filter(
                 (event) =>
@@ -2271,7 +2260,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             ? events.slice(-input.replayLimit)
             : events
 
-        return from(replayEvents)
+        return Stream.fromIterable(replayEvents)
     }
 
     function listPhaseTransitions(input: {
@@ -2369,14 +2358,20 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         input: {
             deploymentId: string
         } & StreamReplayInput
-    ): Observable<StreamEventWithMeta<DeploymentProgressEvent>> {
-        const live$ = defer(async () =>
-            getDeploymentById(input.deploymentId)
-        ).pipe(
-            mergeMap((deployment) =>
-                mergeEventStreams<DeploymentProgressEvent>([
+    ): Stream.Stream<StreamEventWithMeta<DeploymentProgressEvent>> {
+        // The `defer` + `mergeMap` pair: read the deployment, then BECOME the merged stream
+        // of its event sources. `flatMap` over the read already does both, so there is no
+        // outer `unwrap` — the effect yields the EVENTS, and the flatMap yields the stream.
+        const live$: Stream.Stream<DeploymentProgressEvent> =
+            Stream.fromEffect(
+                Effect.promise(() =>
+                    getDeploymentById(input.deploymentId)
+                )
+            ).pipe(
+                Stream.flatMap((deployment) =>
+                    mergeEventStreams<DeploymentProgressEvent>([
                     mapEventStream(
-                        deploymentEventService.subscribe('statusChanged', {
+                        deploymentEventService.subscribe$('statusChanged', {
                             deploymentId: input.deploymentId,
                         }),
                         (event) => ({
@@ -2386,7 +2381,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                         })
                     ),
                     mapEventStream(
-                        deploymentEventService.subscribe('phaseUpdated', {
+                        deploymentEventService.subscribe$('phaseUpdated', {
                             deploymentId: input.deploymentId,
                         }),
                         (event) => ({
@@ -2396,7 +2391,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                         })
                     ),
                     mapEventStream(
-                        deploymentEventService.subscribe('logAppended', {
+                        deploymentEventService.subscribe$('logAppended', {
                             deploymentId: input.deploymentId,
                         }),
                         (event) => ({
@@ -2405,7 +2400,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                         })
                     ),
                     mapEventStream(
-                        deploymentEventService.subscribe(
+                        deploymentEventService.subscribe$(
                             'deploymentCancelled',
                             {
                                 serviceId: deployment.serviceId,
@@ -2424,7 +2419,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                         }
                     ),
                     mapEventStream(
-                        deploymentEventService.subscribe('rollbackStarted', {
+                        deploymentEventService.subscribe$('rollbackStarted', {
                             serviceId: deployment.serviceId,
                         }),
                         (event) => {
@@ -2438,7 +2433,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                         }
                     ),
                     mapEventStream(
-                        deploymentEventService.subscribe('rollbackCompleted', {
+                        deploymentEventService.subscribe$('rollbackCompleted', {
                             serviceId: deployment.serviceId,
                         }),
                         (event) => {
@@ -2451,21 +2446,25 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                             }
                         }
                     ),
-                ])
+                    ])
+                )
             )
-        )
 
         return toSequencedObservable({
             replay$: input.replay
-                ? defer(() =>
-                      from(
+                ? Stream.fromEffect(
+                      Effect.promise(() =>
                           getDeploymentReplayEvents(
                               input.deploymentId,
                               input.replayLimit
                           )
                       )
-                  ).pipe(mergeMap((events) => from(events)))
-                : EMPTY,
+                  ).pipe(
+                      Stream.flatMap((events) =>
+                          Stream.fromIterable(events)
+                      )
+                  )
+                : Stream.empty,
             live$,
         })
     }
@@ -2474,10 +2473,10 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         input: {
             serviceId: string
         } & StreamReplayInput
-    ): Observable<StreamEventWithMeta<ServiceDeploymentEvent>> {
+    ): Stream.Stream<StreamEventWithMeta<ServiceDeploymentEvent>> {
         const live$ = mergeEventStreams<ServiceDeploymentEvent>([
             mapEventStream(
-                deploymentEventService.subscribe('deploymentTriggered', {
+                deploymentEventService.subscribe$('deploymentTriggered', {
                     serviceId: input.serviceId,
                 }),
                 (event) => ({
@@ -2486,7 +2485,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 })
             ),
             mapEventStream(
-                deploymentEventService.subscribe('serviceStatusChanged', {
+                deploymentEventService.subscribe$('serviceStatusChanged', {
                     serviceId: input.serviceId,
                 }),
                 (event) => ({
@@ -2496,7 +2495,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 })
             ),
             mapEventStream(
-                deploymentEventService.subscribe('deploymentCancelled', {
+                deploymentEventService.subscribe$('deploymentCancelled', {
                     serviceId: input.serviceId,
                 }),
                 (event) => ({
@@ -2509,15 +2508,19 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
 
         return toSequencedObservable({
             replay$: input.replay
-                ? defer(() =>
-                      from(
+                ? Stream.fromEffect(
+                      Effect.promise(() =>
                           getServiceReplayEvents(
                               input.serviceId,
                               input.replayLimit
                           )
                       )
-                  ).pipe(mergeMap((events) => from(events)))
-                : EMPTY,
+                  ).pipe(
+                      Stream.flatMap((events) =>
+                          Stream.fromIterable(events)
+                      )
+                  )
+                : Stream.empty,
             live$,
         })
     }
@@ -2532,8 +2535,11 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             since?: string
             cursor?: number
         } & StreamReplayInput
-    ): Observable<StreamEventWithMeta<DeploymentQueryEvent>> {
-        const live$ = defer(async () => {
+    ): Stream.Stream<StreamEventWithMeta<DeploymentQueryEvent>> {
+        // `Stream.flatMap` over the read IS the old `defer` + `mergeMap`: the service ids
+        // are resolved, and the result is the merged stream of their event sources.
+        const live$: Stream.Stream<DeploymentQueryEvent> = Stream.fromEffect(
+            Effect.promise(async () => {
             const serviceIds: string[] = []
             if (input.serviceId) {
                 serviceIds.push(input.serviceId)
@@ -2548,15 +2554,16 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     }
                 }
             }
-            return serviceIds
-        }).pipe(
-            mergeMap((serviceIds) => {
-                const streams: Observable<DeploymentQueryEvent>[] = []
+                return serviceIds
+            })
+        ).pipe(
+            Stream.flatMap((serviceIds) => {
+                const streams: Stream.Stream<DeploymentQueryEvent>[] = []
 
                 if (input.deploymentId) {
                     streams.push(
                         mapEventStream(
-                            deploymentEventService.subscribe('statusChanged', {
+                            deploymentEventService.subscribe$('statusChanged', {
                                 deploymentId: input.deploymentId,
                             }),
                             (event) => ({
@@ -2568,7 +2575,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     )
                     streams.push(
                         mapEventStream(
-                            deploymentEventService.subscribe('phaseUpdated', {
+                            deploymentEventService.subscribe$('phaseUpdated', {
                                 deploymentId: input.deploymentId,
                             }),
                             (event) => ({
@@ -2581,7 +2588,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     )
                     streams.push(
                         mapEventStream(
-                            deploymentEventService.subscribe('logAppended', {
+                            deploymentEventService.subscribe$('logAppended', {
                                 deploymentId: input.deploymentId,
                             }),
                             (event) => ({
@@ -2592,7 +2599,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     )
                     streams.push(
                         mapEventStream(
-                            deploymentEventService.subscribe(
+                            deploymentEventService.subscribe$(
                                 'metricsSnapshot',
                                 {
                                     deploymentId: input.deploymentId,
@@ -2621,7 +2628,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 for (const serviceId of serviceIds) {
                     streams.push(
                         mapEventStream(
-                            deploymentEventService.subscribe(
+                            deploymentEventService.subscribe$(
                                 'deploymentTriggered',
                                 { serviceId }
                             ),
@@ -2633,7 +2640,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     )
                     streams.push(
                         mapEventStream(
-                            deploymentEventService.subscribe(
+                            deploymentEventService.subscribe$(
                                 'serviceStatusChanged',
                                 { serviceId }
                             ),
@@ -2647,7 +2654,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     )
                     streams.push(
                         mapEventStream(
-                            deploymentEventService.subscribe(
+                            deploymentEventService.subscribe$(
                                 'deploymentCancelled',
                                 { serviceId }
                             ),
@@ -2662,7 +2669,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     )
                     streams.push(
                         mapEventStream(
-                            deploymentEventService.subscribe(
+                            deploymentEventService.subscribe$(
                                 'rollbackStarted',
                                 { serviceId }
                             ),
@@ -2675,7 +2682,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     )
                     streams.push(
                         mapEventStream(
-                            deploymentEventService.subscribe(
+                            deploymentEventService.subscribe$(
                                 'rollbackCompleted',
                                 { serviceId }
                             ),
@@ -2689,7 +2696,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     )
                     streams.push(
                         mapEventStream(
-                            deploymentEventService.subscribe(
+                            deploymentEventService.subscribe$(
                                 'healthCheckUpdated',
                                 { serviceId }
                             ),
@@ -2708,7 +2715,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     )
                     streams.push(
                         mapEventStream(
-                            deploymentEventService.subscribe(
+                            deploymentEventService.subscribe$(
                                 'domainRouteUpdated',
                                 { serviceId }
                             ),
@@ -2725,7 +2732,9 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     )
                 }
 
-                return streams.length > 0 ? mergeEventStreams(streams) : EMPTY
+                return streams.length > 0
+                    ? mergeEventStreams(streams)
+                    : Stream.empty
             })
         )
 
@@ -2739,20 +2748,26 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         }
 
         const filteredLive$ = live$.pipe(
-            rxFilter((event) => matchesStreamQueryFilters(event, replayFilters))
+            Stream.filter((event) =>
+                matchesStreamQueryFilters(event, replayFilters)
+            )
         )
 
         return toSequencedObservable({
             replay$: input.replay
-                ? defer(() =>
-                      from(
+                ? Stream.fromEffect(
+                      Effect.promise(() =>
                           getFilteredReplayEvents(
                               replayFilters,
                               input.replayLimit
                           )
                       )
-                  ).pipe(mergeMap((events) => from(events)))
-                : EMPTY,
+                  ).pipe(
+                      Stream.flatMap((events) =>
+                          Stream.fromIterable(events)
+                      )
+                  )
+                : Stream.empty,
             live$: filteredLive$,
             since: input.since,
             cursor: input.cursor,
@@ -2879,73 +2894,112 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         )
     }
 
+    /**
+     * One event source, projected — and DROPPED when the mapper answers null.
+     *
+     * `subscribe()` already hands back an async iterator over a Stream, so `from` +
+     * `rxFilter` was only there to return to RxJS for the projection. `filterMap` is the
+     * same "map, and drop the nulls" without leaving the stream.
+     */
     function mapEventStream<TInput, TOutput extends object>(
-        iterable: AsyncIterable<TInput>,
+        stream: Stream.Stream<TInput>,
         mapper: (value: TInput) => TOutput | null
-    ): Observable<TOutput> {
-        return from(iterable).pipe(
-            map((value) => mapper(value)),
-            rxFilter((mapped): mapped is TOutput => mapped !== null)
+    ): Stream.Stream<TOutput> {
+        return stream.pipe(
+            // `filterMap` in Effect 4 takes a `Result` (a `Filter`), not an `Option`:
+            // `succeed` emits and `fail` drops. `Option` there is the v3 API.
+            Stream.filterMap((value: TInput) => {
+                const mapped = mapper(value)
+                return mapped === null
+                    ? Result.fail(undefined)
+                    : Result.succeed(mapped)
+            })
         )
     }
 
-    function mergeEventStreams<T>(streams: Observable<T>[]): Observable<T> {
-        return merge(...streams)
+    function mergeEventStreams<T>(
+        streams: Stream.Stream<T>[]
+    ): Stream.Stream<T> {
+        return Stream.mergeAll(streams, { concurrency: 'unbounded' })
     }
 
+    /**
+     * Replay then live, numbered, filtered by `since`.
+     *
+     * ── WHY `mapAccum` AND NOT A CLOSED-OVER COUNTER ────────────────────────
+     * `sequence` used to be a `let` in this function, so two subscribers to the same
+     * stream shared one counter and each saw the other's numbers. `mapAccum` carries the
+     * counter in the STREAM's own state, which is per-subscription by construction.
+     */
     function toSequencedObservable<TEvent extends object>(input: {
-        replay$: Observable<TEvent>
-        live$: Observable<TEvent>
+        replay$: Stream.Stream<TEvent>
+        live$: Stream.Stream<TEvent>
         since?: string
         cursor?: number
-    }): Observable<StreamEventWithMeta<TEvent>> {
-        let sequence = input.cursor ?? 0
+    }): Stream.Stream<StreamEventWithMeta<TEvent>> {
         const sinceDate = input.since ? new Date(input.since) : null
         const hasValidSince =
             sinceDate !== null && Number.isFinite(sinceDate.getTime())
 
-        const stream$ = concat(
-            input.replay$.pipe(map((event) => ({ event, replayed: true }))),
-            input.live$.pipe(map((event) => ({ event, replayed: false })))
+        return Stream.concat(
+            input.replay$.pipe(
+                Stream.map((event) => ({ event, replayed: true }))
+            ),
+            input.live$.pipe(
+                Stream.map((event) => ({ event, replayed: false }))
+            )
         ).pipe(
-            map(({ event, replayed }) => {
-                const existingEmittedAt =
-                    typeof event === 'object' &&
-                    'emittedAt' in event &&
-                    (event as { emittedAt?: unknown }).emittedAt instanceof Date
-                        ? (event as { emittedAt: Date }).emittedAt
-                        : typeof event === 'object' &&
-                            'emittedAt' in event &&
-                            typeof (event as { emittedAt?: unknown })
-                                .emittedAt === 'string'
-                          ? new Date((event as { emittedAt: string }).emittedAt)
-                          : undefined
-                const emittedAt = existingEmittedAt ?? new Date()
+            Stream.mapAccum(
+                // A thunk: `mapAccum` allocates the state per SUBSCRIPTION, which is the
+                // whole point of moving the counter out of a closed-over `let`.
+                () => input.cursor ?? 0,
+                (
+                    sequence: number,
+                    { event, replayed }: { event: TEvent; replayed: boolean }
+                ): readonly [
+                    number,
+                    ReadonlyArray<StreamEventWithMeta<TEvent>>,
+                ] => {
+                    const existingEmittedAt =
+                        typeof event === 'object' &&
+                        'emittedAt' in event &&
+                        (event as { emittedAt?: unknown }).emittedAt instanceof
+                            Date
+                            ? (event as { emittedAt: Date }).emittedAt
+                            : typeof event === 'object' &&
+                                'emittedAt' in event &&
+                                typeof (event as { emittedAt?: unknown })
+                                    .emittedAt === 'string'
+                              ? new Date(
+                                    (event as { emittedAt: string }).emittedAt
+                                )
+                              : undefined
+                    const emittedAt = existingEmittedAt ?? new Date()
 
-                if (hasValidSince) {
-                    if (
-                        !Number.isFinite(emittedAt.getTime()) ||
-                        emittedAt < sinceDate
-                    ) {
-                        return null
+                    if (hasValidSince) {
+                        if (
+                            !Number.isFinite(emittedAt.getTime()) ||
+                            emittedAt < sinceDate
+                        ) {
+                            return [sequence, []]
+                        }
                     }
-                }
 
-                sequence += 1
-                return {
-                    ...event,
-                    sequence,
-                    cursor: String(sequence),
-                    replayed,
-                    emittedAt,
+                    const next = sequence + 1
+                    // Built explicitly rather than spread: a spread of `TEvent` lets the
+                    // compiler see its OWN optional `sequence`/`cursor` fields and widen the
+                    // result, so the four meta fields would read as optional.
+                    const withMeta = {
+                        ...event,
+                        sequence: next,
+                        cursor: String(next),
+                        replayed,
+                        emittedAt,
+                    } satisfies StreamEventWithMeta<TEvent>
+                    return [next, [withMeta]]
                 }
-            }),
-            rxFilter(
-                (event): event is StreamEventWithMeta<TEvent> => event !== null
             )
         )
-
-        return stream$
     }
 
     function matchesStreamQueryFilters(
@@ -3031,12 +3085,14 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         },
         replay: boolean,
         replayLimit: number
-    ): Observable<{
-        eventName: string
-        payload: unknown
-        replayed?: boolean
-        emittedAt?: string
-    }> {
+    ): Stream.Stream<
+        {
+            eventName: string
+            payload: unknown
+            replayed?: boolean
+            emittedAt?: string
+        }
+    > {
         const filters = definition.filters ?? {}
 
         const scopedDeploymentId =
@@ -3082,8 +3138,8 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         })
 
         return source$.pipe(
-            rxFilter((event) => !eventTypes || eventTypes.has(event.type)),
-            map((event) => ({
+            Stream.filter((event) => !eventTypes || eventTypes.has(event.type)),
+            Stream.map((event) => ({
                 eventName: event.type,
                 payload: event,
                 replayed: event.replayed,
