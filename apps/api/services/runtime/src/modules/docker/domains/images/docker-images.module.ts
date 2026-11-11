@@ -1,7 +1,9 @@
 import {
     createModuleContext,
+    EffectHost,
     effectHostProvider,
     serviceLifecycle,
+    type EffectHostShape,
 } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 
@@ -30,6 +32,8 @@ import {
 import { DockerImageAutoScanListenerService } from './queue/docker-image-auto-scan-listener.service'
 import { DockerImageSecurityScanService } from './security/docker-image-security-scan.service'
 
+import type { DockerImageSecurityScanServiceShape } from './security/docker-image-security-scan.service'
+
 export class DockerImagesModule extends createModuleContext({
     imports: [
         DockerCommonModule,
@@ -44,11 +48,18 @@ export class DockerImagesModule extends createModuleContext({
             provide: DockerImageSecurityScanService,
             useFactory: (
                 repository: DockerImageSecurityRepository,
-                relay: DockerRuntimeMeshRelayService
-            ) => new DockerImageSecurityScanService(repository, relay),
+                relay: DockerRuntimeMeshRelayService,
+                host: EffectHostShape
+            ) =>
+                new DockerImageSecurityScanService.live(
+                    repository,
+                    relay,
+                    host
+                ),
             inject: [
                 DockerImageSecurityRepository,
                 DockerRuntimeMeshRelayService,
+                EffectHost,
             ],
         },
         {
@@ -56,7 +67,7 @@ export class DockerImagesModule extends createModuleContext({
             useFactory: (
                 catalog: DockerImageCatalogRepository,
                 streams: DockerRuntimeStreamOrchestratorService,
-                scans: DockerImageSecurityScanService
+                scans: DockerImageSecurityScanServiceShape
             ) => new DockerImagesApplicationService(catalog, streams, scans),
             inject: [
                 DockerImageCatalogRepository,

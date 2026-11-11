@@ -1,12 +1,14 @@
-import { Observable, ReplaySubject } from 'rxjs'
+import { Context, Effect, PubSub, Stream } from 'effect'
 
 import type {
     DockerImageSecurityScanEvent,
     DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
+import type { EffectHostShape } from '@deployer/nest-effect'
 import type { DockerImageSecurityScanStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/security/scanning/images/stream'
 
 import type { DockerRuntimeMeshRelayService } from '../../../common/mesh/docker-runtime-mesh-relay.service'
+import type { ResolvedImageSecurityScan } from '../../../repositories/images/security/docker-image-scanner.types'
 import type { DockerImageSecurityRepository } from '../../../repositories/images/security/docker-image-security.repository'
 
 const IMAGE_SCAN_STREAM_REPLAY_BUFFER_SIZE = 600
@@ -14,7 +16,7 @@ const DEFAULT_IMAGE_SCAN_CACHE_AGE_MS = 6 * 60 * 60 * 1_000
 
 type ActiveImageScanStream = {
     imageId: string
-    subject: ReplaySubject<DockerImageSecurityScanEvent>
+    events: PubSub.PubSub<DockerImageSecurityScanEvent>
     subscriberCount: number
 }
 
@@ -28,300 +30,266 @@ export type EnsureImageSecurityScanOptions = {
     waitForCompletion?: boolean
 }
 
-/** Built by a factory in `DockerImagesModule`. */
-export class DockerImageSecurityScanService {
+/**
+ * Runs one image's scan and publishes its events.
+ *
+ * ── WHY A `PubSub` AND NOT A `ReplaySubject` ────────────────────────────────
+ * A procedure's `.effect()` handler may return a `Stream`, and the boundary converts it
+ * once; an `Observable` it cannot carry, so an RxJS collaborator here forced
+ * `streamImageSecurityScan` to stay `.handler()` and lose the contract's output check.
+ * The replay buffer is the `ReplaySubject(600)` it replaces: a subscriber that joins a
+ * running scan still sees the stages it missed.
+ */
+class DockerImageSecurityScanServiceImpl {
     private readonly imageSecurityScanStreamsInFlight = new Map<
         string,
         ActiveImageScanStream
     >()
 
     constructor(
-        private readonly dockerImageSecurityRepository: DockerImageSecurityRepository,
-        private readonly dockerRuntimeMeshRelayService: DockerRuntimeMeshRelayService
+        private readonly dockerImageSecurityRepository: Pick<
+            DockerImageSecurityRepository,
+            'getPersistedImageSecurityScan' | 'streamImageSecurityScan'
+        >,
+        private readonly dockerRuntimeMeshRelayService: Pick<
+            DockerRuntimeMeshRelayService,
+            'relayRuntimeEvent'
+        >,
+        private readonly host: EffectHostShape
     ) {}
 
+    /**
+     * Creates or joins the scan for this image and returns the stream of its events.
+     *
+     * The scan starts when the procedure runs, not when the client begins pulling: a
+     * `Stream` is a description, so the job is forked on the app runtime instead of
+     * being tied to the subscriber that happened to call first.
+     */
     streamImageSecurityScan(
         input: DockerImageSecurityScanStreamQueryInput
-    ): Observable<DockerImageSecurityScanEvent> {
-        const imageId = this.normalizeImageIdentifier(input.imageId)
-        const forceScan = input.forceScan ?? false
-        const maxCacheAgeMs =
-            input.maxCacheAgeMs ?? DEFAULT_IMAGE_SCAN_CACHE_AGE_MS
+    ): Effect.Effect<Stream.Stream<DockerImageSecurityScanEvent, unknown>> {
+        return Effect.gen({ self: this }, function* () {
+            const imageId = this.normalizeImageIdentifier(input.imageId)
+            const active = this.imageSecurityScanStreamsInFlight.get(imageId)
+            if (active) {
+                return this.observeActiveImageScanStream(active)
+            }
 
-        const active = this.imageSecurityScanStreamsInFlight.get(imageId)
-        if (active) {
-            return this.observeActiveImageScanStream(active)
-        }
+            if (input.forceScan ?? false) {
+                return this.observeActiveImageScanStream(
+                    yield* this.startImageSecurityScanStream(imageId, input)
+                )
+            }
 
-        if (forceScan) {
-            return this.observeActiveImageScanStream(
-                this.startImageSecurityScanStream(imageId, input)
+            return this.observePersistedImageSecuritySnapshot(
+                imageId,
+                input.maxCacheAgeMs ?? DEFAULT_IMAGE_SCAN_CACHE_AGE_MS
             )
-        }
-
-        return this.observePersistedImageSecuritySnapshot(
-            imageId,
-            maxCacheAgeMs
-        )
+        })
     }
 
-    async ensureImageSecurityScan(
+    /**
+     * Starts a scan for a background caller and optionally waits for its completion.
+     *
+     * Promise-facing because the auto-scan queue that calls it is a Promise loop; the
+     * work itself is an Effect, so `runUnwrapped` keeps it on the app runtime instead
+     * of re-implementing the wait with a subscription.
+     */
+    ensureImageSecurityScan(
         input: DockerImageSecurityScanStreamQueryInput,
         options: EnsureImageSecurityScanOptions = {}
     ): Promise<EnsureImageSecurityScanResult> {
-        const imageId = this.normalizeImageIdentifier(input.imageId)
-        const forceScan = input.forceScan ?? false
-        const maxCacheAgeMs =
-            input.maxCacheAgeMs ?? DEFAULT_IMAGE_SCAN_CACHE_AGE_MS
-        const waitForCompletion = options.waitForCompletion ?? false
+        return this.host.runUnwrapped(
+            this.ensureImageSecurityScanEffect(input, options)
+        )
+    }
 
-        const existing = this.imageSecurityScanStreamsInFlight.get(imageId)
-        if (existing) {
-            if (waitForCompletion) {
-                await this.waitForActiveImageScanCompletion(existing)
-            }
+    private ensureImageSecurityScanEffect(
+        input: DockerImageSecurityScanStreamQueryInput,
+        options: EnsureImageSecurityScanOptions
+    ): Effect.Effect<EnsureImageSecurityScanResult, unknown> {
+        return Effect.gen({ self: this }, function* () {
+            const imageId = this.normalizeImageIdentifier(input.imageId)
+            const forceScan = input.forceScan ?? false
+            const maxCacheAgeMs =
+                input.maxCacheAgeMs ?? DEFAULT_IMAGE_SCAN_CACHE_AGE_MS
+            const waitForCompletion = options.waitForCompletion ?? false
 
-            return {
-                started: false,
-                reason: 'already-running',
-                imageId,
-            }
-        }
+            const existing = this.imageSecurityScanStreamsInFlight.get(imageId)
+            if (existing) {
+                if (waitForCompletion) {
+                    yield* this.awaitCompletion(existing)
+                }
 
-        if (!forceScan) {
-            const persisted =
-                await this.dockerImageSecurityRepository.getPersistedImageSecurityScan(
-                    imageId,
-                    {
-                        maxAgeMs: maxCacheAgeMs,
-                    }
-                )
-
-            if (persisted) {
                 return {
                     started: false,
-                    reason: 'cached',
+                    reason: 'already-running',
                     imageId,
                 }
             }
-        }
 
-        const active = this.startImageSecurityScanStream(imageId, input)
+            if (!forceScan) {
+                const persisted = yield* this.readPersistedImageSecurityScan(
+                    imageId,
+                    maxCacheAgeMs
+                )
 
-        if (waitForCompletion) {
-            await this.waitForActiveImageScanCompletion(active)
-        }
+                if (persisted) {
+                    return {
+                        started: false,
+                        reason: 'cached',
+                        imageId,
+                    }
+                }
+            }
 
-        return {
-            started: true,
-            reason: 'started',
-            imageId,
-        }
+            const active = yield* this.startImageSecurityScanStream(
+                imageId,
+                input
+            )
+
+            if (waitForCompletion) {
+                yield* this.awaitCompletion(active)
+            }
+
+            return {
+                started: true,
+                reason: 'started',
+                imageId,
+            }
+        })
     }
 
     private observeActiveImageScanStream(
         active: ActiveImageScanStream
-    ): Observable<DockerImageSecurityScanEvent> {
-        return new Observable<DockerImageSecurityScanEvent>((subscriber) => {
-            active.subscriberCount += 1
-            const subscription = active.subject.subscribe(subscriber)
-
-            return () => {
-                subscription.unsubscribe()
-                active.subscriberCount = Math.max(0, active.subscriberCount - 1)
-            }
-        })
+    ): Stream.Stream<DockerImageSecurityScanEvent> {
+        // The counter is relay metadata (`scanSubscribers`), not stream state: it is
+        // incremented at subscription start and released on success, failure or
+        // interruption alike, which `onStart` + `ensuring` guarantees.
+        return Stream.fromPubSub(active.events).pipe(
+            Stream.onStart(
+                Effect.sync(() => {
+                    active.subscriberCount += 1
+                })
+            ),
+            Stream.ensuring(
+                Effect.sync(() => {
+                    active.subscriberCount = Math.max(
+                        0,
+                        active.subscriberCount - 1
+                    )
+                })
+            )
+        )
     }
 
     private observePersistedImageSecuritySnapshot(
         imageId: string,
         maxCacheAgeMs: number
-    ): Observable<DockerImageSecurityScanEvent> {
-        return new Observable<DockerImageSecurityScanEvent>((subscriber) => {
-            let cancelled = false
-            let activeSubscription: { unsubscribe: () => void } | null = null
-
-            const subscribeToRunningScan = (): boolean => {
-                const active =
+    ): Stream.Stream<DockerImageSecurityScanEvent, unknown> {
+        return Stream.unwrap(
+            Effect.gen({ self: this }, function* () {
+                const running =
                     this.imageSecurityScanStreamsInFlight.get(imageId)
-                if (!active) {
-                    return false
+                if (running) {
+                    return this.observeActiveImageScanStream(running)
                 }
 
-                activeSubscription =
-                    this.observeActiveImageScanStream(active).subscribe(
-                        subscriber
-                    )
-                return true
-            }
+                const persisted = yield* this.readPersistedImageSecurityScan(
+                    imageId,
+                    maxCacheAgeMs
+                )
 
-            if (subscribeToRunningScan()) {
-                return () => {
-                    cancelled = true
-                    activeSubscription?.unsubscribe()
+                // A scan may have started while the snapshot was read: follow it rather
+                // than answering with the stale (or missing) row.
+                const startedMeanwhile =
+                    this.imageSecurityScanStreamsInFlight.get(imageId)
+                if (startedMeanwhile) {
+                    return this.observeActiveImageScanStream(startedMeanwhile)
                 }
-            }
 
-            void this.dockerImageSecurityRepository
-                .getPersistedImageSecurityScan(imageId, {
-                    maxAgeMs: maxCacheAgeMs,
-                })
-                .then((persisted) => {
-                    if (cancelled) {
-                        return
-                    }
-
-                    if (subscribeToRunningScan()) {
-                        return
-                    }
-
-                    if (persisted?.scanSummary) {
-                        subscriber.next({
-                            imageId,
-                            timestamp: new Date().toISOString(),
-                            type: 'complete',
-                            stage: 'completed',
-                            scanner: null,
-                            message:
-                                'Using cached security scan result from database',
-                            progress: 100,
-                            logLine: null,
-                            scanSummary: persisted.scanSummary,
-                            vulnerabilities: persisted.vulnerabilities,
-                            payload: {
-                                scanSummary: persisted.scanSummary,
-                                vulnerabilities: persisted.vulnerabilities,
-                            },
-                        })
-                    }
-
-                    subscriber.complete()
-                })
-                .catch((error: unknown) => {
-                    if (cancelled) {
-                        return
-                    }
-
-                    subscriber.error(error)
-                })
-
-            return () => {
-                cancelled = true
-                activeSubscription?.unsubscribe()
-            }
-        })
+                return persisted?.scanSummary
+                    ? Stream.make(
+                          this.cachedCompleteEvent(
+                              imageId,
+                              persisted.scanSummary,
+                              persisted.vulnerabilities
+                          )
+                      )
+                    : Stream.empty
+            })
+        )
     }
 
     private startImageSecurityScanStream(
         imageId: string,
         input: DockerImageSecurityScanStreamQueryInput
-    ): ActiveImageScanStream {
-        let active = this.imageSecurityScanStreamsInFlight.get(imageId)
-        if (active) {
-            return active
-        }
-
-        const subject = new ReplaySubject<DockerImageSecurityScanEvent>(
-            IMAGE_SCAN_STREAM_REPLAY_BUFFER_SIZE
-        )
-        active = {
-            imageId,
-            subject,
-            subscriberCount: 0,
-        }
-        this.imageSecurityScanStreamsInFlight.set(imageId, active)
-
-        void this.runImageSecurityScanJob(imageId, input, active).finally(
-            () => {
-                const current =
-                    this.imageSecurityScanStreamsInFlight.get(imageId)
-                if (current === active) {
-                    this.imageSecurityScanStreamsInFlight.delete(imageId)
-                }
-
-                active.subject.complete()
+    ): Effect.Effect<ActiveImageScanStream> {
+        return Effect.gen({ self: this }, function* () {
+            const existing = this.imageSecurityScanStreamsInFlight.get(imageId)
+            if (existing) {
+                return existing
             }
-        )
 
-        return active
-    }
+            const events =
+                yield* PubSub.unbounded<DockerImageSecurityScanEvent>({
+                    replay: IMAGE_SCAN_STREAM_REPLAY_BUFFER_SIZE,
+                })
+            const active: ActiveImageScanStream = {
+                imageId,
+                events,
+                subscriberCount: 0,
+            }
+            this.imageSecurityScanStreamsInFlight.set(imageId, active)
 
-    private waitForActiveImageScanCompletion(
-        active: ActiveImageScanStream
-    ): Promise<void> {
-        return new Promise((resolve) => {
-            let settled = false
+            this.host.fork(
+                `image-security-scan:${imageId}`,
+                this.runImageSecurityScanJob(imageId, input, active)
+            )
 
-            const subscription = active.subject.subscribe({
-                error: () => {
-                    if (settled) {
-                        return
-                    }
-
-                    settled = true
-                    subscription.unsubscribe()
-                    resolve()
-                },
-                complete: () => {
-                    if (settled) {
-                        return
-                    }
-
-                    settled = true
-                    subscription.unsubscribe()
-                    resolve()
-                },
-            })
+            return active
         })
     }
 
-    private async runImageSecurityScanJob(
+    private awaitCompletion(
+        active: ActiveImageScanStream
+    ): Effect.Effect<void> {
+        return Stream.runDrain(
+            this.observeActiveImageScanStream(active).pipe(Stream.ignore)
+        )
+    }
+
+    private runImageSecurityScanJob(
         imageId: string,
         input: DockerImageSecurityScanStreamQueryInput,
         active: ActiveImageScanStream
-    ): Promise<void> {
-        this.publishImageScanRuntimeEvent(imageId, 'scan_start', {
-            state: 'running',
-            cached: false,
-            subscribers: String(active.subscriberCount),
-        })
+    ): Effect.Effect<void, unknown> {
+        return Effect.gen({ self: this }, function* () {
+            this.publishImageScanRuntimeEvent(imageId, 'scan_start', {
+                state: 'running',
+                cached: false,
+                subscribers: String(active.subscriberCount),
+            })
 
-        const emitEvent = (event: DockerImageSecurityScanEvent): void => {
-            active.subject.next(event)
-        }
-
-        try {
             const forceScan = input.forceScan ?? false
             const maxCacheAgeMs =
                 input.maxCacheAgeMs ?? DEFAULT_IMAGE_SCAN_CACHE_AGE_MS
 
             if (!forceScan) {
-                const persisted =
-                    await this.dockerImageSecurityRepository.getPersistedImageSecurityScan(
-                        imageId,
-                        {
-                            maxAgeMs: maxCacheAgeMs,
-                        }
-                    )
+                const persisted = yield* this.readPersistedImageSecurityScan(
+                    imageId,
+                    maxCacheAgeMs
+                )
 
                 if (persisted?.scanSummary) {
-                    emitEvent({
-                        imageId,
-                        timestamp: new Date().toISOString(),
-                        type: 'complete',
-                        stage: 'completed',
-                        scanner: null,
-                        message:
-                            'Using cached security scan result from database',
-                        progress: 100,
-                        logLine: null,
-                        scanSummary: persisted.scanSummary,
-                        vulnerabilities: persisted.vulnerabilities,
-                        payload: {
-                            scanSummary: persisted.scanSummary,
-                            vulnerabilities: persisted.vulnerabilities,
-                        },
-                    })
+                    this.emit(
+                        active,
+                        this.cachedCompleteEvent(
+                            imageId,
+                            persisted.scanSummary,
+                            persisted.vulnerabilities
+                        )
+                    )
 
                     this.publishImageScanRuntimeEvent(
                         imageId,
@@ -336,91 +304,170 @@ export class DockerImageSecurityScanService {
                 }
             }
 
-            let hasCompletionEvent = false
+            const completion = { seen: false }
 
-            await this.dockerImageSecurityRepository.streamImageSecurityScan(
-                imageId,
-                {
-                    logPollIntervalMs: input.refreshIntervalMs,
-                    onEvent: (event) => {
-                        emitEvent(event)
+            yield* Effect.tryPromise({
+                try: () =>
+                    this.dockerImageSecurityRepository.streamImageSecurityScan(
+                        imageId,
+                        {
+                            logPollIntervalMs: input.refreshIntervalMs,
+                            onEvent: (event) => {
+                                this.emit(active, event)
 
-                        if (
-                            event.type !== 'complete' &&
-                            event.stage !== 'completed'
-                        ) {
-                            this.publishImageScanRuntimeEvent(
-                                imageId,
-                                'scan_progress',
-                                {
-                                    state: event.stage,
-                                    cached: false,
-                                    subscribers: String(active.subscriberCount),
-                                    progress: event.progress,
-                                    stage: event.stage,
-                                    scanner: event.scanner,
-                                    message: event.message,
+                                if (
+                                    event.type !== 'complete' &&
+                                    event.stage !== 'completed'
+                                ) {
+                                    this.publishImageScanRuntimeEvent(
+                                        imageId,
+                                        'scan_progress',
+                                        {
+                                            state: event.stage,
+                                            cached: false,
+                                            subscribers: String(
+                                                active.subscriberCount
+                                            ),
+                                            progress: event.progress,
+                                            stage: event.stage,
+                                            scanner: event.scanner,
+                                            message: event.message,
+                                        }
+                                    )
                                 }
-                            )
-                        }
 
-                        if (
-                            event.type === 'complete' ||
-                            event.stage === 'completed'
-                        ) {
-                            hasCompletionEvent = true
-                            this.publishImageScanRuntimeEvent(
-                                imageId,
-                                'scan_complete',
-                                {
-                                    state: 'completed',
-                                    cached: Boolean(event.scanSummary?.cached),
-                                    subscribers: String(active.subscriberCount),
-                                    progress: event.progress,
-                                    stage: event.stage,
-                                    scanner: event.scanner,
-                                    message: event.message,
+                                if (
+                                    event.type === 'complete' ||
+                                    event.stage === 'completed'
+                                ) {
+                                    completion.seen = true
+                                    this.publishImageScanRuntimeEvent(
+                                        imageId,
+                                        'scan_complete',
+                                        {
+                                            state: 'completed',
+                                            cached: Boolean(
+                                                event.scanSummary?.cached
+                                            ),
+                                            subscribers: String(
+                                                active.subscriberCount
+                                            ),
+                                            progress: event.progress,
+                                            stage: event.stage,
+                                            scanner: event.scanner,
+                                            message: event.message,
+                                        }
+                                    )
                                 }
-                            )
+                            },
                         }
-                    },
-                }
-            )
+                    ),
+                catch: (error) => error,
+            })
 
-            if (!hasCompletionEvent) {
+            if (!completion.seen) {
                 this.publishImageScanRuntimeEvent(imageId, 'scan_complete', {
                     state: 'completed',
                     cached: false,
                     subscribers: String(active.subscriberCount),
                 })
             }
-        } catch (error: unknown) {
-            emitEvent({
-                imageId,
-                timestamp: new Date().toISOString(),
-                type: 'error',
-                stage: 'error',
-                scanner: null,
-                message: 'Security scan stream failed',
-                progress: null,
-                logLine: this.formatError(error),
-                payload: {
-                    error: this.formatError(error),
-                    scannerResult: null,
-                },
-            })
+        }).pipe(
+            // The scan reports its failure as an event, so the stream ends normally:
+            // a failing job would leave the subscriber with an error and no summary.
+            // `catchIf(() => true, …)` catches the typed failure only; interruption
+            // still reaches the `ensuring` below, which is what shutdown depends on.
+            Effect.catchIf(
+                () => true,
+                (error) =>
+                    Effect.sync(() => {
+                        this.emit(active, {
+                            imageId,
+                            timestamp: new Date().toISOString(),
+                            type: 'error',
+                            stage: 'error',
+                            scanner: null,
+                            message: 'Security scan stream failed',
+                            progress: null,
+                            logLine: this.formatError(error),
+                            payload: {
+                                error: this.formatError(error),
+                                scannerResult: null,
+                            },
+                        })
 
-            this.publishImageScanRuntimeEvent(imageId, 'scan_error', {
-                state: 'error',
-                cached: false,
-                error: this.formatError(error),
-                subscribers: String(active.subscriberCount),
-                progress: null,
-                stage: 'error',
-                scanner: null,
-                message: 'Security scan stream failed',
-            })
+                        this.publishImageScanRuntimeEvent(
+                            imageId,
+                            'scan_error',
+                            {
+                                state: 'error',
+                                cached: false,
+                                error: this.formatError(error),
+                                subscribers: String(active.subscriberCount),
+                                progress: null,
+                                stage: 'error',
+                                scanner: null,
+                                message: 'Security scan stream failed',
+                            }
+                        )
+                    })
+            ),
+            Effect.ensuring(
+                Effect.gen({ self: this }, function* () {
+                    const current =
+                        this.imageSecurityScanStreamsInFlight.get(imageId)
+                    if (current === active) {
+                        this.imageSecurityScanStreamsInFlight.delete(imageId)
+                    }
+
+                    yield* PubSub.shutdown(active.events)
+                })
+            )
+        )
+    }
+
+    private readPersistedImageSecurityScan(
+        imageId: string,
+        maxCacheAgeMs: number
+    ): Effect.Effect<ResolvedImageSecurityScan | null, unknown> {
+        return Effect.tryPromise({
+            try: () =>
+                this.dockerImageSecurityRepository.getPersistedImageSecurityScan(
+                    imageId,
+                    { maxAgeMs: maxCacheAgeMs }
+                ),
+            catch: (error) => error,
+        })
+    }
+
+    private cachedCompleteEvent(
+        imageId: string,
+        scanSummary: NonNullable<ResolvedImageSecurityScan['scanSummary']>,
+        vulnerabilities: ResolvedImageSecurityScan['vulnerabilities']
+    ): DockerImageSecurityScanEvent {
+        return {
+            imageId,
+            timestamp: new Date().toISOString(),
+            type: 'complete',
+            stage: 'completed',
+            scanner: null,
+            message: 'Using cached security scan result from database',
+            progress: 100,
+            logLine: null,
+            scanSummary,
+            vulnerabilities,
+            payload: {
+                scanSummary,
+                vulnerabilities,
+            },
         }
+    }
+
+    private emit(
+        active: ActiveImageScanStream,
+        event: DockerImageSecurityScanEvent
+    ): void {
+        PubSub.publishUnsafe(event)(active.events)
     }
 
     private publishImageScanRuntimeEvent(
@@ -494,4 +541,15 @@ export class DockerImageSecurityScanService {
             return String(error)
         }
     }
+}
+
+/** The shape IS the implementation, derived rather than restated. */
+export type DockerImageSecurityScanServiceShape =
+    DockerImageSecurityScanServiceImpl
+
+export class DockerImageSecurityScanService extends Context.Service<
+    DockerImageSecurityScanService,
+    DockerImageSecurityScanServiceShape
+>()('runtime/DockerImageSecurityScanService') {
+    static readonly live = DockerImageSecurityScanServiceImpl
 }

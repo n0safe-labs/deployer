@@ -1,13 +1,15 @@
 import '@orpc/effect/extensions/effect'
 
-import { Context, Stream } from 'effect'
+import { Context, Effect, Stream } from 'effect'
 import { of } from 'rxjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { EffectHostShape } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
 import { DockerContainersOrchestratorService } from '../domains/containers/orchestration/docker-containers-orchestrator.service'
+import { DockerImageSecurityScanService } from '../domains/images/security/docker-image-security-scan.service'
 
 import { DockerController } from './docker.controller'
 
@@ -34,12 +36,59 @@ vi.mock(
     }
 )
 
+const SCAN_EVENT = {
+    imageId: 'sha256:abc',
+    timestamp: '2026-10-01T10:00:00.000Z',
+    type: 'status' as const,
+    stage: 'scanning' as const,
+    scanner: null,
+    message: 'Scanning image',
+    progress: 10,
+    logLine: null,
+    payload: {
+        stage: 'scanning' as const,
+        progress: 10,
+        message: 'Scanning image',
+    },
+}
+
 /** The scan stream is the one mutation that reaches an injected collaborator, so it proves the pass. */
-const streamImageSecurityScan = vi.fn(() => of({ id: 'scan-1', event: {} }))
+const streamScan = vi.fn(
+    async (
+        _imageId: string,
+        options: { onEvent?: (event: unknown) => void } = {}
+    ) => {
+        options.onEvent?.(SCAN_EVENT)
+        return { vulnerabilities: [], scanSummary: null }
+    }
+)
+
+const scanHost: EffectHostShape = {
+    run: () => Promise.reject(new Error('not used')),
+    runUnwrapped: () => Promise.reject(new Error('not used')),
+    // The job is a real fiber on the app runtime in production; here it runs on the
+    // test runtime so the scan actually reaches its repository fake.
+    fork: (_label, effect) => {
+        void Effect.runPromise(effect as Effect.Effect<void>)
+        return () => Promise.resolve()
+    },
+    context: () => Promise.resolve(Context.empty() as Context.Context<unknown>),
+    contextFor: () => Context.empty() as Context.Context<unknown>,
+    size: () => 0,
+}
+
+const scanService = new DockerImageSecurityScanService.live(
+    {
+        getPersistedImageSecurityScan: vi.fn(() => Promise.resolve(null)),
+        streamImageSecurityScan: streamScan,
+    },
+    { relayRuntimeEvent: vi.fn() },
+    scanHost
+)
 
 const controller = new DockerController(
     { streamContainerLogs: vi.fn(() => of()) } as never,
-    { streamImageSecurityScan } as never,
+    {} as never,
     {} as never,
     {} as never
 )
@@ -60,6 +109,7 @@ const call = <T>(implementation: unknown, input: unknown, role: string) =>
         request: { headers: { 'x-correlation-id': 'c-1' } },
         ...effectContext(
             Context.empty().pipe(
+                Context.add(DockerImageSecurityScanService, scanService),
                 Context.add(DockerContainersOrchestratorService, {
                     // The contract's output is an ASYNC ITERABLE, and an empty one has no
                     // items for the schema to inspect, so it cannot tell a stream from `{}`.
@@ -75,7 +125,10 @@ const call = <T>(implementation: unknown, input: unknown, role: string) =>
                         })
                     ),
                     streamContainerProcesses: vi.fn(() =>
-                        Stream.make({ generatedAt: '2026-10-01T10:00:00.000Z', data: [] })
+                        Stream.make({
+                            generatedAt: '2026-10-01T10:00:00.000Z',
+                            data: [],
+                        })
                     ),
                     streamContainerProcessLogs: vi.fn(() =>
                         Stream.make({
@@ -141,17 +194,18 @@ describe('DockerController authorization', () => {
         }
     })
 
-    it('lets an operator past the gate to the handler', async () => {
+    it('lets an operator past the gate to the scan job', async () => {
         const result = await call(
             controller.streamImageSecurityScan(),
-            { query: { imageId: 'sha256:abc' } },
+            { query: { imageId: 'sha256:abc', forceScan: true } },
             'operator'
         )
 
         expect(result).toBeDefined()
-        expect(streamImageSecurityScan).toHaveBeenCalledWith({
-            imageId: 'sha256:abc',
+        await vi.waitFor(() => {
+            expect(streamScan).toHaveBeenCalled()
         })
+        expect(streamScan.mock.calls[0]?.[0]).toBe('sha256:abc')
     })
 
     it('keeps every mutating procedure behind requireAuth', () => {
@@ -165,17 +219,15 @@ describe('DockerController authorization', () => {
     it('leaves the reads on requireAuth alone', async () => {
         auth.requireAuth.mockClear()
 
-        // A viewer REACHES this read: the assertion is "not refused", not "resolved".
-        // Resolving would need the streaming output schema's `eventIterator` wiring, which a
-        // bare `callProcedure` does not install — and that is a transport concern, not this
-        // test's subject. Any non-FORBIDDEN outcome proves the gate let the read through.
+        // A viewer REACHES this read: the boundary hands the transport an async iterator,
+        // so the assertion is that the call resolves rather than being refused.
         await expect(
             call(
                 controller.streamContainerLogs(),
                 { query: { containerId: 'c1' } },
                 'viewer'
             )
-        ).rejects.not.toMatchObject({ code: 'FORBIDDEN' })
+        ).resolves.toBeDefined()
 
         expect(auth.requireAuth).toHaveBeenCalledTimes(1)
     })

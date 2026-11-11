@@ -31,6 +31,7 @@ import {
     DockerImages,
     type DockerImagesPorts,
 } from '../domains/images/orchestration/docker-images.service'
+import { DockerImageSecurityScanService } from '../domains/images/security/docker-image-security-scan.service'
 import {
     DockerRuntimeActivity,
     type DockerRuntimeActivityPorts,
@@ -450,11 +451,10 @@ export class DockerController {
         return procedure(dockerContract.images.security.scanning.stream)
             .use(requireAuth())
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
-            .handler(({ input }) =>
-                this.dockerImagesOrchestratorService.streamImageSecurityScan(
-                    input.query
-                )
-            )
+            .effect(function* ({ input }) {
+                const scans = yield* DockerImageSecurityScanService
+                return yield* scans.streamImageSecurityScan(input.query)
+            })
     }
 
     @Implement(dockerContract.images.list)
