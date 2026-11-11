@@ -13,7 +13,6 @@ export {
     BasePooledEventService,
     AbstractDomainEventStreamService,
     CoreEventStreamPoolService,
-    observableToAsyncIterable,
 } from './base/index'
 export { EventContractBuilder, contractBuilder } from '@deployer/events'
 export type {

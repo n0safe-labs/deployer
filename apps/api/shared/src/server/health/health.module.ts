@@ -1,5 +1,6 @@
 import { Controller, Inject, Module, Sse } from '@nestjs/common'
-import { interval, map, startWith, switchMap } from 'rxjs'
+import { Duration, Effect, Schedule, Stream } from 'effect'
+import { from } from 'rxjs'
 
 import { declareModule, serviceLifecycle } from '@deployer/nest-effect'
 
@@ -16,7 +17,6 @@ import { MigrationsHealthIndicator } from './indicators/migrations.indicator'
 import { RedisHealthIndicator } from './indicators/redis.indicator'
 
 import type { HealthSnapshot, IndicatorResult } from './types'
-import type { Effect } from 'effect'
 import type { Pool } from 'pg'
 import type { Observable } from 'rxjs'
 
@@ -61,27 +61,28 @@ export class HealthStreamController {
      *
      * For a UI that opened a page and wants the state immediately, rather than
      * waiting for the next transition.
+     *
+     * ── WHY AN OBSERVABLE AT THE EDGE ───────────────────────────────────────
+     * `@Sse` is Nest's transport and it speaks Observable. The registry is Streams, so
+     * the conversion happens HERE, once, for the same reason the browser transport does
+     * it: the transport has no Effect runtime of its own.
      */
     @Sse('stream')
     stream(): Observable<{ data: HealthSnapshot | { heartbeat: true } }> {
         // A heartbeat every 15s so a proxy does not close an idle connection, and
         // so the client can tell "nothing changed" from "the stream died".
-        const heartbeats = interval(15_000).pipe(
-            map(() => ({ data: { heartbeat: true as const } }))
+        const heartbeats = Stream.fromEffectSchedule(
+            Effect.sync(() => ({ data: { heartbeat: true as const } })),
+            Schedule.spaced(Duration.millis(15_000))
         )
-        const changes = this.registry.changes$.pipe(
-            map((snapshot) => ({ data: snapshot })),
-            // Emission on subscribe matters: a client that connects while the
-            // platform is DEGRADED must see that immediately, not on the next edge.
-            startWith(null),
-            switchMap((value) =>
-                value === null
-                    ? this.registry.snapshots$.pipe(map((s) => ({ data: s })))
-                    : [value]
-            )
+        // `changes` replays the latest snapshot (the PubSub keeps one), so a client that
+        // connects while the platform is DEGRADED sees that immediately — the `startWith`
+        // + `switchMap` the RxJS version needed.
+        const changes = this.registry.changes.pipe(
+            Stream.map((snapshot) => ({ data: snapshot }))
         )
 
-        return changes
+        return from(Stream.toAsyncIterable(Stream.merge(changes, heartbeats)))
     }
 }
 

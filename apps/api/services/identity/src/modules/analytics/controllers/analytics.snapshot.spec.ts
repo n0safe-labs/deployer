@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option, Stream } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
@@ -28,16 +28,18 @@ const query = Effect.gen(function* () {
     return { value: port.value }
 })
 
-/** Mirrors `snapshotOf`: run one tick with a context captured earlier. */
-const snapshotOf = (ports: Context.Context<FakePort>) => () =>
-    Effect.runPromise(query.pipe(Effect.provideContext(ports)))
+/** Mirrors `snapshotOf`: one tick, with a context captured earlier. */
+const snapshotOf =
+    (ports: Context.Context<FakePort>) =>
+    (): Effect.Effect<{ value: number }> =>
+        query.pipe(Effect.provideContext(ports))
 
 describe('analytics snapshot boundary', () => {
     it('resolves the captured ports on every tick, not just the first', async () => {
         const ports = Context.make(FakePort, { value: 42 })
 
-        const first = await snapshotOf(ports)()
-        const second = await snapshotOf(ports)()
+        const first = await Effect.runPromise(snapshotOf(ports)())
+        const second = await Effect.runPromise(snapshotOf(ports)())
 
         expect(first).toEqual({ value: 42 })
         expect(second).toEqual({ value: 42 })
@@ -53,31 +55,20 @@ describe('analytics snapshot boundary', () => {
     it('keeps emitting after a tick fails, so one bad query does not end the stream', async () => {
         const ports = Context.make(FakePort, { value: 7 })
         let calls = 0
-        const evaluate = () => {
+        const evaluate = Effect.gen(function* () {
             calls += 1
             // First poll fails (a blip), the rest succeed.
-            return calls === 1
-                ? Promise.reject(new Error('db down'))
-                : snapshotOf(ports)()
-        }
-
-        const emitted: { value: number }[] = []
-        await new Promise<void>((resolve) => {
-            const subscription = liveSnapshot(evaluate, {
-                intervalMs: 10,
-            }).subscribe({
-                next: (snapshot) => {
-                    emitted.push(snapshot)
-                    subscription.unsubscribe()
-                    resolve()
-                },
-                error: () => {
-                    resolve()
-                },
-            })
+            if (calls === 1) return yield* Effect.fail(new Error('db down'))
+            return yield* query.pipe(Effect.provideContext(ports))
         })
 
-        expect(emitted).toEqual([{ value: 7 }])
+        const emitted = Option.getOrThrow(
+            await Effect.runPromise(
+                Stream.runHead(liveSnapshot(evaluate, { intervalMs: 10 }))
+            )
+        )
+
+        expect(emitted).toEqual({ value: 7 })
         expect(calls).toBeGreaterThan(1)
     })
 })

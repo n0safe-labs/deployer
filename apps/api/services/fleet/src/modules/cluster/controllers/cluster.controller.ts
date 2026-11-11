@@ -11,10 +11,12 @@ import {
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
 
 import { attemptSync } from '../../../core/effects'
-import { ClusterEvents } from '../events/cluster-events'
 import { SwarmParticipationPort } from '../cluster.ports'
-import type { SwarmPortNeeds } from '../services/cluster.service'
+import { ClusterEvents } from '../events/cluster-events'
 import { ClusterService } from '../services/cluster.service'
+
+import type { SwarmPortNeeds } from '../services/cluster.service'
+
 
 /**
  * Re-evaluation cadence for `streamSwarmConfig` — the interval the dashboard used
@@ -106,15 +108,12 @@ export class ClusterController {
                 >()
                 // A poll runs on a timer, outside the request fiber: it re-enters the request boundary so it has the actor like any request.
                 return liveSnapshot(
-                    () =>
-                        Effect.runPromise(
-                            inBoundary(
-                                context,
-                                cluster
-                                    .getSwarmConfig()
-                                    .pipe(Effect.provideContext(ports))
-                            )
-                        ),
+                    inBoundary(
+                        context,
+                        cluster
+                            .getSwarmConfig()
+                            .pipe(Effect.provideContext(ports))
+                    ),
                     {
                         intervalMs: SWARM_CONFIG_STREAM_INTERVAL_MS,
                     }

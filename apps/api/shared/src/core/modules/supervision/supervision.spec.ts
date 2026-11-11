@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, Fiber } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { SupervisorOrchestratorShape } from '@deployer/supervision'
@@ -100,12 +100,18 @@ describe('makeSupervisorDriftControl', () => {
 })
 
 describe('SupervisorEventBus facade', () => {
-    it('lets the Effect bus and the Observable see the same events', async () => {
+    it('lets the Effect bus see what the facade emits', async () => {
         const bus = makeSupervisorEventBusFacade()
-        const seen = bus.once({})
-        await Effect.runPromise(
-            bus.core.emit({ type: 'state', supervisorId: 'x' } as never)
+        const seen = await Effect.runPromise(
+            Effect.gen(function* () {
+                // Start the read first: the bus delivers a live event only to a
+                // subscriber that is already attached.
+                const fiber = yield* bus.core.once({}).pipe(Effect.forkScoped)
+                yield* Effect.yieldNow
+                bus.emit({ type: 'state', supervisorId: 'x' } as never)
+                return yield* Fiber.join(fiber)
+            }).pipe(Effect.scoped)
         )
-        expect(await seen).toMatchObject({ supervisorId: 'x' })
+        expect(seen).toMatchObject({ supervisorId: 'x' })
     })
 })

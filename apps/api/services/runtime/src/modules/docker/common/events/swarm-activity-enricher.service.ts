@@ -1,6 +1,4 @@
 import { Logger } from '@nestjs/common'
-import { from, type Observable } from 'rxjs'
-import { filter, map, mergeMap } from 'rxjs/operators'
 
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import type { DockerEngineShape } from '@deployer/docker'
@@ -106,33 +104,6 @@ export class SwarmActivityEnricherService {
         event: DockerRuntimeEvent
     ): Promise<SwarmActivityEnrichment> {
         return await this.enrichOne(event)
-    }
-
-    /**
-     * Enrich a stream of runtime events with live swarm state.
-     *
-     * Non-swarm events pass through with empty enrichment, so a caller can pipe
-     * ANY docker stream through this and get one uniform shape.
-     */
-    enrich(
-        events$: Observable<DockerRuntimeEvent>
-    ): Observable<SwarmActivityEnrichment> {
-        return events$.pipe(
-            mergeMap((event) =>
-                from(this.enrichOne(event)).pipe(
-                    map((enrichment) => enrichment)
-                )
-            )
-        )
-    }
-
-    /** Enrich only swarm events; everything else is dropped. */
-    enrichSwarmOnly(
-        events$: Observable<DockerRuntimeEvent>
-    ): Observable<SwarmActivityEnrichment> {
-        return this.enrich(
-            events$.pipe(filter((event) => this.isSwarmEvent(event)))
-        )
     }
 
     private async enrichOne(

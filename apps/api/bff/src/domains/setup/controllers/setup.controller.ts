@@ -245,12 +245,9 @@ export class SetupController {
                 const ports =
                     yield* Effect.context<PostSetupVerificationPorts>()
                 return liveSnapshot(
-                    () =>
-                        Effect.runPromise(
-                            inBoundary(context, verification.verify()).pipe(
-                                Effect.provide(ports)
-                            )
-                        ),
+                    inBoundary(context, verification.verify()).pipe(
+                        Effect.provide(ports)
+                    ),
                     { intervalMs: POST_SETUP_VERIFICATION_STREAM_INTERVAL_MS }
                 )
             })

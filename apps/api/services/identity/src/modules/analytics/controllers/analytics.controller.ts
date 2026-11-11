@@ -43,13 +43,15 @@ const snapshotOf =
         ports: Context.Context<AnalyticsServicePorts>,
         context: RequestContextInput
     ) =>
-    <A, E>(effect: Effect.Effect<A, E, AnalyticsServicePorts>): Promise<A> =>
-        Effect.runPromise(
-            inBoundary(
-                context,
-                effect.pipe(Effect.provideContext(ports))
-            ) as Effect.Effect<A, E>
-        )
+    <A, E>(
+        effect: Effect.Effect<A, E, AnalyticsServicePorts>
+    ): Effect.Effect<A, E> =>
+        // The ports are re-provided per tick; `inBoundary` re-enters the request boundary
+        // (actor, correlation) because a timer runs outside the request fiber.
+        inBoundary(
+            context,
+            effect.pipe(Effect.provideContext(ports))
+        ) as Effect.Effect<A, E>
 
 /**
  * Re-evaluation cadence for the streaming (`…/stream`) siblings.
@@ -116,11 +118,10 @@ export class AnalyticsController {
                 // timer cannot reach it afterwards. See `snapshotOf`.
                 const ports = yield* Effect.context<AnalyticsServicePorts>()
                 return liveSnapshot(
-                    () =>
-                        snapshotOf(
-                            ports,
-                            context
-                        )(analytics.resourceMetrics(readMetricsQuery(input))),
+                    snapshotOf(
+                        ports,
+                        context
+                    )(analytics.resourceMetrics(readMetricsQuery(input))),
                     {
                         intervalMs: STREAM_INTERVAL.resourceMetrics,
                     }
@@ -170,11 +171,10 @@ export class AnalyticsController {
                 const analytics = yield* AnalyticsService
                 const ports = yield* Effect.context<AnalyticsServicePorts>()
                 return liveSnapshot(
-                    () =>
-                        snapshotOf(
-                            ports,
-                            context
-                        )(analytics.deploymentMetrics(readMetricsQuery(input))),
+                    snapshotOf(
+                        ports,
+                        context
+                    )(analytics.deploymentMetrics(readMetricsQuery(input))),
                     {
                         intervalMs: STREAM_INTERVAL.deploymentMetrics,
                     }
@@ -200,11 +200,10 @@ export class AnalyticsController {
                 const analytics = yield* AnalyticsService
                 const ports = yield* Effect.context<AnalyticsServicePorts>()
                 return liveSnapshot(
-                    () =>
-                        snapshotOf(
-                            ports,
-                            context
-                        )(analytics.serviceHealth(readServices(input))),
+                    snapshotOf(
+                        ports,
+                        context
+                    )(analytics.serviceHealth(readServices(input))),
                     {
                         intervalMs: STREAM_INTERVAL.serviceHealth,
                     }
@@ -230,11 +229,10 @@ export class AnalyticsController {
                 const analytics = yield* AnalyticsService
                 const ports = yield* Effect.context<AnalyticsServicePorts>()
                 return liveSnapshot(
-                    () =>
-                        snapshotOf(
-                            ports,
-                            context
-                        )(analytics.realtimeMetrics(readServices(input))),
+                    snapshotOf(
+                        ports,
+                        context
+                    )(analytics.realtimeMetrics(readServices(input))),
                     {
                         intervalMs: STREAM_INTERVAL.realTime,
                     }
@@ -266,21 +264,20 @@ export class AnalyticsController {
                 const analytics = yield* AnalyticsService
                 const ports = yield* Effect.context<AnalyticsServicePorts>()
                 return liveSnapshot(
-                    () =>
-                        snapshotOf(
-                            ports,
-                            context
-                        )(
-                            analytics.resourceUsage({
-                                timeRange: readString(input, 'timeRange', '1d'),
-                                resource: readString(input, 'resource', 'all'),
-                                aggregation: readString(
-                                    input,
-                                    'aggregation',
-                                    'average'
-                                ),
-                            })
-                        ),
+                    snapshotOf(
+                        ports,
+                        context
+                    )(
+                        analytics.resourceUsage({
+                            timeRange: readString(input, 'timeRange', '1d'),
+                            resource: readString(input, 'resource', 'all'),
+                            aggregation: readString(
+                                input,
+                                'aggregation',
+                                'average'
+                            ),
+                        })
+                    ),
                     {
                         intervalMs: STREAM_INTERVAL.resourceUsage,
                     }
@@ -362,17 +359,16 @@ export class AnalyticsController {
                 const analytics = yield* AnalyticsService
                 const ports = yield* Effect.context<AnalyticsServicePorts>()
                 return liveSnapshot(
-                    () =>
-                        snapshotOf(
-                            ports,
-                            context
-                        )(
-                            analytics.deploymentUsage({
-                                timeRange: readString(input, 'timeRange', '1d'),
-                                ...readOptionalString(input, 'projectId'),
-                                ...readOptionalString(input, 'userId'),
-                            })
-                        ),
+                    snapshotOf(
+                        ports,
+                        context
+                    )(
+                        analytics.deploymentUsage({
+                            timeRange: readString(input, 'timeRange', '1d'),
+                            ...readOptionalString(input, 'projectId'),
+                            ...readOptionalString(input, 'userId'),
+                        })
+                    ),
                     {
                         intervalMs: STREAM_INTERVAL.deploymentUsage,
                     }

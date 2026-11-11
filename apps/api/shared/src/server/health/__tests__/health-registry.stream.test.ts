@@ -1,6 +1,5 @@
-import { Effect } from 'effect'
-import { firstValueFrom, take, toArray } from 'rxjs'
-import { describe, expect, it } from 'vitest'
+import { Deferred, Effect, Fiber, Option, Stream } from 'effect'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import {
     HealthRegistry,
@@ -8,12 +7,15 @@ import {
 } from '../health-registry.service'
 
 /**
- * The STREAMING behaviour of the registry — the reason it is rxjs rather than a
- * polling function.
+ * The STREAMING behaviour of the registry — the reason its results are Streams
+ * rather than a polling function.
  *
  * These tests drive `runOnce()` directly instead of waiting out the 15s cadence,
- * so they assert the stream contract without a timer: what `snapshots$` emits,
- * what `changes$` suppresses, and what `indicator$` isolates.
+ * so they assert the stream contract without a timer: what `snapshots` emits,
+ * what `changes` suppresses, and what `indicator` isolates.
+ *
+ * A Stream attaches on its first pull, so every collector waits for `Stream.onStart`
+ * before a test runs a pass; publishing before that would publish into nothing.
  */
 function entry(
     name: string,
@@ -146,29 +148,70 @@ describe('HealthRegistry — snapshots', () => {
     }, 15_000)
 })
 
-describe('HealthRegistry — the rxjs streams', () => {
-    it('emits on snapshots$ only after a pass completes', async () => {
+describe('HealthRegistry — the streams', () => {
+    const readers: Fiber.Fiber<unknown>[] = []
+
+    /** Reads a stream from now on, and resolves `ready()` once it is attached. */
+    const collect = <A>(stream: Stream.Stream<A>) => {
+        const seen: A[] = []
+        const attached = Effect.runSync(Deferred.make<undefined>())
+        readers.push(
+            Effect.runFork(
+                stream.pipe(
+                    Stream.onStart(Deferred.succeed(attached, undefined)),
+                    Stream.runForEach((value) =>
+                        Effect.sync(() => {
+                            seen.push(value)
+                        })
+                    )
+                )
+            )
+        )
+        return {
+            seen,
+            ready: async () => {
+                await run(Deferred.await(attached))
+            },
+        }
+    }
+
+    /** Lets the reader fiber consume what a pass just published. */
+    const settle = () => run(Effect.yieldNow)
+
+    afterEach(async () => {
+        for (const reader of readers.splice(0)) {
+            await run(Fiber.interrupt(reader))
+        }
+    })
+
+    it('emits on snapshots only after a pass completes', async () => {
         const registry = registryOf(entry('database', [{ status: 'up' }]))
+        const snapshots = collect(registry.snapshots)
+        await snapshots.ready()
 
-        const collected = firstValueFrom(registry.snapshots$.pipe(take(1)))
         await run(registry.runOnce())
+        await settle()
 
-        expect((await collected).status).toBe('up')
+        expect(snapshots.seen.map((snapshot) => snapshot.status)).toEqual([
+            'up',
+        ])
     })
 
     it('replays the latest snapshot to a late subscriber', async () => {
         const registry = registryOf(entry('database', [{ status: 'up' }]))
         await run(registry.runOnce())
 
-        // `shareReplay(1)`: a UI that opens after the first pass must not sit blank
-        // until the next interval — this is the difference between a dashboard that
-        // renders on load and one that renders 15 seconds later.
-        const late = await firstValueFrom(registry.snapshots$.pipe(take(1)))
+        // One element of replay: a UI that opens after the first pass must not sit
+        // blank until the next interval — this is the difference between a dashboard
+        // that renders on load and one that renders 15 seconds later.
+        const late = Option.getOrThrow(
+            await run(Stream.runHead(registry.snapshots))
+        )
 
         expect(late.status).toBe('up')
     })
 
-    it('changes$ emits a TRANSITION and then stays silent while nothing changes', async () => {
+    it('changes emits a TRANSITION and then stays silent while nothing changes', async () => {
         // The key property: a subscriber that wants edges (`up → down`) is not
         // woken every 15 seconds by a confirmation of the same state.
         const indicator = entry('database', [
@@ -178,59 +221,61 @@ describe('HealthRegistry — the rxjs streams', () => {
         ])
         const registry = registryOf(indicator)
 
-        const transitions: string[] = []
-        registry.changes$.subscribe((snapshot) =>
-            transitions.push(snapshot.status)
-        )
+        const transitions = collect(registry.changes)
+        await transitions.ready()
 
         await run(registry.runOnce()) // up    → emit
         await run(registry.runOnce()) // up    → suppressed (identical signature)
         await run(registry.runOnce()) // down  → emit
+        await settle()
 
-        expect(transitions).toEqual(['up', 'down'])
+        expect(transitions.seen.map((snapshot) => snapshot.status)).toEqual([
+            'up',
+            'down',
+        ])
     })
 
-    it('changes$ emits when ANY indicator flips, not only the overall status', async () => {
+    it('changes emits when ANY indicator flips, not only the overall status', async () => {
         // The overall status stays `down`, but a DIFFERENT dependency failing is a
         // real change an operator must be told about.
         const a = entry('database', [{ status: 'down' }, { status: 'up' }])
         const b = entry('redis', [{ status: 'down' }, { status: 'down' }])
         const registry = registryOf(a, b)
 
-        const seen: string[] = []
-        registry.changes$.subscribe((snapshot) =>
-            seen.push(
-                snapshot.indicators
-                    .map((i) => `${i.name}:${i.status}`)
-                    .join(',')
-            )
-        )
+        const seen = collect(registry.changes)
+        await seen.ready()
 
         await run(registry.runOnce()) // database:down,redis:down  → emit
         await run(registry.runOnce()) // database:up,redis:down    → emit (a flip)
+        await settle()
 
-        expect(seen).toEqual([
-            'database:down,redis:down',
-            'database:up,redis:down',
-        ])
+        expect(
+            seen.seen.map((snapshot) =>
+                snapshot.indicators
+                    .map((indicator) => `${indicator.name}:${indicator.status}`)
+                    .join(',')
+            )
+        ).toEqual(['database:down,redis:down', 'database:up,redis:down'])
     })
 
-    it("indicator$ isolates ONE dependency's history", async () => {
+    it("indicator isolates ONE dependency's history", async () => {
         const registry = registryOf(
             entry('database', [{ status: 'up' }, { status: 'down' }]),
             entry('redis', [{ status: 'up' }, { status: 'up' }])
         )
 
-        const database: string[] = []
-        registry
-            .indicator$('database')
-            .subscribe((snapshot) => database.push(snapshot.status))
+        const database = collect(registry.indicator('database'))
+        await database.ready()
 
         await run(registry.runOnce())
         await run(registry.runOnce())
+        await settle()
 
         // Both passes of `database` only; `redis` never appears.
-        expect(database).toEqual(['up', 'down'])
+        expect(database.seen.map((snapshot) => snapshot.status)).toEqual([
+            'up',
+            'down',
+        ])
     })
 
     it('collects every emission of a multi-pass stream, in order', async () => {
@@ -238,13 +283,14 @@ describe('HealthRegistry — the rxjs streams', () => {
             entry('database', [{ status: 'up' }, { status: 'down' }])
         )
 
-        const collected = firstValueFrom(
-            registry.snapshots$.pipe(take(2), toArray())
-        )
-        await run(registry.runOnce())
-        await run(registry.runOnce())
+        const snapshots = collect(registry.snapshots)
+        await snapshots.ready()
 
-        expect((await collected).map((snapshot) => snapshot.status)).toEqual([
+        await run(registry.runOnce())
+        await run(registry.runOnce())
+        await settle()
+
+        expect(snapshots.seen.map((snapshot) => snapshot.status)).toEqual([
             'up',
             'down',
         ])
@@ -254,16 +300,16 @@ describe('HealthRegistry — the rxjs streams', () => {
         const registry = registryOf(entry('database', [{ status: 'up' }]))
         await run(registry.runOnce())
 
-        let completed = false
-        registry.snapshots$.subscribe({ complete: () => (completed = true) })
-
+        // The read must end when the registry shuts its channels down: `runDrain`
+        // resolving is that completion (a stream that never ended would hang here).
+        const drained = run(Stream.runDrain(registry.snapshots))
         await run(registry.onModuleDestroy())
 
-        expect(completed).toBe(true)
+        await expect(drained).resolves.toBeUndefined()
     })
 
     it('refuses a duplicate indicator name instead of silently shadowing', () => {
-        // Two checks under one name would make `changes$` compare the wrong pair.
+        // Two checks under one name would make `changes` compare the wrong pair.
         expect(() =>
             registryOf(
                 entry('database', [{ status: 'up' }]),

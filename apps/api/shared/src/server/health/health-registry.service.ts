@@ -1,14 +1,4 @@
-import { Context, Duration, Effect, Cause } from 'effect'
-import {
-    BehaviorSubject,
-    Observable,
-    Subject,
-    distinctUntilChanged,
-    filter,
-    map,
-    scan,
-    shareReplay,
-} from 'rxjs'
+import { Cause, Context, Duration, Effect, PubSub, Stream } from 'effect'
 
 import { indicatorFor } from './indicators/indicator-result'
 
@@ -43,11 +33,11 @@ export type HealthIndicatorEntry = {
 
 export type HealthRegistryShape = {
     /** One emission per completed pass, replayed to a late subscriber. */
-    readonly snapshots$: Observable<HealthSnapshot>
+    readonly snapshots: Stream.Stream<HealthSnapshot>
     /** Only the transitions, by a stable signature of `name:status` pairs. */
-    readonly changes$: Observable<HealthSnapshot>
+    readonly changes: Stream.Stream<HealthSnapshot>
     /** One indicator's verdicts across passes. */
-    readonly indicator$: (name: string) => Observable<IndicatorSnapshot>
+    readonly indicator: (name: string) => Stream.Stream<IndicatorSnapshot>
     /** Registered names, in registration order. */
     readonly indicatorNames: readonly string[]
     /** Register a check at runtime. `forRoot` pre-registers; this is for tests. */
@@ -60,8 +50,8 @@ export type HealthRegistryShape = {
     readonly currentOrRun: () => Effect.Effect<HealthSnapshot>
     /** Ask for a pass now (debounced through the refresh subject). */
     readonly requestRefresh: () => Effect.Effect<void>
-    /** Emit only when a full pass has been requested, collapsing bursts. */
-    readonly refreshStream: () => Observable<void>
+    /** Emit once per requested pass. */
+    readonly refreshStream: () => Stream.Stream<void>
     /** Run every indicator once and publish the result. */
     readonly runOnce: () => Effect.Effect<HealthSnapshot>
     /** The drift-detection cadence. Never completes; `serviceLifecycle` forks it and interrupts it on stop. */
@@ -90,8 +80,9 @@ export type HealthRegistryShape = {
  * ── WHY THE LAST SNAPSHOT IS CACHED ─────────────────────────────────────────
  * `/health/ready` is polled forever (compose every 15s). Running the I/O per
  * request is the mistake the platform already made once. The endpoint reads the
- * cached snapshot; a background cadence refreshes it. The cache is a
- * `BehaviorSubject`, so a late subscriber gets the current value immediately.
+ * cached snapshot; a background cadence refreshes it. The cache is the latest
+ * snapshot plus a one-element replay on the `PubSub`, so a late subscriber gets the
+ * current value immediately.
  */
 export class HealthRegistry extends Context.Service<
     HealthRegistry,
@@ -111,13 +102,22 @@ export class HealthRegistry extends Context.Service<
      */
     static readonly live = class HealthRegistryImpl implements HealthRegistryShape {
         /** The latest completed pass. `null` until the first one finishes. */
-        private readonly snapshot$ = new BehaviorSubject<HealthSnapshot | null>(
-            null
+        private latest: HealthSnapshot | null = null
+        /**
+         * Completed passes, with ONE element of replay: a late subscriber gets the current
+         * value immediately, which is what the `BehaviorSubject` gave before.
+         */
+        private readonly snapshotResults = Effect.runSync(
+            PubSub.unbounded<HealthSnapshot>({ replay: 1 })
         )
         /** Explicit "check now" requests from callers or the cadence timer. */
-        private readonly refreshRequests = new Subject<void>()
+        private readonly refreshRequests = Effect.runSync(
+            PubSub.unbounded<undefined>()
+        )
         /** Per-indicator result streams, so a consumer can watch ONE dependency. */
-        private readonly indicatorResults$ = new Subject<IndicatorSnapshot>()
+        private readonly indicatorResults = Effect.runSync(
+            PubSub.unbounded<IndicatorSnapshot>()
+        )
         /** Registered entries, by name, in declaration order. */
         private readonly entryByName = new Map<string, HealthIndicatorEntry>()
         private disposed = false
@@ -136,13 +136,11 @@ export class HealthRegistry extends Context.Service<
         /**
          * Snapshots, replayed.
          *
-         * `shareReplay(1)` so the first subscriber triggers the work and every later one receives the latest value
-         * instantly — without it, a second subscriber would start a second cadence.
+         * The replay lives on the `PubSub` (one element), so a late subscriber receives the
+         * latest value instantly. A Stream is a description: no subscriber starts a second
+         * cadence, and one that leaves simply stops reading.
          */
-        readonly snapshots$ = this.snapshot$.pipe(
-            filter((snapshot): snapshot is HealthSnapshot => snapshot !== null),
-            shareReplay({ bufferSize: 1, refCount: false })
-        )
+        readonly snapshots = Stream.fromPubSub(this.snapshotResults)
 
         /**
          * Only the TRANSITIONS.
@@ -151,8 +149,8 @@ export class HealthRegistry extends Context.Service<
          * 15-second confirmation. The signature is a stable string of `name:status` pairs, so an unchanged health
          * picture emits nothing — and a change in ANY indicator emits once.
          */
-        readonly changes$ = this.snapshots$.pipe(
-            distinctUntilChanged(
+        readonly changes = this.snapshots.pipe(
+            Stream.changesWith(
                 (previous, next) => signatureOf(previous) === signatureOf(next)
             )
         )
@@ -161,9 +159,9 @@ export class HealthRegistry extends Context.Service<
             return [...this.entryByName.keys()]
         }
 
-        indicator$(name: string): Observable<IndicatorSnapshot> {
-            return this.indicatorResults$.pipe(
-                filter((snapshot) => snapshot.name === name)
+        indicator(name: string): Stream.Stream<IndicatorSnapshot> {
+            return Stream.fromPubSub(this.indicatorResults).pipe(
+                Stream.filter((snapshot) => snapshot.name === name)
             )
         }
 
@@ -184,32 +182,28 @@ export class HealthRegistry extends Context.Service<
         }
 
         current(): Effect.Effect<HealthSnapshot | null> {
-            return Effect.sync(() => this.snapshot$.value)
+            return Effect.sync(() => this.latest)
         }
 
         currentOrRun(): Effect.Effect<HealthSnapshot> {
-            const existing = this.snapshot$.value
+            const existing = this.latest
             return existing !== null ? Effect.succeed(existing) : this.runOnce()
         }
 
         requestRefresh(): Effect.Effect<void> {
             const requests = this.refreshRequests
             return Effect.sync(() => {
-                if (!this.disposed) requests.next()
+                if (!this.disposed) PubSub.publishUnsafe(undefined)(requests)
             })
         }
 
-        refreshStream(): Observable<void> {
-            return this.refreshRequests.pipe(
-                scan((count) => count + 1, 0),
-                map(() => undefined)
-            )
+        refreshStream(): Stream.Stream<void> {
+            return Stream.fromPubSub(this.refreshRequests)
         }
 
         runOnce(): Effect.Effect<HealthSnapshot> {
             const entries = [...this.entryByName.values()]
-            const indicatorResults$ = this.indicatorResults$
-            const snapshot$ = this.snapshot$
+            const indicatorResults = this.indicatorResults
 
             const runEntry = (
                 entry: HealthIndicatorEntry
@@ -253,7 +247,7 @@ export class HealthRegistry extends Context.Service<
                     }
                 })
 
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const started = Date.now()
 
                 // Parallel: indicators are independent, and a slow disk check must not delay the database verdict.
@@ -281,7 +275,7 @@ export class HealthRegistry extends Context.Service<
                         measuredLatencyMs
                     )
                     indicators.push(snapshot)
-                    indicatorResults$.next(snapshot)
+                    PubSub.publishUnsafe(snapshot)(indicatorResults)
 
                     if (value.status === 'up') {
                         info[entry.name] = { ...value, status: 'up' }
@@ -317,7 +311,8 @@ export class HealthRegistry extends Context.Service<
                     durationMs: Date.now() - started,
                 }
 
-                snapshot$.next(snapshot)
+                this.latest = snapshot
+                PubSub.publishUnsafe(snapshot)(this.snapshotResults)
                 yield* Effect.logDebug(
                     `health pass: ${snapshot.status} (${String(snapshot.durationMs)}ms, ${String(indicators.length)} indicators)`
                 )
@@ -350,20 +345,19 @@ export class HealthRegistry extends Context.Service<
                     )
                 })
 
-            return Effect.gen(function* () {
-                while (true) {
-                    yield* tick()
-                }
-            })
+            return Effect.forever(tick())
         }
 
         onModuleDestroy(): Effect.Effect<void> {
-            return Effect.sync(() => {
-                this.disposed = true
-                this.snapshot$.complete()
-                this.indicatorResults$.complete()
-                this.refreshRequests.complete()
-            })
+            this.disposed = true
+            return Effect.all(
+                [
+                    PubSub.shutdown(this.snapshotResults),
+                    PubSub.shutdown(this.indicatorResults),
+                    PubSub.shutdown(this.refreshRequests),
+                ],
+                { discard: true }
+            )
         }
     }
 }

@@ -18,4 +18,3 @@ export {
     AbstractDomainEventStreamService,
     BASE_DOMAIN_STREAM_SERVICE_SYMBOL,
 } from './abstract-domain-event-stream.service'
-export { observableToAsyncIterable } from './observable.utils'
