@@ -1,0 +1,85 @@
+---
+title: Layers for Packages
+description: A package exports one `defineEffectLayer` value; the host provides the edges.
+order: 4
+---
+
+<DocCallout title="The rule" tone="success">
+    A package that owns a resource exports one `defineEffectLayer` value. The host registers it
+    and supplies what it `requires`; it never assembles the package's internals with
+    `useFactory`.
+</DocCallout>
+
+## The shape
+
+```ts
+// packages/docker/src/docker.layer.ts
+const DockerServicesLive = Layer.mergeAll(
+    PostgresProvisioner.Live,
+    ScannerPool.Live
+).pipe(Layer.provideMerge(DockerEngine.Live))
+
+export const DockerLayer = defineEffectLayer({
+    name: 'Docker',
+    layer: DockerServicesLive,
+    provides: [DockerEngine, PostgresProvisioner, ScannerPool],
+    requires: [DockerClient, ScannerConfigService, ScannerEngineAccessService],
+})
+```
+
+`defineEffectLayer` (`packages/effect/core/src/effect-layer.ts`) checks `provides` against
+`Layer.Success` and `requires` against `Layer.Services` **in both directions**, so the metadata
+cannot drift from the layer it describes: a missing or extra key is a compile error, not a boot
+failure.
+
+`provideMerge` (not `provide`, not `mergeAll`) is what shares one engine between the provisioner,
+the pool and the result. `Layer.provide` on each would build a second engine over the same client.
+
+## `requires` is not a smell
+
+A layer that needs `DockerClient` at construction is normal: the connection is the host's
+decision (env, socket, TCP) and the package must never read an environment variable. The **host**
+decides the graph; the **package** declares its edge.
+
+```ts
+// the host supplies the edges …
+providers: [
+    { provide: DockerHost, useFactory: (env) => makeDockerHost({ ... }), inject: [EnvService] },
+    { provide: DockerClient, useFactory: (host) => host.client, inject: [DockerHost] },
+    { provide: ScannerEngineAccessService, useFactory: (host) => host.scannerAccess, inject: [DockerHost] },
+    { provide: ScannerConfigService, useFactory: scannerConfigFrom, inject: [EnvService] },
+    // … and registers the definition
+    DockerLayer,
+]
+```
+
+Nest injects `requires` by token, in declaration order, and `createModuleContext` expands the
+definition into one holder plus one provider per `provides`. Teardown is the runtime's: it closes
+the layer's scope in reverse build order, so a finalizer (the scanner pool's `stopAll`) replaces
+a lifecycle provider.
+
+## What each package exports
+
+| Package | Definition | Requires |
+|---|---|---|
+| `@deployer/swarm` | `SwarmLayer` | `DockerEngine`, node-state repositories, swarm config |
+| `@deployer/docker` | `DockerLayer`, `DockerEngineLayer` | `DockerClient`, scanner config + engine access |
+| `@deployer/node-state` | `NodeStateLayer`, `NodeStateClusterLayer` | `LocalDatabase` |
+| `@deployer/system-metrics` | `SystemMetricsLayer` | — (defaults) |
+
+Two definitions in one package are fine when the hosts genuinely need different subsets:
+the setup app drives Docker but never scans or provisions, so it registers `DockerEngineLayer`;
+the API decorates `NodeConfigRepository` with the node agent's record, so it registers
+`NodeStateClusterLayer` rather than the full set (a second provider for one token would collide).
+
+## When a factory is the right answer
+
+Some layers take a **parameter the app decides**, and a definition cannot invent it:
+
+- `Environment.layer(schema, source)` — the schema is the app's own declaration; two apps have
+  different services under the same tag.
+- `LocalDatabase.layer(options)` — the path and migrations directory are deployment facts, and
+  the handle owns a scope the host opens.
+
+Both say why at their definition site. The host calls the factory and registers the result; the
+same shape a definition carries.

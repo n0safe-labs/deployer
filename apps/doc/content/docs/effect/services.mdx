@@ -1,0 +1,80 @@
+---
+title: Services and `.live`
+description: A service is a Context.Service tag whose `live` IS the implementation class.
+order: 2
+---
+
+<DocCallout title="The rule" tone="success">
+    The tag is the contract; `static readonly live` is the implementation; the shape is the
+    implementation class, derived rather than restated.
+</DocCallout>
+
+## The required shape
+
+```ts
+class AnalyticsReadServiceImpl {
+    constructor(private readonly clients: ServiceClientRegistry) {}
+
+    overview(timeRange: string) {
+        return Effect.gen({ self: this }, function* () {
+            // ...
+        })
+    }
+}
+
+/** The shape IS the implementation, derived rather than restated. */
+export type AnalyticsReadServiceShape = AnalyticsReadServiceImpl
+
+export class AnalyticsReadService extends Context.Service<
+    AnalyticsReadService,
+    AnalyticsReadServiceShape
+>()('bff/AnalyticsReadService') {
+    static readonly live = AnalyticsReadServiceImpl
+}
+```
+
+## What was deleted, and why
+
+The banned shape was a `make…` factory returning an object literal:
+
+```ts
+// ✗ the shape restated, the state unreachable, `new` a lie
+export class FooService extends Context.Service<FooService, FooShape>()('app/Foo') {
+    static readonly make = makeFooService
+}
+function makeFooService(deps: X): FooShape { ... }
+```
+
+- A hand-written shape re-types every return value. The first one to drift widens to `unknown`:
+  that is how `AnalyticsReadService` lost `realtime.system` while declared as
+  `Record<string, unknown>`.
+- State lives in a closure nothing can inspect; with a class it is a field.
+- `new FooService()` stops being a lie.
+
+## Rules that follow
+
+- **Order matters.** The `…Impl` class must be declared before the tag that references it
+  (`static readonly live = FooServiceImpl` is a TDZ error otherwise).
+- **A tag carries no members.** A collaborator typed as `typeof FooService` has no methods;
+  type collaborator fields as `FooServiceShape`, and `yield*` sites as the tag.
+- **Constructor parameters use the shape**, never the tag.
+- **A method whose body only forwards to another service is a bug**: inline the logic where
+  the shape is declared (`docs/architecture/service-implementation-rule.md`).
+- **State a spec may override** is a constructor argument with a default (a `Proxy` cannot read
+  a `#private` field).
+
+## Module wiring
+
+```ts
+{
+    provide: DockerImageSecurityScanService,
+    useFactory: (repository, relay, host) =>
+        new DockerImageSecurityScanService.live(repository, relay, host),
+    inject: [DockerImageSecurityRepository, DockerRuntimeMeshRelayService, EffectHost],
+}
+```
+
+Collaborators that are plain Nest providers arrive by constructor through `useFactory`; a
+service that only needs other Effect services can be `{ provide: Tag, useClass: Tag.live }`.
+A service that owns a lifetime declares it in its shape (`ServiceLifecycleShape`) and the
+module adds `serviceLifecycle(Tag)`.

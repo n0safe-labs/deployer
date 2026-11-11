@@ -1,0 +1,74 @@
+---
+title: Effect Procedures
+description: Every oRPC handler is an Effect. Why, how, and what the boundary now checks.
+order: 1
+---
+
+<DocCallout title="The rule" tone="success">
+    An implemented procedure is `procedure(contract).use(...).effect(function* ({ input }) { ... })`.
+    There is no `.handler()` in a controller, and a controller has no constructor.
+</DocCallout>
+
+## What changes in the handler
+
+```ts
+// Before: a Promise face, and a constructor to reach the service
+@Implement(dockerContract.images.security.scanning.stream)
+streamImageSecurityScan() {
+    return procedure(dockerContract.images.security.scanning.stream)
+        .use(requireAuth())
+        .handler(({ input }) =>
+            this.dockerImagesOrchestratorService.streamImageSecurityScan(input.query)
+        )
+}
+
+// After: the procedure yields what it needs
+@Implement(dockerContract.images.security.scanning.stream)
+streamImageSecurityScan() {
+    return procedure(dockerContract.images.security.scanning.stream)
+        .use(requireAuth())
+        .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
+        .effect(function* ({ input }) {
+            const scans = yield* DockerImageSecurityScanService
+            return yield* scans.streamImageSecurityScan(input.query)
+        })
+}
+```
+
+`procedure` comes from `@deployer/nest-effect`, not from `oRPC`'s `implement` (the linter
+bans `implement` in `*.controller.ts`). It is the same builder with the authz gate appended
+and with an `.effect()` whose return type participates in the requirement audit.
+
+## Why `.handler()` was a bug, not a style choice
+
+`.effect()` types `TReturn` against the contract's **output schema**. `.handler()` did not,
+so a handler could return an envelope the contract never declared and the mismatch shipped.
+Three fleet console actions returned `{ status: 201, body: { state } }` while the shape said
+`{ state }`; converting them surfaced the mismatch at compile time.
+
+It also gives every handler the request boundary for free: actor, correlation id, typed
+errors mapped to HTTP (`domainError` kinds → 404/409/…), defects → 500 with the correlation id.
+
+## Consequences that are not optional
+
+- **The constructor disappears.** A controller that still takes collaborators has procedures
+  that are not Effects. `DockerController` has no constructor as of this migration.
+- **`.effect()` takes a generator.** A constant body still needs one; a generator with nothing
+  to yield is legal, but the convention is `yield* Effect.void` so the shape is obvious.
+- **A `function*` body is called unbound.** `this` is unreachable in it: move a helper to module
+  scope, or use the `Effect.gen({ self: this }, function* () { ... })` form.
+- **`Effect.all([a, b] as const)`.** Without `as const` the iterable overload wins and every
+  element widens to one common type.
+- **Typed refusals are `domainError(tag, kind)`.** Do not `throw new Error(...)`; the boundary
+  maps `not_found`, `validation`, `conflict`, `unauthorized`, `forbidden`,
+  `dependency_missing`, `bad_gateway`.
+- **A handler may return a `Stream`.** The boundary converts it once; see
+  [Streams](/docs/effect/streams).
+
+## Where procedures are not controllers
+
+Two transports are served outside Nest, both converted too:
+
+- the runtime's mesh node router (`buildNodeRouter`) — `.effect()` procedures whose services
+  arrive in the call's `effect/context`, supplied by the mesh (`JoinServiceMeshOptions.effectContext`);
+- `/generated/` delegation files — **generated**; fix the generator, never the file.
