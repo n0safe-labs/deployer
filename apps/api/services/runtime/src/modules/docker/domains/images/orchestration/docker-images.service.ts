@@ -1,7 +1,10 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, type Stream } from 'effect'
 
+import type { DockerImageInspectDetail } from '@deployer/contracts-entities'
+import type { DockerError } from '@deployer/docker'
 import type { DockerImageInspectQueryInput } from '@deployer/runtime-contracts/modules/docker/images/inspect'
 import type { DockerImageListInput } from '@deployer/runtime-contracts/modules/docker/images/list'
+import type { DockerImageInspectStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/images/stream-inspect'
 
 import type { DockerImagesApplicationService } from '../application/docker-images-application.service'
 
@@ -12,12 +15,13 @@ import type { DockerImagesApplicationService } from '../application/docker-image
  * a port — the same shape `CatalogLocalPort` uses for `DockerRepository`. The point is that a handler now *declares*
  * `DockerImages` in its `R`, so the requirement gate audits the dependency instead of the orchestrator hiding it behind a
  * Promise call.
- *
- * Streams are not here: they stay in `DockerImagesOrchestratorService`, which is the RxJS boundary.
  */
 export class DockerImageCatalogPort extends Context.Service<
     DockerImageCatalogPort,
-    Pick<DockerImagesApplicationService, 'listImages' | 'inspectImage'>
+    Pick<
+        DockerImagesApplicationService,
+        'listImages' | 'inspectImage' | 'streamImageInspect'
+    >
 >()('runtime/DockerImageCatalogPort') {}
 
 export type DockerImagesShape = {
@@ -32,6 +36,13 @@ export type DockerImagesShape = {
         input: DockerImageInspectQueryInput
     ) => Effect.Effect<
         Awaited<ReturnType<DockerImagesApplicationService['inspectImage']>>,
+        unknown,
+        DockerImageCatalogPort
+    >
+    readonly streamInspect: (
+        input: DockerImageInspectStreamQueryInput
+    ) => Effect.Effect<
+        Stream.Stream<DockerImageInspectDetail, DockerError>,
         unknown,
         DockerImageCatalogPort
     >
@@ -66,6 +77,15 @@ export class DockerImages extends Context.Service<
                     try: () => catalog.inspectImage(input),
                     catch: (error) => error,
                 })
+            })
+        }
+
+        streamInspect(
+            input: DockerImageInspectStreamQueryInput
+        ): ReturnType<DockerImagesShape['streamInspect']> {
+            return Effect.gen(function* () {
+                const catalog = yield* DockerImageCatalogPort
+                return catalog.streamImageInspect(input)
             })
         }
     }

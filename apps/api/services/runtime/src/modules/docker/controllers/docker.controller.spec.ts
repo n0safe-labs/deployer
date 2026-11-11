@@ -1,7 +1,6 @@
 import '@orpc/effect/extensions/effect'
 
 import { Context, Effect, Stream } from 'effect'
-import { of } from 'rxjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { EffectHostShape } from '@deployer/nest-effect'
@@ -54,12 +53,12 @@ const SCAN_EVENT = {
 
 /** The scan stream is the one mutation that reaches an injected collaborator, so it proves the pass. */
 const streamScan = vi.fn(
-    async (
+    (
         _imageId: string,
         options: { onEvent?: (event: unknown) => void } = {}
     ) => {
         options.onEvent?.(SCAN_EVENT)
-        return { vulnerabilities: [], scanSummary: null }
+        return Promise.resolve({ vulnerabilities: [], scanSummary: null })
     }
 )
 
@@ -86,12 +85,7 @@ const scanService = new DockerImageSecurityScanService.live(
     scanHost
 )
 
-const controller = new DockerController(
-    { streamContainerLogs: vi.fn(() => of()) } as never,
-    {} as never,
-    {} as never,
-    {} as never
-)
+const controller = new DockerController()
 
 /**
  * Only the fields the auth middlewares read, plus the Effect context the converted

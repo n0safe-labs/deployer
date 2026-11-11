@@ -24,7 +24,6 @@ import {
 } from '../containers/mesh/docker-node-mesh'
 
 import { DockerImagesApplicationService } from './application/docker-images-application.service'
-import { DockerImagesOrchestratorService } from './orchestration/docker-images-orchestrator.service'
 import {
     DockerImageCatalogPort,
     DockerImages,
@@ -82,12 +81,6 @@ export class DockerImagesModule extends createModuleContext({
         },
         { provide: DockerImages, useClass: DockerImages.live },
         {
-            provide: DockerImagesOrchestratorService,
-            useFactory: (application: DockerImagesApplicationService) =>
-                new DockerImagesOrchestratorService(application),
-            inject: [DockerImagesApplicationService],
-        },
-        {
             provide: DockerImageAutoScanListenerService,
             useFactory: (
                 mesh: DockerNodeMesh,
@@ -121,7 +114,6 @@ export class DockerImagesModule extends createModuleContext({
         DockerImagesApplicationService,
         DockerImageCatalogPort,
         DockerImages,
-        DockerImagesOrchestratorService,
         DockerImageAutoScanListenerService,
     ],
 }) {}

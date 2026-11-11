@@ -1,21 +1,21 @@
+import { Context } from 'effect'
+
 import { AppLogger } from '@deployer/logger'
 import type { DockerContainerInspectStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/containers/shared'
-import type { DockerImageInspectStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/images/stream-inspect'
 import type { DockerRuntimeActivityStreamInput } from '@deployer/runtime-contracts/modules/docker/runtime/activity-stream'
 import type { DockerRuntimeEventsStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/runtime/shared'
 
 import type { DockerRuntimeActivityDomainService } from './docker-runtime-activity-domain.service'
 import type { DockerRuntimeStreamOrchestratorService } from '../../../common/runtime/docker-runtime-stream-orchestrator.service'
 
-/** Built by a factory in `DockerRuntimeModule`. */
-export class DockerRuntimeOrchestratorService {
+class DockerRuntimeOrchestratorServiceImpl {
     private readonly apiLogger = new AppLogger('api').scope(
-        DockerRuntimeOrchestratorService.name
+        DockerRuntimeOrchestratorServiceImpl.name
     )
     private readonly scopedLogger = this.apiLogger.log
 
     private readonly debugLogger = this.apiLogger.createContextFilterLogger({
-        defaultClassName: DockerRuntimeOrchestratorService.name,
+        defaultClassName: DockerRuntimeOrchestratorServiceImpl.name,
         filterEnvVar: 'APP_DEBUG_CONTEXT_FILTER',
         channel: 'docker-runtime-orchestrator',
     })
@@ -37,8 +37,8 @@ export class DockerRuntimeOrchestratorService {
 
     streamRuntimeActivities(input: DockerRuntimeActivityStreamInput = {}) {
         this.debug('DockerRuntimeOrchestratorService.streamRuntimeActivities', {
-            source: input?.source,
-            action: input?.action,
+            source: input.source,
+            action: input.action,
         })
 
         return this.dockerRuntimeActivityDomainService.streamActivities(input)
@@ -50,12 +50,6 @@ export class DockerRuntimeOrchestratorService {
         )
     }
 
-    streamImageInspect(input: DockerImageInspectStreamQueryInput) {
-        return this.dockerRuntimeStreamOrchestratorService.streamImageInspect(
-            input
-        )
-    }
-
     private debug(source: string, context?: Record<string, unknown>): void {
         this.scopedLogger.info(
             `[docker-runtime-orchestrator] ${source}`,
@@ -63,4 +57,21 @@ export class DockerRuntimeOrchestratorService {
         )
         this.debugLogger.debug(source, context)
     }
+}
+
+/** The shape IS the implementation, derived rather than restated. */
+export type DockerRuntimeOrchestratorShape =
+    DockerRuntimeOrchestratorServiceImpl
+
+/**
+ * The runtime's streams, as an Effect service: a procedure yields it instead of taking it in a constructor.
+ *
+ * Every method returns the stream its collaborator builds, so a `.effect()` handler returns it and the boundary converts
+ * it once — there is no Observable to carry.
+ */
+export class DockerRuntimeOrchestratorService extends Context.Service<
+    DockerRuntimeOrchestratorService,
+    DockerRuntimeOrchestratorShape
+>()('runtime/DockerRuntimeOrchestratorService') {
+    static readonly live = DockerRuntimeOrchestratorServiceImpl
 }

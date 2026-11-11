@@ -46,7 +46,7 @@ export class DockerRuntimeModule extends createModuleContext({
             useFactory: (
                 domain: DockerRuntimeActivityDomainService,
                 streams: DockerRuntimeStreamOrchestratorService
-            ) => new DockerRuntimeOrchestratorService(domain, streams),
+            ) => new DockerRuntimeOrchestratorService.live(domain, streams),
             inject: [
                 DockerRuntimeActivityDomainService,
                 DockerRuntimeStreamOrchestratorService,
