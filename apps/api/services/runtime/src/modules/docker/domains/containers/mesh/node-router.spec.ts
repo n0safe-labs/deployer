@@ -1,64 +1,77 @@
 import { ORPCError } from '@orpc/client'
 import { RPCLink } from '@orpc/client/message-port'
 import { RPCHandler } from '@orpc/server/message-port'
+import { Context, Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { buildNodeRouter, containerIds } from './node-router'
 
-import type { LocalNodeOperations } from './local-node-operations'
+import type {
+    LocalNodeOperations,
+    LocalNodeOperationsRequirement,
+} from './local-node-operations'
 import type { ClientContext } from '@orpc/client'
 
 const ack = { ok: true as const, timestamp: '2026-10-29T00:00:00.000Z' }
+
+/**
+ * What the mesh hands a node procedure: this service's Effect context. The fakes below are
+ * `Effect.succeed`/`Effect.fail`, so nothing ever reads the declared services.
+ */
+const nodeContext = {
+    'effect/context':
+        Context.empty() as Context.Context<LocalNodeOperationsRequirement>,
+}
 
 /** Local operations answering with fixed values; a test overrides the ones it looks at. */
 function localOperations(
     overrides: Partial<LocalNodeOperations> = {}
 ): LocalNodeOperations {
-    const fail = () => Promise.reject(new Error('not expected'))
+    const fail = () => Effect.fail(new Error('not expected'))
     return {
         listContainers: () =>
-            Promise.resolve({
+            Effect.succeed({
                 data: [],
                 meta: { total: 0, limit: 500, offset: 0, hasMore: false },
             }),
-        getLocalDockerDaemonId: () => Promise.resolve('daemon-1'),
+        getLocalDockerDaemonId: () => Effect.succeed('daemon-1'),
         inspectContainer: fail,
         getRuntimeCatalogSnapshot: fail,
         inspectImage: fail,
-        logsSnapshot: () => Promise.resolve({ generatedAt: 't', entries: [] }),
-        processes: () => Promise.resolve({ generatedAt: 't', data: [] }),
+        logsSnapshot: () => Effect.succeed({ generatedAt: 't', entries: [] }),
+        processes: () => Effect.succeed({ generatedAt: 't', data: [] }),
         processLogsSnapshot: () =>
-            Promise.resolve({ generatedAt: 't', entries: [] }),
+            Effect.succeed({ generatedAt: 't', entries: [] }),
         listFiles: () =>
-            Promise.resolve({
+            Effect.succeed({
                 containerId: 'c1',
                 path: '/',
                 generatedAt: 't',
                 entries: [],
             }),
         readFile: () =>
-            Promise.resolve({
+            Effect.succeed({
                 containerId: 'c1',
                 path: '/a',
                 generatedAt: 't',
                 encoding: 'utf8' as const,
                 content: 'hi',
             }),
-        writeFile: () => Promise.resolve(ack),
-        deletePath: () => Promise.resolve(ack),
-        renamePath: () => Promise.resolve(ack),
-        createDirectory: () => Promise.resolve(ack),
+        writeFile: () => Effect.succeed(ack),
+        deletePath: () => Effect.succeed(ack),
+        renamePath: () => Effect.succeed(ack),
+        createDirectory: () => Effect.succeed(ack),
         openTerminal: fail,
         terminalEvents: () =>
-            Promise.resolve({
+            Effect.succeed({
                 sessionId: 's1',
                 generatedAt: 't',
                 closed: false,
                 latestSequence: 0,
                 events: [],
             }),
-        sendTerminalInput: () => Promise.resolve(ack),
-        closeTerminal: () => Promise.resolve(ack),
+        sendTerminalInput: () => Effect.succeed(ack),
+        closeTerminal: () => Effect.succeed(ack),
         ...overrides,
     }
 }
@@ -68,22 +81,28 @@ function clientFor(local: LocalNodeOperations) {
     const { port1, port2 } = new MessageChannel()
     new RPCHandler(
         buildNodeRouter(local, {
-            stream: () => (async function* () {})(),
+            stream: () =>
+                (async function* () {
+                    await Promise.resolve()
+                    yield* []
+                })(),
         }) as never
-    ).upgrade(port1, { context: {} })
+    ).upgrade(port1, { context: nodeContext })
     port1.start()
     port2.start()
     const link = new RPCLink<ClientContext>({ port: port2 })
     return (path: string[], input: unknown) =>
-        link.call(path, input, { context: {} })
+        link.call(path, input, { context: nodeContext })
 }
 
 describe('node router', () => {
     it('answers a page of containers with the id of the daemon that answered', async () => {
-        const listContainers = vi.fn().mockResolvedValue({
-            data: [],
-            meta: { total: 0, limit: 20, offset: 0, hasMore: false },
-        })
+        const listContainers = vi.fn().mockReturnValue(
+            Effect.succeed({
+                data: [],
+                meta: { total: 0, limit: 20, offset: 0, hasMore: false },
+            })
+        )
         const call = clientFor(localOperations({ listContainers }))
 
         await expect(
@@ -130,7 +149,7 @@ describe('node router', () => {
     it('hands each operation its own query, untouched', async () => {
         const logsSnapshot = vi
             .fn()
-            .mockResolvedValue({ generatedAt: 't', entries: [] })
+            .mockReturnValue(Effect.succeed({ generatedAt: 't', entries: [] }))
         const call = clientFor(localOperations({ logsSnapshot }))
 
         await call(['runtime', 'logs'], { containerId: 'c1', tail: 50 })
@@ -142,8 +161,8 @@ describe('node router', () => {
     })
 
     it('hands a container id and an image id to the engine reads, as the id and nothing around it', async () => {
-        const inspectContainer = vi.fn().mockResolvedValue({})
-        const inspectImage = vi.fn().mockResolvedValue({})
+        const inspectContainer = vi.fn().mockReturnValue(Effect.succeed({}))
+        const inspectImage = vi.fn().mockReturnValue(Effect.succeed({}))
         const call = clientFor(
             localOperations({ inspectContainer, inspectImage })
         )
@@ -164,7 +183,7 @@ describe('node router', () => {
         const call = clientFor(
             localOperations({
                 logsSnapshot: () =>
-                    Promise.reject(
+                    Effect.fail(
                         new ORPCError('NOT_FOUND', {
                             message: 'no such container',
                         })
@@ -187,10 +206,10 @@ describe('containerIds', () => {
     it('reads every page, so a node with many containers announces all of them', async () => {
         const listContainers = vi
             .fn()
-            .mockResolvedValueOnce(page(['a', 'b'], true))
-            .mockResolvedValueOnce(page(['c'], false))
+            .mockReturnValueOnce(Effect.succeed(page(['a', 'b'], true)))
+            .mockReturnValueOnce(Effect.succeed(page(['c'], false)))
 
-        const ids = await containerIds({ listContainers })
+        const ids = await Effect.runPromise(containerIds({ listContainers }))
 
         expect(ids).toEqual(['a', 'b', 'c'])
         expect(listContainers).toHaveBeenNthCalledWith(1, {
@@ -205,9 +224,20 @@ describe('containerIds', () => {
 
     it('announces nothing for a node with no containers', async () => {
         expect(
-            await containerIds({
-                listContainers: () => Promise.resolve(page([], false)),
-            } as never)
+            await Effect.runPromise(
+                containerIds({
+                    listContainers: () =>
+                        Effect.succeed({
+                            data: [],
+                            meta: {
+                                total: 0,
+                                limit: 500,
+                                offset: 0,
+                                hasMore: false,
+                            },
+                        }),
+                })
+            )
         ).toEqual([])
     })
 })

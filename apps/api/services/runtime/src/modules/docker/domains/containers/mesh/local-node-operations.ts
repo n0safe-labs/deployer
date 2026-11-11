@@ -4,7 +4,7 @@ import type {
     DockerContainerInspectDetail,
     DockerImageInspectDetail,
 } from '@deployer/contracts-entities'
-import { DockerEngine } from '@deployer/docker'
+import type { DockerEngine } from '@deployer/docker'
 
 import { DockerContainerOps } from '../runtime/docker-container-ops'
 import { DockerTerminalSessions } from '../runtime/docker-terminal-sessions'
@@ -12,7 +12,6 @@ import { DockerTerminalSessions } from '../runtime/docker-terminal-sessions'
 import type {
     DockerContainerListRequestPayload,
     DockerContainerListResponsePayload,
-    DockerContainerInspectResponsePayload,
     DockerRuntimeCatalogResponsePayload,
 } from './node-mesh-types'
 import type {
@@ -36,81 +35,119 @@ import type {
     DockerContainerTerminalOpenRequestPayload,
     DockerContainerTerminalOpenResult,
     DockerContainerWriteFileRequestPayload,
-    DockerImageInspectRequestPayload,
 } from './node-mesh-types'
 import type { DockerRepository } from '../../../repositories/facade/docker.repository'
 
 type Ack = DockerContainerMutationAck
-/** The local operations the mesh asks of this node (each already running on the app's Effect runtime). */
+
+/**
+ * What the mesh's node procedures need from the Effect context.
+ *
+ * The mesh call carries the service's own context (see `JoinServiceMeshOptions.effectContext`), so a node operation
+ * runs on the app's services instead of being unwrapped for a Promise handler.
+ */
+export type LocalNodeOperationsRequirement =
+    DockerEngine | DockerContainerOps | DockerTerminalSessions
+
+/** The local operations the mesh asks of this node. Every one is an Effect, never a Promise face over one. */
 export type LocalNodeOperations = {
     readonly listContainers: (
         query: DockerContainerListRequestPayload['query']
-    ) => Promise<Pick<DockerContainerListResponsePayload, 'data' | 'meta'>>
-    readonly getLocalDockerDaemonId: () => Promise<string | null>
+    ) => Effect.Effect<
+        Pick<DockerContainerListResponsePayload, 'data' | 'meta'>,
+        unknown
+    >
+    readonly getLocalDockerDaemonId: () => Effect.Effect<string | null, unknown>
     readonly inspectContainer: (
         containerId: string
-    ) => Promise<DockerContainerInspectDetail>
-    readonly getRuntimeCatalogSnapshot: () => Promise<
-        DockerRuntimeCatalogResponsePayload['catalog']
+    ) => Effect.Effect<DockerContainerInspectDetail, unknown>
+    readonly getRuntimeCatalogSnapshot: () => Effect.Effect<
+        DockerRuntimeCatalogResponsePayload['catalog'],
+        unknown
     >
     readonly inspectImage: (
         imageId: string
-    ) => Promise<DockerImageInspectDetail>
+    ) => Effect.Effect<DockerImageInspectDetail, unknown>
     readonly logsSnapshot: (
         query: DockerContainerLogsSnapshotRequestPayload['query']
-    ) => Promise<DockerContainerLogsSnapshot>
+    ) => Effect.Effect<
+        DockerContainerLogsSnapshot,
+        unknown,
+        LocalNodeOperationsRequirement
+    >
     readonly processes: (
         query: DockerContainerProcessesSnapshotRequestPayload['query']
-    ) => Promise<DockerContainerProcessesSnapshot>
+    ) => Effect.Effect<
+        DockerContainerProcessesSnapshot,
+        unknown,
+        LocalNodeOperationsRequirement
+    >
     readonly processLogsSnapshot: (
         query: DockerContainerProcessLogsSnapshotRequestPayload['query']
-    ) => Promise<DockerContainerLogsSnapshot>
+    ) => Effect.Effect<
+        DockerContainerLogsSnapshot,
+        unknown,
+        LocalNodeOperationsRequirement
+    >
     readonly listFiles: (
         query: DockerContainerFilesSnapshotRequestPayload['query']
-    ) => Promise<DockerContainerFilesSnapshot>
+    ) => Effect.Effect<
+        DockerContainerFilesSnapshot,
+        unknown,
+        LocalNodeOperationsRequirement
+    >
     readonly readFile: (
         query: DockerContainerReadFileSnapshotRequestPayload['query']
-    ) => Promise<DockerContainerReadFileSnapshot>
+    ) => Effect.Effect<
+        DockerContainerReadFileSnapshot,
+        unknown,
+        LocalNodeOperationsRequirement
+    >
     readonly writeFile: (
         body: DockerContainerWriteFileRequestPayload['body']
-    ) => Promise<Ack>
+    ) => Effect.Effect<Ack, unknown, LocalNodeOperationsRequirement>
     readonly deletePath: (
         body: DockerContainerDeletePathRequestPayload['body']
-    ) => Promise<Ack>
+    ) => Effect.Effect<Ack, unknown, LocalNodeOperationsRequirement>
     readonly renamePath: (
         body: DockerContainerRenamePathRequestPayload['body']
-    ) => Promise<Ack>
+    ) => Effect.Effect<Ack, unknown, LocalNodeOperationsRequirement>
     readonly createDirectory: (
         body: DockerContainerCreateDirectoryRequestPayload['body']
-    ) => Promise<Ack>
+    ) => Effect.Effect<Ack, unknown, LocalNodeOperationsRequirement>
     readonly openTerminal: (
         body: DockerContainerTerminalOpenRequestPayload['body']
-    ) => Promise<DockerContainerTerminalOpenResult>
+    ) => Effect.Effect<
+        DockerContainerTerminalOpenResult,
+        unknown,
+        LocalNodeOperationsRequirement
+    >
     readonly terminalEvents: (
         query: DockerContainerTerminalEventsRequestPayload['query']
-    ) => Promise<DockerContainerTerminalEventsSnapshot>
+    ) => Effect.Effect<
+        DockerContainerTerminalEventsSnapshot,
+        unknown,
+        LocalNodeOperationsRequirement
+    >
     readonly sendTerminalInput: (
         body: DockerContainerTerminalInputRequestPayload['body']
-    ) => Promise<Ack>
+    ) => Effect.Effect<Ack, unknown, LocalNodeOperationsRequirement>
     readonly closeTerminal: (
         body: DockerContainerTerminalCloseRequestPayload['body']
-    ) => Promise<Ack>
+    ) => Effect.Effect<Ack, unknown, LocalNodeOperationsRequirement>
 }
 
 /** DI token for this node's local operations: the answers the node router serves. */
 export const LOCAL_NODE_OPERATIONS = Symbol('runtime:local-node-operations')
 
-/** Anything that runs an Effect for a Promise caller and rejects with the original failure (the app's `EffectHost`). */
-export type EffectPromiseRunner = {
-    runUnwrapped: <A, E, R>(effect: Effect.Effect<A, E, R>) => Promise<A>
-}
-
 /**
- * This node's own operations, as the mesh asks for them: the container operations and terminal sessions run as
- * Effects on the app's runtime, and the engine reads go through the repository.
+ * This node's own operations, as the mesh asks for them.
+ *
+ * The container operations and terminal sessions are yielded at the point each operation runs, so a node procedure
+ * declares what it needs instead of the router unwrapping an Effect for a Promise handler. The engine reads are the
+ * repository's Promises, converted here with `tryPromise` so a rejection stays in the error channel.
  */
 export function makeLocalNodeOperations(
-    runtime: EffectPromiseRunner,
     repository: Pick<
         DockerRepository,
         | 'listContainers'
@@ -120,24 +157,30 @@ export function makeLocalNodeOperations(
         | 'inspectImage'
     >
 ): LocalNodeOperations {
+    const read = <A>(use: () => Promise<A>): Effect.Effect<A, unknown> =>
+        Effect.tryPromise({ try: use, catch: (error) => error })
+
     const ops = <A>(
         use: (
             ops: DockerContainerOps['Service']
         ) => Effect.Effect<A, unknown, DockerEngine>
-    ) => runtime.runUnwrapped(Effect.flatMap(DockerContainerOps, use))
+    ) => Effect.flatMap(DockerContainerOps, use)
+
     const sessions = <A>(
         use: (
             sessions: DockerTerminalSessions['Service']
         ) => Effect.Effect<A, unknown, DockerEngine>
-    ) => runtime.runUnwrapped(Effect.flatMap(DockerTerminalSessions, use))
+    ) => Effect.flatMap(DockerTerminalSessions, use)
 
     return {
-        listContainers: (query) => repository.listContainers(query),
-        getLocalDockerDaemonId: () => repository.getLocalDockerDaemonId(),
+        listContainers: (query) => read(() => repository.listContainers(query)),
+        getLocalDockerDaemonId: () =>
+            read(() => repository.getLocalDockerDaemonId()),
         inspectContainer: (containerId) =>
-            repository.inspectContainer(containerId),
-        getRuntimeCatalogSnapshot: () => repository.getRuntimeCatalogSnapshot(),
-        inspectImage: (imageId) => repository.inspectImage(imageId),
+            read(() => repository.inspectContainer(containerId)),
+        getRuntimeCatalogSnapshot: () =>
+            read(() => repository.getRuntimeCatalogSnapshot()),
+        inspectImage: (imageId) => read(() => repository.inspectImage(imageId)),
         logsSnapshot: (query) => ops((o) => o.logsSnapshot(query)),
         processes: (query) => ops((o) => o.processes(query)),
         processLogsSnapshot: (query) =>
@@ -149,17 +192,8 @@ export function makeLocalNodeOperations(
         renamePath: (body) => ops((o) => o.renamePath(body)),
         createDirectory: (body) => ops((o) => o.createDirectory(body)),
         openTerminal: (body) => sessions((s) => s.open(body)),
-        terminalEvents: (query) =>
-            runtime.runUnwrapped(
-                Effect.flatMap(DockerTerminalSessions, (s) => s.events(query))
-            ),
-        sendTerminalInput: (body) =>
-            runtime.runUnwrapped(
-                Effect.flatMap(DockerTerminalSessions, (s) => s.sendInput(body))
-            ),
-        closeTerminal: (body) =>
-            runtime.runUnwrapped(
-                Effect.flatMap(DockerTerminalSessions, (s) => s.close(body))
-            ),
+        terminalEvents: (query) => sessions((s) => s.events(query)),
+        sendTerminalInput: (body) => sessions((s) => s.sendInput(body)),
+        closeTerminal: (body) => sessions((s) => s.close(body)),
     }
 }

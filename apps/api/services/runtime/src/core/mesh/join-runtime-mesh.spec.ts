@@ -4,11 +4,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { os } from '@orpc/server'
+import { Context, Effect } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
+
 import { openWebSocketConnection, pooledLink } from '@deployer/mesh-client'
 import { attachMeshWebSocket } from '@deployer/mesh-server'
+import { EffectHost } from '@deployer/nest-effect'
 import { MESH_WEBSOCKET_PATH } from '@deployer/node-agent-contracts'
 
 import {
@@ -130,7 +133,12 @@ describe('joinRuntimeMesh', () => {
                     ? local
                     : token === NODE_AGENT
                       ? holder
-                      : undefined,
+                      : token === EffectHost
+                        ? {
+                              runUnwrapped: Effect.runPromise,
+                              context: () => Promise.resolve(Context.empty()),
+                          }
+                        : undefined,
             getHttpServer: () => server,
         } as unknown as INestApplication
     }
@@ -145,7 +153,9 @@ describe('joinRuntimeMesh', () => {
         process.env.NODE_AGENT_SOCKET = agent.socketPath
         process.env.MESH_ADVERTISE_URL = 'ws://runtime-host:3105/mesh/ws'
         const local = {
-            listContainers: vi.fn().mockResolvedValue(containers(['c1', 'c2'])),
+            listContainers: vi
+                .fn()
+                .mockReturnValue(Effect.succeed(containers(['c1', 'c2']))),
         }
 
         const membership = joinRuntimeMesh(appWith(local))
@@ -168,7 +178,9 @@ describe('joinRuntimeMesh', () => {
     it('gives the docker callers the link to the agent once it has joined, and not before', () => {
         process.env.NODE_AGENT_SOCKET = agent.socketPath
         const app = appWith({
-            listContainers: vi.fn().mockResolvedValue(containers([])),
+            listContainers: vi
+                .fn()
+                .mockReturnValue(Effect.succeed(containers([]))),
         })
         expect(holder.link).toBeUndefined()
 
@@ -183,7 +195,7 @@ describe('joinRuntimeMesh', () => {
         const local = {
             listContainers: vi
                 .fn()
-                .mockRejectedValue(new Error('docker is down')),
+                .mockReturnValue(Effect.fail(new Error('docker is down'))),
         }
 
         const membership = joinRuntimeMesh(appWith(local))
@@ -201,8 +213,12 @@ describe('joinRuntimeMesh', () => {
     it("serves the node router to a peer the agent vouches for, answering from the node's own engine", async () => {
         process.env.NODE_AGENT_SOCKET = agent.socketPath
         const local = {
-            listContainers: vi.fn().mockResolvedValue(containers([])),
-            getLocalDockerDaemonId: vi.fn().mockResolvedValue('daemon-7'),
+            listContainers: vi
+                .fn()
+                .mockReturnValue(Effect.succeed(containers([]))),
+            getLocalDockerDaemonId: vi
+                .fn()
+                .mockReturnValue(Effect.succeed('daemon-7')),
         }
         const membership = joinRuntimeMesh(appWith(local))
         stops.push(() => membership?.stop() ?? Promise.resolve())
@@ -234,7 +250,9 @@ describe('joinRuntimeMesh', () => {
     it('refuses a peer the agent does not vouch for', async () => {
         process.env.NODE_AGENT_SOCKET = agent.socketPath
         const membership = joinRuntimeMesh(
-            appWith({ listContainers: () => Promise.resolve(containers([])) })
+            appWith({
+                listContainers: () => Effect.succeed(containers([])),
+            })
         )
         stops.push(() => membership?.stop() ?? Promise.resolve())
         const address = `ws://127.0.0.1:${String((server.address() as { port: number }).port)}${MESH_WEBSOCKET_PATH}`

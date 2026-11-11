@@ -1,10 +1,5 @@
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
-import {
-    createModuleContext,
-    EffectHost,
-    effectHostProvider,
-    type EffectHostShape,
-} from '@deployer/nest-effect'
+import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import {
     CoreEventStreamPoolService,
@@ -88,9 +83,9 @@ export class DockerContainersModule extends createModuleContext({
         },
         {
             provide: LOCAL_NODE_OPERATIONS,
-            useFactory: (host: EffectHostShape, repository: DockerRepository) =>
-                makeLocalNodeOperations(host, repository),
-            inject: [EffectHost, DockerRepository],
+            useFactory: (repository: DockerRepository) =>
+                makeLocalNodeOperations(repository),
+            inject: [DockerRepository],
         },
         // The container surface: unary calls live on `DockerContainers` (each yields its
         // collaborator); the streams are Streams, so the adapter needs no host and no

@@ -6,6 +6,8 @@ import {
     type MeshMembership,
     joinServiceMeshOnNode,
 } from '@deployer/mesh-service'
+import { EffectHost } from '@deployer/nest-effect'
+import type { EffectHostShape } from '@deployer/nest-effect'
 import { runtimeContract } from '@deployer/runtime-contracts'
 
 import { DockerRuntimeMeshRelayService } from '../../modules/docker/common/mesh/docker-runtime-mesh-relay.service'
@@ -45,9 +47,12 @@ export function joinRuntimeMesh(
         strict: false,
     })
     const relay = app.get(DockerRuntimeMeshRelayService, { strict: false })
+    // The node router's procedures are `.effect()`s: the mesh call carries this service's own
+    // context, so they yield the app's services instead of unwrapping them for a Promise handler.
+    const host = app.get<EffectHostShape>(EffectHost, { strict: false })
     // Terminal sessions live on the replica that opened them, so they are announced as keys next to the container ids: a
     // call about a session then reaches that replica instead of every node.
-    const terminals = app.get<DockerTerminalSessionsShape>(
+    const terminals = app.get<DockerTerminalSessionsShape | undefined>(
         DockerTerminalSessions,
         { strict: false }
     )
@@ -60,16 +65,24 @@ export function joinRuntimeMesh(
         extraRouter: {
             mesh: {
                 node: buildNodeRouter(local, {
-                    // `Stream.toAsyncIterable` is SYNCHRONOUS and returns the iterable
-                    // itself, which is what the router's `stream` expects — the same shape
-                    // the Observable converter produced, without the Observable.
-                    stream: () => Stream.toAsyncIterable(relay.localEvents()),
+                    // The transport validates a streaming output as an `AsyncIteratorObject`, so the
+                    // relay's Stream is wrapped in an async generator rather than handed over as an
+                    // `AsyncIterable` (which has no `next`).
+                    stream: () =>
+                        (async function* () {
+                            for await (const event of Stream.toAsyncIterable(
+                                relay.localEvents()
+                            )) {
+                                yield event
+                            }
+                        })(),
                 }),
             },
         },
+        effectContext: () => host.context(),
         // An engine that cannot be listed right now must not stop the replica from beating: it announces nothing this round.
         keys: async () => [
-            ...(await containerIds(local).catch(() => [])),
+            ...(await host.runUnwrapped(containerIds(local)).catch(() => [])),
             ...(terminals?.sessionIds() ?? []),
         ],
         log: (message) => {
