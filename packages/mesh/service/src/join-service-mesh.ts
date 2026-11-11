@@ -2,6 +2,7 @@ import { type MeshMembership, joinMesh } from './join-mesh'
 import { type LoopbackContext, loopbackRouter } from './loopback-router'
 
 import type { RouterContract } from '@orpc/contract'
+import type { Context } from 'effect'
 import type { Server } from 'node:http'
 
 export type JoinServiceMeshOptions = {
@@ -16,6 +17,11 @@ export type JoinServiceMeshOptions = {
     readonly advertiseUrl: string
     /** Extra procedures the service answers over the mesh only (a node router), next to its contracts. */
     readonly extraRouter?: Record<string, unknown>
+    /**
+     * The service's Effect context, handed to every mesh call so an `.effect()` procedure (a node router) can yield
+     * the app's services instead of being unwrapped for a Promise handler. Read once per call, after startup.
+     */
+    readonly effectContext?: () => Promise<Context.Context<unknown>>
     readonly keys?: () => readonly string[] | Promise<readonly string[]>
     readonly load?: () => number
     readonly heartbeatMs?: number
@@ -40,8 +46,11 @@ export function joinServiceMesh(
             }),
             ...options.extraRouter,
         } as never,
-        context: (_upgrade, call): LoopbackContext => ({
+        context: async (_upgrade, call): Promise<LoopbackContext> => ({
             headers: call.headers,
+            ...(options.effectContext === undefined
+                ? {}
+                : { 'effect/context': await options.effectContext() }),
         }),
         agentSocketPath: options.agentSocketPath,
         advertiseUrl: options.advertiseUrl,

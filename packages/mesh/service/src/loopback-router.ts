@@ -10,10 +10,19 @@ import { contractId } from '@deployer/mesh-client'
 import { reviveDates } from '@deployer/service-client'
 
 import type { RouterContract } from '@orpc/contract'
+import type { Context as EffectContext } from 'effect'
 
 /** What the mesh hands a procedure: the caller's own headers, which carry its credentials. */
 export type LoopbackContext = {
     readonly headers: Readonly<Record<string, string | string[] | undefined>>
+    /**
+     * The service's own Effect context, for the procedures that run as Effects (a node router).
+     *
+     * The contracts above never need it: they are proxied to the service's HTTP surface, which builds its own. A
+     * router answered in-process does, and this is the service's composition root handing that router what it may
+     * yield — the same context a controller gets, not a second one built here.
+     */
+    readonly 'effect/context'?: EffectContext.Context<unknown>
 }
 
 const isProcedure = (value: unknown): boolean =>

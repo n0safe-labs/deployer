@@ -23,6 +23,8 @@ export type JoinOnNodeOptions = {
     readonly server: Server
     readonly contracts: readonly RouterContract[]
     readonly extraRouter?: JoinServiceMeshOptions['extraRouter']
+    /** The service's Effect context, handed to every mesh call so an `.effect()` procedure can yield its services. */
+    readonly effectContext?: JoinServiceMeshOptions['effectContext']
     /**
      * Procedures served beside the contracts, by visibility class, each at its own keys: `{ peer: { peers: { ask } } }`
      * serves `peers.ask`. `peers.info` is the join's own fact and is always served, from what it knows, so a service
@@ -94,6 +96,7 @@ export function joinServiceMeshOnNode(
             ...suppliedPeer,
             peers: { ...peer.peers, ...suppliedPeer?.peers },
         },
+        effectContext: options.effectContext,
         keys: options.keys,
         load: options.load,
         heartbeatMs: options.heartbeatMs,
