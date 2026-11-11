@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Fiber, Stream } from 'effect'
 
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import { AppLogger } from '@deployer/logger'
@@ -16,7 +16,6 @@ import type { DockerRuntimeMeshRelayService } from '../../../common/mesh/docker-
 import type { DockerImageSecurityRepository } from '../../../repositories/images/security/docker-image-security.repository'
 import type { DockerNodeMesh } from '../../containers/mesh/docker-node-mesh'
 import type { DockerImagesApplicationService } from '../application/docker-images-application.service'
-import type { Subscription } from 'rxjs'
 
 const AUTO_SCAN_EVENT_ACTIONS = new Set(['start'])
 const AUTO_SCAN_CACHE_MAX_AGE_MS = 6 * 60 * 60 * 1_000
@@ -36,27 +35,32 @@ export type DockerImageAutoScanListenerShape = {
     readonly onModuleDestroy: () => Effect.Effect<void>
 }
 
+/** The tag's one implementation: it owns the queue and exposes only start / stop. */
+class DockerImageAutoScanListenerImpl implements DockerImageAutoScanListenerShape {
+    private readonly queue: AutoScanQueue
+
+    constructor(...deps: ConstructorParameters<typeof AutoScanQueue>) {
+        this.queue = new AutoScanQueue(...deps)
+    }
+
+    onModuleInit(): Effect.Effect<void> {
+        return Effect.sync(() => {
+            this.queue.start()
+        })
+    }
+
+    onModuleDestroy(): Effect.Effect<void> {
+        return Effect.sync(() => {
+            this.queue.stop()
+        })
+    }
+}
+
 export class DockerImageAutoScanListenerService extends Context.Service<
     DockerImageAutoScanListenerService,
     DockerImageAutoScanListenerShape
 >()('runtime/DockerImageAutoScanListener') {
-    static readonly make = makeDockerImageAutoScanListener
-}
-
-function makeDockerImageAutoScanListener(
-    ...deps: ConstructorParameters<typeof AutoScanQueue>
-): DockerImageAutoScanListenerShape {
-    const queue = new AutoScanQueue(...deps)
-    return {
-        onModuleInit: () =>
-            Effect.sync(() => {
-                queue.start()
-            }),
-        onModuleDestroy: () =>
-            Effect.sync(() => {
-                queue.stop()
-            }),
-    }
+    static readonly live = DockerImageAutoScanListenerImpl
 }
 
 /** The queue's state and loop; the tag above exposes only its start and stop. */
@@ -70,7 +74,10 @@ class AutoScanQueue {
         channel: 'docker-image-auto-scan-listener',
     })
 
-    private runtimeEventSubscription: Subscription | null = null
+    // The running reader, held between start and stop. A fiber rather than an RxJS
+    // `Subscription`: the source is a Stream now, and interrupting it is what releases the
+    // engine connection the relay held.
+    private runtimeEventFiber: Fiber.Fiber<void> | null = null
     private readonly inFlightByImage = new Set<string>()
     private readonly queuedByImage = new Set<string>()
     private readonly pendingImageQueue: string[] = []
@@ -104,7 +111,7 @@ class AutoScanQueue {
     ) {}
 
     start(): void {
-        if (this.runtimeEventSubscription) {
+        if (this.runtimeEventFiber) {
             return
         }
 
@@ -116,22 +123,22 @@ class AutoScanQueue {
             return
         }
 
-        this.runtimeEventSubscription = this.dockerRuntimeEventsStreamService
-            .observeEvents()
-            .subscribe({
-                next: (event) => {
-                    void this.handleRuntimeEvent(event)
-                },
-                error: (error: unknown) => {
-                    this.debug('start', {
-                        phase: 'runtime_event_subscription_error',
-                        message:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
+        this.runtimeEventFiber = Effect.runFork(
+            this.dockerRuntimeEventsStreamService.observeEvents().pipe(
+                // `runForEach` is the sequential reader the queue needs: one event handled
+                // before the next is taken, which is what the subscription did implicitly.
+                Stream.runForEach((event) =>
+                    Effect.promise(() => this.handleRuntimeEvent(event))
+                ),
+                Effect.catchCause(() =>
+                    Effect.sync(() => {
+                        this.debug('start', {
+                            phase: 'runtime_event_subscription_error',
+                        })
                     })
-                },
-            })
+                )
+            )
+        )
 
         this.debug('start', {
             phase: 'runtime_event_subscription_started',
@@ -145,8 +152,12 @@ class AutoScanQueue {
     }
 
     stop(): void {
-        this.runtimeEventSubscription?.unsubscribe()
-        this.runtimeEventSubscription = null
+        if (this.runtimeEventFiber !== null) {
+            void Effect.runPromise(
+                Fiber.interrupt(this.runtimeEventFiber).pipe(Effect.ignore)
+            )
+            this.runtimeEventFiber = null
+        }
         this.inFlightByImage.clear()
         this.queuedByImage.clear()
         this.pendingImageQueue.length = 0

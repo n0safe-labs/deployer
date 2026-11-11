@@ -86,7 +86,7 @@ export class DockerImagesModule extends createModuleContext({
                 security: DockerImageSecurityRepository,
                 env: EnvService
             ) =>
-                DockerImageAutoScanListenerService.make(
+                new DockerImageAutoScanListenerService.live(
                     mesh,
                     events,
                     relay,

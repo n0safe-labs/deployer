@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Context, Effect } from 'effect'
 
 import {
     ContainersLocalPort,
@@ -42,6 +42,19 @@ export function runtimeOverResolution(fake: PromiseResolution) {
                     DockerContainerResolution,
                     service
                 )
+            ),
+        /**
+         * The same substitution, as a CONTEXT.
+         *
+         * A stream-based caller builds its effects against `host.context()` and provides
+         * them itself, so the fake has to be reachable that way too — `runUnwrapped` alone
+         * would leave the stream's `yield* DockerContainerResolution` unresolved.
+         */
+        context: () =>
+            Promise.resolve(
+                Context.make(DockerContainerResolution, service)
+                    .pipe(Context.add(DockerContainerResolution, service))
+                    .pipe((ctx) => ctx)
             ),
     }
 }

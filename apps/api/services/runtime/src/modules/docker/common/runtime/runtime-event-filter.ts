@@ -3,12 +3,11 @@
  * and its field operators, plus the refresh-interval and not-found rules the inspect streams share. Pure
  * functions (and one RxJS operator chain), tested without an engine or a Nest container.
  */
-import { filter } from 'rxjs/operators'
 
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import { isRecord } from '@deployer/type-guards'
 
-import type { Observable } from 'rxjs'
+import { Stream } from 'effect'
 
 export type DockerKnownSource = Exclude<DockerRuntimeEvent['source'], 'unknown'>
 
@@ -58,10 +57,13 @@ export type InspectTrigger = {
     origin: InspectTriggerOrigin
 }
 
-export function filterRuntimeEvents(
-    source$: Observable<DockerRuntimeEvent>,
+export function filterRuntimeEvents<E, R>(
+    source$: Stream.Stream<DockerRuntimeEvent, E, R>,
     query: RuntimeStreamQuery
-): Observable<DockerRuntimeEvent> {
+): Stream.Stream<DockerRuntimeEvent, E, R> {
+    // Generic in `E` and `R` for the same reason `relayableRuntimeEvents` is: filtering
+    // cannot fail and cannot add a requirement, so a concrete return type would ERASE the
+    // engine's typed failure and the services the reads need.
     let stream$ = source$
 
     if (query.sources && query.sources.length > 0) {
@@ -71,13 +73,13 @@ export function filterRuntimeEvents(
         // narrower union rejects the lookup. Keying by `string` keeps the comparison —
         // an `"unknown"` source simply never matches, which is the intended behaviour.
         const sourceSet = new Set<string>(query.sources)
-        stream$ = stream$.pipe(filter((event) => sourceSet.has(event.source)))
+        stream$ = stream$.pipe(Stream.filter((event) => sourceSet.has(event.source)))
     }
 
     if (query.scopes && query.scopes.length > 0) {
         const scopeSet = new Set(query.scopes)
         stream$ = stream$.pipe(
-            filter((event) => {
+            Stream.filter((event) => {
                 const scope = event.scope
                 return typeof scope === 'string' && scopeSet.has(scope)
             })
@@ -86,13 +88,13 @@ export function filterRuntimeEvents(
 
     if (query.actions && query.actions.length > 0) {
         const actionSet = new Set(query.actions)
-        stream$ = stream$.pipe(filter((event) => actionSet.has(event.action)))
+        stream$ = stream$.pipe(Stream.filter((event) => actionSet.has(event.action)))
     }
 
     if (query.actorIds && query.actorIds.length > 0) {
         const actorIdSet = new Set(query.actorIds)
         stream$ = stream$.pipe(
-            filter((event) => {
+            Stream.filter((event) => {
                 const actorId = event.actorId
                 return typeof actorId === 'string' && actorIdSet.has(actorId)
             })
@@ -105,7 +107,7 @@ export function filterRuntimeEvents(
             .filter((entry) => entry.length > 0)
 
         stream$ = stream$.pipe(
-            filter((event) => {
+            Stream.filter((event) => {
                 const containerId = resolveContainerId(event)
                 if (
                     typeof containerId !== 'string' ||
@@ -124,7 +126,7 @@ export function filterRuntimeEvents(
     if (query.imageIds && query.imageIds.length > 0) {
         const imageIdSet = new Set(query.imageIds)
         stream$ = stream$.pipe(
-            filter((event) => {
+            Stream.filter((event) => {
                 const imageId = resolveImageId(event)
                 return typeof imageId === 'string' && imageIdSet.has(imageId)
             })
@@ -134,7 +136,7 @@ export function filterRuntimeEvents(
     if (query.serviceIds && query.serviceIds.length > 0) {
         const serviceIdSet = new Set(query.serviceIds)
         stream$ = stream$.pipe(
-            filter((event) => {
+            Stream.filter((event) => {
                 const serviceId = resolveServiceId(event)
                 return (
                     typeof serviceId === 'string' && serviceIdSet.has(serviceId)
@@ -146,7 +148,7 @@ export function filterRuntimeEvents(
     if (query.nodeIds && query.nodeIds.length > 0) {
         const nodeIdSet = new Set(query.nodeIds)
         stream$ = stream$.pipe(
-            filter((event) => {
+            Stream.filter((event) => {
                 const nodeId = resolveNodeId(event)
                 return typeof nodeId === 'string' && nodeIdSet.has(nodeId)
             })
@@ -157,7 +159,7 @@ export function filterRuntimeEvents(
         const filterNode = query.filter
         if (isRuntimeEventFilterNode(filterNode)) {
             stream$ = stream$.pipe(
-                filter((event) => matchesRuntimeEventFilter(event, filterNode))
+                Stream.filter((event) => matchesRuntimeEventFilter(event, filterNode))
             )
         }
     }
@@ -165,7 +167,7 @@ export function filterRuntimeEvents(
     const sinceEpoch = parseTimestamp(query.since)
     if (sinceEpoch !== null) {
         stream$ = stream$.pipe(
-            filter((event) => {
+            Stream.filter((event) => {
                 const eventEpoch = parseTimestamp(event.timestamp)
                 return eventEpoch !== null && eventEpoch >= sinceEpoch
             })
@@ -175,7 +177,7 @@ export function filterRuntimeEvents(
     const untilEpoch = parseTimestamp(query.until)
     if (untilEpoch !== null) {
         stream$ = stream$.pipe(
-            filter((event) => {
+            Stream.filter((event) => {
                 const eventEpoch = parseTimestamp(event.timestamp)
                 return eventEpoch !== null && eventEpoch <= untilEpoch
             })

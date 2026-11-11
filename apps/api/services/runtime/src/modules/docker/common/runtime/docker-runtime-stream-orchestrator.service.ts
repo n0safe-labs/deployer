@@ -1,15 +1,6 @@
-import { Effect } from 'effect'
-import { EMPTY, Observable, defer, from, interval, merge, of } from 'rxjs'
-import {
-    catchError,
-    distinctUntilChanged,
-    filter,
-    finalize,
-    map,
-    mergeWith,
-    switchMap,
-    tap,
-} from 'rxjs/operators'
+import { Duration, Effect, Option, Schedule, Stream } from 'effect'
+
+import type { DockerError } from '@deployer/docker'
 
 import {
     dockerContainerInspectDetailSchema,
@@ -76,7 +67,7 @@ export class DockerRuntimeStreamOrchestratorService {
 
     stream(
         query: DockerRuntimeEventsStreamQueryInput
-    ): Observable<DockerRuntimeEvent> {
+    ): Stream.Stream<DockerRuntimeEvent, DockerError> {
         const rawQuery = isRecord(query) ? query : {}
         const traceId = this.nextStreamTraceId()
         const since =
@@ -101,20 +92,14 @@ export class DockerRuntimeStreamOrchestratorService {
         })
         const noEventsTimeout = setTimeout(() => {
             const counters = this.streamEventCounters.get(traceId)
-            if (!counters) {
-                return
-            }
-
-            this.scopedLogger.info(
-                '[docker-runtime-stream] stream_no_events_yet',
-                {
-                    traceId,
-                    afterMs: 5000,
-                    includeMetricsEvents,
-                    counters,
-                    fastPath: this.summarizeFastPath(fastPath),
-                }
-            )
+            if (!counters) return
+            this.scopedLogger.info('[docker-runtime-stream] stream_no_events_yet', {
+                traceId,
+                afterMs: 5000,
+                includeMetricsEvents,
+                counters,
+                fastPath: this.summarizeFastPath(fastPath),
+            })
         }, 5000)
 
         this.scopedLogger.info('[docker-runtime-stream] stream_open', {
@@ -125,17 +110,8 @@ export class DockerRuntimeStreamOrchestratorService {
             fastPath: this.summarizeFastPath(fastPath),
             hasFilter: Boolean(filter),
         })
-        this.debug('stream', {
-            traceId,
-            phase: 'subscription_open',
-            includeMetricsEvents,
-            since,
-            until,
-            fastPath: this.summarizeFastPath(fastPath),
-            hasFilter: Boolean(filter),
-        })
 
-        const relaySource$ = filterRuntimeEvents(
+        const relaySource = filterRuntimeEvents(
             this.dockerRuntimeEventsStreamService.observeEvents(),
             {
                 scopes: fastPath.scopes,
@@ -148,39 +124,28 @@ export class DockerRuntimeStreamOrchestratorService {
                 nodeIds: fastPath.nodeIds,
             }
         ).pipe(
-            tap((event) => {
-                this.traceIncomingEvent(traceId, 'relay', event)
-            })
-        )
-
-        const metricsSource$ = defer(() => {
-            this.scopedLogger.info(
-                '[docker-runtime-stream] metrics_source_subscribe',
-                {
-                    traceId,
-                }
-            )
-
-            return this.dockerContainerMetricsStreamService.stream(query).pipe(
-                tap((event) => {
-                    this.traceIncomingEvent(traceId, 'metrics', event)
-                }),
-                finalize(() => {
-                    this.scopedLogger.info(
-                        '[docker-runtime-stream] metrics_source_unsubscribe',
-                        {
-                            traceId,
-                        }
-                    )
+            Stream.tap((event) =>
+                Effect.sync(() => {
+                    this.traceIncomingEvent(traceId, 'relay', event)
                 })
             )
-        })
+        )
 
-        const source$ = includeMetricsEvents
-            ? relaySource$.pipe(mergeWith(metricsSource$))
-            : relaySource$
+        const metricsSource = this.dockerContainerMetricsStreamService
+            .stream(query)
+            .pipe(
+                Stream.tap((event) =>
+                    Effect.sync(() => {
+                        this.traceIncomingEvent(traceId, 'metrics', event)
+                    })
+                )
+            )
 
-        return filterRuntimeEvents(source$, {
+        const source = includeMetricsEvents
+            ? Stream.merge(relaySource, metricsSource)
+            : relaySource
+
+        return filterRuntimeEvents(source, {
             since,
             until,
             scopes: fastPath.scopes,
@@ -193,58 +158,68 @@ export class DockerRuntimeStreamOrchestratorService {
             nodeIds: fastPath.nodeIds,
             filter,
         }).pipe(
-            tap((event) => {
-                const counters = this.streamEventCounters.get(traceId)
-                if (!counters) {
-                    return
-                }
-
-                counters.emitted += 1
-                if (this.shouldTraceEvent(counters.emitted)) {
+            Stream.tap((event) =>
+                Effect.sync(() => {
+                    const counters = this.streamEventCounters.get(traceId)
+                    if (!counters) return
+                    counters.emitted += 1
+                    if (this.shouldTraceEvent(counters.emitted)) {
+                        this.debug('stream', {
+                            traceId,
+                            phase: 'stream_event_emitted',
+                            ...this.summarizeEvent(event, counters.emitted),
+                        })
+                    }
+                })
+            ),
+            // `ensuring` runs on success, failure AND interruption. The interruption case is
+            // the one that matters: a client closing the tab must still clear the timer and
+            // forget the counters, which `finalize` used to cover.
+            Stream.ensuring(
+                Effect.sync(() => {
+                    clearTimeout(noEventsTimeout)
+                    const counters = this.streamEventCounters.get(traceId)
+                    this.scopedLogger.info(
+                        '[docker-runtime-stream] stream_closed',
+                        { traceId, counters }
+                    )
                     this.debug('stream', {
                         traceId,
-                        phase: 'stream_event_emitted',
-                        ...this.summarizeEvent(event, counters.emitted),
-                    })
-                }
-            }),
-            finalize(() => {
-                clearTimeout(noEventsTimeout)
-                const counters = this.streamEventCounters.get(traceId)
-                this.scopedLogger.info(
-                    '[docker-runtime-stream] stream_closed',
-                    {
-                        traceId,
+                        phase: 'subscription_closed',
                         counters,
-                    }
-                )
-                this.debug('stream', {
-                    traceId,
-                    phase: 'subscription_closed',
-                    counters,
+                    })
+                    this.streamEventCounters.delete(traceId)
                 })
-                this.streamEventCounters.delete(traceId)
-            })
+            )
         )
     }
 
+    /**
+     * ── WHY THE RESOLUTION IS READ THROUGH THE HOST ────────────────────────
+     * Each inspect needs `DockerContainerResolution`, which lives in the app's Effect
+     * context. This class is a plain provider with no `yield*` site, so the stream is built
+     * against `host.context()` and every evaluation is provided with it. Declaring `R`
+     * instead would only compile for a caller that already held the service.
+     */
     streamContainerInspect(
         query: DockerContainerInspectStreamQueryInput
-    ): Observable<DockerContainerInspectDetail> {
+    ): Stream.Stream<DockerContainerInspectDetail, DockerError> {
         const containerIdentifier = query.containerId.trim()
         const refreshIntervalMs = resolveRefreshInterval(
             query.refreshIntervalMs
         )
+        // A container that is GONE pauses the TIMER rather than ending the stream: the
+        // engine may still report it coming back, and a runtime event revives it.
         let pausedAfterNotFound = false
 
-        const runtimeTrigger$ = this.dockerRuntimeEventsStreamService
+        const runtimeTrigger = this.dockerRuntimeEventsStreamService
             .observeEvents()
             .pipe(
-                filter(
+                Stream.filter(
                     (event): event is DockerContainerRuntimeEvent =>
                         event.source === 'container'
                 ),
-                filter((event) => {
+                Stream.filter((event) => {
                     const payload = event.payload
                     if (
                         typeof payload.containerId === 'string' &&
@@ -255,114 +230,165 @@ export class DockerRuntimeStreamOrchestratorService {
                     ) {
                         return true
                     }
-
                     return payload.containerName === containerIdentifier
                 }),
-                map((): InspectTrigger => ({
-                    containerId: containerIdentifier,
-                    origin: 'runtime',
-                }))
+                Stream.map(
+                    (): InspectTrigger => ({
+                        containerId: containerIdentifier,
+                        origin: 'runtime',
+                    })
+                )
             )
 
-        const initialTrigger$ = of<InspectTrigger>({
-            containerId: containerIdentifier,
-            origin: 'initial',
-        })
-        const triggerStreams: Observable<InspectTrigger>[] = [
-            initialTrigger$,
-            runtimeTrigger$,
+        const initialTrigger: Stream.Stream<InspectTrigger, DockerError> =
+            Stream.make({
+                containerId: containerIdentifier,
+                origin: 'initial' as const,
+            })
+        const triggers: Stream.Stream<InspectTrigger, DockerError>[] = [
+            initialTrigger,
+            runtimeTrigger,
         ]
 
         if (refreshIntervalMs !== null) {
-            triggerStreams.push(
-                interval(refreshIntervalMs).pipe(
-                    map((): InspectTrigger => ({
-                        containerId: containerIdentifier,
-                        origin: 'interval',
-                    }))
+            triggers.push(
+                Stream.fromSchedule(
+                    Schedule.spaced(Duration.millis(refreshIntervalMs))
+                ).pipe(
+                    Stream.map(
+                        (): InspectTrigger => ({
+                            containerId: containerIdentifier,
+                            origin: 'interval',
+                        })
+                    )
                 )
             )
         }
 
-        return merge(...triggerStreams).pipe(
-            filter(
+        return Stream.mergeAll(triggers, { concurrency: 'unbounded' }).pipe(
+            Stream.filter(
                 (trigger) =>
                     !pausedAfterNotFound || trigger.origin === 'runtime'
             ),
-            switchMap((trigger) =>
-                from(
-                    this.host.runUnwrapped(
-                        Effect.gen(function* () {
-                            const resolution = yield* DockerContainerResolution
-                            return yield* resolution.inspectContainer(
-                                trigger.containerId
+            Stream.flatMap((trigger) =>
+                Stream.unwrap(
+                    Effect.flatMap(
+                        Effect.promise(() => this.host.context()),
+                        (context) =>
+                            Effect.gen(function* () {
+                                const resolution =
+                                    yield* DockerContainerResolution
+                                return yield* resolution.inspectContainer(
+                                    trigger.containerId
+                                )
+                            }).pipe(
+                                Effect.provide(context),
+                                Effect.tap(() =>
+                                    Effect.sync(() => {
+                                        pausedAfterNotFound = false
+                                    })
+                                ),
+                                Effect.tapError((error) =>
+                                    Effect.sync(() => {
+                                        if (isNotFoundError(error)) {
+                                            pausedAfterNotFound = true
+                                        }
+                                    })
+                                ),
+                                // A failed inspect yields NO detail for this trigger —
+                                // the next one retries, which is what the `EMPTY` branch of
+                                // the old `catchError` did.
+                                Effect.option,
+                                Effect.map(
+                                    (
+                                        option
+                                    ): Effect.Effect<
+                                        Stream.Stream<DockerContainerInspectDetail>
+                                    > =>
+                                        Effect.succeed(
+                                            Option.match(option, {
+                                                onNone: () =>
+                                                    Stream.empty,
+                                                onSome: (detail) =>
+                                                    Stream.make(detail),
+                                            })
+                                        )
+                                ),
+                                Effect.flatten
                             )
-                        })
                     )
-                ).pipe(
-                    map((detail) => {
-                        pausedAfterNotFound = false
-                        return detail
-                    }),
-                    catchError((error) => {
-                        if (isNotFoundError(error)) {
-                            pausedAfterNotFound = true
-                        }
-
-                        return EMPTY
-                    })
                 )
             ),
-            map((detail) => dockerContainerInspectDetailSchema.parse(detail)),
-            distinctUntilChanged(
-                (left, right) => JSON.stringify(left) === JSON.stringify(right)
+            Stream.map((detail) =>
+                dockerContainerInspectDetailSchema.parse(detail)
+            ),
+            // `changesWith` IS `distinctUntilChanged`: emit only when the key differs from
+            // the previous emission, with the same structural comparison.
+            Stream.changesWith(
+                (left, right) =>
+                    JSON.stringify(left) === JSON.stringify(right)
             )
         )
     }
 
     streamImageInspect(
         query: DockerImageInspectStreamQueryInput
-    ): Observable<DockerImageInspectDetail> {
+    ): Stream.Stream<DockerImageInspectDetail, DockerError> {
         const imageIdentifier = query.imageId.trim()
         const refreshIntervalMs = resolveRefreshInterval(
             query.refreshIntervalMs
         )
 
-        const runtimeTrigger$ = this.dockerRuntimeEventsStreamService
-            .observeEvents()
-            .pipe(
-                filter((event) => event.source === 'image'),
-                filter((event) =>
+        const initialTrigger: Stream.Stream<string, DockerError> =
+            Stream.make(imageIdentifier)
+        const triggers: Stream.Stream<string, DockerError>[] = [
+            initialTrigger,
+            this.dockerRuntimeEventsStreamService.observeEvents().pipe(
+                Stream.filter((event) => event.source === 'image'),
+                Stream.filter((event) =>
                     matchesImageIdentifier(event, imageIdentifier)
                 ),
-                map(() => imageIdentifier)
-            )
-
-        const initialTrigger$ = of(imageIdentifier)
-        const triggerStreams: Observable<string>[] = [
-            initialTrigger$,
-            runtimeTrigger$,
+                Stream.map(() => imageIdentifier)
+            ),
         ]
 
         if (refreshIntervalMs !== null) {
-            triggerStreams.push(
-                interval(refreshIntervalMs).pipe(map(() => imageIdentifier))
+            triggers.push(
+                Stream.fromSchedule(
+                    Schedule.spaced(Duration.millis(refreshIntervalMs))
+                ).pipe(Stream.map(() => imageIdentifier))
             )
         }
 
-        return merge(...triggerStreams).pipe(
-            switchMap((resolvedImageId) =>
-                from(this.dockerRepository.inspectImage(resolvedImageId)).pipe(
-                    catchError(() => EMPTY)
+        return Stream.mergeAll(triggers, { concurrency: 'unbounded' }).pipe(
+            Stream.flatMap((resolvedImageId) =>
+                Stream.unwrap(
+                    Effect.tryPromise({
+                        try: () =>
+                            this.dockerRepository.inspectImage(resolvedImageId),
+                        // An image that vanished between the event and the read must not
+                        // end the stream: the next trigger retries.
+                        catch: (error) => error,
+                    }).pipe(
+                        Effect.option,
+                        Effect.map((option) =>
+                            Option.match(option, {
+                                onNone: () => Stream.empty,
+                                onSome: (detail) => Stream.make(detail),
+                            })
+                        )
+                    )
                 )
             ),
-            map((detail) => dockerImageInspectDetailSchema.parse(detail)),
-            distinctUntilChanged(
-                (left, right) => JSON.stringify(left) === JSON.stringify(right)
+            Stream.map((detail) =>
+                dockerImageInspectDetailSchema.parse(detail)
+            ),
+            Stream.changesWith(
+                (left, right) =>
+                    JSON.stringify(left) === JSON.stringify(right)
             )
         )
     }
-
     private shouldIncludeMetricsEvents(
         sources: DockerKnownSource[] | undefined,
         actions: string[] | undefined,

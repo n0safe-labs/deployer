@@ -59,7 +59,7 @@ export class DockerCommonModule extends createModuleContext({
         {
             provide: DockerRuntimeEventsStreamService,
             useFactory: (relay: DockerRuntimeMeshRelayService) =>
-                DockerRuntimeEventsStreamService.make(relay),
+                new DockerRuntimeEventsStreamService.live(relay),
             inject: [DockerRuntimeMeshRelayService],
         },
         {
@@ -67,7 +67,11 @@ export class DockerCommonModule extends createModuleContext({
             useFactory: (
                 events: DockerRuntimeEventsStreamShape,
                 host: EffectHostShape
-            ) => DockerRuntimeActivityPersistenceService.make(events, host),
+            ) =>
+                new DockerRuntimeActivityPersistenceService.live(
+                    events,
+                    host
+                ),
             inject: [DockerRuntimeEventsStreamService, EffectHost],
         },
         {
@@ -91,8 +95,8 @@ export class DockerCommonModule extends createModuleContext({
                 DockerRepository,
             ],
         },
-        // Both declare their lifetime in their shape; one generic runner binds it to the app's start and stop.
-        serviceLifecycle(DockerRuntimeEventsStreamService),
+        // Only the persistence has a lifetime now: the events stream is a description, so
+        // there is nothing to start, and only the writer needs to be forked and interrupted.
         serviceLifecycle(DockerRuntimeActivityPersistenceService),
     ],
     exports: [

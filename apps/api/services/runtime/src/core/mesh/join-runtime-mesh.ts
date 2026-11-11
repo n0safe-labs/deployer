@@ -1,11 +1,11 @@
 import { type INestApplication, Logger } from '@nestjs/common'
+import { Stream } from 'effect'
 
 import { apiServicePort } from '@deployer/env'
 import {
     type MeshMembership,
     joinServiceMeshOnNode,
 } from '@deployer/mesh-service'
-import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
 import { runtimeContract } from '@deployer/runtime-contracts'
 
 import { DockerRuntimeMeshRelayService } from '../../modules/docker/common/mesh/docker-runtime-mesh-relay.service'
@@ -60,8 +60,10 @@ export function joinRuntimeMesh(
         extraRouter: {
             mesh: {
                 node: buildNodeRouter(local, {
-                    stream: () =>
-                        toAsyncIteratorFromObservable(relay.localEvents$()),
+                    // `Stream.toAsyncIterable` is SYNCHRONOUS and returns the iterable
+                    // itself, which is what the router's `stream` expects — the same shape
+                    // the Observable converter produced, without the Observable.
+                    stream: () => Stream.toAsyncIterable(relay.localEvents()),
                 }),
             },
         },

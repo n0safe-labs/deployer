@@ -1,4 +1,4 @@
-import { firstValueFrom, from, toArray } from 'rxjs'
+import { Effect, Stream } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { relayableRuntimeEvents } from './relayable-runtime-events'
@@ -19,9 +19,13 @@ describe('relayableRuntimeEvents', () => {
             'unknown',
             'task',
         ].map((source) => ({ source }) as never)
-        const relayed = await firstValueFrom(
-            relayableRuntimeEvents(from(events)).pipe(toArray())
-        )
+        const relayed: { source: string }[] = [
+            ...(await Effect.runPromise(
+                relayableRuntimeEvents(
+                    Stream.fromIterable(events)
+                ).pipe(Stream.runCollect)
+            )),
+        ]
         expect(relayed.map((event) => event.source)).toEqual([
             'container',
             'image',

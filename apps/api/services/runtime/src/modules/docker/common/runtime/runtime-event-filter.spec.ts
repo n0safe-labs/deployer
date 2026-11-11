@@ -1,4 +1,4 @@
-import { firstValueFrom, from, toArray } from 'rxjs'
+import { Effect, Stream } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -101,12 +101,16 @@ describe('runtime event filter', () => {
             event({ action: 'stop' }),
             event({ source: 'image', action: 'pull' }),
         ]
-        const out = await firstValueFrom(
-            filterRuntimeEvents(from(events), {
-                sources: ['container'],
-                actions: ['stop'],
-            }).pipe(toArray())
-        )
+        const out = [
+            ...(await Effect.runPromise(
+                Stream.runCollect(
+                    filterRuntimeEvents(Stream.fromIterable(events), {
+                        sources: ['container'],
+                        actions: ['stop'],
+                    })
+                )
+            )),
+        ]
         expect(out.map((e) => e.action)).toEqual(['stop'])
     })
 

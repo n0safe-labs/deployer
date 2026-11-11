@@ -1,4 +1,4 @@
-import { Subject, of } from 'rxjs'
+import { Duration, Effect, Fiber, PubSub, Stream } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
@@ -15,43 +15,65 @@ const event = (action: string): DockerRuntimeEvent =>
         timestamp: new Date(0).toISOString(),
     }) as never
 
-function collect<T>(source: {
-    subscribe: (observer: (value: T) => void) => { unsubscribe: () => void }
-}) {
-    const seen: T[] = []
-    const subscription = source.subscribe((value) => seen.push(value))
-    return { seen, subscription }
-}
+/** A push source that behaves like the relay's inputs: live, never completes. */
+const source = () =>
+    Effect.runSync(PubSub.unbounded<DockerRuntimeEvent>({ replay: 1 }))
 
 describe('DockerRuntimeMeshRelayService', () => {
-    it("merges this node's events, tagged with its id, with the other nodes' events", () => {
-        const engine = new Subject<DockerRuntimeEvent>()
-        const peers = new Subject<DockerRuntimeEvent>()
+    it("merges this node's events, tagged with its id, with the other nodes' events", async () => {
+        const engine = source()
+        const peers = source()
         const relay = new DockerRuntimeMeshRelayService(
-            { stream: () => engine.asObservable() },
+            { stream: () => Stream.fromPubSub(engine) },
             {
-                streamRuntimeEvents: () => peers.asObservable(),
+                streamRuntimeEvents: () => Stream.fromPubSub(peers),
                 selfNodeId: () => 'node-a',
             }
         )
 
-        const { seen, subscription } = collect(relay.observeRuntimeEvents())
-        engine.next(event('start'))
-        peers.next(event('die'))
+        // Published BEFORE the stream runs: `replay: 1` is what keeps them for the
+        // subscriber, which is the same guarantee the RxJS Subject did not give and the
+        // test now depends on deliberately.
+        PubSub.publishUnsafe(event('start'))(engine)
+        PubSub.publishUnsafe(event('die'))(peers)
 
-        expect(seen.map((e) => e.action)).toEqual(['start', 'die'])
-        expect(seen[0]?.actorAttributes).toMatchObject({ meshNodeId: 'node-a' })
-        subscription.unsubscribe()
+        const seen = await Effect.runPromise(
+            relay
+                .observeRuntimeEvents()
+                .pipe(Stream.take(2), Stream.runCollect)
+        )
+        const events = [...seen]
+
+        expect(events.map((e) => e.action).sort()).toEqual(['die', 'start'])
+        const own = events.find((e) => e.action === 'start')
+        expect(own?.actorAttributes).toMatchObject({ meshNodeId: 'node-a' })
     })
 
-    it("serves an event added by hand to the node's own stream", () => {
+    it("serves an event added by hand to the node's own stream", async () => {
+        const engine = source()
         const relay = new DockerRuntimeMeshRelayService(
-            { stream: () => of() },
-            { streamRuntimeEvents: () => of(), selfNodeId: () => undefined }
+            { stream: () => Stream.fromPubSub(engine) },
+            {
+                streamRuntimeEvents: () => Stream.empty,
+                selfNodeId: () => undefined,
+            }
         )
-        const { seen, subscription } = collect(relay.localEvents$())
+
+        // `relayRuntimeEvent` is the PUBLIC way an event is announced by hand, and it is
+        // synchronous — which is why the PubSub exists rather than the stream being
+        // restructured around an async producer.
         relay.relayRuntimeEvent(event('scan'))
-        expect(seen.map((e) => e.action)).toEqual(['scan'])
-        subscription.unsubscribe()
+        // A `PubSub` created WITHOUT `replay` keeps nothing for a subscriber that arrives
+        // later, so the read has to already be running — which is exactly the relay's
+        // production shape: the stream is live before an event happens.
+        const fiber = Effect.runFork(
+            relay.localEvents().pipe(Stream.take(1), Stream.runCollect)
+        )
+        await Effect.runPromise(Effect.sleep(Duration.millis(20)))
+        relay.relayRuntimeEvent(event('scan'))
+
+        const seen = await Effect.runPromise(Fiber.join(fiber))
+
+        expect([...seen].map((e) => e.action)).toEqual(['scan'])
     })
 })

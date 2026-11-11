@@ -1,4 +1,7 @@
-import { Observable } from 'rxjs'
+import type { Observable } from 'rxjs'
+import type { Stream } from 'effect'
+
+import type { DockerError } from '@deployer/docker'
 
 import type {
     DockerImageInspectDetail,
@@ -35,12 +38,16 @@ export class DockerImagesApplicationService {
 
     streamImageInspect(
         input: DockerImageInspectStreamQueryInput
-    ): Observable<DockerImageInspectDetail> {
+    ): Stream.Stream<DockerImageInspectDetail, DockerError> {
         return this.dockerRuntimeStreamOrchestratorService.streamImageInspect(
             input
         )
     }
 
+    /**
+     * Still an Observable on purpose: the scan service below it is unconverted RxJS, and
+     * claiming a Stream here would be a type lie until that chain moves too.
+     */
     streamImageSecurityScan(
         input: DockerImageSecurityScanStreamQueryInput
     ): Observable<DockerImageSecurityScanEvent> {

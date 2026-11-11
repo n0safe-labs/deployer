@@ -1,5 +1,6 @@
-import { Effect } from 'effect'
-import { Subject } from 'rxjs'
+import { Effect, PubSub, Stream } from 'effect'
+
+import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -45,16 +46,18 @@ function createServiceHarness(options?: {
         meta: { total: number; limit: number; offset: number; hasMore: boolean }
     }>
 }) {
-    const runtimeEvents$ = new Subject<
-        ReturnType<typeof dockerContainerRuntimeEventSchema.parse>
-    >()
+    // A PubSub stands in for the relay's Stream source: the tests publish into it and
+    // the listener reads it.
+    const runtimeEvents$ = Effect.runSync(
+        PubSub.unbounded<DockerRuntimeEvent>({ replay: 1 })
+    )
 
     const nodeMesh = {
         selfNodeId: vi.fn(() => 'node-local'),
     }
 
     const dockerRuntimeEventsStreamService = {
-        observeEvents: vi.fn(() => runtimeEvents$),
+        observeEvents: vi.fn(() => Stream.fromPubSub(runtimeEvents$)),
     }
 
     const dockerRuntimeMeshRelayService = {
@@ -89,7 +92,7 @@ function createServiceHarness(options?: {
         get: vi.fn(() => false),
     }
 
-    const service = DockerImageAutoScanListenerService.make(
+    const service = new DockerImageAutoScanListenerService.live(
         nodeMesh,
         dockerRuntimeEventsStreamService,
         dockerRuntimeMeshRelayService,
@@ -113,8 +116,7 @@ describe('DockerImageAutoScanListenerService', () => {
         await Effect.runPromise(service.onModuleInit())
         await flushAsyncWork()
 
-        runtimeEvents$.next(
-            dockerContainerRuntimeEventSchema.parse({
+        PubSub.publishUnsafe<DockerRuntimeEvent>(dockerContainerRuntimeEventSchema.parse({
                 type: 'docker_event',
                 source: 'container',
                 action: 'start',
@@ -137,7 +139,7 @@ describe('DockerImageAutoScanListenerService', () => {
                     signal: null,
                 },
             })
-        )
+        )(runtimeEvents$)
 
         await flushAsyncWork()
 
@@ -161,12 +163,14 @@ describe('DockerImageAutoScanListenerService', () => {
     })
 
     it('ignores non-container and non-create runtime events', async () => {
-        const runtimeEvents$ = new Subject<unknown>()
+        const runtimeEvents$ = Effect.runSync(
+            PubSub.unbounded<DockerRuntimeEvent>({ replay: 1 })
+        )
         const { service, dockerImagesApplicationService } =
             createServiceHarness()
 
         const dockerRuntimeEventsStreamService = {
-            observeEvents: vi.fn(() => runtimeEvents$),
+            observeEvents: vi.fn(() => Stream.fromPubSub(runtimeEvents$)),
         }
 
         const dockerImageSecurityRepository = {
@@ -174,7 +178,7 @@ describe('DockerImageAutoScanListenerService', () => {
         }
         const envService = { get: vi.fn(() => false) }
 
-        const serviceWithCustomStream = DockerImageAutoScanListenerService.make(
+        const serviceWithCustomStream = new DockerImageAutoScanListenerService.live(
             { selfNodeId: vi.fn(() => 'node-local') },
             dockerRuntimeEventsStreamService as never,
             { relayRuntimeEvent: vi.fn() },
@@ -186,7 +190,7 @@ describe('DockerImageAutoScanListenerService', () => {
         await Effect.runPromise(serviceWithCustomStream.onModuleInit())
         await flushAsyncWork()
 
-        runtimeEvents$.next(
+        PubSub.publishUnsafe<DockerRuntimeEvent>(
             dockerImageRuntimeEventSchema.parse({
                 type: 'docker_event',
                 source: 'image',
@@ -209,10 +213,9 @@ describe('DockerImageAutoScanListenerService', () => {
                     tag: 'latest',
                 },
             })
-        )
+        )(runtimeEvents$)
 
-        runtimeEvents$.next(
-            dockerContainerRuntimeEventSchema.parse({
+        PubSub.publishUnsafe<DockerRuntimeEvent>(dockerContainerRuntimeEventSchema.parse({
                 type: 'docker_event',
                 source: 'container',
                 action: 'start',
@@ -235,7 +238,7 @@ describe('DockerImageAutoScanListenerService', () => {
                     signal: null,
                 },
             })
-        )
+        )(runtimeEvents$)
 
         await flushAsyncWork()
 
@@ -254,8 +257,7 @@ describe('DockerImageAutoScanListenerService', () => {
         await Effect.runPromise(service.onModuleInit())
         await flushAsyncWork()
 
-        runtimeEvents$.next(
-            dockerContainerRuntimeEventSchema.parse({
+        PubSub.publishUnsafe<DockerRuntimeEvent>(dockerContainerRuntimeEventSchema.parse({
                 type: 'docker_event',
                 source: 'container',
                 action: 'start',
@@ -278,7 +280,7 @@ describe('DockerImageAutoScanListenerService', () => {
                     signal: null,
                 },
             })
-        )
+        )(runtimeEvents$)
 
         await flushAsyncWork()
 

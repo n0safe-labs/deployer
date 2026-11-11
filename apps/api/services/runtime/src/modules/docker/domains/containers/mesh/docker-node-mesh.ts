@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { Observable } from 'rxjs'
+import { Duration, Effect, Fiber, Queue, Schedule, Stream } from 'effect'
 
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import { relayLink } from '@deployer/mesh-client'
@@ -376,54 +376,83 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
      * loop that reconnects on failure and the set of nodes is re-read every few seconds. Nothing is replayed: a stream is
      * what happens from the moment it is followed.
      */
-    const streamRuntimeEvents = (): Observable<DockerRuntimeEvent> =>
-        new Observable<DockerRuntimeEvent>((subscriber) => {
-            const following = new Map<string, { stop: () => void }>()
-            let closed = false
+    // The follower loops absorb a broken peer themselves, so this stream reports no
+    // error: a peer that fails reconnects, it does not end the merge.
+    const streamRuntimeEvents = (): Stream.Stream<DockerRuntimeEvent> =>
+        Stream.unwrap(
+            Effect.gen(function* () {
+                // A `Queue` is what lets N independent follower loops fan into ONE stream:
+                // each loop offers the events it reads and the queue is the merge point, so
+                // no loop has to know about the others or about the subscriber.
+                const queue = yield* Queue.unbounded<DockerRuntimeEvent>()
+                const following = new Map<string, { stop: () => void }>()
 
-            const follow = (link: ClientLink<ClientContext>, node: string) => {
-                let stopped = false
-                let current: AsyncIterator<unknown> | undefined
-                const stop = () => {
-                    stopped = true
-                    void current?.return?.()
-                }
-                void (async () => {
-                    while (!stopped && !closed) {
-                        try {
-                            current = (await callNode(
-                                link,
-                                node,
-                                ['events', 'stream'],
-                                {}
-                            )) as AsyncIterator<unknown>
-                            for (
-                                let step = await current.next();
-                                !step.done && !stopped;
-                                step = await current.next()
-                            ) {
-                                subscriber.next(
-                                    step.value as DockerRuntimeEvent
+                const follow = (link: ClientLink<ClientContext>, node: string) => {
+                    let stopped = false
+                    let current: AsyncIterator<unknown> | undefined
+
+                    const run = Effect.gen(function* () {
+                        while (!stopped) {
+                            yield* Effect.tryPromise({
+                                try: async () => {
+                                    current = (await callNode(
+                                        link,
+                                        node,
+                                        ['events', 'stream'],
+                                        {}
+                                    )) as AsyncIterator<unknown>
+                                    for (
+                                        let step = await current.next();
+                                        !step.done && !stopped;
+                                        step = await current.next()
+                                    ) {
+                                        Queue.offerUnsafe(
+                                            queue,
+                                            step.value as DockerRuntimeEvent
+                                        )
+                                    }
+                                },
+                                // A node that went away or whose stream broke is retried
+                                // after the pause below: one peer must not end the merge.
+                                catch: () => undefined,
+                            }).pipe(Effect.catch(() => Effect.void))
+
+                            if (!stopped) {
+                                yield* Effect.sleep(
+                                    Duration.millis(EVENTS_RECONNECT_MS)
                                 )
                             }
-                        } catch {
-                            // The node went away or its stream broke: try again after a pause.
                         }
-                        if (!stopped && !closed) {
-                            await new Promise<void>((resolve) =>
-                                setTimeout(resolve, EVENTS_RECONNECT_MS).unref()
-                            )
-                        }
-                    }
-                })()
-                following.set(node, { stop })
-            }
+                    })
 
-            const refresh = async () => {
-                const link = agent()
-                if (link === undefined || closed) return
-                try {
-                    const nodes = new Set(await otherNodes(link))
+                    const fiber = Effect.runFork(run)
+                    following.set(node, {
+                        stop: () => {
+                            stopped = true
+                            void Effect.runPromise(
+                                Fiber.interrupt(fiber).pipe(
+                                    Effect.catch(() => Effect.void)
+                                )
+                            )
+                            void current?.return?.()
+                        },
+                    })
+                }
+
+                const refresh = Effect.gen(function* () {
+                    const link = agent()
+                    if (link === undefined) return
+
+                    const nodes = yield* Effect.tryPromise({
+                        try: () => otherNodes(link),
+                        // The agent is not reachable right now: the nodes already followed
+                        // keep going, and the rest is for the next round.
+                        catch: () => undefined,
+                    }).pipe(
+                        Effect.map((result) => new Set(result ?? [])),
+                        Effect.orElseSucceed(() => new Set<string>())
+                    )
+
                     for (const node of nodes) {
                         if (!following.has(node)) follow(link, node)
                     }
@@ -433,23 +462,27 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                             following.delete(node)
                         }
                     }
-                } catch {
-                    // The agent is not reachable right now: the nodes already followed keep going, the rest is for the next round.
-                }
-            }
+                })
 
-            void refresh()
-            const timer = setInterval(() => void refresh(), EVENTS_REFRESH_MS)
-            timer.unref()
+                // The node set is re-read on an interval; the stream itself is the queue.
+                yield* Effect.forkScoped(
+                    refresh.pipe(
+                        Effect.repeat(Schedule.spaced(Duration.millis(EVENTS_REFRESH_MS)))
+                    )
+                )
 
-            return () => {
-                closed = true
-                clearInterval(timer)
-                for (const follower of following.values()) follower.stop()
-                following.clear()
-            }
-        })
+                // Every follower is torn down with the subscription, so an interrupted
+                // reader stops calling the mesh instead of leaving loops running.
+                yield* Effect.addFinalizer(() =>
+                    Effect.sync(() => {
+                        for (const follower of following.values()) follower.stop()
+                        following.clear()
+                    })
+                )
 
+                return Stream.fromQueue(queue)
+            })
+        )
     const named = <T extends object>(node: string, body: T) => ({
         ...body,
         responderNodeId: node,

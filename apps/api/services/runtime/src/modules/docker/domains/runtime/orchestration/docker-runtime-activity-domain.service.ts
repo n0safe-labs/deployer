@@ -1,4 +1,4 @@
-import { filter, from, map, mergeMap } from 'rxjs'
+import { Effect, Stream } from 'effect'
 
 import {
     dockerRuntimeEventSourceSchema,
@@ -42,10 +42,11 @@ export class DockerRuntimeActivityDomainService {
                 }
             }
         }
+        // `stream` carries the engine's failure; this projection cannot add one.
         return this.dockerRuntimeStreamOrchestratorService
             .stream(runtimeQuery)
             .pipe(
-                filter((event) => {
+                Stream.filter((event) => {
                     if (sourceFilter && event.source !== sourceFilter)
                         return false
                     if (actionFilter && event.action !== actionFilter)
@@ -60,12 +61,24 @@ export class DockerRuntimeActivityDomainService {
                 //
                 // Non-swarm events short-circuit inside the enricher (no engine read),
                 // so the container/image/volume paths keep their existing cost.
-                mergeMap((event) =>
-                    from(
-                        this.swarmActivityEnricherService.enrichEvent(event)
-                    ).pipe(
-                        map((enrichment): DockerRuntimeActivityEntity =>
-                            projectRuntimeEvent(enrichment.event, enrichment)
+                // The enricher is Promise-based (it reads the engine), so `Effect.promise`
+                // is what brings its result into the stream's own effect — which is what
+                // `mergeMap` + `from` was doing through RxJS.
+                // `flatMap` needs a STREAM per element, so the enrichment effect is
+                // lifted with `Stream.fromEffect` — the same one-event-in, one-entity-out
+                // the `mergeMap` + `from` pair produced.
+                Stream.flatMap((event) =>
+                    Stream.fromEffect(
+                        Effect.promise(() =>
+                            this.swarmActivityEnricherService.enrichEvent(event)
+                        ).pipe(
+                            Effect.map(
+                                (enrichment): DockerRuntimeActivityEntity =>
+                                    projectRuntimeEvent(
+                                        enrichment.event,
+                                        enrichment
+                                    )
+                            )
                         )
                     )
                 )

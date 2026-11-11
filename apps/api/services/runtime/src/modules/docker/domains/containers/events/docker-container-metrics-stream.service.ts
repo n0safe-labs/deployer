@@ -1,6 +1,5 @@
 import { Logger } from '@nestjs/common'
-import { Observable, from, interval } from 'rxjs'
-import { exhaustMap, mergeMap, startWith, tap } from 'rxjs/operators'
+import { Duration, Effect, Schedule, Stream } from 'effect'
 import * as systeminformation from 'systeminformation'
 
 import {
@@ -62,7 +61,7 @@ export class DockerContainerMetricsStreamService extends AbstractDomainEventStre
 
     stream(
         query: DockerRuntimeEventsStreamQueryInput
-    ): Observable<DockerRuntimeEvent> {
+    ): Stream.Stream<DockerRuntimeEvent> {
         const rawQuery = isRecord(query) ? query : {}
         const filterNode = isRuntimeEventFilterNode(rawQuery.filter)
             ? rawQuery.filter
@@ -87,26 +86,41 @@ export class DockerContainerMetricsStreamService extends AbstractDomainEventStre
             hasFilter: Boolean(filterNode),
         })
 
-        let emittedCount = 0
-
-        return interval(DEFAULT_METRICS_INTERVAL_MS).pipe(
-            startWith(0),
-            exhaustMap(() => from(this.collectMetricEvents(selector))),
-            mergeMap((events) => from(events)),
-            tap((event) => {
-                emittedCount += 1
-                if (emittedCount <= 3) {
-                    this.scopedLogger.info(
-                        '[docker-metrics-stream] domain_emit',
-                        {
-                            emittedCount,
-                            source: event.source,
-                            action: event.action,
-                            actorId: event.actorId,
-                        }
+        // The counter is per SUBSCRIPTION, allocated in `Stream.unwrap`: a shared one would
+        // keep counting across readers, so "the first three" would belong to whichever
+        // reader started first.
+        return Stream.unwrap(
+            Effect.sync(() => ({ emittedCount: 0 })).pipe(
+                Effect.map((counter) =>
+                    Stream.fromEffectSchedule(
+                        // One collection per tick, awaited: a tick that is still running when
+                        // the next fires is what `exhaustMap` dropped, and a schedule cannot
+                        // overlap its own effect.
+                        Effect.promise(() => this.collectMetricEvents(selector)),
+                        Schedule.spaced(
+                            Duration.millis(DEFAULT_METRICS_INTERVAL_MS)
+                        )
+                    ).pipe(
+                        Stream.flatMap((events) => Stream.fromIterable(events)),
+                        Stream.tap((event) =>
+                            Effect.sync(() => {
+                                counter.emittedCount += 1
+                                if (counter.emittedCount <= 3) {
+                                    this.scopedLogger.info(
+                                        '[docker-metrics-stream] domain_emit',
+                                        {
+                                            emittedCount: counter.emittedCount,
+                                            source: event.source,
+                                            action: event.action,
+                                            actorId: event.actorId,
+                                        }
+                                    )
+                                }
+                            })
+                        )
                     )
-                }
-            })
+                )
+            )
         )
     }
 
