@@ -271,6 +271,10 @@ export function procedure<
                                   return isStream(produced)
                                       ? yield* Stream.toAsyncIterableEffect(
                                             produced
+                                        ).pipe(
+                                            EffectRuntimeApi.map(
+                                                toIteratorObject
+                                            )
                                         )
                                       : produced
                               }
@@ -422,4 +426,16 @@ function isStream(
         !('subscribe' in value) &&
         !(Symbol.asyncIterator in value)
     )
+}
+
+/**
+ * oRPC validates a streaming output as an `AsyncIteratorObject`: it needs `.next`, and the
+ * observable schema also re-checks the value is async-iterable. Effect's iterator has `next`
+ * but not `Symbol.asyncIterator`, so both are provided on one object.
+ */
+function toIteratorObject(iterable: AsyncIterable<unknown>) {
+    const iterator = iterable[Symbol.asyncIterator]()
+    return Object.assign(iterator, {
+        [Symbol.asyncIterator]: () => iterator,
+    })
 }
