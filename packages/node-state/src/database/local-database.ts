@@ -1,8 +1,8 @@
-import { defineRelations } from 'drizzle-orm'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
 import { Database } from 'bun:sqlite'
+import { defineRelations } from 'drizzle-orm'
 import { drizzle, type SQLiteBunDatabase } from 'drizzle-orm/bun-sqlite'
 import { Context, Effect, Layer, type Scope } from 'effect'
 
@@ -151,6 +151,11 @@ export class LocalDatabase extends Context.Service<
     LocalDatabase,
     LocalDatabaseShape
 >()('node-state/LocalDatabase') {
+    /**
+     * The handle is opened and migrated over the app's own path and migrations directory, and it holds
+     * a scope, so this stays a factory: a definition would need a config tag to carry the options the
+     * app decides. The host opens it (see the api's `LocalDatabaseModule`) and registers the result.
+     */
     static readonly layer = (
         options: LocalDatabaseOptions & { readonly client?: Database }
     ): Layer.Layer<LocalDatabase, LocalDatabaseError> =>

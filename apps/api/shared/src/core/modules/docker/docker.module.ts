@@ -1,41 +1,38 @@
 import { Logger } from '@nestjs/common'
 
 import {
-    DockerEngine,
+    DockerClient,
     DockerHost,
+    DockerLayer,
     makeDockerHost,
-    makePostgresProvisioner,
-    makeScannerPool,
-    PostgresProvisioner,
-    ScannerPool,
-    type DockerEngineShape,
+    ScannerConfigService,
+    ScannerEngineAccessService,
     type DockerHostShape,
     type ScannerConfig,
-    type ScannerPoolShape,
 } from '@deployer/docker'
-import {
-    createGlobalModule,
-    EffectHost,
-    effectHostProvider,
-    ServiceLifecycleRunner,
-    type EffectHostShape,
-} from '@deployer/nest-effect'
+import { createGlobalModule } from '@deployer/nest-effect'
 
 import { EnvModule, EnvService } from '../../../config/env/env.module'
 
 /**
- * CORE MODULE: Docker — the API's WIRING of the `@deployer/docker` Effect services.
+ * CORE MODULE: Docker — this app's CONFIGURATION of the `@deployer/docker` services.
  *
- * The package owns the behaviour; this module owns the CONFIGURATION, reading this app's environment
- * and providing the host, the engine, the scanner pool and the Postgres provisioner under the
- * package's own tags. Callers inject the tag they need and run its Effects.
+ * The package owns the behaviour AND the assembly: `DockerLayer` is one value that builds the
+ * engine, the Postgres provisioner and the scanner pool over what `requires` names. This module
+ * supplies those three values from its environment and registers the layer; it never constructs a
+ * package service itself. The scanner pool's teardown is the layer's finalizer, not a provider here.
  *
  * `EnvModule` IS IMPORTED EXPLICITLY. The factories below inject `EnvService`, so it must be
  * resolvable from THIS module's scope rather than assumed to be registered globally elsewhere.
  */
 
-/** Defaults live HERE, not in the package: what scanner image to run is a deployment decision. */
-const DEFAULT_SCANNER_APP_IDLE_TIMEOUT_MS = 5 * 60 * 1000
+const scannerConfigFrom = (env: EnvService): ScannerConfig => ({
+    // The schema gives it a default, so `env.get` is always a string: the fallback was dead code.
+    image: env.get('SCANNER_RUNNER_IMAGE'),
+    buildContext: env.get('SCANNER_RUNNER_BUILD_CONTEXT'),
+    idleTimeoutMs: env.get('SCANNER_APP_IDLE_TIMEOUT_MS'),
+    autoScanDisabled: env.get('DISABLE_AUTO_SCAN'),
+})
 
 export const CoreDockerModule = createGlobalModule({
     imports: [EnvModule],
@@ -54,52 +51,23 @@ export const CoreDockerModule = createGlobalModule({
             },
             inject: [EnvService],
         },
+        // What the package's layer needs: the connection it was handed, and the scanner's own view of it.
         {
-            provide: DockerEngine,
-            useFactory: (host: DockerHostShape) => host.engine,
+            provide: DockerClient,
+            useFactory: (host: DockerHostShape) => host.client,
             inject: [DockerHost],
         },
         {
-            provide: ScannerPool,
-            useFactory: (
-                host: DockerHostShape,
-                env: EnvService
-            ): ScannerPoolShape => {
-                const config: ScannerConfig = {
-                    // The schema gives it a default, so `env.get` is always a string: the fallback was dead code.
-                    image: env.get('SCANNER_RUNNER_IMAGE'),
-                    buildContext: env.get('SCANNER_RUNNER_BUILD_CONTEXT'),
-                    idleTimeoutMs: env.get('SCANNER_APP_IDLE_TIMEOUT_MS'),
-                    autoScanDisabled: env.get('DISABLE_AUTO_SCAN'),
-                }
-                return makeScannerPool({
-                    docker: host.engine,
-                    config,
-                    access: host.scannerAccess,
-                })
-            },
-            inject: [DockerHost, EnvService],
-        },
-        effectHostProvider(),
-        {
-            // Stops the scanner containers this process started, when the context closes.
-            provide: Symbol.for('shared/ScannerPoolLifecycle'),
-            useFactory: (pool: ScannerPoolShape, host: EffectHostShape) =>
-                new ServiceLifecycleRunner(
-                    'ScannerPool',
-                    { onModuleDestroy: () => pool.stopAll },
-                    host
-                ),
-            inject: [ScannerPool, EffectHost],
+            provide: ScannerEngineAccessService,
+            useFactory: (host: DockerHostShape) => host.scannerAccess,
+            inject: [DockerHost],
         },
         {
-            // The provisioner needs only the engine: the Postgres IDENTITY is resolved per provisioning
-            // call by the caller, because it depends on the deployment prefix decided at runtime.
-            provide: PostgresProvisioner,
-            useFactory: (engine: DockerEngineShape) =>
-                makePostgresProvisioner(engine),
-            inject: [DockerEngine],
+            provide: ScannerConfigService,
+            useFactory: scannerConfigFrom,
+            inject: [EnvService],
         },
+        DockerLayer,
     ],
-    exports: [DockerHost, DockerEngine, ScannerPool, PostgresProvisioner],
+    exports: [DockerHost, DockerLayer],
 })

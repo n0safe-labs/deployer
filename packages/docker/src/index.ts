@@ -17,6 +17,7 @@ export type {
 } from './client/docker-client'
 export { DockerEngine, makeDockerEngine } from './engine/docker-engine'
 export type { DockerEngineShape } from './engine/docker-engine'
+export { DockerLayer, DockerEngineLayer } from './docker.layer'
 export {
     DockerConflict,
     DockerInvalid,

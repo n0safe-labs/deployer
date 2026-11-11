@@ -1,7 +1,8 @@
 import { Logger } from '@nestjs/common'
 
 import {
-    DockerEngine,
+    DockerClient,
+    DockerEngineLayer,
     DockerHost,
     makeDockerHost,
     type DockerHostShape,
@@ -11,11 +12,13 @@ import { createGlobalModule } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@/config/env/env.module'
 
 /**
- * The setup app's Docker wiring: the `@deployer/docker` host and engine, provided under the package's
- * own tags from this app's environment.
+ * The setup app's Docker wiring: the connection from this app's environment, and the package's
+ * engine layer over it.
  *
- * Setup drives the engine (swarm init/join, service creation) but never scans images, so it provides
- * no scanner pool. Global because the engine is process-wide infrastructure that every phase reads.
+ * Setup drives the engine (swarm init/join, service creation) but never scans images or provisions
+ * Postgres, so it registers `DockerEngineLayer` — the engine alone — instead of the API's
+ * `DockerLayer`. The engine is built by the package; this module supplies only `DockerClient`.
+ * Global because the engine is process-wide infrastructure that every phase reads.
  */
 export const DockerModule = createGlobalModule({
     imports: [EnvModule],
@@ -35,10 +38,11 @@ export const DockerModule = createGlobalModule({
             inject: [EnvService],
         },
         {
-            provide: DockerEngine,
-            useFactory: (host: DockerHostShape) => host.engine,
+            provide: DockerClient,
+            useFactory: (host: DockerHostShape) => host.client,
             inject: [DockerHost],
         },
+        DockerEngineLayer,
     ],
-    exports: [DockerHost, DockerEngine],
+    exports: [DockerHost, DockerEngineLayer],
 })

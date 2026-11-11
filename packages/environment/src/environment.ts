@@ -102,7 +102,15 @@ export const makeLenientEnvironment = <T extends Record<string, unknown>>(
         )
     )
 
-/** The app's environment as a service, for Effect code. The app provides it with `Environment.layer`. */
+/**
+ * The app's environment as a service, for Effect code. The app provides it with `Environment.layer`.
+ *
+ * ── WHY THIS IS A FACTORY AND NOT A `defineEffectLayer` VALUE ───────────────
+ * The schema IS the app's declaration: `Environment.layer(setupEnvSchema, source)` and
+ * `Environment.layer(apiEnvSchema)` are different services with the same tag. A single exported
+ * definition would have to pick one schema (or invent a config tag for it), so the factory returns
+ * the `Layer` and the host registers the result — the same shape a definition carries.
+ */
 export class Environment extends Context.Service<
     Environment,
     EnvironmentShape<Record<string, unknown>>

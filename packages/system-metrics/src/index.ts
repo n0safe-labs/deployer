@@ -8,6 +8,7 @@ export { systeminformationProbe } from './probe'
 export type { MachineProbe } from './probe'
 export type { Readings } from './readings'
 export { toSnapshot } from './snapshot'
+export { SystemMetricsLayer } from './system-metrics.layer'
 export {
     DEFAULT_SNAPSHOT_TTL_MS,
     makeSystemMetrics,

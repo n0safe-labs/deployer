@@ -6,6 +6,7 @@
  * vocabulary those rows mirror. The setup app reads the cluster decision from here before the global
  * Postgres exists and the API reads the same rows afterwards. A Nest app provides the repositories and `LocalDatabase` under these tags.
  */
+export { NodeStateClusterLayer, NodeStateLayer } from './node-state.layer'
 export { LocalDatabaseError, NodeStateConflict } from './database/errors'
 export {
     LocalDatabase,

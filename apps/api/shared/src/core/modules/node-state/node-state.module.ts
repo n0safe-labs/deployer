@@ -28,9 +28,8 @@ import {
     ClusterNodeRepository,
     LocalDatabase,
     NodeConfigRepository,
+    NodeStateClusterLayer,
     makeAgentFirstNodeConfigRepository,
-    makeClusterNodeInventoryRepository,
-    makeClusterNodeRepository,
     platformSecretRingOf,
     type LocalDatabaseShape,
     type NodeConfigRepositoryShape,
@@ -111,17 +110,10 @@ const repositories = [
         },
         inject: [NodeConfigRepository, NodeConfigSnapshot],
     },
-    {
-        provide: ClusterNodeRepository,
-        useFactory: (db: LocalDatabaseShape) => makeClusterNodeRepository(db),
-        inject: [LocalDatabase],
-    },
-    {
-        provide: ClusterNodeInventoryRepository,
-        useFactory: (db: LocalDatabaseShape) =>
-            makeClusterNodeInventoryRepository(db),
-        inject: [LocalDatabase],
-    },
+    // The package's own definition: it builds the cluster repositories over `LocalDatabase`, which
+    // `LocalDatabaseModule` exports. `NodeConfigRepository` stays a provider here because this app
+    // decorates it with the node agent's record (see `agentNodeRecords`).
+    NodeStateClusterLayer,
     // Synchronous cache of the config row for the seams that cannot do I/O (the pg pool's per-connect
     // URL resolver, the global-db supervisor's synchronous config callbacks).
     NodeConfigSnapshot.provider,
