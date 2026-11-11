@@ -1,5 +1,4 @@
 import { Context, Effect, Stream } from 'effect'
-import { Observable } from 'rxjs'
 
 import type { RequirementsOf } from '@deployer/effect-core'
 import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
@@ -13,8 +12,6 @@ import {
     type ReachabilityServiceShape,
 } from '@deployer/shared/core/modules/reachability/services/reachability.service'
 import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
-
-import { attemptSync } from '../../../core/effects'
 
 /** A node's own network config as the contract sees it (the public edge belongs to the stack). */
 type NodeNetworkView = NodeNetworkConfigData
@@ -118,7 +115,7 @@ export type NodeReachabilityServiceShape = {
     >
     /** Emits the current state and every subsequent push. */
     readonly watchPublicAccessPoint: () => Effect.Effect<
-        Observable<AccessPointState>,
+        Stream.Stream<AccessPointState>,
         unknown,
         NodeReachabilityPorts
     >
@@ -297,28 +294,9 @@ export class NodeReachabilityService extends Context.Service<
         > {
             return Effect.gen(function* () {
                 const accessPoint = yield* PublicAccessPointService
-                return yield* attemptSync(
-                    () =>
-                        new Observable<AccessPointState>((subscriber) => {
-                            // `watchAccessPoint()` is a Stream now; the surface this method serves is
-                            // still an Observable, so it is run on a fiber and torn down with the subscriber.
-                            const fiber = Effect.runFork(
-                                Stream.runForEach(
-                                    accessPoint.watchAccessPoint(),
-                                    (state) =>
-                                        Effect.sync(() => {
-                                            subscriber.next(state)
-                                        })
-                                )
-                            )
-                            const sub = {
-                                unsubscribe: () => fiber.interruptUnsafe(),
-                            }
-                            return () => {
-                                sub.unsubscribe()
-                            }
-                        })
-                )
+                // The relay is already a Stream: returning it lets the procedure boundary convert
+                // it once, instead of this method running it on a fiber for an Observable wrapper.
+                return accessPoint.watchAccessPoint()
             })
         }
     }

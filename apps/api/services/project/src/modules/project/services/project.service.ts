@@ -1,12 +1,9 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, type Stream } from 'effect'
 
 import { environmentTriggerSchema } from '@deployer/contracts-common'
 import { environmentRulesSchema } from '@deployer/contracts-entities'
 import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
-import type {
-    ProjectStreamEvent,
-    ProjectStreamQueryInput,
-} from '@deployer/project-contracts/modules/project/stream'
+import type { ProjectStreamQueryInput } from '@deployer/project-contracts/modules/project/stream'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
 import { isRecord } from '@deployer/type-guards'
 
@@ -28,14 +25,16 @@ import {
     assertProjectAccess,
     assertProjectAccessWithRole,
 } from './project-access'
-import { streamProjectEvents } from './project-stream'
+import {
+    streamProjectEvents,
+    type SequencedProjectEvent,
+} from './project-stream'
 
 import type {
     EnvironmentCreateInput,
     TemplateCreateInput,
     TemplateUpdateInput,
 } from '../repositories/project.repository.types'
-import type { Observable } from 'rxjs'
 
 // ---------------------------------------------------------------------------
 // Typed settings stored in project.settings JSONB
@@ -1233,15 +1232,11 @@ export class ProjectServiceImpl {
     // UTILITIES
     // ========================================
 
-    /** The event stream. RxJS on the outside, Effect services on the inside. */
-    streamQueryEvents(input: ProjectStreamQueryInput): Effect.Effect<
-        Observable<
-            ProjectStreamEvent & {
-                sequence: number
-                replayed: boolean
-                emittedAt: string
-            }
-        >,
+    /** The event stream: an Effect that builds the Stream, so a request context provides its services. */
+    streamQueryEvents(
+        input: ProjectStreamQueryInput
+    ): Effect.Effect<
+        Stream.Stream<SequencedProjectEvent, Error>,
         Error,
         ProjectStore | ProjectEventService | CoreEventSync | DatabasePort
     > {

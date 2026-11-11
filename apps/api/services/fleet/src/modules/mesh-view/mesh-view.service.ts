@@ -1,5 +1,4 @@
 import { Context, Effect, Schedule, Stream } from 'effect'
-import { Observable } from 'rxjs'
 import z from 'zod/v4'
 
 import {
@@ -14,7 +13,7 @@ import {
     type NodeAgentNodesResult,
     type NodeAgentSnapshot,
 } from '@deployer/contracts-entities'
-import { domainError, runPromiseUnwrapped } from '@deployer/effect-core'
+import { domainError } from '@deployer/effect-core'
 
 import { FleetInvalid } from '../../core/fleet.errors'
 

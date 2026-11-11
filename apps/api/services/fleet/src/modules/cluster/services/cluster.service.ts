@@ -5,7 +5,6 @@
  */
 
 import { Context, Effect, Schedule, Stream } from 'effect'
-import { Observable } from 'rxjs'
 
 import type {
     ClusterPlatformRole,
@@ -23,18 +22,15 @@ import { type ClusterMasterView } from '@deployer/fleet-contracts'
 import { clusterNodeInventoryRowSchema } from '@deployer/fleet-contracts'
 import type { ClusterNodesRow } from '@deployer/nest-schema/local'
 import {
-    SwarmCluster,
-    SwarmJoinConfigService,
-    SwarmParticipation,
-    type SwarmParticipationPorts,
-    SwarmParticipationDefaultsService,
-} from '@deployer/swarm'
-import {
     ingressFromLabels,
     platformRoleFromLabels,
     withIngress,
     withPlatformRole,
 } from '@deployer/node-state'
+import {
+    SwarmCluster,
+    type SwarmParticipationPorts,
+} from '@deployer/swarm'
 
 import { attempt, attemptSync } from '../../../core/effects'
 import {

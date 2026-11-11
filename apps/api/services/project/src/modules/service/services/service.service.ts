@@ -1,14 +1,4 @@
-import { Context, Effect } from 'effect'
-import {
-    EMPTY,
-    type Observable,
-    concat,
-    defer,
-    from,
-    map,
-    mergeMap,
-} from 'rxjs'
-import { filter as rxFilter } from 'rxjs/operators'
+import { Context, Effect, Stream } from 'effect'
 
 import type { ProjectRole } from '@deployer/auth'
 import type {
@@ -421,28 +411,35 @@ function toServiceStreamEvent(
     }
 }
 
-/** Number the merged replay + live stream so consumers can order it. */
-function toSequencedObservable<TEvent extends object>(input: {
-    replay$: Observable<TEvent>
-    live$: Observable<TEvent>
-}): Observable<StreamEventWithMeta<TEvent>> {
-    let sequence = 0
-    const stream$ = concat(
-        input.replay$.pipe(map((event) => ({ event, replayed: true }))),
-        input.live$.pipe(map((event) => ({ event, replayed: false })))
-    ).pipe(
-        map(({ event, replayed }) => {
-            sequence += 1
-            return {
-                ...event,
-                sequence,
-                replayed,
-                emittedAt: new Date(),
+/**
+ * Number the merged replay + live stream so consumers can order it.
+ *
+ * The counter is allocated inside `Stream.unwrap`: a Stream is a description, so a captured
+ * `let sequence` would be shared by concurrent subscribers and one would advance the other's.
+ */
+function toSequencedStream<TEvent extends object, E>(input: {
+    replay: Stream.Stream<TEvent, E>
+    live: Stream.Stream<TEvent, E>
+}): Stream.Stream<StreamEventWithMeta<TEvent>, E> {
+    return Stream.unwrap(
+        Effect.sync(() => {
+            let sequence = 0
+            const stamp = (replayed: boolean) => (event: TEvent) => {
+                sequence += 1
+                return {
+                    ...event,
+                    sequence,
+                    replayed,
+                    emittedAt: new Date(),
+                }
             }
+
+            return Stream.concat(
+                input.replay.pipe(Stream.map(stamp(true))),
+                input.live.pipe(Stream.map(stamp(false)))
+            )
         })
     )
-
-    return stream$
 }
 
 /** The stored services that match the query, replayed as `serviceCreated` events. */
@@ -1046,7 +1043,7 @@ export class ServiceServiceImpl {
         })
     }
 
-    /** The event stream. RxJS on the outside, Effect services on the inside. */
+    /** The event stream: an Effect that builds the Stream, so a request context provides its services. */
     streamQueryEvents(input: ServiceStreamQueryInput) {
         return Effect.gen(function* () {
             const store = yield* ServiceStore
@@ -1108,26 +1105,25 @@ export class ServiceServiceImpl {
                 query = query.whereFuzzy(input.fuzzy)
             }
 
-            const live$ = query.execute().pipe(
-                map((row) => toServiceStreamEvent(row.service)),
-                rxFilter((event): event is ServiceStreamEvent => event !== null)
+            const live = query.execute().pipe(
+                Stream.map((row) => toServiceStreamEvent(row.service)),
+                Stream.filter(
+                    (event): event is ServiceStreamEvent => event !== null
+                )
             )
 
-            const replay$ = input.replay
-                ? defer(() =>
-                      from(
-                          Effect.runPromise(
-                              Effect.provideService(
-                                  replayEvents(store, input),
-                                  DatabasePort,
-                                  database
-                              )
-                          )
+            const replay = input.replay
+                ? Stream.unwrap(
+                      Effect.map(
+                          replayEvents(store, input).pipe(
+                              Effect.provideService(DatabasePort, database)
+                          ),
+                          (events) => Stream.fromIterable(events)
                       )
-                  ).pipe(mergeMap((events) => from(events)))
-                : EMPTY
+                  )
+                : Stream.empty
 
-            return toSequencedObservable({ replay$, live$ })
+            return toSequencedStream({ replay, live })
         })
     }
 
@@ -1146,19 +1142,19 @@ export class ServiceServiceImpl {
         replay: boolean,
         replayLimit: number
     ) {
-        return this.streamQueryEvents(
-            toStreamQueryInput(definition, replay, replayLimit)
-        ).pipe(
-            Effect.map((source$) =>
-                source$.pipe(
-                    map((event) => ({
+        return Effect.map(
+            this.streamQueryEvents(
+                toStreamQueryInput(definition, replay, replayLimit)
+            ),
+            (source) =>
+                source.pipe(
+                    Stream.map((event) => ({
                         eventName: event.type,
                         payload: event,
                         replayed: event.replayed,
                         emittedAt: event.emittedAt.toISOString(),
                     }))
                 )
-            )
         )
     }
 }

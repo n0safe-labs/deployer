@@ -1,14 +1,4 @@
-import { Effect } from 'effect'
-import {
-    EMPTY,
-    type Observable,
-    concat,
-    defer,
-    from,
-    map,
-    mergeMap,
-} from 'rxjs'
-import { filter as rxFilter } from 'rxjs/operators'
+import { Effect, Stream } from 'effect'
 
 import type {
     ProjectStreamEvent,
@@ -54,30 +44,47 @@ function toProjectStreamEvent(
     }
 }
 
-/** Number the merged replay + live stream so consumers can order it. */
-function toSequencedObservable<TEvent extends object>(input: {
-    replay$: Observable<TEvent>
-    live$: Observable<TEvent>
-}): Observable<
-    TEvent & { sequence: number; replayed: boolean; emittedAt: string }
+/** A domain event as the stream carries it: numbered, and marked replay or live. */
+export type SequencedProjectEvent = ProjectStreamEvent & {
+    sequence: number
+    replayed: boolean
+    emittedAt: string
+}
+
+/**
+ * Number the merged replay + live stream so consumers can order it.
+ *
+ * ── WHY THE COUNTER IS ALLOCATED IN `Stream.unwrap` ─────────────────────────
+ * A Stream is a description, so a `let sequence` captured here would be shared by two
+ * concurrent subscribers and one would advance the other's numbering. Allocating it inside
+ * the unwrap gives each subscription its own.
+ */
+function toSequencedStream<TEvent extends object, E>(input: {
+    replay: Stream.Stream<TEvent, E>
+    live: Stream.Stream<TEvent, E>
+}): Stream.Stream<
+    TEvent & { sequence: number; replayed: boolean; emittedAt: string },
+    E
 > {
-    let sequence = 0
-    const stream$ = concat(
-        input.replay$.pipe(map((event) => ({ event, replayed: true }))),
-        input.live$.pipe(map((event) => ({ event, replayed: false })))
-    ).pipe(
-        map(({ event, replayed }) => {
-            sequence += 1
-            return {
-                ...event,
-                sequence,
-                replayed,
-                emittedAt: new Date().toISOString(),
+    return Stream.unwrap(
+        Effect.sync(() => {
+            let sequence = 0
+            const stamp = (replayed: boolean) => (event: TEvent) => {
+                sequence += 1
+                return {
+                    ...event,
+                    sequence,
+                    replayed,
+                    emittedAt: new Date().toISOString(),
+                }
             }
+
+            return Stream.concat(
+                input.replay.pipe(Stream.map(stamp(true))),
+                input.live.pipe(Stream.map(stamp(false)))
+            )
         })
     )
-
-    return stream$
 }
 
 /** The stored projects that match the query, replayed as `projectCreated` events. */
@@ -178,7 +185,13 @@ export function toStreamQueryInput(
  * deferred until subscription, so the Effect context it captured at build time
  * is all it needs.
  */
-export function streamProjectEvents(input: ProjectStreamQueryInput) {
+export function streamProjectEvents(
+    input: ProjectStreamQueryInput
+): Effect.Effect<
+    Stream.Stream<SequencedProjectEvent, Error>,
+    Error,
+    CoreEventSync | ProjectEventService | ProjectStore | DatabasePort
+> {
     return Effect.gen(function* () {
         const coreEventSync = yield* CoreEventSync
         const projectEvents = yield* ProjectEventService
@@ -224,25 +237,24 @@ export function streamProjectEvents(input: ProjectStreamQueryInput) {
             query = query.whereFuzzy(input.fuzzy)
         }
 
-        const live$ = query.execute().pipe(
-            map((row) => toProjectStreamEvent(row.project)),
-            rxFilter((event): event is ProjectStreamEvent => event !== null)
+        const live = query.execute().pipe(
+            Stream.map((row) => toProjectStreamEvent(row.project)),
+            Stream.filter(
+                (event): event is ProjectStreamEvent => event !== null
+            )
         )
 
-        const replay$ = input.replay
-            ? defer(() =>
-                  from(
-                      Effect.runPromise(
-                          Effect.provideService(
-                              replayEvents(store, input),
-                              DatabasePort,
-                              database
-                          )
-                      )
+        const replay = input.replay
+            ? Stream.unwrap(
+                  Effect.map(
+                      replayEvents(store, input).pipe(
+                          Effect.provideService(DatabasePort, database)
+                      ),
+                      (events) => Stream.fromIterable(events)
                   )
-              ).pipe(mergeMap((events) => from(events)))
-            : EMPTY
+              )
+            : Stream.empty
 
-        return toSequencedObservable({ replay$, live$ })
+        return toSequencedStream({ replay, live })
     })
 }
