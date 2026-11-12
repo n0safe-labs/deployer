@@ -526,8 +526,8 @@ describe('types', () => {
     })
 
     it('requires the input to carry the field that locates the scope', () => {
-        // @ts-expect-error `list` has no `serviceId`
         procedure<typeof list, Ctx>(list).use(
+            // @ts-expect-error `list` has no `serviceId`
             accessRequired(Service.can('deploy'))
         )
         // accepted: mapped from a field the input does have
@@ -830,8 +830,8 @@ describe('the inferred mapping: accessRequired(({ input }) => Resource.can(…).
 
     it("is a compile error to read a field the procedure's input lacks", () => {
         procedure<typeof deploy, Ctx>(deploy).use(
-            // @ts-expect-error `deploy` has no `params`
             accessRequired(({ input }) =>
+                // @ts-expect-error `deploy` has no `params`
                 SubjectUser.can('get').on(input.params.id)
             )
         )
