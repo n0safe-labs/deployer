@@ -59,7 +59,7 @@
     "devDependencies": {
         "@types/node": "catalog:build",
         "@n0safe-labs/config-typescript": "^0.1.0",
-        "@n0safe-labs/pkg-build": "^1.0.0",
+        "@n0safe-labs/pkg-build": "^1.0.1",
         "eslint": "catalog:linting",
         "rimraf": "catalog:build",
         "typescript": "catalog:build",

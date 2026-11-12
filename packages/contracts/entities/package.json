@@ -46,7 +46,7 @@
         "typescript": "catalog:build",
         "chokidar": "catalog:build",
         "rimraf": "catalog:build",
-        "@n0safe-labs/pkg-build": "^1.0.0"
+        "@n0safe-labs/pkg-build": "^1.0.1"
     },
     "module": "./dist/esm/index.mjs"
 }

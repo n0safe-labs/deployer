@@ -264,7 +264,7 @@
         "@vitest/coverage-v8": "catalog:testing",
         "server-only": "catalog:utils",
         "typescript": "catalog:build",
-        "@n0safe-labs/pkg-build": "^1.0.0"
+        "@n0safe-labs/pkg-build": "^1.0.1"
     },
     "peerDependencies": {
         "drizzle-orm": "catalog:database",
