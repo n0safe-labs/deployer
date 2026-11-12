@@ -183,8 +183,7 @@
     },
     "build:types": {
       "dependsOn": [
-        "^build:types",
-        "@n0safe-labs/pkg-build#build"
+        "^build:types"
       ],
       "outputs": [
         "dist/types/**"
@@ -329,7 +328,7 @@
     "lint": {
       "dependsOn": [
         "^build:types",
-        "@n0safe-labs/config-eslint#build"
+        "^build"
       ],
       "inputs": [
         "src/**",
@@ -341,7 +340,7 @@
       "cache": false,
       "dependsOn": [
         "^build:types",
-        "@n0safe-labs/config-eslint#build"
+        "^build"
       ],
       "inputs": [
         "src/**",
@@ -353,7 +352,7 @@
       "cache": false,
       "dependsOn": [
         "^build:types",
-        "@n0safe-labs/config-eslint#build"
+        "^build"
       ],
       "inputs": [
         "src/**",
@@ -363,13 +362,13 @@
     },
     "format": {
       "dependsOn": [
-        "@n0safe-labs/config-prettier#build"
+        "^build"
       ]
     },
     "format:check": {
       "dependsOn": [
         "^lint",
-        "@n0safe-labs/config-prettier#build"
+        "^build"
       ]
     },
     "clean": {
