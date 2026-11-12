@@ -107,7 +107,7 @@
         "react-window": "^2.2.7",
         "recharts": "catalog:ui",
         "server-only": "^0.0.1",
-        "serwist": "9.5.11",
+        "serwist": "9.5.13",
         "shadcn": "catalog:ui",
         "sonner": "catalog:ui",
         "tw-animate-css": "catalog:ui",
