@@ -27,7 +27,7 @@
         "prod": "bun --bun dist/main.js"
     },
     "dependencies": {
-        "@nestjs-ssr/react": "^0.3.28",
+        "@nestjs-ssr/react": "^0.4.2",
         "@nestjs/common": "catalog:api:nest",
         "@nestjs/config": "catalog:api:nest",
         "@nestjs/core": "catalog:api:nest",
