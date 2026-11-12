@@ -1,0 +1,425 @@
+{
+  "$schema": "https://v2-11-3.turborepo.dev/schema.json",
+  "ui": "tui",
+  "remoteCache": {
+    "enabled": true
+  },
+  "futureFlags": {
+    "watchUsingTaskInputs": true
+  },
+  "globalDependencies": [
+    "**/.env.*local",
+    "**/.env",
+    ".env.local"
+  ],
+  "globalPassThroughEnv": [
+    ".env.local",
+    ".env",
+    "HOSTNAME",
+    "TURBO_TOKEN",
+    "TURBO_TEAM",
+    "MANAGED_*",
+    "NEXT_ALLOWED_DEV_ORIGINS",
+    "NODE_OPTIONS",
+    "WATCHPACK_*",
+    "CHOKIDAR_*",
+    "NEXT_WEBPACK_*",
+    "DEPLOYER_INSTANCE_*",
+    "APP_INSTANCE_TOKEN",
+    "APP_INSTANCE_TOKEN_PATH",
+    "PKG_BUILD_KEEP_DIST",
+    "PREFLIGHT_WAIT_MS",
+    "SUPERVISOR_RUNTIME",
+    "E2E_SHARED_RUNTIME_LOGS",
+    "E2E_DOCKER_CLEANUP",
+    "NODE_AGENT_SOCKET",
+    "VITEST_WORKER_ID",
+    "VITEST_POOL_ID",
+    "VITEST_MAX_WORKERS",
+    "VITEST_E2E",
+    "ADMIN_BOOTSTRAP",
+    "APP_BOOT_SNAPSHOT",
+    "APP_DOCKER_IMAGE_SCAN_IMAGE_PARALLELISM",
+    "APP_DOCKER_IMAGE_SCAN_PARALLELISM",
+    "AUTHZ_MODE",
+    "CLOUDFLARE_TUNNEL_SERVICE_URL",
+    "CLOUDFLARE_WEB_TUNNEL_PROVIDER_ID",
+    "DEPLOYER_DOOR_IMAGE",
+    "DEPLOYER_PREFIX",
+    "DEPLOYER_SWARM_ADVERTISE_ADDR",
+    "DEPLOYMENT_UPLOAD_DIR",
+    "DISABLE_AUTO_SCAN",
+    "E2E_SHARED_RUNTIME_MAX_CONCURRENCY",
+    "EFFECT_SCOPE_REPORT",
+    "ENABLE_DEV_BOOTSTRAP",
+    "HOST_GATEWAY_ADDRESS",
+    "KUBERNETES_SERVICE_HOST",
+    "MESH_NODE_ID",
+    "MESH_SEEDS",
+    "NEXT_RUNTIME",
+    "NODE_AGENT_BIND_ADDRESS",
+    "NODE_AGENT_DATA_DIR",
+    "NODE_AGENT_DOCKER_SOCKET",
+    "NODE_AGENT_DOOR_IMAGE",
+    "NODE_AGENT_IMAGE",
+    "NODE_AGENT_SECRET",
+    "NODE_AGENT_STATE_DIR",
+    "NODE_ENV",
+    "SERVICE_NAME",
+    "TMPDIR",
+    "VITE_DEV_SERVER_URL"
+  ],
+  "globalEnv": [
+    "API_PORT",
+    "API_SERVICE_PORTS",
+    "API_SERVICE_URLS",
+    "API_URL",
+    "APP_URL",
+    "AUTH_BASE_DOMAIN",
+    "AUTH_SECRET",
+    "CHOKIDAR_USEPOLLING",
+    "MAIL_WEBHOOK_URL",
+    "MAX_JSON_BODY_BYTES",
+    "CORS_ORIGIN",
+    "DEFAULT_ADMIN_EMAIL",
+    "DEFAULT_ADMIN_PASSWORD",
+    "DEPLOYER_ALLOW_PRIVATE_PROBES",
+    "DEPLOYER_PREFIX",
+    "DEPLOYER_ROOT_SECRET",
+    "DEPLOYER_TRAEFIK_IMAGE",
+    "DEPLOYER_TRAEFIK_HTTP_PORT",
+    "DEPLOYER_TRAEFIK_TLS_ENABLED",
+    "DEPLOYER_REDIS_URL",
+    "DEPLOYER_REDIS_IMAGE",
+    "DEPLOYER_REDIS_PORT",
+    "DEPLOYER_REDIS_PASSWORD",
+    "DEPLOYER_WEB_TARGET",
+    "DEPLOYER_API_TARGET",
+    "DEPLOYER_DIRECT_PROXY_ENABLED",
+    "DEPLOYER_DIRECT_PROXY_IMAGE",
+    "DIRECT_PROXY_API_TARGET",
+    "DIRECT_PROXY_WEB_TARGET",
+    "DIRECT_PROXY_WEB_HOST_PORT",
+    "DIRECT_PROXY_CONFIG_VOLUME",
+    "DIRECT_PROXY_CONFIG_BASE_PATH",
+    "TRAEFIK_CONFIG_BASE_PATH",
+    "TRAEFIK_CONFIG_VOLUME",
+    "TRAEFIK_BACKUP_PATH",
+    "TRAEFIK_STARTUP_SYNC_ENABLED",
+    "TRAEFIK_FAIL_ON_STARTUP_ERROR",
+    "TRAEFIK_CLEANUP_ON_STARTUP",
+    "DEV_AUTH_KEY",
+    "ENABLE_DEV_BOOTSTRAP",
+    "ENABLE_SEEDING",
+    "GITHUB_WEBHOOK_SECRET",
+    "LOG_LEVEL",
+    "MANAGED_WEB_APP_ENABLED",
+    "MANAGED_WEB_APP_EXTERNAL",
+    "MANAGED_WEB_APP_IMAGE",
+    "NEXT_PUBLIC_*",
+    "SETUP_*",
+    "MESH_*",
+    "MESH_CLUSTER_ID",
+    "MESH_NODE_ID",
+    "MESH_STREAM_SHARED_SECRET",
+    "NEXT_AUTH",
+    "NEXT_PUBLIC_API_URL",
+    "NEXT_PUBLIC_APP_URL",
+    "NEXT_PUBLIC_DEV_AUTH_KEY",
+    "NODE_ENV",
+    "NODE_LOCAL_DB_PATH",
+    "PHASE",
+    "PLATFORM_LIBC",
+    "TRUSTED_ORIGINS",
+    "TURBO_TEAM",
+    "TURBO_TOKEN",
+    "WORKSPACE_DIR"
+  ],
+  "tasks": {
+    "dev": {
+      "cache": false,
+      "persistent": true,
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "src/**",
+        "public/**",
+        "*.config.*",
+        "package.json"
+      ]
+    },
+    "build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        "dist/**",
+        ".next/**",
+        "!.next/cache/**",
+        "public/sitemap.xml",
+        "public/sitemap-0.xml",
+        "public/robots.txt"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!dist/**",
+        "!**/dist/**",
+        "!.next/**",
+        "!**/.next/**",
+        "!out/**",
+        "!**/out/**",
+        "!coverage/**",
+        "!**/coverage/**",
+        "!**/.turbo/**",
+        "src/**",
+        "public/**",
+        "!public/sitemap.xml",
+        "!public/sitemap-0.xml",
+        "!public/robots.txt",
+        "*.config.*",
+        "package.json"
+      ]
+    },
+    "build:types": {
+      "dependsOn": [
+        "^build:types",
+        "@n0safe-labs/pkg-build#build"
+      ],
+      "outputs": [
+        "dist/types/**"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!dist/**",
+        "!**/dist/**",
+        "!.next/**",
+        "!**/.next/**",
+        "!out/**",
+        "!**/out/**",
+        "!coverage/**",
+        "!**/coverage/**",
+        "!**/.turbo/**"
+      ]
+    },
+    "compile": {
+      "dependsOn": [
+        "^compile",
+        "^build:types"
+      ],
+      "outputs": [
+        "dist/**",
+        ".next/**",
+        "!.next/cache/**"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!dist/**",
+        "!**/dist/**",
+        "!.next/**",
+        "!**/.next/**",
+        "!out/**",
+        "!**/out/**",
+        "!coverage/**",
+        "!**/coverage/**",
+        "!**/.turbo/**",
+        "src/**",
+        "public/**",
+        "!public/sitemap.xml",
+        "!public/sitemap-0.xml",
+        "!public/robots.txt",
+        "*.config.*",
+        "package.json"
+      ]
+    },
+    "start": {
+      "cache": false,
+      "persistent": true,
+      "dependsOn": [
+        "build"
+      ]
+    },
+    "docker:build": {
+      "cache": false,
+      "dependsOn": [
+        "build"
+      ]
+    },
+    "docker:dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "init": {
+      "dependsOn": [
+        "^init",
+        "clean"
+      ],
+      "outputs": [
+        "dist/**"
+      ],
+      "cache": false
+    },
+    "generate:directus:types": {
+      "cache": false,
+      "dependsOn": [
+        "^generate:directus:types"
+      ]
+    },
+    "generate": {
+      "dependsOn": [
+        "^generate",
+        "generate:directus:types"
+      ],
+      "cache": false
+    },
+    "test": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "src/**",
+        "test/**",
+        "**/*.test.*",
+        "**/*.spec.*",
+        "*.config.*",
+        "vitest.config.*",
+        "vitest.setup.*"
+      ]
+    },
+    "test:e2e": {
+      "dependsOn": [
+        "^build"
+      ],
+      "env": [
+        "VITEST_E2E"
+      ],
+      "cache": false
+    },
+    "test:watch": {
+      "cache": false,
+      "persistent": true,
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "test:ui": {
+      "cache": false,
+      "persistent": true,
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "test:coverage": {
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        "coverage/**"
+      ],
+      "inputs": [
+        "src/**",
+        "test/**",
+        "**/*.test.*",
+        "**/*.spec.*",
+        "*.config.*",
+        "vitest.config.*",
+        "vitest.setup.*"
+      ]
+    },
+    "lint": {
+      "dependsOn": [
+        "^build:types",
+        "@n0safe-labs/config-eslint#build"
+      ],
+      "inputs": [
+        "src/**",
+        "*.config.*",
+        "package.json"
+      ]
+    },
+    "lint:fix": {
+      "cache": false,
+      "dependsOn": [
+        "^build:types",
+        "@n0safe-labs/config-eslint#build"
+      ],
+      "inputs": [
+        "src/**",
+        "*.config.*",
+        "package.json"
+      ]
+    },
+    "lint:fix+": {
+      "cache": false,
+      "dependsOn": [
+        "^build:types",
+        "@n0safe-labs/config-eslint#build"
+      ],
+      "inputs": [
+        "src/**",
+        "*.config.*",
+        "package.json"
+      ]
+    },
+    "format": {
+      "dependsOn": [
+        "@n0safe-labs/config-prettier#build"
+      ]
+    },
+    "format:check": {
+      "dependsOn": [
+        "^lint",
+        "@n0safe-labs/config-prettier#build"
+      ]
+    },
+    "clean": {
+      "cache": false
+    },
+    "@deployer/doc#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        ".next/**",
+        "!.next/cache/**",
+        "out/**"
+      ],
+      "inputs": [
+        "src/**",
+        "content/**",
+        "public/**",
+        "source.config.ts",
+        "next.config.ts",
+        "package.json"
+      ]
+    },
+    "@deployer/doc#type-check": {
+      "dependsOn": ["^build:types"],
+      "inputs": [
+        "**/*.ts",
+        "**/*.tsx",
+        "package.json",
+        "tsconfig.json"
+      ]
+    },
+    "type-check": {
+      "dependsOn": [
+        "^build:types"
+      ],
+      "inputs": [
+        "**/*.ts",
+        "**/*.tsx",
+        "package.json",
+        "tsconfig.json"
+      ]
+    },
+    "typecheck": {
+      "inputs": [
+        "**/*.ts",
+        "**/*.tsx",
+        "package.json",
+        "tsconfig.json"
+      ]
+    }
+  }
+}

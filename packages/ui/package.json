@@ -1,0 +1,98 @@
+{
+    "name": "@deployer/ui",
+    "version": "1.0.0",
+    "description": "Deployer-specific UI (setup wizard). Generic components live in @n0safe-labs/ui.",
+    "main": "./dist/production/cjs/index.js",
+    "module": "./dist/production/esm/index.mjs",
+    "types": "./dist/types/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/types/index.d.ts",
+            "development": {
+                "import": "./dist/development/esm/index.mjs",
+                "require": "./dist/development/cjs/index.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/index.mjs",
+                "require": "./dist/production/cjs/index.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/index.mjs",
+                "require": "./dist/production/cjs/index.js"
+            }
+        },
+        "./*": {
+            "types": "./dist/types/*.d.ts",
+            "development": {
+                "import": "./dist/development/esm/*.mjs",
+                "require": "./dist/development/cjs/*.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/*.mjs",
+                "require": "./dist/production/cjs/*.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/*.mjs",
+                "require": "./dist/production/cjs/*.js"
+            }
+        }
+    },
+    "license": "MIT",
+    "scripts": {
+        "build": "bun --bun pkg-build",
+        "clean": "rimraf dist",
+        "dev": "bun --bun pkg-build --watch",
+        "format": "bun fmt .",
+        "format:check": "bun fmt --check .",
+        "lint": "bun lint \"**/*.ts*\" --no-script --type-aware",
+        "lint:fix": "bun lint \"**/*.ts*\" --no-script --fix --type-aware",
+        "lint:fix+": "bun lint \"**/*.ts*\" --no-script --fix-suggestions --type-aware",
+        "type-check": "bun check --no-script",
+        "test": "bun --bun vitest run",
+        "test:watch": "bun --bun vitest",
+        "test:coverage": "bun --bun vitest run --coverage",
+        "build:types": "bun --bun pkg-build --types"
+    },
+    "peerDependencies": {
+        "react": "catalog:react",
+        "@hookform/resolvers": "catalog:utils",
+        "lucide-react": "catalog:ui",
+        "react-hook-form": "catalog:react",
+        "sonner": "catalog:ui",
+        "zod": "catalog:utils"
+    },
+    "dependencies": {
+        "@deployer/contracts-entities": "*",
+        "@n0safe-labs/logger": "^1.0.0",
+        "@n0safe-labs/ui": "^1.0.0",
+        "@tanstack/react-form": "catalog:tanstack",
+        "@tanstack/react-query": "catalog:tanstack",
+        "lucide-react": "catalog:ui",
+        "sonner": "catalog:ui",
+        "zod": "catalog:utils"
+    },
+    "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@eslint/eslintrc": "catalog:linting",
+        "@eslint/js": "catalog:linting",
+        "@parcel/watcher": "catalog:build",
+        "@testing-library/jest-dom": "catalog:testing",
+        "@testing-library/react": "catalog:testing",
+        "@testing-library/user-event": "catalog:testing",
+        "@types/node": "catalog:build",
+        "@types/react": "catalog:react",
+        "@types/react-dom": "catalog:react",
+        "@vitejs/plugin-react": "catalog:testing",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/config-vitest": "^1.0.0",
+        "@n0safe-labs/pkg-build": "^1.0.0",
+        "eslint": "catalog:linting",
+        "jsdom": "catalog:testing",
+        "react": "catalog:react",
+        "react-dom": "catalog:react",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing"
+    }
+}

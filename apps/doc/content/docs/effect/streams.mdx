@@ -1,0 +1,71 @@
+---
+title: Streams
+description: RxJS becomes Effect Stream at every server layer; the boundary converts once.
+order: 3
+---
+
+<DocCallout title="The rule" tone="success">
+    A server-side collaborator exposes a `Stream`. The procedure boundary converts it once, at
+    the transport edge. No `Observable` survives in the middle of a chain.
+</DocCallout>
+
+## Why the whole chain, not the leaf
+
+`packages/nest/effect/src/requirements.ts` converts a `Stream` to an `AsyncIteratorObject` once,
+for the procedure's output. It cannot convert an `Observable`: an RxJS link anywhere below pins
+the handler to `.handler()` and loses the contract's output check. So a conversion is
+bottom-up — leaf collector, adapter, orchestrator, controller — in one change set, because the
+intermediate states do not type-check.
+
+A `Stream` is a **description**: building it is free and per-subscriber by nature. Sharing is a
+property of the pool you read from, not of the stream value.
+
+## Operator map (verified against `effect@4.0.6`)
+
+| RxJS | Effect Stream |
+|---|---|
+| `interval` + `startWith` | `Stream.fromEffectSchedule(effect, Schedule.spaced(...))` |
+| `switchMap` over a poll | the same — a schedule cannot overlap its own effect |
+| `mergeMap` | `Stream.flatMap` (must return a Stream) |
+| `merge(a, b)` | `Stream.merge(a, b)` (both sides share `E`) |
+| `merge(...arr)` | `Stream.mergeAll(iterables, { concurrency })` |
+| `distinctUntilChanged(f)` | `Stream.changesWith(f)` |
+| `takeWhile(p, { inclusive: true })` | `Stream.takeUntil(p, { excludeLast: false })` |
+| `take(n)` + `toArray()` | `Stream.take(n)` + `Stream.runCollect` |
+| `firstValueFrom` | `Stream.runHead` → `Option.getOrThrow` |
+| `catchError(pred, alt)` | `Stream.catchIf(pred, () => alt)` |
+| `tap` | `Stream.tap` |
+| `finalize(fn)` | `Stream.ensuring(effect)` (success, failure **and** interruption) |
+| `defer(() => …)` | `Stream.unwrap(effect)` |
+| `Subject` | `PubSub.unbounded()`; `next` → `PubSub.publishUnsafe(v)(pubsub)` |
+| `ReplaySubject(n)` | `PubSub.unbounded({ replay: n })` |
+| `Subject.complete()` | `PubSub.shutdown(pubsub)` |
+| `subject.asObservable()` | `Stream.fromPubSub(pubsub)` |
+
+Non-existent APIs: `Stream.fromOption`, `Stream.unwrapScoped`, `Effect.fork`, `Effect.catchAll`.
+Use `Option.match`, `flatMap`, `Effect.forkScoped`, `Effect.catchIf`/`catchCause`.
+
+## Traps this migration already paid for
+
+1. A deduper created inside a scheduled effect resets every tick → every line re-emitted
+   forever. Create it per subscription: `Stream.unwrap(Effect.sync(createDeduper))`.
+2. `Stream.takeWhile` has no inclusive form; a closed session's final events are dropped.
+   Use `takeUntil(pred, { excludeLast: false })`.
+3. A `Ref` captured outside `Stream.unwrap` is shared by concurrent subscribers. Allocate it
+   inside the unwrap (see `container-streams.ts` and `toSequencedStream`).
+4. `concatMap` guarded the DB pool; `Stream.runForEach` keeps that sequentiality by default.
+   Do not reach for `flatMap` there.
+5. `switchMap` → `map` loses cancellation. A schedule that cannot overlap itself is the honest
+   poll.
+6. A `PubSub` without `replay` keeps nothing for a late subscriber — specs must start the read
+   before publishing (which is the production shape anyway).
+7. `PubSub.publishUnsafe(value)(pubsub)` is curried, value first.
+
+## The transport edge
+
+- **oRPC**: a handler returns a `Stream`; the boundary yields an `AsyncIteratorObject` (it has
+  `next`, and `observable()` output schemas also re-check `Symbol.asyncIterator`).
+- **Nest `@Sse`**: `health.module.ts` composes Streams and converts once with
+  `from(Stream.toAsyncIterable(stream))`. That is the *only* `rxjs` import left in `apps/api`.
+- **The browser**: `packages/transport/orpc`'s observable transport stays RxJS on purpose — the
+  browser has no Effect runtime. Do not convert it.

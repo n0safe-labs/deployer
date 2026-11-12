@@ -1,0 +1,197 @@
+# DB-First Configuration Shift (Mesh + Runtime)
+
+> **Status**: In progress  
+> **Started**: 2026-03-31  
+> **Scope**: `v3/apps/api` (`drizzle`, `database`, `local-database`, `mesh`, `@deployer/env`)  
+> **Tracking**: `T274` in `apps/doc/content/docs/deployment/migration-task-breakdown.mdx`
+
+## Why this exists
+
+This document is the persistent execution context for moving runtime/mesh configuration from environment variables to a DB-first model.
+
+Goal: boot with minimal env, complete configuration in-app, and persist operational settings in the correct data plane:
+
+- **Local SQLite**: node-specific and sensitive config.
+- **Global Postgres**: cluster-wide policy and shared runtime behavior.
+
+## Problem statement
+
+Current behavior still relies on many `MESH_*` environment variables for runtime behavior and topology defaults, which creates drift and harder operational mutation.
+
+Target behavior:
+
+1. Node can start with minimal env.
+2. Node identity/config live in local DB.
+3. Shared mesh policy lives in global DB.
+4. Mesh reads config from services backed by DB, not from ad-hoc env reads (except strict bootstrap secrets where unavoidable).
+
+## Source plan (full context capture)
+
+Planned work items:
+
+1. Restructure Drizzle layout into shared custom types + global schema/migrations + local schema/migrations; update exports/import paths.
+2. Split DB module responsibilities into `GlobalDatabaseService` and `LocalDatabaseService` wiring by consumer.
+3. Extend local SQLite schema for node config + sensitive local overrides (encrypted columns).
+4. Extend global Postgres schema for cluster-wide mesh policy.
+5. Implement `LocalConfigService` and `GlobalConfigService` (read/update APIs + caching).
+6. First boot: generate node ID in local DB, initialize defaults, mesh reads DB.
+7. Setup-mode flow to configure through app UI/API.
+8. Move mesh topology/logic services to DB-backed config services; trim env usage.
+9. Remove non-bootstrap mesh env keys from env schema.
+10. Make `db:generate`/`db:push`/`db:migrate` support both global + local flows.
+11. Keep docs updated in same change sets.
+
+## Decisions already locked
+
+- Local SQLite stores node-specific config and sensitive values (encrypted columns).
+- Global Postgres stores shared cluster mesh policy.
+- Node ID is generated and persisted in local DB.
+- Setup mode remains the path for first-time configuration.
+
+## Current code baseline (before refactor)
+
+- Drizzle layout:
+  - `src/config/drizzle/schema/*` (global)
+  - `src/config/drizzle/local-schema/*` (local)
+  - `src/config/drizzle/custom-types/*` (shared)
+  - `src/config/drizzle/migrations/*` (global migrations)
+- Config files:
+  - `drizzle.config.ts` -> `schema/index.ts`, `migrations`
+  - `drizzle.config.local.ts` -> `local-schema/index.ts`, `local-migrations` (directory not yet materialized)
+- DB modules:
+  - `DatabaseModule` builds Postgres connection and already can resolve `DATABASE_URL` from local `node_config` fallback.
+  - `LocalDatabaseModule` initializes local SQLite and creates local tables if missing.
+
+## Execution log
+
+### 2026-03-31 — Initialization
+
+- Captured full plan context in this canonical doc.
+- Linked execution to migration checklist task `T274`.
+- Confirmed current Drizzle/database layout and scripts before refactor.
+
+### 2026-03-31 — Implementation slice 1 (in progress)
+
+**Objective**: normalize Drizzle directory names to explicit global/local/shared layout while keeping runtime behavior stable.
+
+Planned concrete edits:
+
+- Rename folders:
+  - `schema` -> `global-schema`
+  - `local-schema` -> `local-schema` (kept, explicit)
+  - `custom-types` -> `shared/custom-types`
+  - `migrations` -> `global-migrations`
+- Update imports and Drizzle config paths.
+- Keep API behavior unchanged; this is structural groundwork only.
+
+### 2026-03-31 — Implementation slice 2 (completed)
+
+**Objective**: enforce single database module architecture with dual connections/services.
+
+Implemented:
+
+- Consolidated DB wiring into one module: `core/modules/database/database.module.ts`.
+- Added explicit dual service model in `core/modules/database/services/`:
+  - `global-database.service.ts` (Postgres/global)
+  - `local-database.service.ts` (SQLite/local)
+- Added local config data-access service inside database module scope:
+  - `local-config.service.ts`
+- Added dual connection tokens in `database-connection.ts`:
+  - `GLOBAL_DATABASE_CONNECTION`, `GLOBAL_DATABASE_POOL`, `LOCAL_DATABASE_CONNECTION`
+  - legacy aliases preserved for compatibility (`DATABASE_CONNECTION`, `DATABASE_POOL`).
+- Removed `core/modules/local-database/*` module files and removed `LocalDatabaseModule` imports from app/setup module wiring.
+
+Result:
+
+- One module (`DatabaseModule`) now provides two DB connections and two DB services as requested.
+
+### 2026-03-31 — Legacy shim cleanup
+
+- Removed legacy shim/service files:
+  - `src/core/modules/database/services/database.service.ts`
+  - `src/core/modules/database/services/local-config.service.ts`
+- `DatabaseModule` no longer imports or provides legacy `DatabaseService`/`LocalConfigService`.
+- Global Postgres connection fallback now reads `node_config.database_url` directly via `LocalDatabaseService` + local schema table access.
+- All `src/**` consumers were migrated to `GlobalDatabaseService` imports (`@/core/modules/database/services/global-database.service`) while preserving `.db` usage behavior.
+
+### 2026-03-31 — Legacy DB shim removal (follow-up)
+
+- Confirmed removal of legacy shim references in `v3/apps/api/src/**`:
+  - no `DatabaseService` class usage,
+  - no `LocalConfigService` usage,
+  - no imports pointing to `services/database.service` or `services/local-config.service`.
+- `DatabaseModule` remains the single dual-connection module (`GlobalDatabaseService` + `LocalDatabaseService`) with global connection fallback resolved from local `node_config` through `LocalDatabaseService`.
+
+## Risk and validation notes
+
+- **Primary risk**: path breakage across many imports.
+- **Mitigation**: perform path-only changes first, run focused type-check/tests immediately after.
+- **Validation gates for each slice**:
+  1. Type-check in `v3/apps/api` passes.
+  2. DB tooling scripts resolve new schema/migration paths.
+  3. No runtime behavior change unless explicitly documented in this file.
+
+## Status audit (2026-10-07) — what is actually done
+
+Recorded because the plan above is easy to misread as a completion list. Verified
+by grepping every read path, not by trusting the plan's ordering.
+
+**Slice 2 is done** (the DB module split): `GlobalDatabaseService` +
+`LocalDatabaseService` exist in `core/modules/database/services/`, the legacy
+shims are gone, and `DatabaseModule` provides both connections.
+
+**Items 8–9 (mesh topology → DB config, trim mesh env) are PARTIALLY done:**
+
+- Mesh tuning IS owned by a DB-backed service —
+  `SystemMeshConfigService` reads/writes `node_mesh_config` in local SQLite and
+  seeds its own documented defaults (`DEFAULT_SYNC_INTERVAL_MS`, etc.).
+- The env keys that used to shadow it are now **deleted** from `apiEnvSchema`:
+  `MESH_SYNC_INTERVAL_MS`, `MESH_PING_SAMPLES`, `MESH_PING_TIMEOUT_MS`,
+  `MESH_PEER_MIN`, `MESH_PEER_IMPROVEMENT_THRESHOLD`,
+  `MESH_PEER_MAX_REPLACEMENTS`, `MESH_PEER_LATENCY_BUDGET_MS`,
+  `MESH_CONTROL_ENVELOPE_TRUST_REQUIRED`, `MESH_TRUST_STRICT_AUTO_ROLLBACK`.
+  None had a reader — they were a second, silent place to set a value that had
+  no effect. Also deleted for the same reason: `BACKUP_PATH`, `STORAGE_PATH`,
+  `SWARM_MAX_TERM_SKEW`, `SWARM_TAKEOVER_MIN_UPTIME_MS`.
+- **NOT done — these mesh keys are still read and still env:**
+  `MESH_STRICT_REPLAY_GUARD` and `MESH_PEER_MAX` (read via `process.env.X` in
+  `mesh-internal-request.service.ts` / `mesh-cluster-sync.service.ts`), plus
+  `MESH_TRUST_STRICT_MIN_ACK_RATIO` / `MESH_TRUST_STRICT_MAX_ACK_AGE_SECONDS`
+  (read via **computed** `process.env[name]` indexing inside
+  `mesh-trust-strict-mode.service.ts`, which is why a naive grep calls them
+  dead — they are not). Moving these is the remaining work for item 9.
+
+**Item 4 (cluster-scoped policy in global Postgres) is NOT done.** The stores
+exist (`app_config` for `managed_web_app.*`, `github_oauth`), but no cluster-wide
+mesh policy has been moved into it.
+
+### Read paths that MUST be checked before deleting any env key
+
+Two independent audits of this file both produced false "dead key" lists. The
+misses came from read paths a `env.get("KEY")` grep cannot see:
+
+1. `env.get("KEY")` / `this.env.get("KEY")` — the obvious one.
+2. `process.env.KEY` — direct process reads.
+3. `process.env[name]` — **computed** indexing. Grep for the literal key finds
+   only the string constant, so the key looks unused unless the surrounding
+   function is read.
+4. `splitManagedEnv()` — reads 39 `MANAGED_*` keys through a **dynamic flat map**
+   (`MANAGED_SERVICE_FLAT_KEYS`), so no key name appears at the call site. Every
+   `MANAGED_*` key is live by construction.
+5. `validateApiEnvPath(value, "KEY")` — schema-path validation; the key is an
+   argument, not a property access.
+
+`MESH_TRUST_STRICT_MIN_ACK_RATIO` and `MANAGED_DATABASE_URL` were each wrongly
+classified as dead by one of these paths. Verify against source only — build
+artifacts under `dist/` and `.next/` contain every generated key name and will
+make a dead key look referenced dozens of times.
+
+## Follow-up checkpoints
+
+After slice 1:
+
+- add local/global config services,
+- migrate mesh env reads to DB reads,
+- trim env schema to bootstrap-only keys,
+- update setup flow and migration scripts,
+- keep this doc updated with per-slice diffs and evidence.

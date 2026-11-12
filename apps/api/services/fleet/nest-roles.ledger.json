@@ -1,0 +1,5 @@
+{
+    "noInjectableService": [],
+    "noNestExceptionFilter": [],
+    "noNestLifecycleHook": []
+}

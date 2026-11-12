@@ -1,0 +1,99 @@
+.vscode
+.tsbuildinfo
+*.tsbuildinfo
+.pkg-build-types.*
+
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+node_modules
+.pnp
+.pnp.js
+
+# testing
+coverage
+
+# merged coverage reports
+/coverage/
+
+# next.js
+.next/
+out/
+build
+.swc/
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# local env files
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Per-environment deployment config. These describe a REAL deployment (hostnames,
+# compose project name, seeding flags) and must not be committed — cloning the repo
+# should never hand someone a production-shaped config pointing at a live domain.
+# Use the committed `.env.prod.example` as the template.
+.env.prod
+.env.staging
+.env.dev
+
+# scratch state that used to be committed (local SQLite + its WAL/SHM sidecars)
+.tmp/
+
+# turbo
+.turbo
+
+# ui
+dist/
+# pkg-build assembles a build here next to `dist`, then swaps it in; a killed build leaves it behind
+dist.staging-*
+
+_experiment
+
+/.env
+!/.env.template
+!/.env.example
+
+.docker
+# graphify output (272MB of JSON extraction artifacts)
+graphify-out/
+
+# ESLint cache (generated, per-package)
+.eslintcache
+**/.eslintcache
+
+# Type-check / test output dumps (the writing script varies the name)
+type-check-output.txt
+type_check_output.txt
+full-type-check-output.txt
+*-check-output.txt
+
+# Scratch probes and debug helpers
+probe-cold.*
+tmp-sc9-*.ts
+tmp-probe/
+/tmp
+# python bytecode (scripts/*.py helpers)
+__pycache__/
+*.pyc
+
+# stray curl cookie jars / scratch logs used while debugging the API tier
+/200
+/300
+/800
+/PG
+/api.log
+/test.txt
+/temp.txt
+/ts-output.txt
+
+# vendored copies of the org packages (created by scripts/product.ts), monorepo-only
+vendor/

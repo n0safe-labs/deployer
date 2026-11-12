@@ -1,0 +1,94 @@
+---
+title: Testing
+description: Practical test workflow for the Bun + Turbo monorepo with Vitest and quality gates.
+order: 30
+---
+
+<DocMeta source=".docs/features/TESTING.md" scope="canonical" />
+
+## What to run day-to-day
+
+Use root scripts from repository root:
+
+```bash
+bun run test
+bun run test:watch
+bun run test:ui
+bun run test:coverage
+```
+
+`test` delegates to Turbo, so package/app tests run in workspace-aware order.
+
+## Merge gate (mandatory)
+
+```bash
+bun run check
+```
+
+This is the main repository quality gate (`compile + lint + test + type-check`).
+
+## Scope-focused testing
+
+When iterating on one target, filter test runs:
+
+```bash
+bun run test --filter=@deployer/web
+bun run test --filter=@deployer/bff
+bun run test --filter=@deployer/svc-identity
+bun run test --filter=@n0safe-labs/ui
+```
+
+## API tier: unit and e2e
+
+Each API app (`apps/api/bff` and `services/*`) has two Vitest projects: `<app>-unit` (`*.spec.ts`) and `<app>-e2e` (`*.e2e-spec.ts`). An e2e spec boots the app's real root module against a Testcontainers Postgres and drives it through the typed oRPC client:
+
+```bash
+cd apps/api/services/identity
+VITEST_E2E=1 bunx vitest run --project '*e2e*'   # e2e only
+bunx vitest run --project '*unit*'               # unit only
+```
+
+<DocCallout title="The e2e project is opt-in" tone="warn">
+The e2e project starts a real Postgres container from its `globalSetup`. Fourteen apps share `createServiceTestConfig`, so making it unconditional started fourteen containers per run and they outlived killed workers. Set `VITEST_E2E=1` to include it; plain `test` runs only the unit project.
+
+Docker must be reachable. The harness lives in `apps/api/shared/src/e2e-harness`; the full guide (writing a spec, the per-app `@/e2e/runtime` binding, environment flags, troubleshooting) is `apps/api/docs/e2e-testing.md`. The default `E2E_DOCKER_CLEANUP=true` removes only orphaned containers that Testcontainers started and that carry the `deployer.e2e` label; a real stack on the same Docker host is not affected.
+
+</DocCallout>
+
+## Coverage workflow
+
+For local confidence:
+
+- `bun run test:coverage` to collect coverage
+- `bun run coverage:report` to render consolidated report artifacts when needed
+
+Treat coverage as a signal, not the only target: behavior-critical paths and integration boundaries matter more than headline percentage.
+
+## What to prioritize in this repo
+
+1. **API auth and permission boundaries** (guards, middleware, plugin utils)
+2. **ORPC contract-driven behavior** (input/output and invalidation assumptions)
+3. **Web domain hooks and query state behavior**
+4. **Shared packages used by multiple apps**
+
+<DocCallout title="High-signal testing rule" tone="info">
+    Prefer tests that validate contracts, permission boundaries, and edge
+    behavior over tests tightly coupled to implementation details.
+</DocCallout>
+
+## PR readiness checklist
+
+<DocChecklist
+    items={[
+        {
+            label: 'New behavior covered by tests in the owning package/app',
+            done: false,
+        },
+        {
+            label: 'Regression path covered for the bug being fixed',
+            done: false,
+        },
+        { label: 'bun run check passes locally', done: false },
+        { label: 'No skipped tests left without explicit reason', done: false },
+    ]}
+/>

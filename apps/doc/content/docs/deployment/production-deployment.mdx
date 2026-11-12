@@ -1,0 +1,191 @@
+---
+title: Production Deployment
+description: Swarm manager-first production model with Traefik ingress, multi-node replica policy, and rollout guidance.
+order: 20
+---
+
+<DocMeta source=".docs/guides/PRODUCTION-DEPLOYMENT.md" scope="canonical" />
+
+## Deployment topology in this repository
+
+This repository still contains compose-based production and prod-like files for local and transitional workflows.
+
+Primary compose sets live under `infra/infra/docker/compose/`:
+
+- Full stack: `docker-compose.prod.yml`
+- Prod-like local workflow: `docker-compose.prod-like.yml`
+- Split services:
+    - API: `api/docker-compose.api.prod.yml`, `api/docker-compose.api.prod-like.yml`
+    - Web: `web/docker-compose.web.prod.yml`, `web/docker-compose.web.prod-like.yml`
+    - Docs: `doc/docker-compose.doc.prod.yml`, `doc/docker-compose.doc.prod-like.yml`
+
+<DocCallout title="Production model for v3" tone="success">
+    The production model is Docker Swarm (manager + worker nodes), implemented
+    behind the dockerode SDK — no independent per-node compose islands in the
+    fleet runtime, and NO `docker stack deploy` / CLI scripts: the API converges
+    the engine into swarm mode (SwarmBootstrapService). **Layering:** Swarm
+    schedules the workload Deployer owns (user deployments/projects/services via
+    the `runners/swarm` backend); Deployer's own platform services (`api`,
+    `web`, `traefik`, DB) stay under supervisor / compose ownership — never
+    scheduled on Swarm. Compose files remain useful for local/dev/prod-like
+    flows. See `docs/swarm-orchestration/`.
+</DocCallout>
+
+## Production topology (Swarm manager + worker nodes) — implemented
+
+- One Swarm cluster per environment (prod/staging/etc.).
+- Manager node(s) own orchestration state and scheduling decisions.
+- Worker nodes join the cluster and execute scheduled workloads; **shared-node rule**: every node runs control-plane AND user workloads (no dedicated workers).
+- Control-plane services (`api`, `web`, `traefik`) are managed by the platform supervisors or Compose — NOT scheduled on Swarm. Only deployed user workloads (projects/services) become Swarm services via the `runners/swarm` backend.
+- The **controlling manager is elected by the mesh** (weighted score, quorum-aware, term-guarded CAS) — the platform master, distinct from Swarm's Raft leader.
+- For high availability, prefer an odd manager quorum (`3` managers) over a single manager.
+- Single-node installs run the SAME code path: the API idempotently `swarm init`s the host (manager == worker) to schedule Deployer-owned workloads; the platform ingress/infra (Traefik, DB, Redis) stays supervisor/compose-managed — no manual scripts.
+
+## Replica policy (minimum 2 when possible)
+
+For user-facing critical services, target this rule:
+
+- If schedulable nodes $\ge 2$, enforce replicas $\ge 2$.
+- Spread replicas across nodes (`max_replicas_per_node: 1`) to avoid same-node concentration.
+- Keep health checks + rolling update/rollback guardrails enabled.
+- Explicitly document exceptions for singleton/stateful workloads.
+
+## Ingress and routing model (Traefik-first)
+
+- Traefik is the canonical ingress and load-balancing layer.
+- Traefik runs as a swarm `global` service with no Docker socket and no config volume; it polls its routes from the API (HTTP provider), so every node routes identically — no service labels, no Swarm/Docker provider.
+- Standard HTTP/S traffic does **not** require a custom redirect app when Traefik + Swarm routing is correctly configured.
+- There is **no standalone load balancer**: Traefik is the sole reverse proxy. In front of it, each node's mesh agent runs address-scoped doors (loopback for the local lane, the mesh address for the private lane), and the public lane is served by one pluggable edge provider (`cloudflare-tunnel` or an acknowledged `direct`). While Traefik is down, the local door's rescue route serves the console's own hostnames on the machine itself — see [Networking](/docs/deployment/networking).
+
+### Traefik must be v3.6 or newer
+
+Traefik ≤ 3.5 does **not** negotiate the Docker Engine API version: its Docker
+provider hardcodes **API 1.24**. Docker Engine ≥ 25 rejects that outright —
+
+```
+client version 1.24 is too old. Minimum supported API version is 1.40
+```
+
+— and the provider then retries forever **without ever reading a single
+container or service label**. The visible symptom is deceptive: Traefik starts
+cleanly, listens on its entrypoint, and every request hangs until it times out
+(the client sees `Gateway Timeout` / `504`). Nothing in the ingress logs says
+"routing is off" — only the provider retry loop reveals it.
+
+There is **no configuration workaround**. Both of these were tested and do
+not work:
+
+| Attempt                              | Result                                                                                      |
+| ------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `--providers.docker.apiVersion=1.40` | **Invalid flag** in Traefik v3 — `field not found, node: apiVersion`, container crash-loops |
+| `DOCKER_API_VERSION=1.40` env var    | Ignored; the provider still sends 1.24                                                      |
+
+Upgrading the image is the only fix. Verified against this engine:
+
+| Traefik            | Provider errors           |
+| ------------------ | ------------------------- |
+| v3.3 / v3.4 / v3.5 | persistent `too old` loop |
+| **v3.6**           | none                      |
+
+Both ingress images therefore default to ≥ 3.6: `DEPLOYER_TRAEFIK_IMAGE` (the
+API-supervised ingress) and `MANAGED_TRAEFIK_IMAGE` (operator-managed ingress),
+set in `packages/config/env/src/index.ts` and the compose files. Pin them
+explicitly if you supply your own ingress image.
+
+## Recommended release sequence
+
+1. Validate env and configs.
+2. Deploy/update stack from a Swarm manager node.
+3. Validate service replica health and placement across nodes.
+4. Validate API health and auth-critical endpoints.
+5. Run smoke checks for login, routing, and core flows.
+
+## Current repository scripts (compose/prod-like)
+
+- Full stack production compose:
+    - `bun run start`
+- Prod-like local stack:
+    - `bun run prod`
+    - `bun run prod:down`
+- Split prod-like:
+    - `bun run prod:api`, `bun run prod:api:down`, `bun run prod:logs:api`
+    - `bun run prod:web`, `bun run prod:web:down`, `bun run prod:logs:web`
+
+## Environment and readiness checks
+
+Before rollout:
+
+```bash
+bun run check-env
+bun run check-env:api
+bun run check-env:web
+bun run check-env:doc
+```
+
+Before merge/release branch handoff:
+
+```bash
+bun run check
+```
+
+<DocCallout title="Release safety" tone="warning">
+    Never treat a successful container start as a complete release check. Always
+    validate API health, web routing, auth flow, and core critical paths.
+</DocCallout>
+
+## Rollback posture
+
+- Keep previous known-good image/tag available.
+- Roll back API and web independently when possible.
+- Re-run smoke tests after rollback confirmation.
+
+## DNS and SSL setup
+
+### SSL certificates
+
+- **Auto Let's Encrypt** via Traefik ACME (default for all services)
+- **Custom certificate upload** per domain/service for enterprise requirements
+
+### DNS configuration
+
+- **Platform-managed mode**: Cloudflare (first supported provider) — platform manages wildcard DNS, preview subdomains, and SSL automatically
+- **Manual mode**: user configures DNS records externally, platform only manages Traefik routes
+
+### Wildcard DNS for preview subdomains
+
+Preview environments need a wildcard DNS record:
+
+```
+*.preview.<base-domain>  →  A/CNAME  →  <traefik-ingress-or-edge-ip>
+```
+
+Traefik handles routing to the correct preview container based on the subdomain.
+
+### Zero-downtime deploy strategies
+
+Configurable per service:
+
+- **Rolling update**: new container starts, old stops after health check passes
+- **Blue-green**: both versions run, Traefik route swaps atomically
+- **Canary**: configurable % of traffic to new version, auto-promote if healthy
+
+## Multi-instance production patterns
+
+For the canonical Swarm manager/worker model, prioritize:
+
+- [Architecture Overview](/docs/architecture/architecture)
+- [Platform Product Specification](/docs/architecture/platform-product-spec)
+
+Use these only when you intentionally adopt advanced alternatives:
+
+- [Multi-Server & Multi-Org Operations](/docs/deployment/multi-server-multi-org-operations) — federation/governance patterns
+- [Instance Ports](/docs/deployment/instance-ports) — Traefik routing conventions
+
+## Related docs
+
+- [Docker Compose](/docs/docker/docker-compose)
+- [Docker Build Strategies](/docs/docker/docker-build-strategies)
+- [Render Deployment](/docs/deployment/render-deployment)
+- [Active-Active Operator Playbook](/docs/deployment/active-active-operator-playbook)
+- [Platform Feature Target](/docs/deployment/platform-feature-target)
+- [Migration Master Plan](/docs/deployment/migration-master-plan)

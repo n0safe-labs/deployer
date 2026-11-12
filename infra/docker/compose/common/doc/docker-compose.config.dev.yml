@@ -1,0 +1,125 @@
+# =====================================================================
+# Doc DEV variant — INCLUDE-ONLY (real base: build, ports, develop.watch).
+# =====================================================================
+services:
+  doc:
+    restart: unless-stopped
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    build:
+      context: ../../../../../../../..
+      dockerfile: ./products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
+      tags:
+        - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-doc-dev:latest"
+      args:
+        - APP=@deployer/doc
+        # See the api variant: the package name and the source directory are
+        # separate facts, and they only coincide for the four original apps.
+        - APP_SRC_DIR=doc
+        - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
+        - BUILDKIT_INLINE_CACHE=1
+    ports:
+      - "127.0.0.1:${NEXT_PUBLIC_DOC_PORT:-3020}:${NEXT_PUBLIC_DOC_PORT:-3020}"
+    environment:
+      NODE_ENV: development
+      # Read by the shared entrypoint; `APP_NAME` is derived from the image's
+      # WORKDIR (`/app/apps/doc`).
+      APP_DIR: /app
+      DEP_OUTPUT_ROOT: /app/dep-output
+      WAIT_FOR_DEPS: ${WAIT_FOR_DEPS:-1}
+      # URLs — client-side (browser access via localhost)
+      NEXT_PUBLIC_DOC_URL: ${NEXT_PUBLIC_DOC_URL:-http://localhost:${NEXT_PUBLIC_DOC_PORT:-3020}}
+      NEXT_PUBLIC_DOC_PORT: ${NEXT_PUBLIC_DOC_PORT:-3020}
+      # Debug
+      NEXT_PUBLIC_DEBUG: ${NEXT_PUBLIC_DEBUG:-}
+      # Dev tools — hot reloading (true for doc: fs polling avoids missed edits)
+      WATCHPACK_POLLING: "true"
+      CHOKIDAR_USEPOLLING: "true"
+      NEXT_WEBPACK_USEPOLLING: "1"
+      # Turbo remote cache
+      TURBO_TOKEN: ${TURBO_TOKEN:-}
+      TURBO_TEAM: ${TURBO_TEAM:-}
+    volumes:
+      # Persistent build caches (named volumes) to speed up installs/builds
+      - bun_cache_dev:/root/.bun/install/cache
+      - turbo_cache_dev:/root/.cache/turbo
+      # Turbopack filesystem cache (turbopackFileSystemCacheForDev).
+      #
+      # `next dev` uses a dev-scoped distDir: the cache lands in
+      # `apps/doc/.next/dev/cache/turbopack`. Only that `cache/` directory is
+      # mounted — not the whole `.next/dev` — so the dist-dir lock
+      # (`.next/dev/lock`), logs, types and the rebuilt manifests stay on the
+      # container layer and a recreated container always starts lock-free.
+      #
+      # Verified on Next 16.3.4: `next dev` reclaims a leftover lock file when
+      # its recorded PID is gone, so the volume cannot wedge startup either.
+      - doc_next_cache_dev:/app/products/internal/deployer/apps/doc/.next/dev/cache
+      # The shared internal-package output, written by `dependency-builder`.
+      # READ-ONLY: a stray build here cannot corrupt the tree for other apps.
+      - dep_output_dev:/app/dep-output:ro
+    develop:
+      watch:
+        # Restart when Docker Compose configuration changes
+        - action: restart
+          path: ../../../../../../../..
+          target: /app
+          include:
+            - products/internal/deployer/infra/docker/compose/common/doc/docker-compose.config.dev.yml
+            - products/internal/deployer/infra/docker/compose/docker-compose.services.dev.yml
+        # Rebuild when critical dependency or config files change
+        - action: rebuild
+          path: ../../../../../../../..
+          target: /app
+          include:
+            - package.json
+            - bun.lock*
+            - turbo.json
+            - products/internal/deployer/apps/doc/package.json
+            - products/internal/deployer/apps/doc/tsconfig.json
+            - products/internal/deployer/apps/doc/tsconfig.*.json
+            - products/internal/deployer/apps/doc/source.config.ts
+            - products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
+            - products/internal/deployer/infra/docker/builder/app/entrypoint-app.sh
+            - products/internal/deployer/packages/**/package.json
+            - packages/**/package.json
+        # Sync source code excluding node_modules and build artifacts
+        - action: sync
+          initial_sync: true
+          path: ../../../../../../../..
+          target: /app
+          ignore:
+            - node_modules/
+            - "**/node_modules/"
+            - bun.lock*
+            - package-lock.json
+            - yarn.lock
+            - pnpm-lock.yaml
+            - "**/dist/"
+            - "**/build/"
+            - "**/.next/"
+            - "**/out/"
+            - "**/.output/"
+            - "**/.turbo/"
+            - "**/.cache/"
+            - "**/.parcel-cache/"
+            - "**/.vite/"
+            - "**/*.log"
+            # Not "**/logs/": that also excludes any directory NAMED logs,
+            # including route segments, so real source silently stopped syncing.
+            # Log files are already ignored by the rule above.
+            - .git/
+            - .gitignore
+            - docker/
+            - Dockerfile*
+            - docker-compose*.yml
+            - .dockerignore
+            - "**/.vscode/"
+            - "**/.idea/"
+            - "**/*.swp"
+            - "**/*.swo"
+            - "**/coverage/"
+            - "**/.nyc_output/"
+            - "**/.DS_Store"
+            - "**/Thumbs.db"

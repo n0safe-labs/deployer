@@ -1,0 +1,53 @@
+{
+    "compilerOptions": {
+        "target": "ESNext",
+        "lib": ["dom", "dom.iterable", "esnext"],
+        "allowJs": true,
+        "skipLibCheck": true,
+        "strict": true,
+        "forceConsistentCasingInFileNames": true,
+        "noEmit": true,
+        "esModuleInterop": true,
+        "module": "esnext",
+        "moduleResolution": "bundler",
+        "resolveJsonModule": true,
+        "isolatedModules": true,
+        "jsx": "react-jsx",
+        "incremental": true,
+        "types": ["node"],
+        "paths": {
+            "@/*": ["./src/*"],
+            "fumadocs-mdx:collections/*": ["./.source/*"]
+        },
+        "plugins": [
+            {
+                "name": "next"
+            }
+        ]
+    },
+    "include": [
+        "next-env.d.ts",
+        "src/**/*.ts",
+        "src/**/*.tsx",
+        ".source/**/*.ts",
+        ".source/**/*.mjs",
+        "next.config.ts",
+        "source.config.ts",
+        "eslint.config.ts",
+        ".prettierrc.ts",
+        "postcss.config.mjs",
+        ".next/types/**/*.ts",
+        ".next/types/**/*.ts",
+        ".next/dev/types/**/*.ts"
+    ],
+    "exclude": [
+        "node_modules",
+        ".next",
+        ".turbo",
+        "out",
+        "dist",
+        "coverage",
+        "build",
+        ".swc"
+    ]
+}

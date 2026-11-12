@@ -1,0 +1,393 @@
+import { Cause, Context, Effect, Exit, Layer } from 'effect'
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+
+import type { ClusterSnapshot } from '@deployer/contracts-entities'
+import { DockerEngine } from '@deployer/docker'
+import { provideTo } from '@n0safe-labs/effect-core'
+import {
+    ClusterNodeRepository,
+    NodeConfigRepository,
+} from '@deployer/node-state'
+import {
+    SwarmCluster,
+    SwarmParticipation,
+    SwarmParticipationDefaultsService,
+} from '@deployer/swarm'
+
+import {
+    ClusterEnvPort,
+    ClusterNodeRepoPort,
+    NodeInventoryPort,
+    SwarmClusterPort,
+    SwarmFleetPort,
+    SwarmParticipationPort,
+} from '../cluster.ports'
+
+import {
+    ClusterService,
+    type ClusterServiceShape,
+    type SwarmPortNeeds,
+} from './cluster.service'
+
+/**
+ * Inert collaborators for the requirements the ports propagate.
+ *
+ * `SwarmCluster`/`SwarmParticipation` are reached only through the substituted PORTS, so a bare
+ * object is enough; the engine is never touched by any behaviour under test.
+ */
+const stubContext: Context.Context<SwarmPortNeeds> = Context.make(
+    DockerEngine,
+    {} as never
+).pipe(
+    Context.add(SwarmCluster, {} as never),
+    Context.add(SwarmParticipation, {} as never),
+    Context.add(SwarmParticipationDefaultsService, {} as never),
+    Context.add(ClusterNodeRepository, {} as never),
+    Context.add(NodeConfigRepository, {} as never)
+)
+
+/**
+ * Run an Effect and reject with the ORIGINAL failure, so `rejects` assertions read the real error.
+ *
+ * The service's methods propagate the swarm shapes' collaborators (`SwarmPortNeeds`), because the
+ * ports expose the packages' own shapes. The behaviour under test never reaches them — the ports are
+ * substituted above — so inert stubs are supplied here rather than in every assertion.
+ */
+async function run<A, E>(
+    effect: Effect.Effect<A, E, SwarmPortNeeds>
+): Promise<A> {
+    const exit = await Effect.runPromiseExit(
+        Effect.provideContext(effect, stubContext)
+    )
+    if (Exit.isSuccess(exit)) return exit.value
+    throw Cause.squash(exit.cause)
+}
+
+const snapshot: ClusterSnapshot = {
+    clusterId: 'c1',
+    clusterName: null,
+    localNodeState: 'active',
+    controlAvailable: true,
+    nodeCount: 2,
+    managerCount: 1,
+    localNode: {
+        nodeId: 'n1',
+        hostname: 'h1',
+        swarmRole: 'manager',
+        platformRole: 'both',
+        isMaster: true,
+        isIngress: false,
+        availability: 'active',
+        capacity: { nanoCpus: null, memoryBytes: null },
+        labels: {},
+        lastHeartbeatAt: null,
+    },
+    master: null,
+    membership: {
+        nodeId: 'n1',
+        state: 'active',
+        joinedAt: '2026-09-04T00:00:00Z',
+    },
+}
+
+const inventoryRow = {
+    nodeId: 'n1',
+    hostname: 'h1',
+    swarmRole: 'manager',
+    platformRole: 'both',
+    isLeader: true,
+    isIngress: false,
+    availability: 'active',
+    nanoCpus: 4_000_000_000,
+    memoryBytes: 8_589_934_592,
+    labels: {},
+    state: 'active',
+    lastSeenAt: '2026-09-04T00:00:00Z',
+    updatedAt: '2026-09-04T00:00:00Z',
+}
+
+const nodeRow = {
+    id: 1,
+    clusterId: 'c1',
+    localNodeState: 'active',
+    swarmRole: 'manager',
+    platformRole: 'both',
+    isMaster: true,
+    isIngress: false,
+    availability: 'active',
+    nodeCount: 2,
+    managerCount: 1,
+    masterNodeId: 'n1',
+    masterTerm: 3,
+    joinTokenWorker: null,
+    joinTokenManager: null,
+    lastHeartbeatAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+}
+
+describe('ClusterService', () => {
+    let service: ReturnType<
+        typeof provideTo<ClusterServiceShape, SwarmPortNeeds>
+    >
+    let swarm: {
+        getLocalClusterSnapshot: ReturnType<typeof vi.fn>
+        listSwarmNodes: ReturnType<typeof vi.fn>
+        inspectSwarmNode: ReturnType<typeof vi.fn>
+        updateSwarmNodeLabels: ReturnType<typeof vi.fn>
+    }
+    let fleet: {
+        listServices: ReturnType<typeof vi.fn>
+        listTasks: ReturnType<typeof vi.fn>
+        getNodeResources: ReturnType<typeof vi.fn>
+    }
+    let nodeRepo: { find: ReturnType<typeof vi.fn> }
+    let inventoryRepo: {
+        list: ReturnType<typeof vi.fn>
+        upsertAllFromEngine: ReturnType<typeof vi.fn>
+        upsertFromEngine: ReturnType<typeof vi.fn>
+    }
+    let participation: {
+        view: ReturnType<typeof vi.fn>
+        applyConfig: ReturnType<typeof vi.fn>
+    }
+    let env: { get: ReturnType<typeof vi.fn> }
+    /**
+     * The ENGINE's label map, mutated by `updateSwarmNodeLabels` exactly like
+     * the daemon replaces `NodeSpec.Labels`. Tests assert against the ENGINE
+     * state, so a response that merely echoes the request cannot pass.
+     */
+    let engineLabels: Record<string, string>
+    let engineUpdateApplies: boolean
+
+    beforeEach(() => {
+        engineLabels = {}
+        engineUpdateApplies = true
+        env = {
+            get: vi.fn((key: string) => {
+                if (key === 'SWARM_HEARTBEAT_TTL_MS') return 30_000
+                if (key === 'SWARM_MASTER_GRACE_MS') return 15_000
+                return undefined
+            }),
+        }
+        swarm = {
+            getLocalClusterSnapshot: vi
+                .fn()
+                .mockReturnValue(Effect.succeed(snapshot)),
+            listSwarmNodes: vi.fn().mockReturnValue(Effect.succeed([])),
+            inspectSwarmNode: vi.fn().mockImplementation(() =>
+                Effect.succeed({
+                    ID: 'n1',
+                    Version: { Index: 4 },
+                    // NodeSpec.Labels is the authoritative map: the engine REPLACES it.
+                    Spec: {
+                        Name: 'n1',
+                        Labels: { ...engineLabels },
+                        Role: 'manager',
+                        Availability: 'active',
+                    },
+                    Description: {
+                        Hostname: 'h1',
+                        Resources: {
+                            NanoCPUs: 4_000_000_000,
+                            MemoryBytes: 8_589_934_592,
+                        },
+                    },
+                    // The engine always reports a node's state, and the service reads it without a fallback.
+                    Status: { State: 'ready' },
+                    ManagerStatus: { Leader: true, Reachability: 'reachable' },
+                })
+            ),
+            updateSwarmNodeLabels: vi
+                .fn()
+                .mockImplementation(
+                    (
+                        _id: string,
+                        _version: number,
+                        labels: Record<string, string>
+                    ) => {
+                        if (engineUpdateApplies) engineLabels = { ...labels }
+                        return Effect.void
+                    }
+                ),
+        }
+        fleet = {
+            listServices: vi.fn().mockReturnValue(Effect.succeed([])),
+            listTasks: vi.fn().mockReturnValue(Effect.succeed([])),
+            getNodeResources: vi.fn().mockReturnValue(
+                Effect.succeed({
+                    nodeId: 'n1',
+                    services: [],
+                    tasks: [],
+                })
+            ),
+        }
+        nodeRepo = { find: vi.fn().mockReturnValue(Effect.succeed(nodeRow)) }
+        inventoryRepo = {
+            list: vi.fn().mockReturnValue(Effect.succeed([inventoryRow])),
+            upsertAllFromEngine: vi.fn().mockReturnValue(Effect.succeed(1)),
+            upsertFromEngine: vi
+                .fn()
+                .mockImplementation((row) =>
+                    Effect.succeed({ nodeId: row.nodeId })
+                ),
+        }
+        participation = {
+            view: vi.fn().mockReturnValue(Effect.succeed({})),
+            applyConfig: vi.fn().mockReturnValue(Effect.succeed({})),
+        }
+        service = provideTo<ClusterServiceShape, SwarmPortNeeds>(
+            new ClusterService.live(),
+            (effect) =>
+                effect.pipe(
+                    Effect.provideService(SwarmClusterPort, swarm as never),
+                    Effect.provideService(SwarmFleetPort, fleet as never),
+                    Effect.provideService(
+                        SwarmParticipationPort,
+                        participation as never
+                    ),
+                    Effect.provideService(
+                        ClusterNodeRepoPort,
+                        nodeRepo as never
+                    ),
+                    Effect.provideService(
+                        NodeInventoryPort,
+                        inventoryRepo as never
+                    ),
+                    Effect.provideService(ClusterEnvPort, env as never)
+                )
+        )
+    })
+
+    it('getSnapshot delegates to the swarm cluster service', async () => {
+        await expect(run(service.getSnapshot())).resolves.toEqual(snapshot)
+    })
+
+    it('listNodes maps inventory rows into contract rows', async () => {
+        const nodes = await run(service.listNodes(false))
+        expect(nodes).toHaveLength(1)
+        expect(nodes[0]).toMatchObject({
+            nodeId: 'n1',
+            hostname: 'h1',
+            swarmRole: 'manager',
+            isMaster: true,
+            isIngress: false,
+            state: 'active',
+            capacity: { nanoCpus: 4_000_000_000, memoryBytes: 8_589_934_592 },
+        })
+    })
+
+    it('listNodes falls back to a live sweep when the table is empty', async () => {
+        inventoryRepo.list
+            .mockReturnValueOnce(Effect.succeed([]))
+            .mockReturnValue(Effect.succeed([inventoryRow]))
+        swarm.listSwarmNodes.mockReturnValue(
+            Effect.succeed([
+                {
+                    ID: 'n1',
+                    Version: { Index: 1 },
+                    Spec: {
+                        Name: 'n1',
+                        Labels: {},
+                        Role: 'worker',
+                        Availability: 'active',
+                    },
+                    Description: { Hostname: 'h1' },
+                    ManagerStatus: null,
+                },
+            ])
+        )
+
+        const nodes = await run(service.listNodes(true))
+
+        expect(inventoryRepo.upsertAllFromEngine).toHaveBeenCalledTimes(1)
+        expect(nodes).toHaveLength(1)
+    })
+
+    it('getMaster returns the persisted elected master with healthy state', async () => {
+        const master = await run(service.getMaster())
+        expect(master).toMatchObject({
+            nodeId: 'n1',
+            term: 3,
+            state: 'healthy',
+        })
+    })
+
+    it('getMaster returns null when no master is elected', async () => {
+        nodeRepo.find.mockReturnValue(
+            Effect.succeed({ ...nodeRow, masterNodeId: null })
+        )
+        await expect(run(service.getMaster())).resolves.toBeNull()
+    })
+
+    it('updateNodeLabels applies ingress + role and persists', async () => {
+        const result = await run(
+            service.updateNodeLabels('n1', {
+                ingress: true,
+                platformRole: 'control',
+            })
+        )
+
+        expect(swarm.updateSwarmNodeLabels).toHaveBeenCalledWith(
+            'n1',
+            4,
+            expect.objectContaining({ 'deployer.ingress': 'true' })
+        )
+        expect(inventoryRepo.upsertFromEngine).toHaveBeenCalledWith(
+            expect.objectContaining({
+                nodeId: 'n1',
+                platformRole: 'control',
+                isIngress: true,
+            })
+        )
+        expect(result.platformRole).toBe('control')
+        expect(result.isIngress).toBe(true)
+    })
+
+    it('updateNodeLabels removes the ingress label when set to false', async () => {
+        await run(service.updateNodeLabels('n1', { ingress: false }))
+
+        expect(swarm.updateSwarmNodeLabels).toHaveBeenCalledWith(
+            'n1',
+            4,
+            expect.not.objectContaining({ 'deployer.ingress': 'true' })
+        )
+    })
+
+    it("updateNodeLabels reverts a node to the 'both' role by DROPPING the role label", async () => {
+        await run(service.updateNodeLabels('n1', { platformRole: 'control' }))
+        expect(engineLabels).toEqual({ 'deployer.node.role': 'control' })
+
+        const reverted = await run(
+            service.updateNodeLabels('n1', { platformRole: 'both' })
+        )
+
+        // The regression: the requested map must be the COMPLETE desired map —
+        // re-merging the engine's existing labels resurrected the role key, so
+        // "both" was unreachable and the next sweep read the old role back.
+        expect(engineLabels).toEqual({})
+        expect(reverted.platformRole).toBe('both')
+        expect(inventoryRepo.upsertFromEngine).toHaveBeenLastCalledWith(
+            expect.objectContaining({ platformRole: 'both', labels: {} })
+        )
+    })
+
+    it("updateNodeLabels reports the ENGINE's state, not the requested one", async () => {
+        // The engine rejects/does not apply the write (e.g. a read-only node).
+        engineUpdateApplies = false
+
+        const result = await run(
+            service.updateNodeLabels('n1', {
+                platformRole: 'control',
+                ingress: true,
+            })
+        )
+
+        // Honest failure: the response must NOT claim the role was applied, and
+        // the inventory cache must not be poisoned with the requested values.
+        expect(result.platformRole).toBe('both')
+        expect(result.isIngress).toBe(false)
+        expect(inventoryRepo.upsertFromEngine).toHaveBeenCalledWith(
+            expect.objectContaining({ platformRole: 'both', isIngress: false })
+        )
+    })
+})

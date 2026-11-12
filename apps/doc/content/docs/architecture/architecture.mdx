@@ -1,0 +1,148 @@
+---
+title: Architecture Overview
+description: System architecture, application boundaries, and data/auth flow across the monorepo.
+order: 2
+---
+
+<DocMeta source=".docs/reference/ARCHITECTURE.md" scope="canonical" />
+
+## Monorepo topology
+
+- `apps/api`: the API tier, a BFF plus five NestJS services (ORPC implementation + auth + DB access)
+- `apps/web`: Next.js App Router frontend
+- `apps/doc`: Fumadocs-powered documentation app
+- `packages/contracts/api`: shared ORPC contracts
+- `packages/utils/*`: shared runtime/tooling utilities
+- `packages/ui/base`: shared UI components
+- `packages/configs/*`: linting/build/test configuration packages
+
+## Data Flow
+
+1. Client UI invokes typed ORPC query/mutation hooks.
+2. ORPC client routes requests to API endpoints.
+3. API controllers implement shared contracts using NestJS + ORPC.
+4. Service layer coordinates authorization, business logic, and persistence.
+5. Drizzle handles PostgreSQL query/mutation execution.
+
+## Request path diagram
+
+```mermaid
+flowchart LR
+	UI[Web UI\napps/web] --> HK[Domain Hooks\napps/web/src/domains]
+	HK --> ORPC[ORPC Client]
+	ORPC --> API[API tier\napps/api]
+	API --> SV[Service Layer]
+	SV --> DB[(PostgreSQL\nDrizzle ORM)]
+	API --> AUTH[Auth + Permission Guards]
+```
+
+## Authentication flow
+
+- Better Auth handles identity/session primitives.
+- API applies auth-aware guards and permission checks.
+- Web reads session state via auth client and domain hooks.
+- Role/permission conditions gate route and UI access.
+
+<DocCallout title="Boundary rule" tone="warning">
+    Keep contract definitions in shared packages, implementations in API, and UI
+    data orchestration in web domain hooks.
+</DocCallout>
+
+## Docker topology — Swarm baseline
+
+The v3 runtime baseline is a Docker Swarm cluster with manager/worker roles (implemented — see `docs/swarm-orchestration/README.md`).
+
+- **Manager node(s)**: orchestrator control plane (Raft), service scheduling, stack/service updates.
+- **Control-plane services** (`traefik`, `api`, `web`): deployed as Swarm services and managed from managers.
+- **Worker node(s)**: execute scheduled service tasks/replicas.
+- **Shared PostgreSQL**: primary source of truth for platform state.
+- **Mesh (one mesh agent per node)**: service discovery, routing and persistent oRPC links between nodes. See [The Node Agent](/docs/architecture/node-agent).
+
+<DocCallout title="Implementation status" tone="success">
+    The Swarm execution backend, master election, node sharing, and cluster API
+    surface are implemented behind the dockerode SDK (zero CLI). See
+    `docs/swarm-orchestration/` for design docs and the `IMPLEMENTATION_TODO.md`
+    status checklist.
+</DocCallout>
+
+## Multi-node topology
+
+In a multi-node Swarm cluster, nodes are connected by:
+
+1. **Swarm control plane** — manager quorum + worker membership.
+2. **Shared PostgreSQL** — users, orgs, projects, deployments, topology metadata.
+3. **Mesh** — the agents of the nodes: discovery of every service replica, locality-first routing, and the links between nodes ([The Node Agent](/docs/architecture/node-agent)).
+4. **Traefik ingress** — Swarm-aware routing and balancing for platform and deployed HTTP services.
+5. **Optional custom LB app** — only for advanced owner-aware routing/diagnostic scenarios.
+
+```mermaid
+graph LR
+	subgraph "SWARM MANAGERS"
+		M1["Manager A"]
+		M2["Manager B"]
+		Tr["Traefik Service"]
+		ApiA["API Replica A"]
+		ApiB["API Replica B"]
+		Web["Web Service"]
+	end
+
+	subgraph "SWARM WORKERS"
+		W1["Worker A"]
+		W2["Worker B"]
+		App["User Service Replicas"]
+	end
+
+	PG[("PostgreSQL\nShared")]
+
+	M1 <-->|"Swarm Raft"| M2
+	M1 --> W1
+	M1 --> W2
+	Tr --> App
+	ApiA <-->|"Mesh agents (persistent RPC)"| ApiB
+	ApiA --> PG
+	ApiB --> PG
+```
+
+See [Production Deployment](/docs/deployment/production-deployment) for the baseline rollout model.
+
+## Implementation order (for architecture-impacting changes)
+
+<DocStepFlow
+    steps={[
+        {
+            title: 'Update contracts first',
+            description:
+                'Keep shared API contracts as the source of type truth before implementation.',
+        },
+        {
+            title: 'Implement API behavior',
+            description:
+                'Apply business logic and authorization in API modules/services.',
+        },
+        {
+            title: 'Regenerate and connect web hooks',
+            description:
+                'Refresh generated artifacts, then wire usage through web domain hooks.',
+        },
+        {
+            title: 'Validate system-wide',
+            description:
+                'Run check scripts to ensure architecture contracts stay coherent end-to-end.',
+        },
+    ]}
+/>
+
+## Related docs
+
+- [Platform Product Specification](/docs/architecture/platform-product-spec)
+- [Entity & Model Hierarchy](/docs/architecture/entity-model-hierarchy)
+- [Tech Stack](/docs/architecture/tech-stack)
+- [Mesh-Consumer Boundary Pattern](/docs/architecture/mesh-consumer-boundary-pattern)
+- [The Node Agent](/docs/architecture/node-agent)
+- [Development Workflow](/docs/dev/development-workflow)
+- [ORPC Type-Safe API Workflow](/docs/dev/orpc)
+- [Event System & Stream Sync](/docs/dev/event-system-streams)
+- [Networking: mesh, lanes and edge providers](/docs/deployment/networking) — WireGuard mesh, ingress lanes and doors, edge providers; Traefik is the sole reverse proxy and the local door's rescue route covers the console while it is down
+- [Cluster Signing Keys & Shared Secrets](/docs/deployment/cluster-signing-keys)
+- [Instance Port Conventions](/docs/deployment/instance-ports)
+- [Multi-server Multi-org Operations](/docs/deployment/multi-server-multi-org-operations)

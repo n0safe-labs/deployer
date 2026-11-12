@@ -1,0 +1,239 @@
+---
+title: Registry, Monitoring & Advanced Features — Documentation Coverage
+description: Coverage audit and navigation map for Docker registry, observability/monitoring, and advanced roadmap features.
+order: 33
+---
+
+> **Added**: 2026-03-18  
+> **Type**: Documentation Audit  
+> **Confidence**: Verified ✅ (derived from current docs corpus)  
+> **Scope**: v3 docs quality check (registry, monitoring, advanced tracks)
+
+This page answers one practical question: **are Docker registry, monitoring, and advanced features well documented today?**
+
+Short answer:
+
+- **Docker registry**: **Partially well documented** (feature inventory is deep, implementation runbook depth is still light)
+- **Monitoring/observability**: **Well documented at product/architecture level**, but **operational implementation guide is still light**
+- **Advanced features**: **Well enumerated**, but **execution ownership/defer policy detail should be improved per item**
+
+---
+
+## Coverage matrix
+
+| Area                           | Coverage depth           | Quality verdict                            | Notes                                                                                                    |
+| ------------------------------ | ------------------------ | ------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| Docker registry capabilities   | High (feature inventory) | 🟡 Good but fragmented                     | Detailed in inventory; lacks a single operator/implementation guide page                                 |
+| Registry migration tasks       | Medium                   | 🟡 Adequate baseline                       | Core task exists (`T148`), but no deep subtask decomposition equivalent to GitHub (`T182+`)              |
+| Monitoring metrics model       | Very high                | ✅ Strong architecture detail              | Host/container/service/project/cluster metrics, storage tiers, dashboard views are extensively specified |
+| Monitoring migration execution | Medium                   | 🟡 Adequate but scattered                  | Spread across `T050`, `T109`, and many inventory roadmap bullets                                         |
+| Advanced roadmap ideas         | High enumeration         | 🟡 Good scope, weaker execution discipline | Ideas are complete; per-item ownership/defer metadata should be stricter                                 |
+
+---
+
+## Where each topic is currently documented
+
+### Docker registry
+
+- Core product requirements:
+    - [/docs/architecture/platform-product-spec](/docs/architecture/platform-product-spec)
+- Exhaustive feature inventory (built-in + external + UI):
+    - [/docs/architecture/complete-feature-inventory](/docs/architecture/complete-feature-inventory)
+- Migration execution tasks:
+    - [/docs/deployment/migration-task-breakdown](/docs/deployment/migration-task-breakdown) (`T148` and related runtime tasks)
+
+### Monitoring and observability
+
+- Product-level observability contract:
+    - [/docs/architecture/platform-product-spec](/docs/architecture/platform-product-spec)
+- Full metrics/monitoring architecture and dashboard blueprint:
+    - [/docs/architecture/complete-feature-inventory](/docs/architecture/complete-feature-inventory) (sections `14`, `14b`, `20b`)
+- Migration execution:
+    - [/docs/deployment/migration-task-breakdown](/docs/deployment/migration-task-breakdown) (`T049`, `T050`, `T051`, `T109`, `T120`)
+
+### Advanced features
+
+- Advanced roadmap ideas (scope):
+    - [/docs/deployment/platform-feature-target](/docs/deployment/platform-feature-target)
+- Governance-oriented advanced execution tracks:
+    - [/docs/deployment/migration-master-plan](/docs/deployment/migration-master-plan) (section `O`)
+- Canonical executable checklist:
+    - [/docs/deployment/migration-task-breakdown](/docs/deployment/migration-task-breakdown) (Phase 10 tasks `T076`–`T093` + `T157`)
+
+---
+
+## Gaps to close for “well documented” status
+
+### 1) Docker registry
+
+Current state is rich in **what** but thinner on **how**.
+
+Recommended doc additions:
+
+- Dedicated registry implementation guide covering:
+    - chosen architecture path (`distribution/distribution` sidecar vs native API implementation)
+    - auth challenge flow (Bearer realm/token issuance)
+    - digest pinning model (build push → deploy pull by digest)
+    - retention and GC operational runbook
+
+### 2) Monitoring
+
+Architecture is very complete; missing piece is an implementation sequencing guide.
+
+Recommended doc additions:
+
+- Dedicated monitoring implementation playbook covering:
+    - metrics ingestion topology (agent → hot/warm/cold stores)
+    - cardinality controls and retention policies
+    - alert-rule authoring conventions and noisy-alert suppression
+    - rollout order for dashboards and SLO alerting
+
+### 3) Advanced features
+
+Scope is complete, but execution governance can be sharper.
+
+Recommended doc additions:
+
+- For each advanced feature item, enforce a compact metadata block:
+    - owner
+    - target milestone
+    - block/non-block classification
+    - defer rationale (if not in current release)
+
+---
+
+## Other advanced features that should be documented next
+
+These are high-impact advanced areas that are either under-documented or spread across many pages.
+
+### A) Software supply-chain security (build + image trust)
+
+Why this needs stronger docs:
+
+- Registry and runtime execution are core to the platform.
+- Without clear trust-chain docs, operators cannot reason about image authenticity.
+
+Recommended documentation scope:
+
+- SBOM generation strategy (CycloneDX/SPDX)
+- Provenance attestations (SLSA-style build provenance)
+- Image signing and verification flow (sign at build, verify at deploy)
+- Policy behavior on signature/provenance failures (block, warn, quarantine)
+
+### B) FinOps and cost governance
+
+Why this needs stronger docs:
+
+- Monitoring is already broad, but cost controls are not documented as operational policy.
+
+Recommended documentation scope:
+
+- Cost attribution model (org/project/service)
+- Budget thresholds and anomaly detection policy
+- Cost-aware autoscaling/placement guardrails
+- Chargeback/export workflow for enterprise operators
+
+### C) Compliance and data-governance operations
+
+Why this needs stronger docs:
+
+- Enterprise roadmap mentions compliance exports, but operational requirements are not centralized.
+
+Recommended documentation scope:
+
+- Data residency controls and tenancy boundaries
+- Audit retention and evidence export procedures
+- Secrets/credentials lifecycle evidence requirements
+- Incident timeline and policy exception logging expectations
+
+### D) Disaster recovery game-day automation
+
+Why this needs stronger docs:
+
+- Backup/restore exists conceptually, but repeatable resilience drills should be standardized.
+
+Recommended documentation scope:
+
+- Scheduled game-day scenarios (node loss, DB failover, stale route convergence)
+- Recovery time objectives and pass/fail criteria
+- Required observability probes during drills
+- Postmortem template and corrective-action loop
+
+---
+
+## New feature proposals (net-new)
+
+These proposals are not just documentation improvements — they are product capabilities worth adding.
+
+### Proposal 1 — Deployment Trust Gate (image trust + provenance enforcement)
+
+What it does:
+
+- Adds a policy gate in deployment execution that verifies image signature + provenance before rollout.
+
+Why it fits this platform:
+
+- Strong alignment with built-in/external registry strategy and enterprise security posture.
+
+Minimal first iteration:
+
+- Verify signed images only for production-tier environments.
+- Emit typed failure reason to deployment timeline when verification fails.
+
+### Proposal 2 — Cost Guardrail Engine (budget-aware deployment policy)
+
+What it does:
+
+- Evaluates projected resource/cost impact before deploy and blocks or warns when budget policy is violated.
+
+Why it fits this platform:
+
+- The platform already tracks rich runtime metrics and org quotas; this adds financial safety.
+
+Minimal first iteration:
+
+- Soft warn on threshold breach (`warn` mode), then optional `enforce` mode.
+- Per-org monthly budget + per-project limit policies.
+
+### Proposal 3 — Resilience GameDay Controller
+
+What it does:
+
+- Schedules and runs controlled resilience drills (fault injection + recovery validation + report export).
+
+Why it fits this platform:
+
+- Matches the Traefik-first ingress architecture and production-hardening goals.
+
+Minimal first iteration:
+
+- Drill templates for node outage, queue backlog spike, and Traefik desync.
+- Automatic report generation with SLO pass/fail summary.
+
+---
+
+## Practical conclusion
+
+If your bar is **“is there enough to understand the product direction?”** → **Yes**.
+
+If your bar is **“could a new engineer execute registry/monitoring/advanced work with minimal ambiguity from one place?”** → **Not yet fully**; documentation is strong but too distributed. This page is the consolidation map to reduce that friction now.
+
+---
+
+## Related docs
+
+- [/docs/architecture/complete-feature-inventory](/docs/architecture/complete-feature-inventory)
+- [/docs/architecture/platform-product-spec](/docs/architecture/platform-product-spec)
+- [/docs/deployment/platform-feature-target](/docs/deployment/platform-feature-target)
+- [/docs/deployment/migration-task-breakdown](/docs/deployment/migration-task-breakdown)
+- [/docs/deployment/migration-master-plan](/docs/deployment/migration-master-plan)
+- [/docs/deployment/deployment-trust-gate](/docs/deployment/deployment-trust-gate)
+- [/docs/deployment/cost-guardrail-engine](/docs/deployment/cost-guardrail-engine)
+- [/docs/deployment/resilience-gameday-controller](/docs/deployment/resilience-gameday-controller)
+- [/docs/deployment/benchmark-feature-adaptation-matrix](/docs/deployment/benchmark-feature-adaptation-matrix)
+- [/docs/deployment/template-pack-catalog](/docs/deployment/template-pack-catalog)
+- [/docs/deployment/change-scoped-deploy-policy-preview](/docs/deployment/change-scoped-deploy-policy-preview)
+- [/docs/deployment/remote-connectivity-profiles](/docs/deployment/remote-connectivity-profiles)
+- [/docs/deployment/environment-scoped-rbac-matrix](/docs/deployment/environment-scoped-rbac-matrix)
+- [/docs/deployment/trust-aware-update-policy-bridge](/docs/deployment/trust-aware-update-policy-bridge)
+- [/docs/deployment/typed-async-operation-contract](/docs/deployment/typed-async-operation-contract)

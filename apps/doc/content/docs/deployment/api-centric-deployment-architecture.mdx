@@ -1,0 +1,1028 @@
+---
+title: API-Centric Deployment Architecture
+description: Complete rewrite of the deployment model — API as the single self-contained unit, API-owned Traefik ingress, runtime-managed web app, and app-instance tokens replacing static CORS.
+order: 21
+---
+
+<DocMeta
+    source="apps/doc/content/docs/deployment/api-centric-deployment-architecture.mdx"
+    scope="canonical"
+/>
+
+<DocCallout title="Status: design document" tone="warning">
+    This is the approved target architecture for the deployment rewrite. It
+    replaces the "one compose file ships API + Web together" model.
+    Implementation happens in phased atomic PRs (see [Migration
+    plan](#migration-plan)).
+</DocCallout>
+
+## Table of contents
+
+1. [Motivation](#motivation)
+2. [Design principles](#design-principles)
+3. [Before / after](#before--after)
+4. [Component ownership](#component-ownership)
+5. [Network topology](#network-topology)
+6. [Health and observability](#health-and-observability)
+7. [Platform Traefik (API-owned ingress)](#platform-traefik-api-owned-ingress)
+8. [The managed web app](#the-managed-web-app)
+9. [Management console page](#management-console-page)
+10. [Externally-managed web apps (BYO)](#externally-managed-web-apps-byo)
+11. [Identity redesign — app-instance tokens](#identity-redesign--app-instance-tokens)
+12. [Environment variables](#environment-variables)
+13. [Flows per environment](#flows-per-environment)
+14. [Data model changes](#data-model-changes)
+15. [Security analysis](#security-analysis)
+16. [What gets deleted](#what-gets-deleted)
+17. [Migration plan](#migration-plan)
+18. [Open questions](#open-questions)
+19. [Related documentation](#related-documentation)
+
+---
+
+## Motivation
+
+Today the platform is deployed as a **couple**: one Docker Compose orchestrator starts `api`, `web`, and `doc` together (the standalone `load-balancer` app was removed — Traefik is the sole reverse proxy), the web container declares `depends_on: api-prod`, and the API trusts web origins through a statically configured CORS allowlist (`TRUSTED_ORIGINS`).
+
+This couples three things that have fundamentally different lifecycles:
+
+| Concern             | Problem today                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Deployment unit** | Production requires shipping and orchestrating two containers that are versioned, released, and owned independently.                                          |
+| **Trust model**     | CORS origins must be known _before_ the API boots, but consumers may host the web app anywhere, on machines the API owner has never heard of.                 |
+| **Ingress**         | Everything is addressed by raw ports (`:3001`, `:3000`) instead of stable hostnames, so there is no single place to attach routing, TLS, or middleware later. |
+
+The rewrite inverts the relationship: **the API is the only deployment unit**. It boots alone, owns and supervises its own dependencies (Postgres today, platform Traefik now), optionally spawns and supervises a managed web app, and replaces origin-based trust (CORS) with **possession-based trust (app-instance tokens)**.
+
+---
+
+## Design principles
+
+1. **Single deployment unit.** Production operators run exactly one container: the API. Everything else is a dependency the API provisions and supervises at runtime (it already does this for Postgres via the setup auto-provisioning path).
+2. **No compose coupling for the web app.** The web app is never part of a compose stack owned by the platform. When the API manages it, it is created as a plain Docker container via `dockerode`, the same way dependencies are provisioned today.
+3. **The web app is portable.** Any consumer can run the web container anywhere and point it at any deployer API. The API must not require prior knowledge of that web app's origin.
+4. **Possession over origin.** Cross-origin trust is granted by proving possession of an app-instance token issued to the web app itself — never by enumerating origins.
+5. **Same behavior in dev and prod.** The API's supervision logic is identical everywhere; only inputs differ (flags, env vars). Dev adds nothing except the ability to run both processes side by side on the host.
+6. **Hostname-first ingress.** Traffic reaches services through Traefik hostnames (`api.{prefix}deployer.localhost`), not ports. No service publishes a host port; the node's mesh agent runs address-scoped **doors** in front of Traefik (loopback for the local lane, the mesh address for the private lane), and the only public exposure is the one edge provider the operator chooses — `:80`/`:443` only with an explicitly acknowledged `direct` edge. When Traefik does not answer, the local door's **rescue route** serves the console's own hostnames on the machine itself (see [Networking](/docs/deployment/networking)).
+7. **No bridges.** The old model is removed in the same change set the new model lands (see [What gets deleted](#what-gets-deleted)).
+
+---
+
+## Before / after
+
+```mermaid
+flowchart TB
+    subgraph BEFORE["BEFORE — coupled compose stack"]
+ direction TB
+        C1["docker-compose.prod.yml"] --> A1["api-prod :3001"]
+        C1 --> W1["web-prod :3000 (depends_on api)"]
+        C1 --> D1["doc"]
+        C1 --> L1["load-balancer"]
+        B1["Browser"] -->|"raw ports"| A1
+        B1 -->|"raw ports"| W1
+        A1 -.->|"static TRUSTED_ORIGINS CORS"| W1
+    end
+
+    subgraph AFTER["AFTER — API-centric"]
+ direction TB
+        OP2["Operator: one container"] --> A2["deployer API"]
+        A2 -->|"supervises"| PG2[("Postgres")]
+        A2 -->|"starts + configures"| TR2["Platform Traefik"]
+        A2 -->|"spawns if flag ON"| W2["Managed web container"]
+        TR2 -->|"api.…deployer.localhost"| A2
+        TR2 -->|"app.…deployer.localhost"| W2
+        EXT2["Consumer-hosted web<br/>(any machine, any origin)"] -.->|"app-instance token"| A2
+    end
+```
+
+Key inversions:
+
+| Aspect                    | Before                                    | After                                                              |
+| ------------------------- | ----------------------------------------- | ------------------------------------------------------------------ |
+| What the operator starts  | Compose stack (api + web + …)             | Only the API container                                             |
+| Who owns Traefik          | Nobody (ports only) / per-project configs | The API — a dedicated platform Traefik container                   |
+| Who starts the web app    | Compose, always                           | The API, only when the managed-web-app flag is enabled             |
+| Trust between web and API | Static CORS origin allowlist              | App-instance token issued at web boot                              |
+| Addressing                | `host:3001`, `host:3000`                  | `api.{prefix}deployer.localhost`, `app.{prefix}deployer.localhost` |
+| Dev vs prod delta         | Different compose files                   | Identical logic; dev passes one extra env var                      |
+
+---
+
+## Component ownership
+
+```mermaid
+flowchart TB
+    subgraph API["deployer API container — THE deployment unit"]
+        direction TB
+        GW["Gateway (ORPC, SSE, health)"]
+        CONSOLE["Management console pages<br/>(plain HTML, served by the gateway)"]
+    end
+
+    PG[("Postgres<br/>auto-provisioned via SETUP_AUTO")]
+    TR["Platform Traefik<br/>ingress, started at boot"]
+    MW["Managed web app<br/>spawned only when flag enabled"]
+
+    API -->|"supervises"| PG
+    API -->|"supervises"| TR
+    API -->|"supervises"| MW
+```
+
+Supervision follows the pattern that already exists for Postgres provisioning: a **desired-state reconciler**. Each supervised dependency has:
+
+- **Desired state** — derived from configuration (env var, DB flag).
+- **Observed state** — read from the Docker daemon (`container inspect` + HTTP probe).
+- **Convergence loop** — create / start / restart-with-backoff / stop / remove until observed equals desired.
+
+The platform Traefik reconciler runs on every boot (desired: always running). The managed-web reconciler consults the persisted flag.
+
+### Typed, Zod-validated health payloads
+
+Supervisors no longer report a bare boolean. Every supervisor declares **`payloadSchema`** (Zod — the single source of truth), and `probe()` performs **real measurements** validated against it at runtime:
+
+| Supervisor                    | Reported measurements (payload)                                                                                                                                                                            |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TraefikSupervisorService`    | live swarm service view (null when absent); **real HTTP probe of the `local` entrypoint** across candidate hosts (status code + latency); config view (API hostname, HTTP-provider endpoint, lanes served) |
+| `PostgresSupervisorService`   | **discriminated union** `mode: "managed" \| "external"`: managed → container + volume usage (`UsageData.Size`) + host port; external → real `SELECT 1` + `information_schema` table count/names            |
+| `ManagedWebSupervisorService` | container state/sizes + desired-state flag + web hostname                                                                                                                                                  |
+
+Access patterns on the orchestrator:
+
+```ts
+// everything (each entry's payload already validated by its own schema)
+const all = await orch.getHealthOfAll()
+
+// THE accessor for anything that needs the SUPERVISED PROCESS: awaits
+// self-registration (supervisors register from their own onModuleInit,
+// possibly late — e.g. global-db waits for the DB URL), then returns the
+// fully typed instance.
+const traefik = await orch.getSupervisor(TraefikSupervisorService)
+const { payload } = (await traefik?.getHealth()) ?? {}
+
+// the ENTIRE config + live info about the process: docker process (desired
+// spec + live container state), how to reach it (entry port, entry/api/web
+// URLs), connection DSNs, config locations — Zod-validated per supervisor.
+const info = traefik && (await traefik.getProcessInfo())
+// info.process.kind === 'docker'; info.process.live.running;
+// info.urls.entryUrl / apiUrl / webUrl; info.entry.port + isDefault80
+```
+
+`getSupervisor(Class)` resolves **null** when nothing registered within the
+wait window — consumers gate on it. By-id lookups (`getSupervisorById`)
+follow the same await semantics. Every supervisor also exposes
+**`processInfoSchema`** (the SSOT of its process info, mirroring
+`payloadSchema`): the `dockerProcessInfo` flavor (desired spec + live
+inspect) powers Traefik / managed-web / managed Postgres; the `sqlite`
+flavor powers local-db.
+
+The Traefik entrypoint probe resolves its target **best-first**: container name over the platform network (docker embedded DNS) → `host.docker.internal` (the Docker host, where port 80 is published) → default-gateway IP → `127.0.0.1` (bare metal). This heals every host-resolution failure mode — including a legacy container that predates the platform network — without recreating anything.
+
+### Supervisor layout (`core/modules/supervisors/`)
+
+All supervisors live in one folder, grouped by concern:
+
+```text
+core/modules/supervisors/
+├── base-supervisor.service.ts              # framework (generic + Zod payload)
+├── supervisor-orchestrator.service.ts      # registry + getSupervisor(Class)
+├── supervisors.module.ts                   # framework module (leaf)
+├── database/
+│   ├── global-db-supervisor.service.ts     # global Postgres (managed vs external)
+│   ├── local-db-supervisor.service.ts      # local SQLite (always-managed)
+│   └── database-supervisors.module.ts
+└── platform/
+    ├── traefik-supervisor.service.ts       # Traefik ingress (prefix routing)
+    ├── managed-web-supervisor.service.ts   # managed web app
+    ├── edge-connector-supervisor.service.ts # public edge connector (any tunnel-style edge provider)
+    ├── redis-supervisor.service.ts         # Platform Redis
+    ├── swarm-app-wiring.supervisor.service.ts # swarm app wiring
+    └── platform-supervisors.module.ts
+```
+
+The framework module stays import-free so unit harnesses never pull Docker/Env
+machinery; the `database/` and `platform/` folders register their supervisors.
+The node's **mesh agent** (`deployer-mesh-agent`) and its **doors** are deliberately
+NOT supervisors: the agent is a plain host-network container that must exist
+before Swarm (which binds its mesh address), and it runs the doors itself.
+The **database service primitive** (`database-service-supervisor.service.ts`)
+extends the multi-instance base: one child supervisor per scaled Postgres
+instance, each reachable by alias over the private overlay.
+
+### Compose-managed platform services (dev tier)
+
+In the **dev** profile the platform services are owned by **Docker Compose**,
+not the API. Each supervisor honors its `MANAGED_<SERVICE>_ENABLED` flag: when
+`true`, the supervisor **skips registration entirely** (no container spawn, no
+convergence) and all consumers reach the compose-owned service through the
+matching nested `managed.<service>.<key>` configuration (split from the flat
+`MANAGED_<SERVICE>_<KEY>` env by `splitManagedEnv` in `@deployer/env`):
+
+| Service              | Compose-owned flag          | Reach-config (nested)                                                            |
+| -------------------- | --------------------------- | -------------------------------------------------------------------------------- |
+| Global Postgres      | `MANAGED_GLOBAL_DB_ENABLED` | `managed.globalDb.{url,host,port,user,password,name,image}`                      |
+| Redis                | `MANAGED_REDIS_ENABLED`     | `managed.redis.{url,host,port,password}`                                         |
+| Local SQLite         | `MANAGED_LOCAL_DB_ENABLED`  | `managed.localDb.path`                                                           |
+| Traefik              | `MANAGED_TRAEFIK_ENABLED`   | `managed.traefik.{host,image,httpPort,webHost,apiHost}`                          |
+| DB service primitive | `MANAGED_DATABASE_ENABLED`  | `managed.database.{instances,host,port,user,password,name,image,dataVolumeBase}` |
+
+Mechanics:
+
+- `SetupDevService` (Phase 0) resolves the **global Postgres** URL from the
+  nested `managed.globalDb.*` when the flag is true and persists it to
+  `node_config` marked `databaseProvisioning: "external"` — the
+  `GlobalDbSupervisorService` never supervises externally-managed databases.
+- `RedisSupervisorService.getConnectionUrl()` resolves the compose-managed
+  URL when `managed.redis.enabled` is true.
+- `TraefikSupervisorService` skips spawning when `managed.traefik.enabled` is
+  true — the managed Traefik polls the same routes from the API's HTTP provider
+  endpoint (`GET /internal/ingress/traefik-config`).
+- The mesh is never compose-managed: there is no WireGuard flag. Compose only
+  mounts the agent's control-socket volume (`deployer-mesh-run`) into setup and
+  the API.
+- **The env wiring lives in the ORCHESTRATOR compose file** per profile
+  (`docker-compose.dev.yml` sets all `MANAGED_*_ENABLED=true`;
+  `docker-compose.dev-supervised.yml` / `docker-compose.prod.yml` leave them
+  absent → API-owned). Shared networks + volumes are also centralized there.
+
+**Compose architecture — `common/` base configs + `extends`.**
+Every service's REAL config (build, env defaults, `develop.watch` for dev,
+healthchecks, volumes) lives once in a **base config** under
+`infra/docker/compose/common/`, organized per service with **variant files** where
+dev/prod differ:
+
+```text
+infra/docker/compose/
+├── common/
+│   ├── api/
+│   │   ├── docker-compose.config.yml        # shared (env, sockets, volumes)
+│   │   ├── docker-compose.config.dev.yml     # dev: build, env, develop.watch
+│   │   └── docker-compose.config.prod.yml    # prod: build, env
+│   ├── web/      docker-compose.config.{dev,prod}.yml
+│   ├── doc/      docker-compose.config.{dev,prod}.yml
+│   ├── database/
+│   │   ├── global/docker-compose.config.yml  # Postgres base
+│   │   └── local/docker-compose.config.yml   # SQLite base
+│   ├── redis/        docker-compose.config.yml
+│   ├── traefik/      docker-compose.config.yml
+│   └── drizzle-gateway/docker-compose.config.yml
+├── docker-compose.dev.yml                 # dev (compose-managed)
+├── docker-compose.services.dev.yml        # microservices tier (compose-managed)
+├── docker-compose.dev-supervised.yml      # dev (API-managed)
+├── docker-compose.services.dev-supervised.yml  # microservices tier (API-managed)
+├── docker-compose.prod.yml                # prod (API-managed)
+├── docker-compose.mesh-6.dev.yml          # 6-node mesh (compose-managed)
+└── docker-compose.mesh-6.dev-supervised.yml  # 6-node mesh (API-managed)
+```
+
+The microservices counterpart of every supervised profile exists because the
+question "does the BFF converge when the PLATFORM supervises it" cannot be
+answered by a compose-owned stack — see
+[Services, supervised by the swarm](./services-supervised.mdx).
+
+The orchestrators **`extends` the common bases** (chained: orchestrator →
+variant → shared base) and add only per-project wiring: container_name,
+ports, networks (with aliases), depends_on, and the `MANAGED_*_ENABLED`
+flags. Mesh nodes stamp out 6 API services from the same bases with per-node
+overrides (`NODE_LOCAL_DB_PATH`, `MESH_NODE_ID`, bootstrap peers) — there are no
+WireGuard services: setup / the API start the host-network mesh agent
+themselves. A dev compose host cannot simulate several meshes (one agent per
+Docker daemon), so `mesh-6` shares one agent. `develop.watch` lives in the dev bases so every extended
+dev service gets hot-reload watching automatically.
+
+### Mesh: the network under Swarm
+
+Nodes reach each other over a **peer-equal WireGuard mesh** with no controller:
+each node runs one `deployer-mesh-agent` (host network, `NET_ADMIN`), which
+owns the node's keys, derives its mesh address from its WireGuard key (default
+CIDR `100.88.0.0/16`), gossips a signed, replicated roster, and plans its
+WireGuard links (LAN → declared address → hole punch). Swarm advertises,
+listens and carries VXLAN on that mesh address (loopback when the node has no
+mesh interface), so cluster traffic between nodes is encrypted by WireGuard.
+The roster also carries the cluster-wide settings — `ingress.lanes`,
+`edge.<provider id>`, `node.doors` — read through `ClusterSettingsService`.
+
+The full operator-facing explanation (lanes, doors, edge providers, DNS,
+joining and revoking nodes, current limits) is
+[Networking: mesh, lanes and edge providers](/docs/deployment/networking); the
+design is `docs/edge-mesh-architecture.md`.
+
+### Database service primitive
+
+`DatabaseServiceSupervisorService` manages a **scaled set of Postgres
+instances** (`MANAGED_DATABASE_INSTANCES` = "db-a,db-b"). One container per
+instance — `deployer-database-<instance>` — with its own data volume
+(`deployer-database-data-<instance>`) attached to the platform/shared
+networks under the instance name as alias, so the drizzle-gateway (or any
+service on the private network) connects by name
+(`postgresql://user:pass@db-a:5432/db`). Scale up/down reconciles children in
+parallel (`BaseMultiSupervisorService`). `MANAGED_DATABASE_ENABLED=true` → the
+deployment owns the instances and the supervisor skips.
+
+### Traefik-first ingress (no public service ports)
+
+Services (API, web, doc, managed web) do **not** publish any host port in
+docker-compose — every port binding was removed. ALL traffic enters through
+the platform Traefik, routed by hostname over the private platform overlay. What
+sits in front of Traefik is decided per **lane** (see
+[Networking](/docs/deployment/networking)):
+
+```mermaid
+flowchart TB
+    subgraph NODE["Each node"]
+        LD["local door (mesh agent)<br/>127.0.0.1:entry port"]
+        PD["private door (mesh agent)<br/>mesh address:entry port"]
+    end
+    EDGE["public edge provider<br/>tunnel connector OR direct :80/:443"]
+    subgraph NET["platform overlay (private)"]
+        TR["Traefik (swarm global)<br/>entrypoints local / private / public"]
+        API["api"]
+        WEB["web-dev / managed-web"]
+    end
+    LD -->|"local entrypoint"| TR
+    PD -->|"private entrypoint"| TR
+    EDGE -->|"public entrypoint"| TR
+    TR -->|"api.* → api:port"| API
+    TR -->|"web.* → web:3000"| WEB
+    LD -.->|"RESCUE: Traefik not answering → api.* / web.* direct"| API
+    LD -.->|"RESCUE"| WEB
+```
+
+**Traefik (THE single router)**: a swarm `global` service on every node with **no
+Docker socket and no config volume**. It polls its whole dynamic configuration
+from the API over the overlay (HTTP provider, every 5 s, authenticated by a
+token derived from the auth secret), so every node routes identically and a node
+that loses the API keeps its last configuration. It publishes **no host port**
+unless the public lane's edge provider asks for one (`direct`: `:80`, plus `:443`
+with Let's Encrypt), and only when the operator acknowledged inbound ports. If
+another process already holds `:80`/`:443` for a `direct` edge, the ingress goes
+**DEGRADED** (`EntryPortConflictError`, fatal — no retry) with its service
+removed, instead of silently running headless.
+
+> **The entry port has exactly ONE owner: the door.** Traefik listens on `:80`
+> _inside_ its container and is reached by overlay name (`deployer-traefik:80`);
+> the door publishes `<address>:<entryPort>` on the host and forwards there. If
+> the swarm service also published `entryPort` in `host` mode, two owners would
+> claim one port and the Traefik task could never start:
+>
+> ```
+> starting container failed: … Bind for 127.0.0.1:80 failed: port is already allocated
+> ```
+>
+> which retries forever while the handover reports "the swarm ingress took the
+> entry port but is not routing the API yet". Measured on an affected node:
+> `deployer-door-local` held `127.0.0.1:80`, `deployer-door-lan` held
+> `192.168.1.27:80`, and `deployer-traefik` had `PublishMode: host` on 80. Only
+> an acknowledged `direct` public edge publishes a host port from Traefik itself.
+
+**Doors (owned by the mesh agent, not the API)** — Swarm's port spec cannot bind
+a single host address, so the address-scoped listeners are plain nginx
+containers the node's `deployer-mesh-agent` converges from the replicated
+`node.doors` setting the Traefik supervisor publishes:
+`deployer[-<prefix>]-door-local` on `127.0.0.1:<entry port>`, `…-door-private` on
+`<mesh address>:<entry port>` (private lane), and `…-door-lan` on the LAN
+address when "allow same-network join" is on. The entry port (default 80, seeded
+once from `DEPLOYER_TRAEFIK_HTTP_PORT`) lives in the `ingress.lanes` cluster
+setting and is changed on **Network → Ingress & edge**.
+
+**The local door's rescue route** replaces the old direct-port failover proxy.When the door's own upstream call to Traefik fails (502/503/504 from nginx
+itself — a 502 Traefik returns for an app passes through untouched), it serves
+the platform's own hostnames straight from their containers: `api.*` → this API
+(`API_PORT`), `web.*` → the resolved web target. It exists only on loopback, so
+the console stays reachable on the machine without publishing anything to the
+network — the old proxy published `:80`/`:3000`/`:3001` on every interface of
+every node whenever Traefik degraded.
+
+### Shared config volumes (none for the ingress)
+
+The ingress needs **no shared volume**: routes travel over HTTP
+(`GET /internal/ingress/traefik-config`), and each door's nginx config is
+rendered by the mesh agent on the node that runs it. The only Traefik volume is
+the ACME store, created when a `direct` edge serves HTTPS. (Named config volumes
+used to carry API-written dynamic YAML to a file provider; on a multi-node
+cluster each node mounted its own empty copy, which is why that model was
+removed.) During onboarding only, `apps/setup` still runs its own bootstrap
+Traefik as a plain loopback-bound container with setup-written files — see
+[Startup order](/docs/deployment/startup-order).
+
+### DB-driven domain routes (deployments, previews, global hostname)
+
+`TraefikIngressConfigService` builds ONE dynamic configuration from the
+DATABASE (`PlatformRoutesSource` + the traefik tables), lane-agnostic, then
+attaches every route to the lanes its **visibility** allows (`private` → local +
+private; `public` → local + private + public):
+
+| Source                                                                                                    | Labels / hosts → backend                                                                                    |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **Platform** (`platform-api`, `platform-web`, `platform-setup`)                                           | labels `api`, `web`, `setup` on every enabled lane (console visibility) → this API / the web target / setup |
+| **Global public address** (`node_network_config.publicAddress`)                                           | public hosts only → this API                                                                                |
+| **Deployments** (status `success`, container name + service port)                                         | label `<svc>-<proj>` + `Host(customDomains…)` → `<containerName>:<port>` (service visibility)               |
+| **Previews** (active `preview_environments` + their deployment)                                           | `Host(fullDomain)` → the preview deployment container                                                       |
+| **Per-service configs** (`traefik_service_configs` + `traefik_domain_routes` + `traefik_service_targets`) | their hosts → their targets                                                                                 |
+
+**Every public entry point terminates at Traefik's `public` entrypoint.** A
+tunnel-style edge provider (Cloudflare Tunnel) runs connectors — one swarm
+service, `EdgeConnectorSupervisorService`, whatever the provider — that dial out
+and hand traffic to Traefik on the overlay; an inbound provider (`direct`)
+publishes Traefik's ports. Either way the routes above decide the backend. The
+managed web app still gets its OWN public surface — a custom origin and/or a
+dedicated web hostname configured from the management console are added to the
+`platform-web` route's public hosts, and the web container is restarted with the
+new origin in `NEXT_PUBLIC_APP_URL` / `NEXT_ALLOWED_DEV_ORIGINS`.
+
+### Who owns config vs who owns the process
+
+**The traefik CORE module owns the routes** (`TraefikIngressConfigService` in
+`core/modules/traefik/services/`), served on demand to every polling ingress
+task — nothing is written to disk, so a deploy or a domain change is live on
+the next poll. A failing route family (e.g. the tables not migrated yet) is
+logged + skipped, never blocking the platform routes.
+
+**The Traefik supervisor only ensures the PROCESS** — the swarm service, its
+overlay, the published ports an inbound edge needs, the `node.doors` setting,
+and liveness probes. It contains zero route-authoring code.
+
+**Applying an operator action now** — `TraefikConfigRefresher` (core module)
+re-converges the ingress and edge-connector supervisors (`convergeNow`, a no-op
+when nothing changed) so a lane switch, a new edge provider or a new entry port
+takes effect immediately rather than on the next sweep. Called from:
+
+- the ingress/edge service when lanes or the edge provider change,
+- the reachability controller when the global address config is saved,
+- the deployment service when a deploy/rollback queue job completes,
+- the management console (`/manage/web-app`) when the managed web app's origin
+  changes.
+
+Router keys are slugged (`deploy-<host>`, `svc-<configId>`) so they never
+collide with the platform `platform-api`/`platform-web` routers.
+
+### Robust probes (container-IP candidates)
+
+The liveness probe no longer depends on the API being attached to the platform
+network (compose watch recreates can drop that attachment mid-run). Candidate
+hosts, best-first:
+
+1. the supervised container's **IP on the platform network** (read through the
+   docker API — always available, works while detached),
+2. the container **name** (docker embedded DNS, when attached),
+3. `host.docker.internal`, the default-gateway IP, then `127.0.0.1`.
+
+### Supervisor identifiers (static, single-source)
+
+Every supervisor exposes a **static `getIdentifier()`** on
+`BaseSupervisorService` (inherited by `BaseDockerSupervisorService`):
+
+```ts
+TraefikSupervisorService.getIdentifier() // "platform-ingress-traefik"
+MultiInstanceSupervisor.getIdentifier({ prefix: 'acme' }) // "multi:acme:<12-hex-hash>"
+```
+
+- Subclasses declare `static readonly identifier = "<stable-id>"` — the id is
+  defined ONCE and referenced everywhere as `SomeSupervisor.getIdentifier()`
+  (never a duplicated literal).
+- The instance `supervisorId` is a lazily-memoized getter fed by
+  `getIdentifierInput()` — single-instance classes return `undefined` (→ the
+  static id); multi-instance classes (one supervisor per prefix/project/key)
+  return their distinguishing fields, producing a unique **hashed** id per
+  instance, computed once.
+
+### Global database supervision
+
+The database is supervised **conditionally on how it is provisioned** (`node_config.database_provisioning`):
+
+| Provisioning | Meaning                                                                                                                             | Supervision                                                                                                                                        |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"local"`    | The API spawned its own Postgres container via dockerode (`deployer-postgres-dev`, named volume) during SETUP_AUTO                  | `GlobalDbSupervisorService` reconciles the container (reuse / restart / recreate) and reports health — registered into the supervisor orchestrator |
+| `"external"` | The operator supplied an existing database URL (`SETUP_AUTO_DATABASE_URL`, wizard "existing URL", remote mesh join, `setup-db` CLI) | **No supervisor.** Existing `DatabaseStartupGuard` / `DatabaseProbeService` logic applies                                                          |
+| `null`       | Legacy / unknown                                                                                                                    | Treated as external — no supervision                                                                                                               |
+
+The supervisor self-registers only when the persisted marker is `"local"`, so externally-managed installs never see a Postgres supervisor in the health surface.
+
+### Local database supervision
+
+The local SQLite database (`node_config`, `node_mesh_config`, `local_migrations`)
+is unconditionally managed by the API process — `LocalDbSupervisorService`
+always registers and reports real measurements: `SELECT 1` latency, table
+inventory, journal mode, applied migrations, and file/DB sizes.
+
+---
+
+## Network topology
+
+The platform uses a single Docker network (`deployer-platform`) owned by the API, bridging the supervised components. User-facing services (doc, load-balancer) live on the operator's own network.
+
+```mermaid
+flowchart LR
+    subgraph HOST["Host machine"]
+        API["API container"]
+        PG[("Postgres")]
+        TR["Platform Traefik"]
+        MW["Managed web"]
+    end
+
+    API ---|"docker network<br/>deployer-platform"| TR
+    API ---|"docker network<br/>deployer-platform"| MW
+    API -->|"TCP over host.docker.internal"| PG
+    TR -->|"Host-based routing"| MW
+    TR -->|"Host-based routing"| API
+```
+
+Key properties:
+
+- The `deployer-platform` network is created by the API via dockerode and namespaced by `DEPLOYER_PREFIX` (`deployer-platform-acme`). Two independent deployer instances on the same host never share a network.
+- The API attaches itself to this network at convergence (`connectSelfToNetwork`), allowing Traefik to route to the API's own container over the platform network rather than through the host gateway.
+- Postgres connects via `host.docker.internal` (not the platform network) because it is auto-provisioned or externally provided — not a first-class member of the platform network.
+- In `MANAGED_WEB_APP_EXTERNAL` mode, the network is still operational even when no managed web exists.
+
+---
+
+## Health and observability
+
+The gateway exposes two levels of health:
+
+| Endpoint               | Auth required | Includes supervisor status | Purpose                          |
+| ---------------------- | ------------- | -------------------------- | -------------------------------- |
+| `GET /health`          | No            | No                         | Docker healthcheck, startup gate |
+| `GET /health/detailed` | Yes           | Yes (`supervisors[]`)      | Operational dashboard            |
+
+The basic endpoint responds immediately (`status: ok`) even before the orchestrator completes — Docker needs an immediate signal. The detailed endpoint is richer but requires authentication.
+
+Every `BaseSupervisorService` exposes `getHealth()` returning a `SupervisorHealth` snapshot with `supervisorId`, `healthy`, `state` (idle/converging/converged/degraded/pending), and `detail`. The `SupervisorOrchestratorService.getHealthOfAll()` runs all probes in parallel, never throwing — each probe catches its own errors. When a supervisor fails to converge, the API **stays alive** and `/health`/`/health/detailed` report supervisor status (if the ingress is the one failing, the local door's rescue route keeps `api.*`/`web.*` reachable on the machine for diagnosis).
+
+`pending` is the deferred state: a swarm-only supervisor whose cluster does not exist yet reports `pending` (untouched, retried automatically once setup creates the swarm) rather than a false `degraded` — see [Supervisor state machine](./onboarding-and-lifecycle.mdx#supervisor-state-machine).
+
+## Platform Traefik (API-owned ingress)
+
+### Lifecycle & boot order
+
+The platform supervisors are owned by the **API** (`AppModule`, i.e. the one graph `main.ts` builds). There is no gateway app and no sub-app pipeline — onboarding is a separate process, `apps/setup`, which founds the swarm and then hands the entry port over.
+
+1. **At API boot**, the platform-Traefik supervisor ensures a Traefik service exists:
+    - Image: configurable via `DEPLOYER_TRAEFIK_IMAGE` (default pinned `traefik:v3.6.10`).
+    - A swarm `global` service attached to the platform overlay the API creates/reuses.
+    - **No Docker socket and no config volume.** One entrypoint per lane: `local` (:80), `private` (:8001), `public` (:8002), plus `public-tls` (:8443) when the edge serves HTTPS through Let's Encrypt. Host ports are published only for an acknowledged inbound edge (`direct`); otherwise the node's doors reach the entrypoints over the overlay.
+2. Routing comes from the **HTTP provider**: every task polls `GET /internal/ingress/traefik-config` on the API every 5 s (authenticated by a token derived from the auth secret). The API is the only writer of the swarm ingress's routes; there is no file to race on.
+    - During onboarding, `apps/setup` runs a separate **bootstrap** Traefik (plain container, bound to loopback) fed by the files setup writes (`dynamic-setup.yml`, `dynamic-api.yml`). The API's supervisor promotes the ingress to the swarm service, which serves `setup.*` from the HTTP configuration from then on.
+3. **Onboarding runs in `apps/setup`**, which is the only process answering on `setup.{prefix}deployer.localhost` during that phase. It proxies the `/setup/*` contract to the API (the executor) and pipes the SSE stream.
+4. **At handover**, setup retargets `dynamic-api.yml`, polls `/health/ready` to `200`, rewrites `dynamic-setup.yml` to the API's `/setup/done` page, publishes `ready`, and exits.
+5. **The API then converges its supervisors** once the global DB exists (swarm app wiring → Postgres → Redis → managed web → ingress), which is what turns `/health/ready` green.
+6. If the service already exists and is healthy → no-op (idempotent boot).
+7. If it is unhealthy → recreate with exponential backoff, surfaced in logs and via `/health/detailed`.
+
+The supervisor framework providers (`SupervisorOrchestratorService`, `SupervisorEventBus`) are provided by `SupervisorsModule.forRoot()` and are **singletons per Nest container**. One registry per container means health aggregation and convergence observe the same state within an application, while two applications booted in the same process (an e2e harness, for example) keep separate registries and cannot collide on a shared `supervisorId`.
+
+<DocCallout
+    title="Traefik must be v3.6+, and the platform ingress uses no Docker provider"
+    tone="warning"
+>
+    The swarm ingress reads only the HTTP provider — it has neither the `docker`
+    nor the `swarm` provider, so the v2 option
+    `--providers.docker.swarmMode=true` (removed in v3, and fatal at start-up if
+    left in place) cannot reach it. Keep the image at v3.6 or newer all the same
+    (`DEPLOYER_TRAEFIK_IMAGE`): earlier v3 releases do not negotiate the Docker
+    Engine API version, which still matters for setup's bootstrap Traefik.
+</DocCallout>
+
+### Reaching the app before/during setup
+
+Setup is reachable **only through Traefik** (its port is never published — a pre-auth wizard on every host interface is unnecessary attack surface). With Traefik down, the local door's rescue route is the path in for the surfaces that already exist:
+
+- **Traefik healthy** → `http://setup.deployer.localhost` (wizard, then done page) on the entry port.
+- **Traefik not answering** (after the API has published the node doors) → the **local door** (`127.0.0.1:<entry port>`) serves `api.*` and `web.*` straight from the API and web containers, at their usual URLs, on this machine only. Nothing is published on another interface, and nothing has to "close itself": the door forwards to Traefik again as soon as Traefik answers.
+
+### Hostname scheme
+
+Hostnames follow a fixed grammar driven by one env var:
+
+```text
+DEPLOYER_PREFIX set     →  api.{prefix}.deployer.localhost  /  web.{prefix}.deployer.localhost
+DEPLOYER_PREFIX unset   →  api.deployer.localhost           /  web.deployer.localhost
+```
+
+- `{prefix}` isolates multiple independent deployer instances on one machine (each with its own prefix, network, and Traefik).
+- `*.localhost` resolves to the loopback interface in modern browsers and resolvers (RFC 6761 behavior; `systemd-resolved` handles it natively). For exotic setups, document adding one `hosts` entry — this is an operator concern, not a platform feature.
+- The API derives all self-referencing URLs (auth base URL, emails/links, managed-web env) from this grammar through a single helper — one source of truth, never string concatenation scattered in services.
+
+### Port exposure
+
+- No service publishes a host port in docker-compose — every binding was removed. All traffic enters through Traefik (hostname routing over the platform overlay).
+- The node's **doors** (run by the mesh agent) bind the **entry port** on scoped addresses only: `127.0.0.1` (local lane, always), the mesh address (private lane), the LAN address ("allow same-network join"). The entry port defaults to 80 (`DEPLOYER_TRAEFIK_HTTP_PORT` seeds it once) and lives in the `ingress.lanes` cluster setting, edited on Network → Ingress & edge. A door that cannot bind is reported `failed` in that page's doors table.
+- Traefik itself publishes host ports **only** for an inbound edge provider the operator acknowledged (`direct`: `:80`, plus `:443` with TLS). If they are taken, the ingress goes DEGRADED (`EntryPortConflictError`, never silent-headless).
+- The WireGuard UDP port is the mesh agent's listener; it is never published or forwarded, and does not answer packets without a valid key.
+
+---
+
+## The managed web app
+
+### The flag
+
+A single persisted boolean, `managed_web_app.enabled`, stored in the platform settings store (DB-backed — same persistence pattern as existing global config). Default: **enabled** for a turnkey self-hosted experience, overridable at first boot via env (`MANAGED_WEB_APP_ENABLED=false` seeds the flag off).
+
+The flag is **state in the database, not an env var**, precisely so the management console page can flip it at runtime without restarting the API.
+
+### Desired-state reconciliation
+
+```mermaid
+stateDiagram-v2
+    [*] --> Disabled
+    Disabled --> Pulling: flag → enabled
+    Pulling --> Starting: image present
+    Starting --> Healthy: HTTP probe OK
+    Healthy --> Unhealthy: probe fails
+    Unhealthy --> Starting: restart with backoff
+    Unhealthy --> Failed: retries exhausted
+    Failed --> Starting: retry cycle
+    Healthy --> Stopping: flag → disabled
+    Stopping --> Disabled: container removed
+```
+
+When spawning the managed web container, the API injects:
+
+| Env on web container     | Value                                                                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`               | `production`                                                                                                                                                  |
+| `API_URL`                | Internal address of the API (platform network) for server-side calls                                                                                          |
+| `NEXT_PUBLIC_API_URL`    | Public Traefik hostname of the API — what browsers will call                                                                                                  |
+| `NEXT_PUBLIC_APP_URL`    | Public Traefik hostname of the web app itself                                                                                                                 |
+| Routing (not an env var) | Host-based router for the web hostname targeting the web container's listen port — served in the API's HTTP-provider configuration, never as container labels |
+
+The web container performs its **app-instance registration** against the API at boot (see [Identity redesign](#identity-redesign--app-instance-tokens)); the supervisor waits for a registered-and-healthy signal before declaring the managed web `Healthy`.
+
+Versioning: the managed web image tag defaults to the API's own release version, guaranteeing API/web compatibility within one release. Operators can pin via `MANAGED_WEB_APP_IMAGE`.
+
+### Dev side-by-side mode
+
+Running `bun --bun run dev:api` and `bun --bun run dev:web` next to each other must not make the API spawn _another_ web container. The API is told about this with one env var:
+
+```text
+MANAGED_WEB_APP_EXTERNAL=true
+```
+
+Effects, exactly two:
+
+1. The managed-web reconciler treats an externally-running web app as satisfying the desired state (it will not create containers).
+2. The management console page for the flag is **not served** — the toggle would be meaningless and misleading when the lifecycle belongs to the developer's terminal.
+
+Everything else (Traefik supervision, routing, tokens) behaves identically to production. This satisfies "the handling is the exact same" between dev and prod: only the input differs.
+
+### Three-tier compose model
+
+The architecture defines three deployment tiers, each with a different web-app ownership model:
+
+| Tier          | Orchestrator                   | Web ownership   | `MANAGED_WEB_APP_EXTERNAL` | Flag seed | Purpose                                                   |
+| ------------- | ------------------------------ | --------------- | -------------------------- | --------- | --------------------------------------------------------- |
+| **dev**       | `docker-compose.dev.yml`       | Compose-managed | `true`                     | `false`   | Local development, HMR                                    |
+| **prod-like** | `docker-compose.prod-like.yml` | Compose-managed | `true`                     | `false`   | Production images, full stack, compose manages everything |
+| **prod**      | `docker-compose.prod.yml`      | API-managed     | `false`                    | `true`    | True production — API is the sole deployment unit         |
+
+In dev and prod-like, the web container is owned by the compose stack and registers against the API using `DEPLOYER_INSTANCE_EMAIL`/`DEPLOYER_INSTANCE_PASSWORD` credentials from the host `.env`. The API sees `MANAGED_WEB_APP_EXTERNAL=true` and defers to the compose stack's lifecycle.
+
+In prod, the API runs with `MANAGED_WEB_APP_EXTERNAL=false` and `MANAGED_WEB_APP_ENABLED=true`. If no pre-built web image exists, the `web-build` one-shot service produces `deployer-web:local` at build time before the API starts, and the API's managed-web supervisor spawns it (routed by the API's HTTP-provider configuration, not container labels) with an auto-provisioned app-instance token injected as env.
+
+Consumer-hosted web apps (BYO) are untethered from all three tiers: the consumer runs the web container anywhere, on any machine, pointing at any deployer API.
+
+---
+
+## Management console page
+
+A tiny, dependency-free HTML page served **directly by the API gateway** — no React, no build step, no web app required. It exists so the operator can control the managed-web flag even when no web app is running at all (that is the whole point: the API is self-sufficient).
+
+- Route: `GET /manage/web-app` (reachable via API port or `api.{prefix}deployer.localhost`).
+- Served **only when** `MANAGED_WEB_APP_EXTERNAL` is falsy — in side-by-side dev the route returns 404 with an explanatory JSON body.
+- Authenticated with the operator's admin credentials (session or bearer) — the same identity that owns the API. First-boot operators use the default admin seeding that already exists.
+- Shows: current flag state, managed-web container status (from the reconciler), last reconciliation events, image tag in use.
+- Actions: enable / disable (flips the DB flag; the reconciler converges), force-restart, view recent logs (streamed tail).
+
+Implementation shape: a single handler in the gateway layer rendering a static template plus a few `fetch` calls to internal ORPC endpoints. It is deliberately boring — KISS. It must never grow into a second dashboard; anything richer belongs in the real web app.
+
+---
+
+## Externally-managed web apps (BYO)
+
+This is the mode that makes the platform genuinely self-hostable by third parties:
+
+1. The consumer runs the official web container **on their own machine**:
+    - `API_URL` / `NEXT_PUBLIC_API_URL` point at whichever deployer API they want (hostname or IP, any origin).
+2. At boot the web container **registers itself** with that API (next section) and receives its app-instance token.
+3. From then on it is a first-class client: identical features, identical contracts.
+
+The API learns about this web app dynamically at registration time — no pre-shared origin list, no DNS assumptions, no CORS configuration on the consumer side. Two independent deployer installations never conflict: each web instance is bound to exactly one API by its token.
+
+---
+
+## Identity redesign — app-instance tokens
+
+### Why CORS cannot survive this architecture
+
+Static CORS answers "which origins may call me?" with a list written before deployment. In this architecture the set of legitimate callers is **open and unknowable at boot**: any consumer may host a web app anywhere. There is no safe static answer — an allowlist breaks BYO, a wildcard breaks credential-based auth (browsers refuse `Access-Control-Allow-Origin: *` together with `credentials: include`).
+
+So the trust anchor moves from _where the request comes from_ to _what the caller holds_.
+
+### Token model
+
+Two independent credentials travel on every browser → API request:
+
+| Token                                            | Issued to                   | Proves                                                                     | Lifetime                                           |
+| ------------------------------------------------ | --------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------- |
+| **App-instance token**                           | The web app instance itself | "This client came through a registered deployer web app bound to this API" | Long-lived, renewable via heartbeat, revocable     |
+| **User auth token** (Better Auth session/bearer) | The human                   | "This is an authenticated user of this API"                                | Existing Better Auth session semantics — unchanged |
+
+The app-instance token is **not** a user token. It carries no user privileges. Its claims are minimal:
+
+```jsonc
+{
+  "typ": "deployer.app-instance",
+  "jti": "<unique token id>",
+  "iid": "<app instance id>",
+  "kind": "managed" | "external",
+  // NO user id, NO roles, NO org membership
+}
+```
+
+Only the token **hash** is stored server-side (same discipline as password/secret storage).
+
+### Registration handshake
+
+Every web instance performs this once per boot (idempotent — it persists and reuses its token across restarts when still valid):
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant W as Web instance
+    participant A as Deployer API
+
+    W->>A: POST register-app-instance<br/>(account credentials of ANY account + instance label)
+    A->>A: verify credentials · rate-limit · create app_instance row
+    A-->>W: 201 { instanceId, appToken, renewUntil }
+    W->>W: persist token (server-side volume/env-file)
+    loop every 10 min
+        W->>A: POST heartbeat (X-App-Instance-Token)
+        A-->>W: 200 renewUntil — or 401 → re-register
+    end
+```
+
+Design notes:
+
+- **Credentials of any account** gate registration: only someone who legitimately holds an account on the API can introduce a web instance to it. This is the anti-abuse boundary — random internet hosts cannot mint app tokens.
+- For the **managed** web app the API can shortcut: it spawns the container and can provision the token itself, handing it to the container as env — no interactive credentials needed, and the instance appears in the console immediately.
+- Heartbeat doubles as liveness: instances that stop heart-beating are marked stale and eventually revoked; disabling the managed flag revokes its instance token immediately.
+- Revocation is instant and enforced at the gateway: every request bearing a revoked `X-App-Instance-Token` is rejected before touching domain modules.
+
+### Request flow (dual token)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser (any origin)
+    participant W as Web app
+    participant A as API gateway
+
+    B->>W: load page
+    W-->>B: HTML + app-instance token<br/>(first-party endpoint on the web origin)
+    B->>W: log in
+    W->>A: authenticate (user credentials)
+    A-->>W: user session/bearer
+    B->>A: ORPC request with BOTH headers:<br/>X-App-Instance-Token + user Authorization
+    A->>A: middleware 1 — app token valid? (surface identity)
+    A->>A: middleware 2 — user auth valid? (human identity)
+    A-->>B: response (wildcard CORS — safe, see below)
+```
+
+Gateway middleware order is fixed: **app-instance check first** (cheap, cacheable by `jti`), then user auth. Contracts declare which combinations they accept:
+
+- Public surface (health, login, registration): neither required.
+- App-surface: app token only (e.g. instance-scoped metadata).
+- Protected surface: app token **and** user token (the normal dashboard path).
+
+### Why this makes wildcard CORS safe
+
+With all cross-origin auth moved to headers:
+
+- No cookies cross the origin boundary → browsers happily accept `Access-Control-Allow-Origin: *` responses.
+- Preflights become trivial: allow the two known headers, allow the standard methods — statically, forever, regardless of who hosts web apps.
+- CSRF disappears for the cross-origin path: an attacker site cannot forge requests bearing headers it does not possess (it can scrape the _public_ app token from a visited page, but that only grants the unprivileged app-surface — equivalent to any public SPA surface today; all privileged data still requires the user token it cannot steal).
+
+Same-origin convenience paths (cookies) may continue to exist internally, but the cross-origin contract is header-only. Native `EventSource` cannot set headers, but this codebase's SSE runs through ORPC live observables over `fetch` streams — headers work; nothing regresses.
+
+Contract sketch (illustrative, final shapes land with the implementation PR):
+
+```ts
+// packages/contracts/api/modules/platform/register-app-instance.ts — SKETCH
+import { standard } from '@deployer/orpc-utils'
+import z from 'zod/v4'
+
+const registerInputSchema = z.object({
+    email: z.string().min(3),
+    password: z.string().min(8),
+    instanceLabel: z.string().min(1),
+})
+
+const registerOutputSchema = z.object({
+    instanceId: z.string().min(1),
+    appToken: z.string().min(1),
+    renewUntil: z.string().min(1),
+})
+
+export const registerAppInstanceContract = standard
+    .zod(registerOutputSchema, 'registerAppInstance')
+    .create()
+    .path('/platform/app-instances/register')
+    .input((b) => b.body(registerInputSchema))
+    .output((b) => b.body(registerOutputSchema))
+    .errors((b) => [b.UNAUTHORIZED(), b.TOO_MANY_REQUESTS()])
+    .build()
+```
+
+---
+
+## Environment variables
+
+### API (new)
+
+| Variable                                                       | Required | Default                      | Purpose                                                                                                                   |
+| -------------------------------------------------------------- | -------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `DEPLOYER_PREFIX`                                              | no       | _(empty)_                    | Hostname prefix segment. Empty → `api.deployer.localhost`. Never add a segment when unset.                                |
+| `MANAGED_WEB_APP_EXTERNAL`                                     | no       | `false`                      | Side-by-side dev marker: do not spawn web, do not serve the management page.                                              |
+| `MANAGED_WEB_APP_ENABLED`                                      | no       | `true`                       | Seeds the initial value of the `managed_web_app.enabled` DB flag (first boot only; afterwards the DB wins).               |
+| `MANAGED_WEB_APP_IMAGE`                                        | no       | same release as API          | Image reference for the spawned managed web container.                                                                    |
+| `DEPLOYER_TRAEFIK_IMAGE`                                       | no       | pinned `traefik:v3.6.10`     | Image for the platform Traefik service.                                                                                   |
+| `DEPLOYER_TRAEFIK_HTTP_PORT`                                   | no       | `80`                         | Seeds the doors' entry port the first time `ingress.lanes` is written; afterwards the cluster setting is the only source. |
+| `DEPLOYER_DOOR_IMAGE`                                          | no       | `nginx:alpine`               | Image the mesh agent runs the node doors with.                                                                            |
+| `MESH_AGENT_IMAGE`                                             | no       | `deployer-mesh-agent:latest` | Image of the per-node mesh agent setup / the API start.                                                                   |
+| `DEPLOYER_CLOUDFLARED_IMAGE` / `DEPLOYER_CLOUDFLARED_REPLICAS` | no       | pinned / `1`                 | Connector image and replicas for the `cloudflare-tunnel` edge provider.                                                   |
+
+There is deliberately **no env key for how the stack is reached**: the lanes and the public edge provider are an operator decision stored in the `ingress.lanes` mesh-roster setting (see [Networking](/docs/deployment/networking)).
+
+### Web (BYO / managed — same contract)
+
+| Variable                  | Required | Purpose                                                |
+| ------------------------- | -------- | ------------------------------------------------------ |
+| `API_URL`                 | yes      | Server-side address of the target API.                 |
+| `NEXT_PUBLIC_API_URL`     | yes      | Browser-facing address of the target API.              |
+| `DEPLOYER_INSTANCE_LABEL` | no       | Human-readable label shown in the API's instance list. |
+
+### Removed
+
+| Variable                                    | Fate                                                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `TRUSTED_ORIGINS`                           | Deleted from the cross-origin path (see [What gets deleted](#what-gets-deleted)).                             |
+| `MANAGED_WIREGUARD_*`                       | Removed with the WireGuard sidecar — the per-node mesh agent replaces it.                                     |
+| `DEPLOYER_DIRECT_PROXY_*`, `DIRECT_PROXY_*` | Removed with the failover proxy — the local door's rescue route replaces it.                                  |
+| `DEPLOYER_EDGE_MODE`, `DEPLOYER_TUNNEL_*`   | Removed — lanes and the edge provider live in the `ingress.lanes` / `edge.<provider id>` cluster settings.    |
+| `DEPLOYER_TRAEFIK_TLS_ENABLED`              | Removed — HTTPS is served by the edge provider (Cloudflare) or by Let's Encrypt on `public-tls` for `direct`. |
+| `SWARM_ADVERTISE_ADDR`                      | Removed — Swarm always advertises the node's mesh address (loopback without a mesh interface).                |
+
+All new variables are declared in `turbo.json` (`globalEnv`/task `env`) and mirrored in `.env.example` — undeclared env vars cause wrong cache hits, which is a documented anti-pattern in this repo.
+
+---
+
+## Flows per environment
+
+### Production — self-hosted, single container
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Op as Operator
+    participant API as API container
+    participant PG as Postgres
+    participant TR as Platform Traefik
+    participant MW as Managed web
+
+    Op->>API: docker run deployer-api (DEPLOYER_PREFIX=acme)
+    API->>PG: ensure database (existing SETUP_AUTO path)
+    API->>TR: ensure platform Traefik (network + socket-ro mount)
+    API->>API: load managed_web_app.enabled from platform settings
+    alt flag enabled
+        API->>MW: create container (labels: app.acme.deployer.localhost, env: API URLs)
+        MW->>API: register app instance (provisioned token) → healthy
+    end
+    API-->>Op: ready — api.acme.deployer.localhost (+ /manage/web-app)
+```
+
+Operator actions afterward happen either in the real dashboard (if web is on) or on the management console page (always available).
+
+### Development — side by side
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Dev as Developer
+    participant API as API process (MANAGED_WEB_APP_EXTERNAL=true)
+    participant TR as Platform Traefik
+    participant Web as dev web (next dev)
+
+    Dev->>API: bun --bun run dev:api
+    API->>TR: ensure platform Traefik (identical to prod)
+    API->>API: sees EXTERNAL marker → no spawn, /manage/web-app returns 404
+    Dev->>Web: bun --bun run dev:web
+    Web->>API: registers app instance (dev credentials)
+    Dev->>Web: browse http://app.localhost:3200 → full features
+```
+
+### Consumer-hosted web (BYO)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Consumer
+    participant W as web container (consumer machine)
+    participant A as deployer API (owner machine)
+
+    C->>W: docker run deployer-web -e NEXT_PUBLIC_API_URL=https://api.owner.example
+    W->>A: register app-instance (consumer's account credentials)
+    A-->>W: app-instance token
+    C->>W: open dashboard from their machine
+    W->>A: proxied/browser calls with dual tokens
+    Note over A: origin was never configured —<br/>trust came from the token
+```
+
+---
+
+## Data model changes
+
+Two additions, both following the existing Drizzle/Zod conventions in `apps/api/src/db/drizzle/schema/` (Zod schema colocated, inferred types, migrations generated — never `push` to prod):
+
+1. `app_instances`
+    - `id`, `label`, `kind` (`managed | external`), `tokenHash` (unique), `status` (`active | stale | revoked`), `lastSeenAt`, `createdByUserId`, `createdAt`, `updatedAt`.
+2. `platform_settings` (key/value, typed values via Zod discriminators) — or extension of the existing global-config store if the audit favors reuse over a new table (decided in Phase 0).
+    - Key `managed_web_app.enabled: boolean`.
+
+No changes to user/org/auth tables. Better Auth remains the user identity system untouched.
+
+---
+
+## Security analysis
+
+| Threat                                    | Mitigation                                                                                                                                                                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Random host mints an app token            | Registration requires valid account credentials + strict rate limiting; failed attempts logged with request-id.                                                                                                    |
+| Scraped app token from a public page      | Grants only the unprivileged app-surface — by construction equivalent to today's public SPA surfaces. Privileged reads/writes always additionally require the user token.                                          |
+| Stolen user token                         | Pre-existing Better Auth session security; unchanged by this redesign. App token alone is useless for impersonation.                                                                                               |
+| Rogue/disabled web instance               | Instant revocation at the gateway (`jti` deny-list, cached); managed instance teardown flips flag → container removed → token revoked.                                                                             |
+| Zombie instances                          | Heartbeat TTL marks instances stale; stale beyond threshold → auto-revoke, visible in console.                                                                                                                     |
+| Credential exposure in registration calls | HTTPS enforced for any non-loopback deployment; registration excluded from access logs payload capture.                                                                                                            |
+| Passkey/WebAuthn across split hostnames   | RP ID must cover both `api.*` and `app.*` hostnames (RP ID = shared parent domain). Called out explicitly in [Open questions](#open-questions).                                                                    |
+| Traefik Docker socket                     | **Not mounted.** The swarm ingress reads routes from the API's HTTP provider (token-authenticated) and has no socket and no config volume. The mesh agent holds the socket on each node because it owns the doors. |
+
+---
+
+## What gets deleted
+
+Per the no-bridges rule, the old model does not coexist with the new one:
+
+- `web/docker-compose.web.prod.yml` removed from the production orchestrator include list. The file survives **only** as the standalone BYO template (renamed accordingly, e.g. `infra/infra/docker/compose/web/docker-compose.web.byo.yml`) — one artifact, one purpose, no duplicate prod path.
+- `depends_on: api-prod` web-side coupling: gone with the file above.
+- Static CORS allowlist enforcement for cross-origin API traffic (`TRUSTED_ORIGINS` gating in `main.ts` / `cors.utils`): replaced by the token middleware. Localhost dev convenience may remain as an explicit dev-only branch, not a production path.
+- `APP_URL`/`NEXT_PUBLIC_*` URL duplication across compose files: replaced by the single hostname-grammar helper.
+- The doc/load-balancer entries in the production orchestrator: docs become a dev-only concern; the load-balancer app remains the optional advanced pattern it already is, outside the default topology.
+
+Each deletion lands in the same phase that makes it obsolete — no deprecation window, no shim.
+
+---
+
+## Migration plan
+
+Atomic phases; every phase type-checks, tests green, docs updated, conventional commits per area. Order is chosen so each phase is independently deployable.
+
+| Phase                       | Delivers                                                                                                                                                                                                                                                    | Deletes                                                                |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| **0 — Foundations**         | `DEPLOYER_PREFIX` env + hostname-grammar helper (single SSOT), platform-settings store decision, turbo/env plumbing, `.env.example` updates.                                                                                                                | Nothing yet.                                                           |
+| **1 — Platform Traefik**    | Traefik supervisor module (ensure/reconcile/backoff), label-based routing for the API itself, hostname routing active alongside ports.                                                                                                                      | Nothing yet (ports still serve).                                       |
+| **2 — App-instance tokens** | `app_instances` schema + migration, registration/heartbeat contracts (with `.errors(...)` definitions), gateway middlewares (app → user order, revocation cache), web-side boot registration + dual-token client injection, wildcard CORS preflight policy. | Cross-origin `TRUSTED_ORIGINS` enforcement.                            |
+| **3 — Managed web**         | Managed-web reconciler (spawn/health/backoff/teardown), flag in platform settings, `/manage/web-app` console page (gated on `MANAGED_WEB_APP_EXTERNAL`), managed-instance token provisioning shortcut, web BYO compose template.                            | `web` from the production compose orchestrator; `depends_on` coupling. |
+
+### API-served SSR console (`@nestjs-ssr/react`)
+
+The API serves its own management pages (`/manage/web-app`, `/manage/login`) as
+server-rendered React views with `@nestjs-ssr/react` — the same Tailwind theme,
+`@n0safe-labs/ui` components and Better Auth as the web app:
+
+- `RenderModule.forRoot({ project: "api", viewsDir: "src/views", vite: { port: 5173 } })` in `AppModule` (main-app). Dev proxies to the `dev:vite` dev server (port from `vite.config.ts`); production builds `dist/api/client` + `dist/api/server` via `bun scripts/build.ts`.
+- Views live in `apps/api/src/views/` (layout, global.css importing `@n0safe-labs/ui/styles/globals.css`, pages). The web app's own UI shares the same Tailwind tokens.
+- **Fully dynamic**: views call the API through typed ORPC ops (React Query + TanStack Form + `@n0safe-labs/ui` components) — no HTTP form POSTs / redirects. `PlatformConsoleController` only renders via `@Render`; every action is an ORPC implementation in `PlatformManagedWebController` (toggle/restart/origin/tunnel), backed by `PlatformManagedWebService`.
+- Auth: `SsrAuthGuardMiddleware` (AppModule `configure`) checks the Better Auth session server-side for every `/manage/*` route except `/manage/login`, which renders the shared login screen.
+- `@Render` is imported from `@nestjs-ssr/react` (aliased `SsrRender`) — never the `Render` template decorator from `@nestjs/common`.
+  | **4 — Hardening + docs** | E2E for the three flows (prod-boot, side-by-side, BYO registration), security tests (revocation, rate-limit, stale sweep), docs app updates (deployment + architecture sections, this page finalized from _design_ to _current_). | Leftover dead flags/utils from the old CORS path (`knip` clean). |
+
+Validation gates per phase: `bun --bun run api -- type-check`, `bun --bun run web -- type-check`, targeted Vitest suites, and a manual smoke of the affected flow. Phase 2 and 3 additionally get e2e specs under the existing shared-postgres harness.
+
+---
+
+## Open questions
+
+Deliberately left open — each is small, but they deserve explicit decisions before the corresponding phase lands:
+
+1. **Passkey RP ID** — confirm `PASSKEY_RPID` becomes the shared parent domain (e.g. `acme.deployer.localhost`) so ceremonies work from `app.*` while the API enforces on `api.*`. Fallback: restrict passkeys to same-origin logins initially.
+2. **Traefik host port strategy in prod** — bind :80 on the host (simplest, loopback-friendly) versus fully internal + reverse-proxy-your-own. Lean: bind, with an opt-out env for users who front Traefik with their own proxy.
+3. **Multiple managed web replicas** — design assumes one managed instance (matches single-node self-hosting). Horizontal scale-out belongs to the Swarm/federation track already documented elsewhere; do not solve here.
+4. **Management-page auth on virgin installs** — default-admin seeding exists; decide whether the very first visit requires completing it (likely) or a one-time setup token printed to container logs (nicer UX, slightly more code).
+5. **Settings store** — extend the existing global config tables versus a fresh `platform_settings` table. Decision lands in Phase 0 after a quick audit of the current store's constraints.
+
+---
+
+## Related documentation
+
+- [Implementation Blueprint](/docs/deployment/api-centric-implementation-blueprint) — the file-by-file engineering spec for this rewrite: workstreams, contracts, supervisors, test matrix, and requirement traceability (R1–R12).
+- [Production Deployment](/docs/deployment/production-deployment) — previous Swarm-first production model this supersedes for single-node self-hosting (federation track unaffected).
+- [Startup Architecture (Current)](/docs/dev/startup-architecture) — the phase-based bootstrap this design extends (Traefik and managed-web supervisors join the orchestration pipeline).
+- [ORPC Workflow](/docs/dev/orpc) and [ORPC Auth Patterns](/docs/dev/orpc-auth-patterns) — contract and middleware conventions the new platform contracts follow.
+- [Fleet Federation Architecture](/docs/deployment/fleet-federation-architecture) — multi-server track; orthogonal to this single-unit rewrite.

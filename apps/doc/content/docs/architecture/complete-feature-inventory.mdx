@@ -1,0 +1,1657 @@
+---
+title: Complete Feature Inventory
+description: Exhaustive feature inventory for the Deployer platform — every capability organized by product area with v3 implementation status. Canonical reference for roadmap planning.
+order: 2
+---
+
+> **Added**: 2026-03-12
+> **Type**: Reference
+> **Confidence**: Verified ✅
+> **Scope**: Global (v3 canonical target)
+
+This document is the authoritative, exhaustive inventory of every feature the platform will provide, organized by product area. Each feature line shows its v3 status.
+
+## Status legend
+
+| Symbol | Meaning                                                     |
+| ------ | ----------------------------------------------------------- |
+| ✅     | Implemented and tested in v3                                |
+| 🟡     | Partial — wired at API level, no web UI or incomplete logic |
+| 🔴     | Not yet implemented in v3 (planned)                         |
+| ⚠️     | Implemented but broken/fake (needs fix)                     |
+
+---
+
+## 1. Authentication & Identity
+
+| Feature                                    | Status | Notes                                                   |
+| ------------------------------------------ | ------ | ------------------------------------------------------- |
+| Email + password sign-up / sign-in         | ✅     | Better Auth, full session flow                          |
+| Session management (refresh, revoke, list) | ✅     | Better Auth sessions                                    |
+| SSO via OIDC (Google, GitHub, custom IdP)  | 🔴     | Better Auth `oidcProvider` plugin — not configured      |
+| Multi-factor authentication (TOTP)         | 🔴     | Better Auth `twoFactor` plugin — not configured         |
+| "Login as" (super admin impersonation)     | 🟡     | `loginAs.ts` exists, import error blocks compile        |
+| Platform-level admin account               | ✅     | Admin guard + role check in middlewares                 |
+| Platform invite (new admin onboarding)     | 🟡     | `platformInvite` schema + service, no UI                |
+| Session enforcement across nodes           | 🟡     | Mesh topology exists, session replication not validated |
+
+---
+
+## 2. Multi-Organization & Roles
+
+| Feature                                              | Status | Notes                                                          |
+| ---------------------------------------------------- | ------ | -------------------------------------------------------------- |
+| Organization CRUD                                    | ✅     | Better Auth org plugin + `organization` schema                 |
+| Organization invitations (email link)                | 🟡     | Invite schema exists, web page is stub                         |
+| Organization member management                       | ✅     | List members ORPC endpoint, org module                         |
+| Predefined roles: Owner / Admin / Developer / Viewer | ✅     | `projectRoleEnum`, enforced in service layer                   |
+| Custom role definitions via permission matrix        | 🟡     | `roleDefinitions` + `permissionGrants` schema exist, no web UI |
+| Per-service permission scoping                       | 🟡     | Schema supports it, enforcement partial                        |
+| Org-level resource quotas (CPU, memory cap)          | 🔴     | Planned, no implementation yet                                 |
+| Org branding / white-label portal                    | 🔴     | Planned post-launch                                            |
+| Teams within organization                            | 🟡     | `team` / `teamMember` schema in Better Auth, no product logic  |
+
+---
+
+## 3. Platform Setup & Bootstrap
+
+| Feature                                                                                                                           | Status | Notes                                                                |
+| --------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------- |
+| First-run wizard (DB, admin user, org)                                                                                            | ✅     | `SetupService` with real state machine                               |
+| Database connectivity test during setup                                                                                           | ✅     | Real Drizzle connect check in `SetupService`                         |
+| Multi-step setup state machine                                                                                                    | ✅     | 5 ORPC endpoints under `publicAccess()`                              |
+| Node self-registration into cluster                                                                                               | 🟡     | `SystemMeshTopologyService` exists, full flow not complete           |
+| Fresh-install detect (redirect to setup)                                                                                          | 🟡     | Setup state check exists, web redirect logic untested                |
+| Re-initialization / factory reset                                                                                                 | 🔴     | Not implemented                                                      |
+| **Startup recovery (on API restart)** — resume stuck deployments (>5 min)                                                         | 🟡     | v1: `BootstrapRecoveryService` auto-runs on app start; not yet in v3 |
+| Startup recovery — re-validate and re-generate Traefik dynamic config                                                             | 🟡     | v1: reloads stale rules on restart; not yet in v3                    |
+| Startup recovery — re-register container → swarm mapping                                                                          | 🟡     | v1: reconciles containers whose DB records are stale; not yet in v3  |
+| Startup recovery — clean orphaned upload temp files                                                                               | 🟡     | v1: purges leftover `.tmp` upload dirs on restart; not yet in v3     |
+| **Zombie container GC scheduler** (hourly `@Cron`) — remove `deployer.managed` containers whose deployment no longer exists in DB | 🟡     | v2: `zombie-cleanup.service.ts`; not yet in v3                       |
+| Zombie GC — reconcile broken static-file symlinks                                                                                 | 🟡     | v2: same cleanup service; not yet in v3                              |
+| Zombie GC — purge `deployer-vol-*` / `deployer-copy-*` helper containers                                                          | 🟡     | v2: same cleanup service; not yet in v3                              |
+
+---
+
+## 4. Cluster & Node Management
+
+| Feature                                 | Status | Notes                                                                                                                 |
+| --------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------- |
+| Node registration and heartbeat         | 🟡     | `clusters` / `nodes` schema + `SystemMeshTopologyService`                                                             |
+| Node availability scoring               | 🟡     | Rendezvous hash scoring in `SystemMeshTopologyService`                                                                |
+| Node removal (graceful / force)         | 🔴     | Not implemented                                                                                                       |
+| Cluster health overview                 | 🟡     | Mesh topology service + health module, no admin UI                                                                    |
+| Multi-node gossip ring (mesh transport) | 🟡     | `MeshCoreModule` + event replication, wiring incomplete                                                               |
+| Cross-node event delivery (ORPC SSE)    | 🟡     | `BaseMeshService` + EventIterator contracts exist                                                                     |
+| Standalone load balancer                | ❌     | Removed — Traefik is the sole reverse proxy; the local door's rescue route covers the console during Traefik downtime |
+| Platform self-update (cluster-wide)     | 🔴     | Not implemented                                                                                                       |
+| Cluster backup to S3                    | 🔴     | Not implemented                                                                                                       |
+| Multi-region cluster federation         | 🔴     | Architecture defined, not implemented                                                                                 |
+
+---
+
+## 5. Projects & Services
+
+| Feature                                                                          | Status | Notes                                                                                               |
+| -------------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------- |
+| Project CRUD                                                                     | ✅     | 386-line controller, real Drizzle queries                                                           |
+| Project collaborator add/remove/role-update                                      | ✅     | 4 endpoints, `assertProjectAccess()` on all mutations                                               |
+| Service CRUD (web / worker / cron / one-shot)                                    | ✅     | 9 ORPC endpoints, service workload types in schema                                                  |
+| Service dependency graph (DAG)                                                   | 🟡     | `serviceDependencies` schema + `ServiceDagService` internal, no API exposure                        |
+| Per-service runtime config (env, ports, volumes, restart, resource limits)       | ✅     | `runtimeConfigs` schema + project config endpoints                                                  |
+| Variable templates (reusable env var sets)                                       | ✅     | 5 endpoints in project controller                                                                   |
+| Multiple environments per project                                                | ✅     | `environments` + `environmentVariables` schema + 6 env endpoints                                    |
+| Environment entity model — `type` field (production/staging/preview/development) | 🟡     | v1: full type enum on entity; v3 schema exists, type not yet enforced                               |
+| Per-environment config overrides (domain, network, deployment, resource limits)  | 🟡     | v1: `domainConfig`, `networkConfig`, `deploymentConfig`, `resourceLimits` per env; not in v3 schema |
+| Per-environment preview settings (subdomain pattern, auto-create on PR)          | 🟡     | v1: `previewSettings` on env entity; not in v3                                                      |
+| Environment template (`templateId`, reusable env var set)                        | 🟡     | v1: `templateId` foreign key on env entity; not in v3                                               |
+| Environment metadata (serviceCount, deploymentCount, tags)                       | 🟡     | v1: `metadata` JSONB column on env entity; not in v3                                                |
+| Per-variable live vs. requires-rebuild mode                                      | 🔴     | Not yet modeled in schema                                                                           |
+| Per-service environment variable override                                        | 🟡     | Schema supports, full override resolution not wired                                                 |
+| Config-as-code (`deployer.yaml` bidirectional sync)                              | 🔴     | Planned                                                                                             |
+| Secrets encryption at rest (AES-256-GCM)                                         | ✅     | `encryptedText` Drizzle custom type on credentials fields                                           |
+| Vault / Infisical secrets backend (enterprise)                                   | 🔴     | Planned                                                                                             |
+
+---
+
+## 6. Deployment Pipeline
+
+| Feature                                                                                  | Status | Notes                                                                                             |
+| ---------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------- |
+| Manual deployment trigger                                                                | ✅     | `deployment.trigger` ORPC → service → DB + queue                                                  |
+| Source validation before trigger (git repo check)                                        | ✅     | `GithubSourceProviderService` validates repo via `simpleGit`                                      |
+| Deployment status state machine                                                          | ✅     | Full enum: pending→queued→building→deploying→success/failed/cancelled                             |
+| Deployment phase tracking                                                                | ✅     | 8 phases: queued→pulling_source→building→copying_files→updating_routes→health_check→active/failed |
+| Structured deployment logs (phase + step + metadata)                                     | ✅     | `deploymentLogs` schema + repository insertLog                                                    |
+| Real-time log streaming (SSE)                                                            | 🟡     | SSE proxy in deployment controller resolves mesh node, streams — needs live worker                |
+| Deployment cancellation                                                                  | ✅     | `cancelDeployment()` with state guard                                                             |
+| Deployment retry                                                                         | ✅     | `retryDeployment()` endpoint                                                                      |
+| Rollback to previous successful deployment                                               | ✅     | `rollbackDeployment()` with `fromDeploymentId`                                                    |
+| Deployment history with timeline                                                         | ✅     | `listDeployments()` with pagination                                                               |
+| Build artifact tracking (container name/image/duration)                                  | ✅     | `persistBuildArtifacts()` in execution workflow                                                   |
+| Deployment with pull-model worker queue                                                  | 🟡     | In-memory + Bull queue created, no `@Process` consumer yet                                        |
+| Build strategy: Dockerfile                                                               | 🟡     | Runner kind registered, build execution not invoked end-to-end                                    |
+| Build strategy: Nixpacks                                                                 | 🔴     | Runner kind registered, no Nixpacks executor                                                      |
+| Build strategy: Pre-built Docker image                                                   | 🟡     | `DockerRuntimeRunnerService` handles image pull directly                                          |
+| Deploy strategy: rolling update                                                          | 🟡     | Container lifecycle in `DockerRuntimeRunnerService`, no rolling logic                             |
+| Deploy strategy: blue-green                                                              | 🔴     | Not implemented                                                                                   |
+| Deploy strategy: canary                                                                  | 🔴     | Not implemented                                                                                   |
+| Database migration as pre-deploy one-shot task                                           | 🔴     | Not implemented                                                                                   |
+| Deployment approval gate (manual)                                                        | 🔴     | Not implemented                                                                                   |
+| Deploy concurrency control (queue + parallel limit)                                      | 🟡     | Bull queue backed, no concurrency cap logic yet                                                   |
+| Dead-letter queue with replay                                                            | ✅     | `getDeadLetterJobs` / `replayDeadLetterJob` ORPC endpoints                                        |
+| Deployment observability (correlationId, traceId, spanId)                                | ✅     | Threaded through every log insert                                                                 |
+| **Admin: platform-wide queue status** (aggregate waiting/active/completed/failed counts) | 🟡     | v1: `DeploymentQueueService.getQueueStats()` returns cluster-wide counts; not in v3               |
+| Admin: pause / resume entire deployment queue                                            | 🟡     | v1: `pauseQueue()` / `resumeQueue()` in `DeploymentQueueService`; not in v3                       |
+| Admin: drain queue (clear all waiting jobs)                                              | 🟡     | v1: `drainQueue()` endpoint; not in v3                                                            |
+| Admin: inspect individual cluster-wide jobs by ID                                        | 🟡     | v1: `getJob(jobId)` across all projects; not in v3                                                |
+
+---
+
+## 7. Container Lifecycle (deployment-coupled)
+
+These are containers managed as part of the deployment pipeline — coupled to a service/deployment record.
+
+| Feature                                                         | Status | Notes                                                                |
+| --------------------------------------------------------------- | ------ | -------------------------------------------------------------------- |
+| Create container (`dockerode.createContainer`)                  | ✅     | `DockerService.createContainer()` — real Docker API                  |
+| Start / stop / restart / remove container                       | ✅     | Full lifecycle methods in `DockerService`                            |
+| Container health gate (readiness polling)                       | ✅     | `waitForContainerHealth()` with retry + HTTP check                   |
+| Stop stale containers before deploy                             | ✅     | `stopContainersByDeployment()` + `removeContainer()`                 |
+| Container labels (`deployer.managed`, `deployer.deployment_id`) | ✅     | Applied on every container creation                                  |
+| List managed containers (by deployment or project)              | ✅     | `listContainersByDeployment()` in `DockerService`                    |
+| Docker image pull with auth                                     | ✅     | `DockerService.pull()`                                               |
+| Copy files into container (tar stream / docker cp)              | ✅     | `copyFilesToContainer()` in `DockerService`                          |
+| Copy files out of container                                     | ✅     | `copyFilesFromContainer()` in `DockerService`                        |
+| Resource limits enforcement (CPU, memory)                       | 🟡     | `runtimeConfigs` stores limits, not applied to `createContainer` yet |
+| Port binding configuration                                      | 🟡     | Schema supports, not wired to `createContainer`                      |
+
+---
+
+## 7b. Docker Control Panel (independent, node-scoped)
+
+> **Scope**: Every node has a full Docker control panel accessible independently of projects and services. Users with the right permissions can manage **any container** on any node they have access to — not just deployer-managed ones. Think Portainer-equivalent, built directly into the platform.
+>
+> **Transport**: all Docker actions go through the node's API agent via the existing ORPC mesh. The web sends `docker.*` ORPC calls to the target node's agent; the agent calls `dockerode` locally.
+
+### 7b.1 Container management
+
+| Feature                                                                                   | Status | Notes                                                                                            |
+| ----------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------ |
+| List all containers on a node (running + stopped, managed + unmanaged)                    | 🔴     | `dockerode.listContainers({ all: true })` — no ORPC endpoint                                     |
+| Filter containers by label, name, status, project, service                                | 🔴     | Client-side filter on full list                                                                  |
+| Container detail view (image, command, ports, volumes, env, network, labels)              | 🔴     | `dockerode.getContainer(id).inspect()`                                                           |
+| Start / stop / restart / pause / unpause / kill — individual container                    | 🔴     | All available in dockerode, not exposed                                                          |
+| Remove container (with optional volume cleanup)                                           | 🔴     | `dockerode.getContainer(id).remove({ v: true })`                                                 |
+| Rename container                                                                          | 🔴     | `dockerode.getContainer(id).rename()`                                                            |
+| **Interactive terminal into any container** (`docker exec` attach via WebSocket/xterm.js) | 🔴     | `dockerService.exec()` exists, no ORPC stream endpoint or web UI                                 |
+| **Real-time container log stream** (stdout + stderr, follow mode, tail N lines)           | 🔴     | `dockerode.getContainer(id).logs({ follow: true, stdout: true, stderr: true })` — stream to SSE  |
+| **Log history** (static, last N lines, with timestamp filter)                             | 🔴     | Same dockerode log API, non-follow                                                               |
+| **File browser** — browse filesystem inside container                                     | 🔴     | `dockerode.getContainer(id).exec({ Cmd: ['ls', '-la', path] })` + parser, or `docker cp` listing |
+| **File download** — download file from container to client                                | 🔴     | `dockerode.getContainer(id).getArchive({ path })` → stream to browser                            |
+| **File upload** — upload file from client into container                                  | 🔴     | `dockerode.getContainer(id).putArchive(tarStream, { path })`                                     |
+| **File edit** — edit text files directly in the browser                                   | 🔴     | Download → edit in web editor → re-upload                                                        |
+| Container resource stats (live CPU %, memory, net I/O, block I/O)                         | 🔴     | `dockerode.getContainer(id).stats({ stream: true })` → SSE — see §22 for detailed metrics        |
+| Container process list (`docker top`)                                                     | 🔴     | `dockerode.getContainer(id).top()`                                                               |
+| Container network connect / disconnect                                                    | 🔴     | `dockerode.getNetwork(id).connect/disconnect()`                                                  |
+| Container commit (snapshot to image)                                                      | 🔴     | `dockerode.getContainer(id).commit()`                                                            |
+| Container export (full rootfs tar)                                                        | 🔴     | `dockerode.getContainer(id).export()` → download                                                 |
+
+### 7b.2 Image management
+
+| Feature                                                   | Status | Notes                                                       |
+| --------------------------------------------------------- | ------ | ----------------------------------------------------------- |
+| List images on node (all, with size, tags, creation date) | 🔴     | `dockerode.listImages()`                                    |
+| Image detail (history, layers, digest, manifest)          | 🔴     | `dockerode.getImage(id).inspect()` + `history()`            |
+| Pull image from registry (with optional auth)             | 🟡     | `DockerService.pull()` exists, no independent ORPC endpoint |
+| Push image to registry                                    | 🔴     | `dockerode.getImage(id).push()`                             |
+| Remove image (force, prune dangling)                      | 🔴     | `dockerode.getImage(id).remove()`                           |
+| Tag image                                                 | 🔴     | `dockerode.getImage(id).tag()`                              |
+| Prune unused images (dangling / all untagged)             | 🔴     | `dockerode.pruneImages()`                                   |
+| Image scan (Trivy / Grype) on demand                      | 🔴     | Trigger scan via sidecar, return vulnerabilities list       |
+| Import image (load from tar)                              | 🔴     | `dockerode.loadImage(stream)`                               |
+| Export image (save to tar)                                | 🔴     | `dockerode.getImage(id).get()` → download                   |
+| Build image from Dockerfile inline                        | 🔴     | `dockerode.buildImage(tarStream, { t: tag })`               |
+
+### 7b.3 Volume management
+
+| Feature                                                  | Status | Notes                                               |
+| -------------------------------------------------------- | ------ | --------------------------------------------------- |
+| List volumes on node                                     | 🔴     | `dockerode.listVolumes()`                           |
+| Volume detail (driver, mountpoint, labels, scope)        | 🔴     | `dockerode.getVolume(name).inspect()`               |
+| Create / remove volume                                   | 🔴     | `dockerode.createVolume()` / `getVolume().remove()` |
+| Prune unused volumes                                     | 🔴     | `dockerode.pruneVolumes()`                          |
+| Assign volume to existing service (live reconfiguration) | 🔴     | Stop + recreate container with new volume binding   |
+
+### 7b.4 Network management
+
+| Feature                                            | Status | Notes                                                 |
+| -------------------------------------------------- | ------ | ----------------------------------------------------- |
+| List networks on node                              | 🔴     | `dockerode.listNetworks()`                            |
+| Network detail (driver, IPAM, containers attached) | 🔴     | `dockerode.getNetwork(id).inspect()`                  |
+| Create / remove network                            | 🔴     | `dockerode.createNetwork()` / `getNetwork().remove()` |
+| Prune unused networks                              | 🔴     | `dockerode.pruneNetworks()`                           |
+| Connect / disconnect container to/from network     | 🔴     | See container management above                        |
+
+### 7b.5 System-level Docker operations
+
+| Feature                                                                                       | Status | Notes                                                                                     |
+| --------------------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------- |
+| Docker system info (version, runtime, CPU/memory reported by Docker)                          | 🔴     | `dockerode.info()`                                                                        |
+| Docker disk usage (images, containers, volumes, build cache)                                  | 🔴     | `dockerode.df()`                                                                          |
+| Docker system prune (all stopped containers + dangling images + unused volumes + build cache) | 🔴     | Multi-step prune orchestration                                                            |
+| Docker events stream (all daemon events in real time)                                         | 🔴     | `dockerode.getEvents()` → SSE                                                             |
+| Swarm mode management                                                                         | 🟡     | Canonical multi-node target is manager/worker Swarm; implementation in v3 remains partial |
+
+---
+
+## 8. Docker Compose Stacks
+
+> **Scope**: Compose stacks run on a specific node, independently of the project/service model. A stack can also be linked to a project service (as a deployment strategy), but the control panel operates at the stack level.
+
+### 8a. Stack lifecycle
+
+| Feature                                                                   | Status | Notes                                                |
+| ------------------------------------------------------------------------- | ------ | ---------------------------------------------------- |
+| Deploy Compose stack from file (parse + `docker compose up -d`)           | 🔴     | `docker_compose` runner kind registered, no executor |
+| Deploy Compose stack from Git repository                                  | 🔴     | Clone + compose up; webhook auto-sync planned        |
+| Update stack (pull new images + `docker compose up -d --remove-orphans`)  | 🔴     | Not implemented                                      |
+| Stop stack (`docker compose stop`)                                        | 🔴     | Not implemented                                      |
+| Start stopped stack (`docker compose start`)                              | 🔴     | Not implemented                                      |
+| Remove stack with volumes (`docker compose down -v`)                      | 🔴     | Not implemented                                      |
+| Scale individual service within stack (`docker compose up --scale svc=N`) | 🔴     | Not implemented                                      |
+| Restart individual service in stack                                       | 🔴     | Not implemented                                      |
+
+### 8b. Stack introspection
+
+| Feature                                                     | Status | Notes                                                    |
+| ----------------------------------------------------------- | ------ | -------------------------------------------------------- |
+| List all stacks on node (from compose project labels)       | 🔴     | Query containers with `com.docker.compose.project` label |
+| Stack service list (services within a stack + their status) | 🔴     | `docker compose ps` equivalent                           |
+| Stack logs (aggregate or per-service, follow mode)          | 🔴     | `docker compose logs --follow [svc]`                     |
+| Stack events (up/down/scale actions in event log)           | 🔴     | Not implemented                                          |
+
+### 8c. Stack configuration
+
+| Feature                                                   | Status | Notes           |
+| --------------------------------------------------------- | ------ | --------------- |
+| Compose file visual editor (YAML, with schema validation) | 🔴     | Not implemented |
+| Per-stack `.env` file management                          | 🔴     | Not implemented |
+| Stack profiles support (`--profile`)                      | 🔴     | Not implemented |
+| Stack override files (`docker-compose.override.yml`)      | 🔴     | Not implemented |
+
+---
+
+## 9. Traefik Routing & Networking
+
+| Feature                                                                    | Status | Notes                                                   |
+| -------------------------------------------------------------------------- | ------ | ------------------------------------------------------- |
+| Dynamic Traefik config generation to YAML                                  | ✅     | `TraefikSyncService` → `fs.promises.writeFile()`        |
+| Service route create / update / delete                                     | ✅     | `TraefikService.createServiceConfiguration()` etc.      |
+| Route verification after deploy                                            | ✅     | `applyRouteAndVerify()` in `DockerRuntimeRunnerService` |
+| Traefik health status check                                                | ✅     | `TraefikService.getHealthStatus()`                      |
+| SSL certificate management (Let's Encrypt / custom)                        | 🟡     | Schema + sync support, full ACME wiring not validated   |
+| Custom middleware (rate-limit, CORS, auth, compression, redirect, headers) | 🟡     | `MiddlewareData` in Traefik sync, no full test coverage |
+| Load balancer targets (multiple upstreams per service)                     | 🟡     | Schema supports, wiring partial                         |
+| Config orphan cleanup                                                      | ✅     | `cleanupOrphanedConfigs()` in `TraefikService`          |
+| Virtual filesystem view (per project/service)                              | ✅     | `getVirtualFilesystem()` + `getProjectFilesystem()`     |
+| Intra-project Docker network (container-name DNS)                          | 🔴     | Not yet wired to `createContainer`                      |
+| CoreDNS for cross-node service discovery                                   | 🔴     | Planned                                                 |
+| Per-service firewall rules                                                 | 🔴     | Planned                                                 |
+
+---
+
+## 10. Domain Management
+
+| Feature                                             | Status | Notes                                                                       |
+| --------------------------------------------------- | ------ | --------------------------------------------------------------------------- |
+| Organization domain registration                    | ✅     | `organizationDomains` schema + domain module                                |
+| Domain DNS verification flow                        | ✅     | `verificationStatus` field, check in `DomainProjectService`                 |
+| Project domain assignment                           | ✅     | `projectDomains` schema + endpoints in 3 domain controllers                 |
+| Service domain mapping                              | ✅     | `serviceDomainMappings` schema                                              |
+| Cloudflare DNS provider (platform-managed wildcard) | 🔴     | Not yet implemented                                                         |
+| Custom domain upload (manual cert)                  | 🟡     | SSL cert schema exists, no upload flow                                      |
+| Preview subdomain auto-generation                   | 🟡     | `PreviewNamingService` generates name, actual DNS record creation not wired |
+| Multi-DNS provider extensibility                    | 🔴     | Planned                                                                     |
+
+---
+
+## 11. Source Providers & Git Integration
+
+All providers expose a **common normalized source contract** (`SourceProviderRegistryService` + `ISourceProvider` interface). Adding a new provider = implement the interface + register — no core changes needed.
+
+### 11a. GitHub
+
+| Feature                                                                          | Status | Notes                                                                                                    |
+| -------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------- |
+| GitHub App installation (OAuth flow, webhook secret, permissions)                | ✅     | `GitHubService` + better-auth GitHub social provider                                                     |
+| **Multi-tenant GitHub App model** — per-org credentials stored in DB             | 🟡     | v1: `appId`, `privateKey`, `clientId`, `webhookSecret` stored per installation (not env vars); not in v3 |
+| OAuth flow steps (setup → install redirect → callback → store `installation_id`) | 🟡     | v1: `GithubOAuthController` implements full 3-step flow + syncs repo list; not in v3                     |
+| Temporary in-memory credential store during OAuth flow                           | 🟡     | v1: in-memory store (⚠ flagged for Redis replacement); not in v3                                         |
+| Repository list (user + orgs, paginated)                                         | ✅     | `github.listRepos` ORPC endpoint                                                                         |
+| Branch / tag list autocomplete                                                   | 🟡     | `listBranches()` in `GitHubService`, no ORPC endpoint                                                    |
+| Push webhook ingestion (`X-Hub-Signature-256` HMAC-SHA256)                       | ✅     | `webhook.github` endpoint, `GitHubWebhookService`                                                        |
+| PR open/close → preview environment lifecycle                                    | 🟡     | `GitHubPrEventHandlerService` exists, not wired to preview runner                                        |
+| Commit status update (`POST /repos/{owner}/{repo}/statuses/{sha}`)               | 🟡     | `GitHubStatusService` exists, not called from deploy chain                                               |
+| Auto-deploy on push to tracked branch                                            | 🟡     | Wired in webhook handler, needs runner integration                                                       |
+| Monorepo path filter (only deploy on changes under `path/`)                      | 🔴     | Not implemented                                                                                          |
+| Auto-deploy on new tag match (semver filter)                                     | 🔴     | Not implemented                                                                                          |
+
+### 11b. GitLab
+
+| Feature                                                          | Status | Notes                                                |
+| ---------------------------------------------------------------- | ------ | ---------------------------------------------------- |
+| GitLab OAuth 2.0 app installation                                | 🔴     | Planned                                              |
+| GitLab webhook ingestion (`X-Gitlab-Token` secret validation)    | 🔴     | Planned — same normalized `IWebhookProvider` adapter |
+| Repository / branch discovery (GitLab REST API v4)               | 🔴     | Planned                                              |
+| Merge request open/close → preview lifecycle                     | 🔴     | Planned                                              |
+| GitLab commit status update (`POST /projects/:id/statuses/:sha`) | 🔴     | Planned                                              |
+| Self-hosted GitLab CE/EE (configurable base URL)                 | 🔴     | Planned                                              |
+| Monorepo path filter                                             | 🔴     | Planned                                              |
+
+### 11c. Gitea / Forgejo
+
+> **Convention**: Gitea implements the [Gitea Webhook spec](https://gitea.io/docs/webhooks) with `X-Gitea-Signature` HMAC-SHA256. The platform consumes it via the same normalized `IWebhookProvider` adapter pattern used for GitHub.
+
+| Feature                                                      | Status | Notes                                                        |
+| ------------------------------------------------------------ | ------ | ------------------------------------------------------------ |
+| Gitea webhook ingestion (`X-Gitea-Signature` HMAC-SHA256)    | 🔴     | Planned — adapter follows same pattern as GitHub             |
+| Gitea OAuth App / personal access token auth                 | 🔴     | Planned                                                      |
+| Gitea repository discovery (Gitea REST API v1)               | 🔴     | Planned — use `@gitea/sdk` or raw `fetch` against `/api/v1`  |
+| PR open/close → preview lifecycle                            | 🔴     | Planned                                                      |
+| Gitea commit status update                                   | 🔴     | Planned — `POST /api/v1/repos/{owner}/{repo}/statuses/{sha}` |
+| Self-hosted Gitea / Forgejo instance (configurable base URL) | 🔴     | Planned                                                      |
+| Monorepo path filter                                         | 🔴     | Planned                                                      |
+
+### 11d. Bitbucket
+
+| Feature                                               | Status | Notes   |
+| ----------------------------------------------------- | ------ | ------- |
+| Bitbucket Cloud webhook ingestion (`X-Hub-Signature`) | 🔴     | Planned |
+| Bitbucket OAuth 2.0 app installation                  | 🔴     | Planned |
+| PR lifecycle → preview deploy                         | 🔴     | Planned |
+| Bitbucket build status callback                       | 🔴     | Planned |
+
+### 11e. Generic / Self-Hosted Git
+
+| Feature                                                       | Status | Notes                                                     |
+| ------------------------------------------------------------- | ------ | --------------------------------------------------------- |
+| Generic Git URL clone (any SSH or HTTPS URL)                  | 🟡     | `cloneRepository()` via `simpleGit` — manual trigger only |
+| SSH key pair management per source                            | 🔴     | Planned                                                   |
+| Polling-based auto-deploy (configurable interval, no webhook) | 🔴     | Planned                                                   |
+
+### 11f. Other Sources
+
+| Feature                                                                      | Status | Notes                                                                                |
+| ---------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------ |
+| Zip / tarball upload (base64 upload → `uploadId` + detected project type)    | 🟡     | v1: `uploadFileContract` full API; v3: `extractZip()` exists, no ORPC endpoint yet   |
+| Deploy from upload (`deployUploadContract` — trigger from `uploadId`)        | 🟡     | v1: full deploy pipeline; not in v3                                                  |
+| Get upload info / delete upload                                              | 🟡     | v1: `getUploadInfoContract`, `deleteUploadContract`; not in v3                       |
+| Browse extracted upload files                                                | 🟡     | v1: `listStaticFilesContract`; not in v3                                             |
+| Static file / SPA serving setup (`setupStaticServingContract`)               | 🟡     | v1: `StaticProviderService` deploy/update/remove fully working; not yet ported to v3 |
+| Static serving stats                                                         | 🟡     | v1: `getStaticServingStatsContract`; not in v3                                       |
+| Admin upload cleanup (`cleanupOldUploadsContract`, `getUploadStatsContract`) | 🟡     | v1: full admin GC endpoints; not in v3                                               |
+| Pre-built Docker image pull (registry + tag)                                 | 🟡     | Docker pull in runtime runner, no credential management UI                           |
+| Local Docker image (already on node)                                         | 🔴     | Planned                                                                              |
+
+---
+
+## 12. CI/CD & Orchestration
+
+### 12a. Standalone CI/CD pipeline entities
+
+> Distinct from fleet orchestration: named pipelines with user-defined stages, independent of project deploys.
+
+| Feature                                                                   | Status | Notes                                                            |
+| ------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------- |
+| Pipeline entity CRUD (create / list / get / update / delete)              | 🟡     | v1: full CRUD in `ci-cd` module; not in v3                       |
+| Named build stages (script, timeout, retry count, `continueOnError` flag) | 🟡     | v1: `PipelineStage` schema; not in v3                            |
+| Pipeline templates (reusable stage definitions)                           | 🟡     | v1: `PipelineTemplateService`; not in v3                         |
+| Build run history per pipeline (start time, duration, exit code)          | 🟡     | v1: `PipelineRun` records; not in v3                             |
+| Pipeline-level webhook config (trigger URL + secret)                      | 🟡     | v1: webhook endpoint per pipeline; not in v3                     |
+| Pipeline statistics (build count, success rate, avg duration)             | 🟡     | v1: aggregate stats endpoint; not in v3                          |
+| Manual trigger + cancel pipeline run                                      | 🟡     | v1: `triggerPipeline` / `cancelPipelineRun` endpoints; not in v3 |
+| CI/CD overview dashboard (`/dashboard/cicd`)                              | 🟡     | v1 web page exists; not in v3                                    |
+
+### 12b. Fleet orchestration
+
+| Feature                                                         | Status | Notes                                                             |
+| --------------------------------------------------------------- | ------ | ----------------------------------------------------------------- |
+| Fleet rollout planner (coordinated multi-service deploy)        | 🟡     | `FleetRolloutPlannerService` exists (spec file), no ORPC exposure |
+| Fleet readiness gate (all services healthy before traffic swap) | 🟡     | `FleetReadinessGateService` exists, not wired to deploy chain     |
+| Fleet rollback (entire project at once)                         | 🟡     | `FleetRollbackService` exists, not wired                          |
+| Fleet failure containment (isolate failing service)             | 🟡     | `FleetFailureContainmentService` exists, not wired                |
+| Cross-project dependency gate                                   | 🟡     | `CrossProjectGateService` exists, not wired                       |
+| Service dependency graph execution order                        | 🟡     | `ServiceDagService` computes order, not used in deploy chain      |
+| Drift detection (desired vs. actual state reconciliation)       | 🟡     | `DriftReconciliationService` exists, not scheduled                |
+| Auto-cascade redeploy (when dependency redeploys)               | 🔴     | Model defined, trigger not implemented                            |
+| Scheduled jobs / cron triggers                                  | 🔴     | Cron service type defined, scheduler not implemented              |
+| CI/CD pipeline rules (branch → env mapping)                     | 🔴     | Planned                                                           |
+| Deployment approval gate (merge-based, role-based)              | 🔴     | Not implemented                                                   |
+| Canary traffic ramp with auto-rollback on SLO violation         | 🔴     | Not implemented                                                   |
+| Environment matrix deploys                                      | 🔴     | Not implemented                                                   |
+
+---
+
+## 13. Preview Environments
+
+| Feature                                                 | Status | Notes                                                 |
+| ------------------------------------------------------- | ------ | ----------------------------------------------------- |
+| Preview naming conventions (configurable pattern)       | ✅     | `PreviewNamingService` with `{{pr_number}}` etc.      |
+| Per-preview env var overlays                            | ✅     | `PreviewEnvOverlayService` with merge logic           |
+| Cleanup policy (PR close, merge, TTL, max open cap)     | ✅     | `PreviewCleanupPolicyService` with configurable rules |
+| Auto-create preview on PR open (GitHub webhook trigger) | 🟡     | Dispatch wired, end-to-end execution incomplete       |
+| Auto-clean preview on PR close                          | 🟡     | Dispatch wired, cleanup execution incomplete          |
+| Scale-to-zero for previews                              | 🔴     | Not implemented                                       |
+| Wake-on-access with loading screen                      | 🔴     | Not implemented                                       |
+| Preview URL pattern configuration per project           | ✅     | `previewUrlPattern` in `GithubWebhookDispatchService` |
+| Max open PR cap with LRU eviction                       | 🟡     | Logic in cleanup policy, no enforcement yet           |
+
+---
+
+## 14. Deployment Observability
+
+| Feature                                                           | Status | Notes                                                      |
+| ----------------------------------------------------------------- | ------ | ---------------------------------------------------------- |
+| Deployment logs (structured, per phase/step)                      | ✅     | `deploymentLogs` schema + `insertLog()`                    |
+| Deployment event stream (status transitions)                      | ✅     | `deploymentEvents` + `DeploymentEventService.emit()`       |
+| Event log (all platform lifecycle events)                         | ✅     | `eventLog` schema + `CoreEventSyncService`                 |
+| Real-time log SSE streaming                                       | 🟡     | SSE proxy in controller, needs live worker                 |
+| **Deployment frequency metrics**                                  | ⚠️     | `AnalyticsService` returns `Math.random()` — fake data     |
+| **Deploy success / failure rate**                                 | ⚠️     | Fake — `Math.random()` in `analytics.service.ts`           |
+| **Build duration trends**                                         | ⚠️     | Fake                                                       |
+| **Active deployments count**                                      | ⚠️     | Fake                                                       |
+| **Error rate tracking**                                           | ⚠️     | Fake                                                       |
+| Real analytics (DB-backed metric aggregation from deploy history) | 🔴     | All 8 analytics endpoints need real Drizzle queries        |
+| Log searchability                                                 | 🔴     | Not implemented (full text via Postgres or a search index) |
+| Log cold-archive to S3 with TTL tiering                           | 🔴     | Planned                                                    |
+| Audit log (actor, action, resource, IP, user-agent)               | 🔴     | Planned                                                    |
+| Audit log CSV / JSON export                                       | 🔴     | Planned                                                    |
+
+---
+
+## 14b. Infrastructure & Runtime Monitoring
+
+> **Architecture**: each node runs a lightweight metrics agent (sidecar) that collects system and Docker stats, writes to a time-series store (or streams directly over ORPC SSE), and exposes them to the platform API. The web dashboard consumes these via ORPC hooks + react query, rendering live charts.
+>
+> **Granularity levels** (all supported independently):
+>
+> - Per **server/node** (host-level)
+> - Per **project** (aggregated across all services in project, across all nodes)
+> - Per **service** (all replicas of a single service)
+> - Per **replica / container** (individual container on a specific node)
+>
+> **Metric collection strategy**: `dockerode.getContainer(id).stats({ stream: true })` for per-container Docker stats + **`systeminformation`** npm package for all host-level metrics (CPU, memory, disk, GPU, network, processes).
+
+### 14b.1 Host / Node metrics (per server)
+
+| Metric                                                                       | Granularity         | Notes                                                                   |
+| ---------------------------------------------------------------------------- | ------------------- | ----------------------------------------------------------------------- |
+| CPU usage % (per core + aggregate)                                           | real-time + history | `systeminformation.currentLoad()` — 1 s resolution                      |
+| CPU load averages (1m / 5m / 15m)                                            | real-time           | `systeminformation.currentLoad().avgLoad`                               |
+| CPU temperature (per core, if available)                                     | real-time           | `systeminformation.cpuTemperature()`                                    |
+| CPU model, core count, thread count, base/boost clock                        | static              | `systeminformation.cpu()` — read on agent start                         |
+| Memory: total, used, free, cached, buffers                                   | real-time + history | `systeminformation.mem()`                                               |
+| Memory swap: total, used, free                                               | real-time           | `systeminformation.mem()` — swap fields                                 |
+| **GPU**: model, VRAM total, VRAM used, GPU utilization %, GPU temperature    | real-time + history | `systeminformation.graphics()` — NVIDIA (NVML), AMD (ROCm), or fallback |
+| Disk: total, used, free per mount point                                      | real-time + history | `systeminformation.fsSize()`                                            |
+| Disk I/O: read bytes/s, write bytes/s, IOPS per device                       | real-time           | `systeminformation.disksIO()`                                           |
+| Network I/O: rx bytes/s, tx bytes/s, rx errors, tx errors per interface      | real-time + history | `systeminformation.networkStats()`                                      |
+| Network: open connections count (TCP established, TIME_WAIT, etc.)           | real-time           | `systeminformation.networkConnections()`                                |
+| System uptime                                                                | real-time           | `os.uptime()`                                                           |
+| Kernel version, OS name, hostname                                            | static              | `systeminformation.osInfo()`                                            |
+| Running processes: count, top N by CPU, top N by memory, full list           | real-time           | `systeminformation.processes()`                                         |
+| Process detail: PID, name, CPU %, memory %, user, state, start time, command | real-time           | Same source                                                             |
+| System load (queue depth, blocked processes)                                 | real-time           | `systeminformation.currentLoad()`                                       |
+
+### 14b.2 Container / service replica metrics (per container)
+
+| Metric                                                 | Granularity         | Notes                                                    |
+| ------------------------------------------------------ | ------------------- | -------------------------------------------------------- |
+| CPU usage % (container quota-relative + host-relative) | real-time + history | `dockerode.stats()` → `cpu_stats` / `precpu_stats` delta |
+| Memory usage: RSS, cache, working set, limit           | real-time + history | `dockerode.stats()` → `memory_stats`                     |
+| Memory % of limit                                      | real-time           | Computed: `memory_stats.usage / memory_stats.limit`      |
+| Network I/O: rx/tx bytes + packets per interface       | real-time + history | `dockerode.stats()` → `networks`                         |
+| Block I/O: read/write bytes + ops                      | real-time + history | `dockerode.stats()` → `blkio_stats`                      |
+| PIDs (process count inside container)                  | real-time           | `dockerode.stats()` → `pids_stats.current`               |
+| Container uptime / start time                          | real-time           | `dockerode.getContainer().inspect()` → `State.StartedAt` |
+| Container restart count                                | real-time           | `dockerode.inspect()` → `RestartCount`                   |
+| Container health check status + last output            | real-time           | `dockerode.inspect()` → `State.Health`                   |
+| Container exit code + error on last stop               | on-event            | `dockerode.inspect()` → `State.ExitCode`                 |
+| GPU metrics per container (NVIDIA MIG / device plugin) | real-time           | `NVML` or DCGM exporter if GPU device access is granted  |
+
+### 14b.3 Service-level aggregated metrics (all replicas of a service)
+
+| Metric                                         | Granularity         | Notes                                                            |
+| ---------------------------------------------- | ------------------- | ---------------------------------------------------------------- |
+| Total CPU % across replicas                    | real-time + history | Sum of per-container CPU                                         |
+| Peak CPU replica (which replica is hottest)    | real-time           | Identify outliers — useful for scaling decisions                 |
+| Total memory usage across replicas             | real-time + history | Sum                                                              |
+| Replica count (desired vs. actual running)     | real-time           | Compare `desired` (config) vs `listContainersByService().length` |
+| HTTP request rate (if service exposes Traefik) | real-time           | Traefik access log metrics or Prometheus endpoint from Traefik   |
+| HTTP 5xx error rate                            | real-time + history | Traefik metrics                                                  |
+| HTTP p50 / p95 / p99 response time             | real-time + history | Traefik metrics                                                  |
+| Health check pass rate (last N checks)         | real-time           | Computed from `healthChecks` table                               |
+| Deployment frequency (deploys per day)         | trend               | Drizzle aggregation on `deployments`                             |
+| Mean time to recovery (MTTR)                   | trend               | Computed from failed→success deployment transitions              |
+
+### 14b.4 Project-level aggregated metrics
+
+| Metric                                                 | Granularity         | Notes                               |
+| ------------------------------------------------------ | ------------------- | ----------------------------------- |
+| Total CPU % across all services in project             | real-time + history | Aggregate of all service aggregates |
+| Total memory across all services                       | real-time + history | Aggregate                           |
+| Total running container count                          | real-time           | Live count                          |
+| Project-wide health status (healthy / degraded / down) | real-time           | Worst-case across services          |
+| Active deployment count                                | real-time           | From `deployments` table            |
+| Recent deployment activity timeline                    | history             | Last 20 deploys, status, duration   |
+
+### 14b.5 Cross-node / cluster overview metrics
+
+| Metric                                                | Granularity | Notes                                                 |
+| ----------------------------------------------------- | ----------- | ----------------------------------------------------- |
+| Node fleet health map (all nodes, color-coded status) | real-time   | Each node agent reports heartbeat + resource snapshot |
+| Cluster-wide CPU headroom (% free across all nodes)   | real-time   | Used by load balancer scoring formula                 |
+| Cluster-wide memory headroom                          | real-time   | Same                                                  |
+| Busiest node (highest load)                           | real-time   | Identify candidates for migration                     |
+| Node response latency (admin API ping per node)       | real-time   | Platform health check loop                            |
+| Total running containers cluster-wide                 | real-time   | Sum from all nodes                                    |
+| Total deployments pending / running cluster-wide      | real-time   | From queue + DB                                       |
+
+### 14b.6 Alerting
+
+| Feature                                                              | Status | Notes                                      |
+| -------------------------------------------------------------------- | ------ | ------------------------------------------ |
+| Threshold-based alerts (CPU %, memory %, disk %, error rate)         | 🔴     | Configurable per service or per node       |
+| Alert channels: in-app, email, webhook, Slack                        | 🔴     | Reuses notification provider plugin system |
+| Alert suppression / silence windows                                  | 🔴     | Planned                                    |
+| Auto-scale trigger on CPU/memory threshold (horizontal: add replica) | 🔴     | Planned                                    |
+| Alert history log                                                    | 🔴     | Planned                                    |
+
+### 14b.7 Metric storage & export
+
+| Feature                                                                     | Status | Notes                                                                                  |
+| --------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------- |
+| Short-term hot store (ring buffer in Redis, 24 h, 1 s resolution)           | 🔴     | TTL via Redis key expiry                                                               |
+| Medium-term warm store (PostgreSQL `metrics` table, 30 d, 1 min resolution) | 🔴     | Down-sampled from hot store on schedule                                                |
+| Long-term cold archive (S3, unlimited, 1 h resolution)                      | 🔴     | Planned                                                                                |
+| Prometheus `/metrics` endpoint per node (for external scraping)             | 🔴     | `prom-client` npm package, standard format — works with any Prometheus-compatible tool |
+| Grafana data source compatibility (Prometheus remote read)                  | 🔴     | Planned                                                                                |
+| Datadog / New Relic / OpenTelemetry export                                  | 🔴     | Plugin-based, planned                                                                  |
+| Metrics API (ORPC `metrics.query` — range query, step, aggregation)         | 🔴     | Internal API for web charts — uses same interface as Prometheus range query semantics  |
+
+### 14b.8 Web dashboard — monitoring views
+
+| View                                                                                            | Status | Notes          |
+| ----------------------------------------------------------------------------------------------- | ------ | -------------- |
+| **Node overview page** — CPU / memory / disk / GPU cards + sparklines, process list             | 🔴     | No page exists |
+| **Container detail page** — live stats charts, log stream, terminal, file browser               | 🔴     | No page exists |
+| **Service monitoring page** — replica list, per-replica stats, aggregate charts, health history | 🔴     | No page exists |
+| **Project monitoring page** — all services side-by-side, aggregate metrics, deployment timeline | 🔴     | No page exists |
+| **Cluster map page** — grid of all nodes, color-coded health, click to drill into node          | 🔴     | No page exists |
+| **Alerts page** — active alerts, history, silence rules, alert configuration                    | 🔴     | No page exists |
+| **Metrics explorer** — ad-hoc range query, metric selector, chart renderer                      | 🔴     | No page exists |
+
+### 14b.9 Health checks (application-level)
+
+| Feature                                                                                                       | Status | Notes                                                                             |
+| ------------------------------------------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------- |
+| HTTP health check poller (per service, configurable path + interval + timeout)                                | 🔴     | Not implemented                                                                   |
+| TCP port check                                                                                                | 🔴     | Not implemented                                                                   |
+| Custom command health check (run inside container)                                                            | 🔴     | Not implemented                                                                   |
+| Health check history (pass/fail count, response time trend)                                                   | 🔴     | `healthChecks` schema exists, no writer                                           |
+| **Active monitoring flag** (`isActivelyMonitoring()` per deployment)                                          | 🟡     | v1: `DeploymentHealthMonitorService.isActivelyMonitoring()`; not in v3            |
+| **Monitoring stats** (totalDeployments, healthyDeployments, degradedDeployments, restartedContainers, errors) | 🟡     | v1: `getMonitoringStats()` ORPC endpoint; not in v3                               |
+| **Auto-restart on repeated failure** (track restart count, backoff)                                           | 🟡     | v1: auto-restart with `restartedContainers` counter in monitor service; not in v3 |
+| Manual monitoring trigger per deployment                                                                      | 🟡     | v1: explicit `triggerHealthCheck(deploymentId)` endpoint; not in v3               |
+| Alert on health check failure                                                                                 | 🔴     | See alerting above                                                                |
+| Prometheus / Grafana / Datadog export                                                                         | 🔴     | Planned                                                                           |
+
+---
+
+## 15. Security
+
+| Feature                                                    | Status | Notes                                                      |
+| ---------------------------------------------------------- | ------ | ---------------------------------------------------------- |
+| AES-256-GCM encryption for secrets at rest                 | ✅     | `encryptedText` Drizzle custom type                        |
+| HMAC-SHA256 webhook signature verification                 | ✅     | Timing-safe compare                                        |
+| `requireAuth()` on all mutation endpoints                  | ✅     | ORPC middleware enforced                                   |
+| Ownership assertion on all cross-resource mutations        | ✅     | `assertProjectAccess()` pattern                            |
+| Fine-grained RBAC (`roleDefinitions` + `permissionGrants`) | 🟡     | Schema exists, enforcement partial                         |
+| API key scoped to project (bearer token)                   | 🟡     | `ApiKeyService` + schema, no ORPC exposure                 |
+| Webhook secret per project (HMAC outgoing)                 | 🟡     | `WebhookService` + schema, no ORPC exposure                |
+| Signed load balancer forward tokens                        | 🟡     | Token format defined in LB app, not used in API flow       |
+| CORS policy (trusted origins)                              | ✅     | `AuthModule.configure()` sets CORS from Better Auth config |
+| Webhook timestamp replay protection                        | 🔴     | T048 — not yet implemented                                 |
+| Rate limiting (platform + per-service)                     | 🟡     | Traefik middleware schema supports it, no auto-enforcement |
+| CSP / security headers                                     | 🔴     | Not configured                                             |
+| Vault / Infisical secrets backend                          | 🔴     | Enterprise feature, planned                                |
+
+---
+
+## 16. Storage & Volumes
+
+| Feature                                                            | Status | Notes                                                                                  |
+| ------------------------------------------------------------------ | ------ | -------------------------------------------------------------------------------------- |
+| Named volumes per service                                          | 🔴     | Schema models it, not applied to `createContainer` yet                                 |
+| NFS-backed shared volumes                                          | 🔴     | Planned                                                                                |
+| S3-backed volumes                                                  | 🔴     | Planned                                                                                |
+| Build cache (shared registry layer caching)                        | 🔴     | Planned                                                                                |
+| Platform-managed databases for user services (Postgres, Redis, S3) | 🔴     | Planned                                                                                |
+| Static file / SPA deployment                                       | �      | v1: `StaticProviderService` (deploy/update/remove) fully working; not yet ported to v3 |
+
+### 16c. Database Backup & Restore
+
+> Full backup lifecycle implemented in v1 (`StorageController`); not yet in v3.
+
+| Feature                                  | Status | Notes                                                             |
+| ---------------------------------------- | ------ | ----------------------------------------------------------------- |
+| Create backup (full / incremental)       | 🟡     | v1: `createBackup` with compression + encryption flags; not in v3 |
+| List backups (per service / per project) | 🟡     | v1: `listBackups` with status + size; not in v3                   |
+| Download backup (signed URL or stream)   | 🟡     | v1: `downloadBackup` endpoint; not in v3                          |
+| Restore from backup                      | 🟡     | v1: `restoreBackup` with pre-restore snapshot; not in v3          |
+| Delete backup                            | 🟡     | v1: `deleteBackup`; not in v3                                     |
+| Backup encryption (AES-256)              | 🟡     | v1: `encrypted` flag per backup; not in v3                        |
+| Backup compression (gzip)                | 🟡     | v1: `compressed` flag per backup; not in v3                       |
+
+### 16d. Platform File Manager
+
+> Server-side filesystem browse / upload / manage, exposed at `/dashboard/storage`.
+
+| Feature                                                | Status | Notes                                                             |
+| ------------------------------------------------------ | ------ | ----------------------------------------------------------------- |
+| List files / directories (recursive, show hidden flag) | 🟡     | v1: `listFiles` in `StorageController`; not in v3                 |
+| Read file content                                      | 🟡     | v1: `getFile`; not in v3                                          |
+| Create directory                                       | 🟡     | v1: `createDirectory`; not in v3                                  |
+| Upload file                                            | 🟡     | v1: multipart `uploadFile` endpoint; not in v3                    |
+| Move file / directory                                  | 🟡     | v1: `moveFile(src, dest)`; not in v3                              |
+| Copy file / directory                                  | 🟡     | v1: `copyFile(src, dest)`; not in v3                              |
+| Delete file / directory (recursive option)             | 🟡     | v1: `deleteFile(path, { recursive })`; not in v3                  |
+| File manager web page (`/dashboard/storage`)           | 🟡     | v1 page exists with resizable split pane + upload zone; not in v3 |
+
+---
+
+## 16b. Container Registry
+
+> **Protocol standard**: the platform-hosted registry MUST implement the [Docker Registry HTTP API V2](https://distribution.github.io/distribution/spec/api/) spec (`/v2/` prefix, manifest endpoints, blob endpoints, catalog endpoint). This means any standard client works out of the box with no custom SDK needed:
+>
+> - `docker login <registry>` / `docker push` / `docker pull`
+> - `@docker/registry-client` npm package
+> - `oras` CLI (OCI Artifact)
+> - `crane` (google/go-containerregistry)
+> - Kubernetes `imagePullSecrets` pointing at the platform registry
+> - GitHub Actions `docker/login-action` with custom registry URL
+
+### Platform-hosted registry (built-in)
+
+| Feature                                                                               | Status | Notes                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platform-hosted private registry (Docker Registry V2 / OCI Distribution spec)         | 🔴     | Deploy [distribution/distribution](https://github.com/distribution/distribution) or implement V2 routes directly — serves `GET/HEAD /v2/<name>/manifests/<ref>`, `PUT`, blobs, catalog |
+| Per-cluster registry (single registry per cluster, scoped by org/project path prefix) | 🔴     | Image name convention: `<registry-host>/<org>/<project>/<service>:<tag>`                                                                                                               |
+| Registry auth via platform tokens (Bearer token challenge)                            | 🔴     | Registry returns `WWW-Authenticate: Bearer realm=...` → platform issues JWT scope tokens                                                                                               |
+| Push-on-build (API pushes built image straight into registry)                         | 🔴     | Builder calls `docker push <platform-registry>/...` after image build                                                                                                                  |
+| Pull-on-deploy (runtime pulls from platform registry by digest)                       | 🔴     | `createContainer` uses full qualified image reference                                                                                                                                  |
+| Image tag management UI (list tags, delete, set pinned)                               | 🔴     | V2 catalog + tag list endpoints → web UI                                                                                                                                               |
+| Image layer / manifest browser                                                        | 🔴     | Planned                                                                                                                                                                                |
+| Garbage collection (orphaned layers, expired digests)                                 | 🔴     | Configurable GC schedule + registry GC API                                                                                                                                             |
+| Image retention policy (keep last N tags OR last N days, whichever is greater)        | 🔴     | Configurable per project/service                                                                                                                                                       |
+| Registry storage backend selection (local FS, S3-compatible, NFS)                     | 🔴     | Configurable at install time via `REGISTRY_STORAGE` env var — distribution/distribution supports all three                                                                             |
+| Registry replication across cluster nodes                                             | 🔴     | Distribution replication or pull-through cache per node                                                                                                                                |
+| Vulnerability scanning on push (Trivy or Grype integration)                           | 🔴     | Planned — optional scanner webhook on manifest push                                                                                                                                    |
+
+### External registry management
+
+| Feature                                                                    | Status | Notes                                                                                     |
+| -------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------- |
+| External registry credential store (per org / per project)                 | 🔴     | Store `{ host, username, password/token }` encrypted — reuse `encryptedText` Drizzle type |
+| Docker Hub registry integration                                            | 🟡     | `DockerService.pull()` passes auth options, no credential management UI                   |
+| GitHub Container Registry (GHCR)                                           | 🟡     | Same — manual auth, no UI                                                                 |
+| GitLab Container Registry                                                  | 🔴     | Planned                                                                                   |
+| **Gitea Container Registry** (Gitea has a built-in OCI registry at `/v2`)  | 🔴     | Planned — same V2 API, use Gitea access token as registry password                        |
+| AWS ECR (Elastic Container Registry)                                       | 🔴     | Planned — needs AWS SDK for token refresh (ECR tokens expire 12 h)                        |
+| Azure ACR (Azure Container Registry)                                       | 🔴     | Planned                                                                                   |
+| GCP Artifact Registry / GCR                                                | 🔴     | Planned                                                                                   |
+| Self-hosted registry (any Docker V2 / OCI Distribution compliant endpoint) | 🔴     | Planned — configure `{ host, auth }` — works with Harbor, Nexus, Quay, Zot, etc.          |
+| Registry health check (ping `/v2/` → `200`)                                | 🔴     | Planned — validate credentials at save time                                               |
+| Pull-through cache (proxy an upstream registry, cache locally)             | 🔴     | Planned — distribution pull-through cache mode                                            |
+| Registry credential rotation (re-auth on expiry)                           | 🔴     | ECR / GCP / ACR require periodic token refresh                                            |
+
+### Registry web UI (platform dashboard)
+
+| Feature                                                           | Status | Notes          |
+| ----------------------------------------------------------------- | ------ | -------------- |
+| Registry list page (all connected registries for org)             | 🔴     | No page exists |
+| Add / edit / remove registry credential                           | 🔴     | No page exists |
+| Browse repositories and tags (per registry)                       | 🔴     | No page exists |
+| Image tag detail (manifest digest, layers, creation date, size)   | 🔴     | No page exists |
+| Delete tag / enforce retention policy manually                    | 🔴     | No page exists |
+| Assign registry to project / service (default push + pull target) | 🔴     | No page exists |
+
+---
+
+## 17. Push / WebSocket / Real-Time
+
+| Feature                                                       | Status | Notes                                                             |
+| ------------------------------------------------------------- | ------ | ----------------------------------------------------------------- |
+| SSE deployment log stream (per deployment)                    | 🟡     | Controller proxy exists, needs live worker                        |
+| SSE deployment status event stream                            | 🟡     | `DeploymentEventService.emit()` → DB, no live SSE consumer in web |
+| SSE mesh-routed proxy (forward from worker node to requester) | 🟡     | HTTP fetch proxy in deployment controller                         |
+| Web push notifications (browser)                              | 🟡     | `push` module exists in contracts, no implementation              |
+| In-app notifications                                          | 🔴     | Not implemented                                                   |
+| Email notifications                                           | 🔴     | Planned                                                           |
+| GitHub commit status callback                                 | 🔴     | Planned                                                           |
+| Custom outgoing webhooks                                      | 🟡     | `WebhookService` schema + service, no ORPC endpoint               |
+
+---
+
+## 18. CLI
+
+| Feature                    | Status | Notes           |
+| -------------------------- | ------ | --------------- |
+| `deploy` / `redeploy`      | 🔴     | Not implemented |
+| `tail logs`                | 🔴     | Not implemented |
+| `exec` into containers     | 🔴     | Not implemented |
+| Manage env vars            | 🔴     | Not implemented |
+| Bootstrap VPS into cluster | 🔴     | Not implemented |
+
+---
+
+## 19. Web Dashboard — Design System & Global Patterns
+
+> **Philosophy**: A dense-but-breathable operator dashboard. Dark mode by default (`zinc-950` base), with a collapsible icon sidebar, sticky breadcrumb headers, and a command palette (`Cmd+K`). Every entity has a consistent status color language. Real-time data pulses; historical data uses muted chart fills.
+
+### 19a. Design tokens & color language
+
+> **Source of truth**: `apps/web/src/app/globals.css`. All tokens below are CSS custom properties defined there. Never hardcode Tailwind palette values — always use the semantic token.
+
+**Theme palette**: coral / orange-red primary (`--primary`), deep blue-slate sidebar (`--sidebar`), OKLCH-based for HDR-accurate rendering. Dual-mode: light + dark (`.dark` class).
+
+**Semantic tokens (use these in Tailwind classes via `bg-primary`, `text-foreground`, etc.):**
+
+| CSS Variable                         | Light value      | Dark value      | Usage                                 |
+| ------------------------------------ | ---------------- | --------------- | ------------------------------------- |
+| `--background`                       | near-white       | deep blue-slate | Page background                       |
+| `--foreground`                       | deep slate       | near-white      | All body text                         |
+| `--card`                             | light gray       | mid slate       | Card / panel surface                  |
+| `--card-foreground`                  | deep slate       | near-white      | Text inside cards                     |
+| `--popover` / `--popover-foreground` | same as bg/fg    | same as bg/fg   | Dropdowns, tooltips                   |
+| `--primary`                          | coral-red        | soft coral      | CTA buttons, active states, badges    |
+| `--primary-foreground`               | white            | deep slate      | Text on primary bg                    |
+| `--secondary`                        | very light slate | dark slate      | Secondary buttons, chips              |
+| `--secondary-foreground`             | dark slate       | light slate     | Text on secondary bg                  |
+| `--muted`                            | light slate      | dark slate      | Subtle backgrounds, dividers          |
+| `--muted-foreground`                 | mid slate        | light slate     | Timestamps, placeholders, captions    |
+| `--accent`                           | soft coral tint  | deep coral tint | Hover highlights, feature callouts    |
+| `--accent-foreground`                | coral-red        | soft coral      | Text on accent bg                     |
+| `--destructive`                      | red-coral        | red-coral       | Delete, error, destructive actions    |
+| `--border`                           | very light slate | dark slate      | All borders                           |
+| `--input`                            | light slate      | mid slate       | Input backgrounds                     |
+| `--ring`                             | coral-red        | soft coral      | Focus rings (same hue as `--primary`) |
+
+**Chart tokens** (all in the coral/orange family — `--chart-1` through `--chart-5`):
+
+| Variable    | Description                           |
+| ----------- | ------------------------------------- |
+| `--chart-1` | Strong coral — primary data series    |
+| `--chart-2` | Medium coral — secondary series       |
+| `--chart-3` | Soft coral — tertiary series          |
+| `--chart-4` | Pale coral — quaternary / fill        |
+| `--chart-5` | Blush tint — accent / background fill |
+
+**Sidebar-specific tokens** (sidebar has its own darker palette in both modes):
+
+| Variable                       | Usage                                                |
+| ------------------------------ | ---------------------------------------------------- |
+| `--sidebar`                    | Sidebar background (always dark, even in light mode) |
+| `--sidebar-foreground`         | Nav item text                                        |
+| `--sidebar-primary`            | Active nav item color                                |
+| `--sidebar-primary-foreground` | Text on active nav item                              |
+| `--sidebar-accent`             | Nav item hover background                            |
+| `--sidebar-accent-foreground`  | Nav item hover text                                  |
+| `--sidebar-border`             | Sidebar dividers                                     |
+| `--sidebar-ring`               | Sidebar focus ring                                   |
+
+**Typography & shape:**
+
+| Variable      | Value          | Usage                                              |
+| ------------- | -------------- | -------------------------------------------------- |
+| `--font-sans` | Inter          | All body and UI text                               |
+| `--font-mono` | JetBrains Mono | Code, terminal, log viewers                        |
+| `--radius`    | `0.6rem`       | Base border radius; `--radius-sm/md/lg/xl` derived |
+
+**Status colors** (not in CSS vars — use Tailwind utilities with opacity):
+
+| State              | Tailwind class                           | Usage                   |
+| ------------------ | ---------------------------------------- | ----------------------- |
+| Healthy / running  | `text-emerald-500` / `bg-emerald-500/10` | Pulsing dot, badge      |
+| Warning / degraded | `text-amber-500` / `bg-amber-500/10`     | Slow, pending, expiring |
+| Error / failed     | `text-destructive`                       | Down, crash, timeout    |
+| Inactive / stopped | `text-muted-foreground`                  | Stopped, idle           |
+| In-progress        | `text-primary` with animate-pulse        | Building, deploying     |
+
+### 19b. Package inventory (web design stack)
+
+| Package                                                 | Purpose                                                                                                                                                                                                                  |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `shadcn/ui`                                             | Base component library — Button, Card, Dialog, Sheet, Tabs, Table, Badge, DropdownMenu, Command, Popover, Tooltip, Switch, Slider, Progress, Select, Input, Textarea, ScrollArea, Resizable, Separator, Skeleton, Avatar |
+| `recharts`                                              | Time-series charts — AreaChart (multi-line), BarChart, LineChart, PieChart, RadialBarChart                                                                                                                               |
+| `@xyflow/react`                                         | React Flow v12 — service dependency graph                                                                                                                                                                                |
+| `dagre`                                                 | Auto-layout for React Flow (default)                                                                                                                                                                                     |
+| `elkjs`                                                 | ELK graph layout for large graphs (>20 nodes)                                                                                                                                                                            |
+| `xterm` + `@xterm/addon-fit` + `@xterm/addon-web-links` | In-browser container terminal                                                                                                                                                                                            |
+| `@monaco-editor/react`                                  | YAML / code editor (Traefik config, Compose files)                                                                                                                                                                       |
+| `react-dropzone`                                        | Drag-and-drop file upload                                                                                                                                                                                                |
+| `@tanstack/react-table`                                 | Data tables with sorting, pagination, row selection, column visibility                                                                                                                                                   |
+| `framer-motion`                                         | Page transitions, micro-animations (accordion, stagger, layout)                                                                                                                                                          |
+| `sonner`                                                | Toast notifications (success / error / info / loading)                                                                                                                                                                   |
+| `cmdk`                                                  | Command palette (wrapped by shadcn `<Command>`)                                                                                                                                                                          |
+| `vaul`                                                  | Bottom-sheet drawer on mobile                                                                                                                                                                                            |
+| `date-fns`                                              | Date formatting (relative + absolute)                                                                                                                                                                                    |
+| `lucide-react`                                          | Icon set (already bundled with shadcn)                                                                                                                                                                                   |
+| `next-themes`                                           | Dark / light / system theme switcher                                                                                                                                                                                     |
+| `@radix-ui/react-*`                                     | Headless primitives (underlying shadcn)                                                                                                                                                                                  |
+| `class-variance-authority`                              | Component variant composition                                                                                                                                                                                            |
+| `tailwind-merge`                                        | Safe className merging                                                                                                                                                                                                   |
+| `clsx`                                                  | Conditional classnames                                                                                                                                                                                                   |
+| `nuqs`                                                  | URL-synced search params (filters, tab state, pagination)                                                                                                                                                                |
+
+### 19c. Global layout structure
+
+```mermaid
+flowchart TB
+    ROOT["RootLayout<br/>next-themes ThemeProvider · Sonner Toaster"] --> DL["DashboardLayout"]
+
+    DL --> SB["AppSidebar<br/>shadcn Sheet on mobile · fixed 240px→56px on desktop"]
+    DL --> TOG["SidebarToggle button<br/>ChevronLeft/Right, persisted in localStorage"]
+    DL --> MC["MainContent"]
+
+    SB --> OS["OrgSwitcher<br/>shadcn Popover + Command for search"]
+    SB --> NAV1["NavSection (main links)<br/>NavItem with active indicator — bg-sidebar-primary accent"]
+    SB --> NAV2["NavSection (admin links)<br/>Separator + admin items if platform admin"]
+    SB --> UF["UserFooter<br/>Avatar + name + DropdownMenu (profile, settings, sign out)"]
+
+    MC --> TB["TopBar<br/>sticky · Breadcrumb + PageTitle + right slot (action buttons)"]
+    MC --> PC["PageContent<br/>padded, scrollable"]
+```
+
+**Sidebar nav items** (lucide icons shown):
+
+| Icon              | Label         | Route                      |
+| ----------------- | ------------- | -------------------------- |
+| `LayoutDashboard` | Dashboard     | `/dashboard`               |
+| `FolderOpen`      | Projects      | `/dashboard/projects`      |
+| `Zap`             | Deployments   | `/dashboard/deployments`   |
+| `Globe`           | Domains       | `/dashboard/domains`       |
+| `Container`       | Containers    | `/dashboard/containers`    |
+| `Layers`          | Orchestration | `/dashboard/orchestration` |
+| `HardDrive`       | Storage       | `/dashboard/storage`       |
+| `BarChart3`       | Analytics     | `/dashboard/analytics`     |
+| `Shuffle`         | Traefik       | `/dashboard/traefik`       |
+| `Variable`        | Environment   | `/dashboard/environment`   |
+| `GitBranch`       | CI/CD         | `/dashboard/cicd`          |
+| ──                | ──            | ──                         |
+| `Users`           | Users         | `/admin/users`             |
+| `Building2`       | Organizations | `/admin/organizations`     |
+| `Server`          | Servers       | `/admin/servers`           |
+| `Activity`        | System        | `/admin/system`            |
+| `Network`         | Cluster       | `/admin/cluster`           |
+| `ScrollText`      | Audit Log     | `/admin/audit`             |
+
+### 19d. Global UX patterns
+
+| Pattern                  | Implementation                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| **Command palette**      | `Cmd+K` → shadcn `<CommandDialog>` — fuzzy-search across projects, services, deployments, routes, actions     |
+| **Toast notifications**  | `sonner` — bottom-right; `success` (emerald), `error` (rose), `loading` (spinner), `info` (blue)              |
+| **Breadcrumb**           | shadcn `<Breadcrumb>` in TopBar — clickable ancestors, current page truncated at 24 chars                     |
+| **Status badge**         | shadcn `<Badge variant="outline">` with colored dot + label; color from token table above                     |
+| **Live indicator**       | Pulsing dot (animate-ping CSS) on "running" status; stops when service stops                                  |
+| **Skeleton loading**     | shadcn `<Skeleton>` matching exact layout of loaded content — prevents layout shift                           |
+| **Empty states**         | Centered icon + title + description + primary CTA button; uses `lucide` icon, muted palette                   |
+| **Confirmation dialogs** | shadcn `<AlertDialog>` — destructive actions (delete, prune, remove) always require confirmation              |
+| **Inline help**          | shadcn `<Tooltip>` on icon buttons; shadcn `<HoverCard>` on complex terms                                     |
+| **Responsive**           | Sidebar → bottom-sheet on mobile (`vaul`); tables → cards on `<768px`; side panels → full-screen bottom sheet |
+| **Keyboard nav**         | All dialogs / dropdowns trap focus; Esc closes; Tab cycles; Arrow keys navigate lists                         |
+| **URL state**            | Filter values, active tabs, pagination stored in URL via `nuqs` — shareable and back-button safe              |
+
+### 19e. Admin pages
+
+| Page / Feature                         | Route                     | Status | Design Notes                                                                                                              |
+| -------------------------------------- | ------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------- |
+| Admin: list all users                  | `/admin/users`            | ✅     | `@tanstack/react-table` — columns: avatar, name, email, org count, role badge, last login, actions menu                   |
+| Admin: list all organizations          | `/admin/organizations`    | ✅     | Card grid — org avatar, name, member count, plan badge, created date                                                      |
+| Admin: server / node management        | `/admin/servers`          | 🟡     | Table with status dot, hostname, IP, OS, CPU/RAM inline bars, container count, actions                                    |
+| Admin: node detail (stats, containers) | `/admin/servers/[nodeId]` | 🔴     | Tabbed: Overview (big metric cards) · Containers · Docker · Monitoring (see §14b.4)                                       |
+| Admin: system status overview          | `/admin/system`           | 🟡     | Status page style — service rows with colored circles; summary header (all-ok banner or degraded warning)                 |
+| Admin: cluster map                     | `/admin/cluster`          | 🔴     | Node grid (CSS grid, color-coded by load); resource headroom bars per node (see §20b.5)                                   |
+| Admin: global container browser        | `/admin/containers`       | 🔴     | Filterable table across all nodes; node column with flag color; see §7b.1                                                 |
+| Admin: global service graph            | `/admin/graph`            | 🔴     | Full-page React Flow canvas; sub-flows per project; see §20c.6                                                            |
+| Admin: platform analytics              | `/admin/analytics`        | 🔴     | Multi-tab analytics across all orgs; see §20b.6                                                                           |
+| Admin: audit log                       | `/admin/audit`            | 🔴     | Infinite-scroll table — actor avatar, action badge, resource link, IP, user-agent, timestamp; filter by actor/action/date |
+| Admin: plugin / provider management    | `/admin/plugins`          | 🔴     | Card grid of registered provider plugins; enable/disable toggle; version badge                                            |
+| Platform health endpoints              | `/health`                 | ✅     | Not a UI page — REST endpoint consumed by load balancer                                                                   |
+
+---
+
+## 20. Web Dashboard — Complete Route Map
+
+> **Reference**: v1 and v2 both have this full page set — v3 must replicate it in full. Status reflects v3 current state.\
+> v1/v2 navigation sidebar: Dashboard · Projects · Deployments · Domains · Containers · Orchestration · Storage · Analytics · Traefik · Environment · CI/CD
+
+### 20a. Pre-dashboard (public / auth)
+
+| Page                   | Route                  | Status | Design Notes                                                                                                                                                                                                                                                 |
+| ---------------------- | ---------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Landing / marketing    | `/`                    | ✅     | Hero section with animated gradient text; feature cards using shadcn `Card`; `Button` CTAs; responsive grid                                                                                                                                                  |
+| First-run setup wizard | `/setup`               | ✅     | Centered multi-step `Stepper`; shadcn `Form` + `Input` + `Select`; `Progress` bar at top; final confirmation `AlertDialog`                                                                                                                                   |
+| Organization picker    | `/organization/select` | ✅     | Centered card grid; org `Avatar` (initials fallback) + name + member count; `Badge` for plan; hover `bg-accent` transition                                                                                                                                   |
+| Sign-in                | `/auth/signin`         | ✅     | Single-column centered card; `Form` with `Input` (email/password); passkey button; OAuth provider buttons with provider icons                                                                                                                                |
+| Sign-up                | `/auth/signup`         | ✅     | Same card layout as sign-in; name + email + password fields; `zod` inline validation feedback                                                                                                                                                                |
+| Auth error             | `/auth/error`          | ✅     | Full-height centered; `AlertCircle` icon in `text-destructive`; `Button` back-link                                                                                                                                                                           |
+| Current user info      | `/auth/me`             | ✅     | Developer-oriented JSON viewer; `pre` + monofont; collapse/expand toggle                                                                                                                                                                                     |
+| User profile           | `/profile`             | ✅     | Tabbed (`Tabs` + `TabsContent`): **Account** (avatar upload, name, email edit) · **Security** (passkey list with add/delete, active sessions table with revoke, change password form) · **Notifications** (push subscription toggle + preference checkboxes) |
+| PWA offline fallback   | `/~offline`            | 🔴     | Full-page "You're offline" centered illustration; `WifiOff` icon; retry `Button`                                                                                                                                                                             |
+
+### 20b. Main dashboard home
+
+**`/dashboard`** — status: 🔴 (scaffold exists)
+
+**Layout**: 12-column grid; stat cards row (4 cols each) + main content (8 cols) + right rail (4 cols).
+
+| Widget                     | shadcn/Design                                                                                                     | Notes                           |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| Project count card         | `Card` with large `text-4xl` number + `TrendingUp` icon + sparkline `LineChart`                                   | Live via polling                |
+| Active deployments card    | `Card` + `Badge variant="outline"` per in-progress deploy + pulsing `status-deploying` dot                        | SSE or 5s poll                  |
+| System health card         | `Card` with mini status row: N healthy / N degraded / N down — colored dots + counts                              | Click → `/admin/system`         |
+| Recent deployments list    | `Table` (shadcn) or vertical card list; commit SHA link, branch `Badge`, actor `Avatar`, duration, status `Badge` | Last 10                         |
+| Running containers card    | `Card` with count + per-node mini bar chart                                                                       | Link to `/dashboard/containers` |
+| Cluster resource mini-bars | `Progress` bars per node (CPU/mem), node hostname label, colored by load %                                        |                                 |
+| Quick-action buttons       | `Button` row: "New Project" (primary), "Deploy", "Browse Containers"                                              | Open respective dialogs/routes  |
+
+**Loading state**: every card replaced with `Skeleton` matching card dimensions (height + border-radius). Stagger reveal via `framer-motion` `staggerChildren`.
+
+### 20c. Global sidebar sections
+
+> All sidebar section pages share a common pattern: **sticky `TopBar`** with breadcrumb + page action buttons, then a content area that is either a data table (sorted/filterable via `@tanstack/react-table`) or a card grid. Filtering state lives in URL via `nuqs`. Empty states use a centered icon + description + CTA.
+
+#### `/dashboard/projects` — project list
+
+| Feature                                          | Status | Design                                                                                                                                                            |
+| ------------------------------------------------ | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project card grid (3-col desktop → 1-col mobile) | 🔴     | shadcn `Card` with `CardHeader` (name + status `Badge`) + service count + last deploy time (relative via `date-fns`) + `DropdownMenu` (rename, delete, duplicate) |
+| Create project `Dialog`                          | 🔴     | `Form` with name, description, base domain `Input`; auto-deploy `Switch`; submit shows `sonner` toast                                                             |
+| Search `Input` + status `Select` filter          | 🔴     | Controlled by `nuqs`; URL-shareable filter state                                                                                                                  |
+| Empty state                                      | 🔴     | Centered `FolderOpen` icon + "No projects yet" + "Create Project" `Button`                                                                                        |
+| Project archive / delete                         | 🔴     | `AlertDialog` confirmation before delete; success toast                                                                                                           |
+
+#### `/dashboard/deployments` — global deployment history
+
+| Feature                                | Status | Design                                                                                                                                                                                 |
+| -------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Global deployment table (paginated)    | 🔴     | `@tanstack/react-table` — columns: status dot, project/service link, branch `Badge`, commit SHA `code`, actor `Avatar` + name, duration, created-at relative; column visibility toggle |
+| Filter bar                             | 🔴     | Project `Select`, status `Select`, date range picker, actor search — all `nuqs`-synced                                                                                                 |
+| `DeploymentCard` list variant (mobile) | 🔴     | `Card` per deploy; swipeable on mobile                                                                                                                                                 |
+| Live log viewer `Sheet`                | 🔴     | Right `Sheet` panel that opens on row click; `ServiceLogsClient` terminal inside                                                                                                       |
+| Trigger / cancel actions               | 🔴     | `Button` in row actions; cancel shows `AlertDialog`                                                                                                                                    |
+
+#### `/dashboard/domains` — org-level domain management
+
+| Feature                                                              | Status | Design                                                                                        |
+| -------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------- |
+| Domain table with verification `Badge` (verified / pending / failed) | 🟡     | `@tanstack/react-table`; colored dot + label; DNS verification copy-paste helper in `Popover` |
+| Add domain `Dialog`                                                  | 🔴     | `Form` with domain `Input`; auto-starts DNS verification poll                                 |
+| Domain conflict warning `Alert`                                      | 🔴     | `AlertCircle` + `Alert` component when two services share a domain                            |
+| SSL status `Badge` per domain                                        | 🔴     | Valid (green) / Expiring (yellow, days countdown) / Expired (destructive)                     |
+| Assign to project/service                                            | 🔴     | `Select` inline in table row; updates routing instantly                                       |
+
+#### `/dashboard/containers` — Docker container management
+
+| Feature                                                                                | Status | Design                                                                                                                           |
+| -------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Container table across all nodes (filterable by node, status, project, search by name) | 🔴     | Dense `Table` — status dot, image `code`, age, CPU% `Progress` bar (mini), memory `Progress` bar (mini), node `Badge`; see §7b.1 |
+| Start / stop / restart / remove row actions                                            | 🔴     | `DropdownMenu` per row; destructive actions behind `AlertDialog`                                                                 |
+| Container detail sheet                                                                 | 🔴     | `Sheet` — tabs: Stats · Logs · Terminal · Files; see §7b.1                                                                       |
+| Image / Volume / Network sub-tabs                                                      | 🔴     | `Tabs` within containers page; table per resource type                                                                           |
+| Docker system disk usage + prune                                                       | 🔴     | `Card` with usage breakdown + "Prune" `Button` (with `AlertDialog`)                                                              |
+
+#### `/dashboard/orchestration` — global stack & resource management
+
+| Feature                                                               | Status | Design                                                                                            |
+| --------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------- |
+| Stack list (`StackCard` — Compose stack: service count, status, node) | 🔴     | `Card` grid; status badge; deploy/stop/remove `DropdownMenu`; see §8                              |
+| System resource summary (CPU / memory / disk / network)               | 🔴     | 4-column `Card` row; each has a large % number + sparkline `AreaChart` + `Progress` bar; see §14b |
+| Service scaling card                                                  | 🔴     | `Card` per service; replica slider (`Slider` component); CPU/memory limit `Input` fields          |
+| Job queue interface                                                   | 🔴     | `Table` — job type, status badge, created-at, retry `Button`; dead-letter tab                     |
+| Fleet batch actions                                                   | 🔴     | Checkbox select in table + bulk action `Button` bar that appears on selection                     |
+
+#### `/dashboard/storage` — static file storage
+
+| Feature                                                  | Status | Design                                                                                             |
+| -------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------- |
+| File browser tree (left panel) + file list (right panel) | 🔴     | `Resizable` split pane; tree uses recursive `TreeItem` components with `ChevronRight/Down` toggle  |
+| Drag-and-drop upload zone                                | 🔴     | `react-dropzone` — dashed border `div` that highlights on hover/drag; `Progress` bar during upload |
+| Per-service scoped view                                  | 🔴     | `Select` at top to switch service context                                                          |
+| Storage usage summary                                    | 🔴     | `Card` with total size + per-service breakdown `BarChart`                                          |
+
+#### `/dashboard/analytics` — metrics & analytics
+
+| Feature                                                     | Status | Design                                                                                                                                    |
+| ----------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Metrics tab** — CPU / memory / disk / network time-series | 🔴     | Multi-line `AreaChart` (recharts) using `--chart-1` → `--chart-5` palette; time range `SegmentedControl` (1h/1d/7d/30d); tooltip on hover |
+| **Application tab** — HTTP rates, error rates, p95 latency  | 🔴     | `LineChart` for rates; `BarChart` for latency distribution; error rate as `RadialBarChart`                                                |
+| **Database tab** — query metrics, connection pool           | 🔴     | `BarChart` + stats `Card` row                                                                                                             |
+| **Deployment tab** — deploy frequency, success rate         | 🔴     | GitHub-style calendar heatmap + `BarChart` for build duration; see §20b.6                                                                 |
+
+#### `/dashboard/traefik` — Traefik reverse proxy management
+
+| Feature                           | Status | Design                                                                                                             |
+| --------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
+| Instance list                     | 🟡     | `Card` per instance; status badge; node label                                                                      |
+| Domains / Routes / Templates tabs | 🔴     | `Tabs`; each tab is a `@tanstack/react-table` table                                                                |
+| YAML config file tree viewer      | 🔴     | `Resizable` split; left = file tree (`TreeItem`); right = `@monaco-editor/react` (read-only unless editing)        |
+| Inline YAML editor                | 🔴     | `@monaco-editor/react` with yaml language; Save `Button` updates file on disk; validation errors shown via `Alert` |
+| SSL cert status per domain        | 🔴     | `Badge` + expiry countdown via `date-fns`; renew `Button`                                                          |
+
+#### `/dashboard/environment` — platform-level environment variables
+
+| Feature                  | Status | Design                                                                                                        |
+| ------------------------ | ------ | ------------------------------------------------------------------------------------------------------------- |
+| Key-value env var editor | 🟡     | Virtual list of `Input` + `Input` rows; eye-toggle `Button` for secret masking; add row + delete row controls |
+| Variable template editor | 🔴     | `Card` per template; `{{placeholder}}` highlighted in `code`; live preview pane                               |
+| Bulk `.env` import       | 🔴     | `Textarea` paste target; parse + preview before apply; `Dialog`                                               |
+| Inheritance viewer       | 🔴     | Tree visualization: platform → project → service; override highlighted in `--primary`                         |
+
+#### `/dashboard/cicd` — CI/CD pipeline management
+
+| Feature           | Status | Design                                                                                                          |
+| ----------------- | ------ | --------------------------------------------------------------------------------------------------------------- |
+| Pipeline list     | 🔴     | `Table` — name, trigger badge (push/pr/manual/schedule), last run status, last run time, `DropdownMenu` actions |
+| Pipeline editor   | 🔴     | Multi-step `Sheet` or dedicated page; drag-and-drop build step ordering; branch mapping `Input` fields          |
+| Build run history | 🔴     | `Table` per pipeline; click a row → log viewer `Sheet`                                                          |
+| Build log viewer  | 🔴     | `ServiceLogsClient` terminal-style; phase accordion (clone / build / push / deploy)                             |
+
+---
+
+### 20d. Project detail — `/dashboard/projects/[projectId]`
+
+> **Layout**: full-width `Tabs` (sticky below `TopBar`); tab labels truncated on mobile. Each tab has its own scroll context. Tab state in URL via `nuqs`.
+
+#### Tab: Overview (`/`)
+
+| Widget                              | Status | Design                                                                                                               |
+| ----------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------- |
+| Compose stack list (`StackCard`)    | 🔴     | `Card` per stack; deploy/stop `DropdownMenu`; status `Badge`                                                         |
+| Service health grid                 | 🔴     | Responsive `grid`; each `Card`: service name + type `Badge` + status dot + replica count + last deploy relative time |
+| Recent deployments summary (last 5) | 🔴     | Compact list; status colored left border on `Card`; click → log `Sheet`                                              |
+| Aggregate CPU/memory mini-charts    | 🔴     | Sparkline `AreaChart` per resource; `--chart-1` fill                                                                 |
+| Health score badge                  | 🔴     | Large `Badge` or `RadialBarChart` showing % healthy services                                                         |
+| Quick actions                       | 🔴     | `Button` row: "New Deploy", "Scale All", "View Graph"                                                                |
+
+#### Tab: Services (`/services`)
+
+| Feature                            | Status | Design                                                                                                                                                        |
+| ---------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Service list                       | 🔴     | `@tanstack/react-table` — type `Badge` (web/worker/cron/static/db/compose, each distinct color via `--chart-*`), status dot, image `code`, replica count pill |
+| `CreateServiceDialog` (type-aware) | 🔴     | Multi-type `Dialog`; `RadioGroup` for type selection (with icon + description); conditional form fields based on type                                         |
+| Clone / delete row actions         | 🔴     | `DropdownMenu`; delete uses `AlertDialog`                                                                                                                     |
+
+#### Tab: Deployments (`/deployments`)
+
+| Feature            | Status | Design                                                                                                                 |
+| ------------------ | ------ | ---------------------------------------------------------------------------------------------------------------------- |
+| Deployment history | 🔴     | `@tanstack/react-table`; status, service, branch `Badge`, commit SHA `code`, actor `Avatar`, duration, age; pagination |
+| Filter bar         | 🔴     | Service `Select`, status `Select`, date range; `nuqs`-synced                                                           |
+| Trigger / rollback | 🔴     | "New Deploy" primary `Button`; rollback in row `DropdownMenu` behind `AlertDialog`                                     |
+
+#### Tab: Monitoring (`/monitoring`)
+
+| Feature                                          | Status | Design                                                                                                       |
+| ------------------------------------------------ | ------ | ------------------------------------------------------------------------------------------------------------ |
+| CPU / memory / disk / network charts per service | 🔴     | Multi-line `AreaChart` (recharts); service toggle `Checkbox` list; time range `SegmentedControl`; see §20b.3 |
+| Health check history timeline                    | 🔴     | Horizontal color-coded bar (green/red per check); last 200 checks; `Tooltip` on hover                        |
+| Resource alerts                                  | 🔴     | `Alert` cards below charts for threshold violations; see §14b.6                                              |
+
+#### Tab: Orchestration (`/orchestration`)
+
+| Feature               | Status | Design                                                                                                |
+| --------------------- | ------ | ----------------------------------------------------------------------------------------------------- |
+| Project-scoped stacks | 🔴     | Same `StackCard` grid as Overview but editable; see §8                                                |
+| Scaling controls      | 🔴     | Per-service `Card`: replica `Slider` + current count + CPU/mem resource `Input` fields; save `Button` |
+| Job queue             | 🔴     | `Table` with status dot, job type `Badge`, created-at, log expand toggle, retry `Button`              |
+
+#### Tab: Dependencies (`/dependencies`)
+
+| Feature                          | Status | Design                                                                                                                                |
+| -------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| React Flow dependency graph      | 🔴     | `@xyflow/react`; custom `ServiceNode` (rounded `Card`-like node with status dot + replica badge); edges labeled by dep type; see §20c |
+| Replica expand / collapse toggle | 🔴     | Toolbar `Switch`; animates node expansion via React Flow layout re-run                                                                |
+| Live stats overlay               | 🔴     | CPU% + mem% shown inside node; updated on 5s poll                                                                                     |
+| Deployment cascade animation     | 🔴     | Edge highlight propagates on deploy event via SSE                                                                                     |
+| Export                           | 🔴     | Download `Button` → `html-to-image` PNG/SVG                                                                                           |
+
+#### Tab: Activity (`/activity`)
+
+| Feature                     | Status | Design                                                                                                                                                             |
+| --------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Chronological event feed    | 🔴     | `ActivityFeed` — vertical timeline; event type icon (deploy `Zap`, config `Settings`, alert `AlertTriangle`); actor `Avatar` + relative time; `Badge` for severity |
+| Filters                     | 🔴     | Event type `Select`, actor `Select`, date range; all `nuqs`-synced                                                                                                 |
+| Infinite scroll / load more | 🔴     | `Button` at bottom or `IntersectionObserver` auto-load                                                                                                             |
+
+#### Tab: Jobs (`/jobs`)
+
+| Feature               | Status | Design                                                                                   |
+| --------------------- | ------ | ---------------------------------------------------------------------------------------- |
+| Job queue viewer      | 🔴     | `Table` — job type, status `Badge`, created-at, retry `Button`, log expand `Collapsible` |
+| Dead-letter queue tab | 🟡     | API exists; `Table` with replay `Button` per row                                         |
+
+#### Tab: Team (`/team`)
+
+| Feature       | Status | Design                                                                            |
+| ------------- | ------ | --------------------------------------------------------------------------------- |
+| Member list   | 🟡     | `Table`; `Avatar` + name + email + role `Badge`; role `Select` inline for editing |
+| Invite member | 🔴     | `Dialog`; email `Input` + role `Select`; invite via email                         |
+| Remove member | 🔴     | Row `DropdownMenu` → `AlertDialog`                                                |
+
+#### Tab: Domains (`/domains`)
+
+| Feature                  | Status | Design                                                                                               |
+| ------------------------ | ------ | ---------------------------------------------------------------------------------------------------- |
+| Domain + service mapping | 🔴     | `Table`; domain + verification `Badge` + service `Select` to map; add domain `Button` opens `Dialog` |
+| Conflict warnings        | 🔴     | `Alert` component shown at top when conflicts detected (`DomainConflictWarning`)                     |
+
+#### Tab: SSL (`/ssl`)
+
+| Feature                | Status | Design                                                                                                     |
+| ---------------------- | ------ | ---------------------------------------------------------------------------------------------------------- |
+| Cert status per domain | 🔴     | `Table`; status colored `Badge` (valid/expiring/expired); expiry date + countdown; renew / upload `Button` |
+| Auto-renewal toggle    | 🔴     | `Switch` per domain                                                                                        |
+| Manual cert upload     | 🔴     | `Dialog` with cert + key `Textarea` fields                                                                 |
+
+#### Tab: Configuration → General (`/configuration/general`)
+
+| Feature                 | Status | Design                                                                                                                           |
+| ----------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Project settings `Form` | 🔴     | `Form` with name, description `Input`, base domain `Input`, default branch `Select`, auto-deploy `Switch`, preview envs `Switch` |
+| Delete project zone     | 🔴     | Red `Card` at bottom with "Danger Zone" separator; `Button variant="destructive"` → `AlertDialog` with typed-name confirmation   |
+
+#### Sub-tab: Environments (`/configuration/environments`)
+
+| Feature             | Status | Design                                                                                                                         |
+| ------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| Environment list    | 🔴     | `Card` per env; type `Badge` (production/staging/preview/custom); expand to show var editor                                    |
+| Create / delete env | 🔴     | `Dialog` for create; `AlertDialog` for delete                                                                                  |
+| Per-env var editor  | 🔴     | Key-value `Input` row list (same as `/dashboard/environment`); secret masking `Eye/EyeOff` toggle; bulk `.env` import `Button` |
+
+#### Environment detail — `/configuration/environments/[environmentId]`
+
+> Route exists in v1 (`v1/apps/web/.../environments/[environmentId]/page.tsx`). Not yet in v3.
+
+| Feature                                                                | Status | Design                                                                                       |
+| ---------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------- |
+| Environment header (name, type `Badge`, status `Badge`)                | 🔴     | Sticky strip matching service/project detail pages                                           |
+| Env var editor (full-page, all vars for this env)                      | 🔴     | Same key-value table component as project-level editor; scoped to this environment           |
+| Domain/network config override form                                    | 🔴     | `Form` section: base domain `Input`, network mode `Select`, internal DNS name `Input`        |
+| Deployment config override (build args, restart policy, replica count) | 🔴     | Collapsible `Form` section; inherits from project defaults, per-env overrides shown in amber |
+| Resource limits override (CPU shares, memory limit)                    | 🔴     | Two-column `Form` with `Slider` + `Input` for CPU / memory                                   |
+| Preview settings (subdomain pattern, auto-create on PR)                | 🔴     | `Form` section visible only when `type === 'preview'`                                        |
+| Environment status toggle (active / paused)                            | 🔴     | `Switch` in header; paused envs show dimmed service list                                     |
+
+#### Sub-tab: Variable Templates (`/configuration/environment`)
+
+| Feature       | Status | Design                                                                                          |
+| ------------- | ------ | ----------------------------------------------------------------------------------------------- |
+| Template CRUD | 🔴     | `Card` per template; `{{placeholder}}` syntax highlighted; live preview renders resolved values |
+
+---
+
+### 20e. Service detail — `/dashboard/projects/[projectId]/services/[serviceId]`
+
+> **Layout**: sticky `Tabs` (9 main tabs); configuration tabs nest a secondary `Tabs` for sub-sections. Tab state in URL.
+
+#### Tab: Overview (`/`)
+
+| Widget                      | Status | Design                                                                                                                                       |
+| --------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Service status card         | 🔴     | Large `Card`: service name + type `Badge` + status dot (animate-ping when running) + replica count pill; "Open URL" `Button` (external link) |
+| `ServiceDependencyView`     | 🔴     | Mini inline graph (no controls); upstream as `Badge` links left, downstream right; uses `@xyflow/react`                                      |
+| Scaling card                | 🔴     | `Card`: replica `Slider` + current value + max `Input`; CPU/mem limit `Input` fields; "Apply" `Button`                                       |
+| Recent deployments (last 5) | 🔴     | Compact list with status colored left border; click → log `Sheet`                                                                            |
+| Quick links row             | 🔴     | Icon `Button` set: `ExternalLink` (open URL) · `Terminal` (logs) · `TerminalSquare` (exec) · `FolderOpen` (files)                            |
+| Health check status         | 🔴     | `Badge` (last result: healthy/failed) + response time, last-checked relative time                                                            |
+
+#### Tab: Deployments (`/deployments`)
+
+| Feature                  | Status | Design                                                                                                    |
+| ------------------------ | ------ | --------------------------------------------------------------------------------------------------------- |
+| Deployment history table | 🔴     | Same `@tanstack/react-table` as project-level but scoped; phases accordion row-expand                     |
+| Trigger dialog           | 🔴     | `Dialog`; branch `Select` (autocomplete from provider API); commit picker                                 |
+| Rollback row action      | 🔴     | `DropdownMenu` → `AlertDialog` with "rolling back to commit X" summary                                    |
+| Deploy phases detail     | 🔴     | Row expand shows phase accordion: `clone` · `build` · `push` · `deploy` — each with duration + status dot |
+
+#### Tab: Logs (`/logs`)
+
+| Feature                 | Status | Design                                                                                                                                           |
+| ----------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Real-time log viewer    | 🔴     | `ServiceLogsClient`: dark bg (`--sidebar`), `JetBrains Mono` font, colored stderr in `text-destructive`, stdout default; SSE or WebSocket stream |
+| Follow toggle           | 🔴     | `Button` with `ArrowDownToLine` icon; auto-scrolls when enabled                                                                                  |
+| Replica `Select` filter | 🔴     | Dropdown to switch between replicas; "all" option                                                                                                |
+| Log level filter        | 🔴     | `ToggleGroup` — stdout / stderr                                                                                                                  |
+| Text search             | 🔴     | `Input` with `Search` icon; highlights matches in log lines                                                                                      |
+| Download                | 🔴     | `Button` → streams log blob to browser                                                                                                           |
+
+#### Tab: Monitoring (`/monitoring`)
+
+| Feature                       | Status | Design                                                                                                                                               |
+| ----------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CPU / memory / network charts | 🔴     | `AreaChart` (recharts) per metric; per-replica toggleable with `Checkbox` legend; 2s live refresh via SSE; time range `SegmentedControl`; see §20b.3 |
+| Replica stat cards            | 🔴     | `Card` per replica — cpu%, mem%, network rx/tx; colored by load (green/amber/red)                                                                    |
+| Health timeline bar           | 🔴     | SVG or `flex` row of 200 colored segments; `Tooltip` shows timestamp + response time on hover                                                        |
+| `docker top` process table    | 🔴     | `Table`: PID, USER, CMD, CPU%, MEM%; auto-refresh every 5s                                                                                           |
+
+#### Tab: Terminal (`/terminal`)
+
+| Feature           | Status | Design                                                                                                               |
+| ----------------- | ------ | -------------------------------------------------------------------------------------------------------------------- |
+| xterm.js terminal | 🔴     | Full-width dark terminal (`xterm` + `@xterm/addon-fit`); WebSocket to `docker exec` endpoint; fills container height |
+| Replica `Select`  | 🔴     | Top bar `Select` to pick replica                                                                                     |
+| Shell `Select`    | 🔴     | `sh` / `bash` / `zsh` picker; defaults to first available                                                            |
+| Resize            | 🔴     | `ResizeObserver` → send `SIGWINCH` with new cols/rows to server                                                      |
+| Reconnect banner  | 🔴     | `Alert` shown on disconnect with "Reconnect" `Button`                                                                |
+
+#### Tab: Files (`/files`)
+
+| Feature           | Status | Design                                                                                                             |
+| ----------------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
+| File tree browser | 🔴     | `Resizable` split — left: recursive tree; right: file list `Table` (name, size, modified); replica `Select` at top |
+| File download     | 🔴     | `DownloadCloud` row action → stream to browser                                                                     |
+| File upload       | 🔴     | `react-dropzone` target zone above file list                                                                       |
+| Inline editor     | 🔴     | Click text file → right pane switches to `@monaco-editor/react`; save `Button` writes back                         |
+
+#### Tab: Previews (`/previews`)
+
+| Feature                  | Status | Design                                                                                     |
+| ------------------------ | ------ | ------------------------------------------------------------------------------------------ |
+| Preview list             | 🟡     | `Table`: branch name, PR link `Badge`, status, URL `ExternalLink`, last deploy, created-at |
+| Create / delete preview  | 🔴     | "New Preview" `Button` → `Dialog`; delete row `DropdownMenu` → `AlertDialog`               |
+| TTL + URL pattern config | 🔴     | `Form` fields shown when expanding a preview row                                           |
+
+#### Tab: Configuration — General (`/configuration/general`)
+
+| Feature                 | Status | Design                                                                                                                                                                                  |
+| ----------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Service settings `Form` | 🔴     | Name, description `Input`; type `Select`; replica count `Input`; restart policy `Select`; healthcheck path/interval/timeout/retries `Input` fields; resource limits `Input` (CPU + mem) |
+| Danger zone             | 🔴     | Red border `Card` at bottom; delete service `Button variant="destructive"` → `AlertDialog` with typed-name confirmation                                                                 |
+
+#### Tab: Configuration — Build (`/configuration/build`)
+
+| Feature                                    | Status | Design                                                                                   |
+| ------------------------------------------ | ------ | ---------------------------------------------------------------------------------------- |
+| Dockerfile path, build context, build args | 🔴     | `Form`; build args as key-value list (add/remove rows)                                   |
+| Nixpacks toggle                            | 🔴     | `Switch` that reveals Nixpacks-specific fields                                           |
+| Build cache `Switch`                       | 🔴     |                                                                                          |
+| Registry push settings                     | 🔴     | Tag format `Input` with `{{branch}}` + `{{commit}}` placeholder hints; registry `Select` |
+
+#### Tab: Configuration — Network (`/configuration/network`)
+
+| Feature                | Status | Design                                                                                            |
+| ---------------------- | ------ | ------------------------------------------------------------------------------------------------- |
+| Port mappings          | 🔴     | Row list: container port `Input` → host port `Input` or Traefik routing `Select`; add/remove rows |
+| Docker network aliases | 🔴     | Tag `Input` (multi-value); comma-separated                                                        |
+| Internal DNS name      | 🔴     | Read-only `code` display; copy `Button`                                                           |
+
+#### Tab: Configuration — Provider (`/configuration/provider`)
+
+| Feature               | Status | Design                                                                     |
+| --------------------- | ------ | -------------------------------------------------------------------------- |
+| Provider selector     | 🔴     | `RadioGroup` with provider icons (GitHub / GitLab / Gitea / Git URL / zip) |
+| Branch / tag `Select` | 🔴     | Async `Combobox` — fetches branches from provider API on open              |
+| Webhook URL + secret  | 🔴     | Read-only `Input` with copy `Button`; secret masked with eye toggle        |
+| Webhook delivery log  | 🔴     | `Table`: event, timestamp, status `Badge`, payload `Collapsible`           |
+| Manual test trigger   | 🔴     | "Send Test Webhook" `Button` → shows last delivery result                  |
+
+#### Tab: Configuration — Environment (`/configuration/environment`)
+
+| Feature                  | Status | Design                                                                                        |
+| ------------------------ | ------ | --------------------------------------------------------------------------------------------- |
+| Service env var editor   | 🟡     | Same key-value row editor as platform env; inherited vars shown in muted style with lock icon |
+| Secret masking           | 🔴     | `Eye/EyeOff` toggle per row; masked values shown as `••••••`                                  |
+| Inheritance chain viewer | 🔴     | Accordion: platform vars → project vars → service vars; overrides highlighted in `--primary`  |
+| Template sync            | 🔴     | "Sync from template" `Button` → `Dialog` with template `Select` + preview diff                |
+
+---
+
+### 20f. Cross-cutting UI components
+
+> All components below are shared across multiple pages. Build once → reuse everywhere. Status: all 🔴 in v3.
+
+| Component                                  | Design / Implementation                                                                                                                                                     |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ResourceMetricsChart`                     | shadcn-styled `recharts` `AreaChart`; accepts `metric` + `timeRange` props; uses `--chart-1` fill + `--primary` stroke; `Skeleton` while loading                            |
+| `ActivityFeed`                             | Vertical timeline `ul`; each item: event icon in colored `div` circle + actor `Avatar` + description + relative time `Tooltip`; `framer-motion` stagger on mount            |
+| `ServiceDependencyGraph` (`@xyflow/react`) | Custom `ServiceNode` (rounded card: name + status dot + replica badge + CPU%); edge type variants (hard/soft/network); toolbar: fit, zoom, export, replica toggle; see §20c |
+| `TraefikFileSystemViewer`                  | `Resizable` split; left = recursive `TreeItem` list; right = file content display area                                                                                      |
+| `TraefikConfigEditor`                      | `@monaco-editor/react` (YAML); `diff` mode for showing pending changes; Save + Discard `Button`                                                                             |
+| `StaticFileBrowser`                        | `Resizable` split; tree + `@tanstack/react-table` file list; `react-dropzone` upload zone                                                                                   |
+| `ServiceLogsClient`                        | `xterm.js` terminal; SSE/WebSocket stream; follow `Button`; search `Input` with highlight; download `Button`; replica `Select`                                              |
+| `StackList` / `StackCard`                  | `Card` grid; each card: stack name + service count + node `Badge` + status + deploy `DropdownMenu` actions                                                                  |
+| `ServiceScalingCard`                       | `Card`: replica `Slider` + `Input` for limits; live current value display; "Apply" `Button` with loading state                                                              |
+| `JobManagementInterface`                   | `Tabs`: All / Running / Failed / Dead-letter; `@tanstack/react-table` per tab; log `Collapsible` per row; retry `Button`                                                    |
+| `SslCertificateDashboard`                  | `Table`: domain, status `Badge` (auto-colored by expiry), days remaining, issuer, renew `Button`; `Switch` for auto-renewal                                                 |
+| `VariableTemplateEditor`                   | `Card` per template; name `Input`; key-value rows with `{{placeholder}}` `code` chips; live resolution preview pane                                                         |
+| `CreateServiceDialogRegistry`              | Multi-step `Dialog`; step 1: type `RadioGroup`; step 2: type-specific `Form`; step 3: confirm `AlertDialog`                                                                 |
+| `OrganizationTeamManagement`               | `@tanstack/react-table`; role `Select` inline; invite via `Dialog`; remove via `AlertDialog`                                                                                |
+| `PushNotificationSettings`                 | `Switch` for subscribe/unsubscribe; permission state display; notification type `Checkbox` grid                                                                             |
+| `DomainConflictWarning`                    | shadcn `Alert (variant="destructive")`; `AlertTriangle` icon; lists conflicting services as links                                                                           |
+| `ServiceDependencyView`                    | Inline mini React Flow (no controls); read-only; upstream/downstream in two columns; click → navigate to service                                                            |
+| `InstallPrompt` / `UpdateNotification`     | `vaul` bottom drawer (mobile) or `Popover` (desktop); `Install` / `Update` `Button` with loading; dismisses on deny                                                         |
+| xterm.js terminal widget                   | Full-page `div` with `xterm` + `@xterm/addon-fit` + `@xterm/addon-web-links`; auto-resize on container resize                                                               |
+| File browser widget                        | `Resizable` panel; tree with `ChevronRight` toggles; file list with inline preview for images/text; download + edit + delete row actions                                    |
+
+---
+
+## 20b. Platform Metrics Dashboard
+
+> **Goal**: a beautiful, first-class observability surface that gives operators a real-time pulse of the entire platform — not just individual services, but the whole system at a glance. Composed of a global overview and drill-down views at every level. Uses `recharts` for static/historical charts and `@xyflow/react` (React Flow) for topology views.
+
+### 20b.1 Global platform overview page (`/dashboard`)
+
+| Widget                                                      | Description                                                                             | Data source                                  |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------- |
+| **Platform health score** (gauge, 0–100%)                   | Weighted score: all services healthy = 100%, degraded services reduce it proportionally | `metrics.platformHealth` ORPC                |
+| **Active deployments ticker**                               | Live counter of in-progress deployments + recent finishes                               | `deployment.list` filtered + live push event |
+| **Cluster resource summary** (3 cards: CPU / Memory / Disk) | Total capacity vs. used across all nodes, %age bars, trend arrow                        | `metrics.clusterSummary` ORPC                |
+| **GPU cluster summary** (if any GPU node present)           | Total VRAM, used VRAM%, utilization % across all GPU nodes                              | `metrics.gpuSummary` ORPC                    |
+| **Nodes status strip**                                      | Row of colored dots, one per node — green/yellow/red — hover for quick stats            | Node heartbeat feed                          |
+| **Recent events feed**                                      | Live list: deployments, alerts, health changes, user actions — last 50                  | `eventLog` SSE                               |
+| **Deploy frequency sparkline** (last 30 days, per day)      | Bar chart — shows deploy cadence                                                        | `analytics.deployFrequency`                  |
+| **Error rate trend** (last 24 h, per hour)                  | Area chart — red above threshold                                                        | `analytics.errorRate`                        |
+| **Top 5 resource consumers** (by CPU %, by memory)          | Ranked list of services/containers consuming most resources                             | `metrics.topConsumers`                       |
+| **Alert summary** (active critical / warning / info counts) | Three badge counters + click to alerts page                                             | `alerts.summary` ORPC                        |
+
+### 20b.2 Project dashboard page (`/projects/:id`)
+
+| Widget                                               | Description                                                                                     |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| **Service health grid**                              | Card per service — name, status badge, CPU%, memory%, last deploy time, health check state      |
+| **Aggregate CPU / memory chart**                     | Combined stacked area chart — all services over last 1 h / 6 h / 24 h / 7 d (time range picker) |
+| **Deployment activity timeline**                     | Horizontal swimlane per service — deployments as segments, color by result                      |
+| **Service dependency graph** (React Flow — see §20c) | Minimap of the project graph embedded in overview                                               |
+| **Active alerts for project**                        | Inline alert list scoped to this project                                                        |
+| **Recent deployment table**                          | Last 10 deploys: service, trigger, duration, status, actor                                      |
+
+### 20b.3 Service monitoring page (`/projects/:id/services/:sid`)
+
+| Widget                               | Description                                                                      |
+| ------------------------------------ | -------------------------------------------------------------------------------- |
+| **Replica cards**                    | One card per running replica — node, container ID, CPU%, memory%, uptime, health |
+| **CPU chart** (multi-line)           | One line per replica — last 1 h, 1 s resolution (from Redis hot store)           |
+| **Memory chart** (multi-line)        | Same granularity as CPU                                                          |
+| **Network I/O chart** (stacked area) | rx + tx bytes/s aggregate across replicas                                        |
+| **Health check history**             | Timeline bar: green = pass, red = fail, grey = no data — last 200 checks         |
+| **Running processes** (`docker top`) | Live table: PID, CPU%, mem%, command — per selected replica                      |
+| **Container stats stream**           | Live updating numbers (refreshed every 2 s from dockerode.stats())               |
+| **Log tail**                         | Last 50 lines, follow toggle, filter by stderr/stdout                            |
+| **Deployment history**               | Last 20 deploys for this service, with rollback action                           |
+
+### 20b.4 Node monitoring page (`/admin/nodes/:id`)
+
+| Widget                                 | Description                                                                                              |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **Hero metrics bar**                   | CPU%, memory%, disk%, network in/out — live, big numbers                                                 |
+| **CPU per-core heatmap**               | Grid of core squares, color-coded by utilization %                                                       |
+| **Load average trend**                 | Three lines: 1m / 5m / 15m — last 30 min                                                                 |
+| **GPU panel** (visible if GPU present) | Utilization % gauge, VRAM used/total bar, temperature, power draw — using `systeminformation.graphics()` |
+| **Memory breakdown** (stacked bar)     | used / cached / buffers / free / swap                                                                    |
+| **Disk I/O chart** (dual-axis)         | read IOPS + write IOPS per device                                                                        |
+| **Network I/O chart**                  | rx/tx bytes/s per interface — selectable                                                                 |
+| **Top processes table**                | Live: PID, name, CPU%, mem%, user, command — sortable, kill button (admin only)                          |
+| **Container list**                     | All containers on node — running/stopped, resource quick-view, click to container detail                 |
+| **Docker disk usage**                  | Bar: images / containers / volumes / build cache — with prune buttons                                    |
+
+### 20b.5 Cluster map page (`/admin/cluster`)
+
+| Widget                                      | Description                                                                        |
+| ------------------------------------------- | ---------------------------------------------------------------------------------- |
+| **Node grid**                               | Responsive grid of node cards — colored by health, shows CPU%/mem%/container count |
+| **Resource headroom bar**                   | Cluster-wide CPU and memory headroom — how much is free                            |
+| **Inter-node traffic** (if mesh networking) | Sankey or chord diagram of traffic between nodes                                   |
+| **Live deploy positions**                   | Which node each in-progress deployment is running on                               |
+
+### 20b.6 Analytics & trends page (`/analytics`)
+
+| Widget                                                   | Description                                                      |
+| -------------------------------------------------------- | ---------------------------------------------------------------- |
+| **Deploy frequency heatmap** (GitHub-style)              | 12-month calendar heatmap, color = number of deploys per day     |
+| **Success rate over time**                               | Line chart — rolling 7-day success %, last 90 days               |
+| **Build duration P50/P95**                               | Dual-line chart — shows if builds are getting faster or slower   |
+| **Service uptime % leaderboard**                         | Ranked table: service, uptime %, MTTR, deploy count              |
+| **Error rate by project**                                | Stacked bar chart per project per day                            |
+| **Top failure reasons**                                  | Pie chart — build failures / health check failures / OOM / crash |
+| **Resource cost estimation** (if billing plugin enabled) | Tracked CPU-hours, memory-hours, transfer GB — cost estimate     |
+
+---
+
+## 20c. Service Dependency Graph (React Flow)
+
+> **Library**: [`@xyflow/react`](https://reactflow.dev) (React Flow v12) — chosen for its first-class TypeScript support, custom node/edge components, minimap, zoom/pan, and layouting compatibility with `dagre` or `elkjs`.
+>
+> **Scope**: the graph operates at **project level** — shows all services in a project, their declared dependencies, and live runtime state. It is also accessible in a cross-project view for services that depend on services in other projects.
+
+### 20c.1 Node types (React Flow custom nodes)
+
+| Node type                | Visual description                                                                                     | Data shown                                                   |
+| ------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| `ServiceNode`            | Rounded card — service name, type badge (web/worker/cron/db), status indicator ring (green/yellow/red) | Name, type, status, last deploy                              |
+| `ServiceNode` (expanded) | Click to expand inline: CPU%, memory%, replica count, health check result, deploy button               | Live metrics                                                 |
+| `ReplicaNode`            | Smaller card attached below `ServiceNode` when replica toggle is ON — one per running replica          | Container ID (short), node it runs on, CPU%, memory%, health |
+| `ExternalNode`           | Hexagon — represents external dependency (e.g. a GitHub repo, an external DB URL, a third-party API)   | Name, type, URL (masked)                                     |
+| `RegistryNode`           | Container icon — represents a registry endpoint                                                        | Registry name, image tag                                     |
+| `ComposeStackNode`       | Stack of rectangles icon — represents a Compose stack                                                  | Stack name, service count, status                            |
+
+### 20c.2 Edge types
+
+| Edge type                | Meaning                                                         | Visual                                        |
+| ------------------------ | --------------------------------------------------------------- | --------------------------------------------- |
+| `DependsOnEdge`          | Service A must start before service B                           | Solid arrow, neutral color                    |
+| `SoftDependsOnEdge`      | Service A prefers but doesn't require service B                 | Dashed arrow                                  |
+| `HealthGateEdge`         | Service A only starts when service B is healthy                 | Solid arrow with health icon                  |
+| `NetworkEdge` (optional) | Two services share a Docker network (live, from Docker inspect) | Thin dotted line, grey                        |
+| `ImagePushEdge`          | Build output image pushed to registry node                      | Dashed arrow to RegistryNode                  |
+| `ImagePullEdge`          | Replica pulls from registry                                     | Dotted arrow from RegistryNode to ReplicaNode |
+
+### 20c.3 Graph controls & interactions
+
+| Control                             | Behaviour                                                                                                            |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **Replica toggle** (toolbar button) | Expand all `ServiceNode`s to show individual `ReplicaNode` children; re-layout with `dagre` to accommodate new nodes |
+| **Live stats toggle**               | Show/hide the live CPU%/memory% overlay on each node; subscribes to `metrics.live` SSE stream                        |
+| **Health filter**                   | Hide healthy nodes — show only degraded/down services and their upstream dependents                                  |
+| **Deployment highlight**            | When a deployment is in progress, animate that service's node and its downstream dependents                          |
+| **Click node**                      | Side panel slides in: service detail, deploy controls, recent logs, metric mini-charts                               |
+| **Right-click node**                | Context menu: deploy, rollback, stop, view logs, open terminal                                                       |
+| **Drag to reorder**                 | User can drag nodes — layout hint saved per-project (custom position override stored in DB)                          |
+| **Auto-layout**                     | Button to reset to `dagre` top-bottom layout or `elkjs` layered layout (selectable)                                  |
+| **Zoom to fit**                     | Fit all nodes in viewport                                                                                            |
+| **Minimap**                         | React Flow built-in minimap in bottom-right corner                                                                   |
+| **Edge labels**                     | Toggle edge labels: show dependency type or network name                                                             |
+| **Export**                          | Export graph as SVG or PNG (React Flow `toSvg()` / `toPng()`)                                                        |
+
+### 20c.4 Layout strategy
+
+| Layout engine                  | When used                                                                                 |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `dagre` (npm `@dagrejs/dagre`) | Default — fast, deterministic top-to-bottom DAG layout; good for most projects            |
+| `elkjs` (npm `elkjs`)          | Opt-in for large projects (>20 services) — better edge routing, layers algorithm          |
+| Manual (stored positions)      | When user has dragged nodes — overrides auto-layout; reset button clears stored positions |
+
+### 20c.5 Data sources
+
+| Data                                   | ORPC endpoint                                           | Update frequency               |
+| -------------------------------------- | ------------------------------------------------------- | ------------------------------ |
+| Service list + dependency declarations | `project.serviceGraph`                                  | On page load + on deploy event |
+| Service runtime status                 | `service.status` SSE per project                        | Real-time (push)               |
+| Replica list (when replica toggle on)  | `node.docker.containers.list` filtered by project label | Live polling 5 s               |
+| Live metrics per node (CPU%, mem%)     | `metrics.live` SSE                                      | 2 s cadence                    |
+| Health check last result               | `healthCheck.latest` per service                        | Live push on state change      |
+| Active deployment state                | `deployment.active` SSE                                 | Real-time (push)               |
+
+### 20c.6 Cross-project graph view
+
+| Feature                                          | Notes                                                                                         |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| Global service graph (`/admin/graph`)            | All projects and services on one canvas — React Flow handles large graphs with virtualization |
+| Project grouping (React Flow sub-flows / groups) | Each project is a group node; expand to see services inside                                   |
+| Cross-project dependency edges                   | Shown as dashed edges between group nodes or service nodes directly                           |
+| Provider nodes (registries, DNS, Traefik)        | Infrastructure nodes shown at the edges of the graph                                          |
+
+---
+
+## 21. Provider & Plugin System
+
+| Feature                                                 | Status | Notes                                                                                                               |
+| ------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------- |
+| Pluggable source provider registry                      | ✅     | `SourceProviderRegistryService` + `ISourceProvider` interface                                                       |
+| Pluggable runtime runner registry                       | ✅     | `RuntimeRunnerRegistryService` + `IRunnerProvider` interface                                                        |
+| Pluggable registry provider (external + hosted)         | 🔴     | `IRegistryProvider` interface — planned; each provider implements `getCredentials()`, `ensureRepo()`, `deleteTag()` |
+| Pluggable DNS provider                                  | 🔴     | `IDnsProvider` interface — Cloudflare first, then extensible                                                        |
+| Pluggable notification channel                          | 🔴     | `INotificationProvider` interface — email, Slack, webhook                                                           |
+| Provider schema registry (dynamic UI config forms)      | 🟡     | `ProviderSchemaController` + 94-line ORPC endpoint, spec exists                                                     |
+| Third-party provider marketplace                        | 🔴     | Planned (enterprise)                                                                                                |
+| Custom build pipeline plugins                           | 🔴     | Planned                                                                                                             |
+| Plugin install from registry (reviewed)                 | 🔴     | Planned                                                                                                             |
+| Self-hosted override (admin unlocks unreviewed plugins) | 🔴     | Planned                                                                                                             |
+
+---
+
+## Priority build order (what to work on next)
+
+Based on the status above, here is the recommended sequencing to reach a genuinely usable product:
+
+### P0 — Make deployment actually run end-to-end (no web needed)
+
+1. Add `@Process` Bull consumer for the deployment queue (or wire `claimQueueJobs` to a scheduled self-poller)
+2. Hook Nixpacks/Dockerfile build step before `applyContainerLifecycle`
+3. Apply service Docker network to `createContainer`
+4. Apply resource limits (CPU/memory) to `createContainer`
+5. Fix the 12 categories of `bun run check` errors
+
+### P1 — Minimum viable web product
+
+6. Project list + create + detail pages
+7. Service create/edit page
+8. Deployment trigger + history + log viewer pages
+9. Environment variable management page
+10. Real analytics (replace `Math.random()` with Drizzle aggregations)
+
+### P2 — Docker control panel (node-level, project-independent)
+
+11. ORPC `node.docker.containers.*` — list all containers, start/stop/restart/remove, inspect, rename
+12. ORPC `node.docker.containers.exec` — attach `docker exec` to WebSocket/SSE stream → xterm.js web terminal, accessible from any container anywhere
+13. ORPC `node.docker.containers.logs` — follow-mode log stream (stdout + stderr, tail N, timestamps), accessible per container independent of deployment context
+14. ORPC `node.docker.containers.stats` — real-time dockerode stats stream (CPU %, memory, net/block I/O, PIDs)
+15. ORPC `node.docker.containers.top` — running process list inside container (`docker top`)
+16. ORPC `node.docker.containers.files.*` — file browser (list, download, upload, edit) independent of deployment pipeline
+17. ORPC `node.docker.images.*` — list, pull, push, remove, tag, prune, inspect, build
+18. ORPC `node.docker.volumes.*` — list, create, remove, inspect, prune
+19. ORPC `node.docker.networks.*` — list, create, remove, inspect, connect/disconnect container
+20. ORPC `node.docker.system.*` — `info()`, `df()`, `pruneAll()`, events stream
+21. Web: **Docker Control Panel** page per node — tabbed: Containers / Images / Volumes / Networks / System
+22. Web: per-container detail page — live stats chart, log stream, terminal, file browser, process list in one view
+23. Docker Compose stack executor + stack management page (list stacks, per-stack logs/controls)
+
+### P2b — Container registry
+
+17. Deploy `distribution/distribution` as a sidecar container in the cluster (or implement V2 routes in the API)
+18. Bearer token auth challenge (`/v2/` → `401` with `WWW-Authenticate` → platform issues scoped JWT)
+19. Wire build step to `docker push <platform-registry>/<org>/<project>/<service>:<sha>`
+20. Wire deploy step to `docker pull` by digest from platform registry
+21. ORPC `registry.*` module: list/delete tags, catalog, assign to project
+22. Web: registry management page (list repos, tags, image detail, delete)
+
+### P3 — Monitoring & observability (deep infrastructure metrics)
+
+24. Metrics agent sidecar per node: collect host CPU/memory/disk/network/process via `systeminformation` npm package + `dockerode.stats()` streams
+25. Redis hot-store ring buffer (24 h, 1 s resolution) for all per-container + per-host metrics
+26. PostgreSQL `metrics` table (30 d, 1 min down-sampled) for trends and charting
+27. ORPC `metrics.query` endpoint — range query interface (start/end/step/aggregation function, mirrors Prometheus range API semantics)
+28. ORPC `metrics.live` SSE stream — real-time metric feed for a given node / container / service
+29. GPU metrics support — NVIDIA NVML via `systeminformation.graphics()` for VRAM used/free, utilization %, temperature, power draw
+30. Web: **Node monitoring page** — per-server: CPU/memory/disk/GPU live cards + sparklines, top processes table, network interfaces
+31. Web: **Service monitoring page** — per-replica stats table, aggregate charts, health history timeline, replica count (desired vs. actual)
+32. Web: **Project monitoring page** — all services in a grid, aggregate resource usage, deployment timeline
+33. Web: **Cluster map page** — all nodes color-coded by health, click to drill into node detail
+34. Web: **Metrics explorer** — ad-hoc range query builder, metric selector, chart renderer
+35. Prometheus `/metrics` endpoint per node (`prom-client` — compatible with external Grafana, Uptime Kuma, etc.)
+36. Threshold-based alerting engine (CPU > N%, memory > N%, container down) + alert channels (in-app, email, webhook, Slack)
+37. Health monitor poller (scheduled per-service HTTP/TCP checks) + health history + auto-restart on repeated failure
+
+### P3b — Automation & safety
+
+38. GitHub webhook replay-window protection (T048)
+39. PR preview create/delete end-to-end (connect dispatch to deployment trigger)
+40. Fleet rollout planner ORPC exposure + web controls
+41. Drift reconciliation scheduler
+42. Gitea/Forgejo source provider adapter (`X-Gitea-Signature` + REST API client)
+43. GitLab source provider adapter (`X-Gitlab-Token` + MR lifecycle)
+44. External registry credential store + health check (`/v2/` ping)
+45. ECR / GCP / ACR token refresh scheduler
+
+### P3c — Beautiful metrics dashboard & dependency graph
+
+46. Install `@xyflow/react` + `@dagrejs/dagre` + `recharts` in `apps/web`
+47. `project.serviceGraph` ORPC endpoint — returns nodes, edges, and dependency declarations for a project
+48. **Service Dependency Graph** page (`/projects/:id/graph`) — React Flow canvas, `dagre` layout, `ServiceNode` / `ExternalNode` / `RegistryNode` custom nodes, dependency edge types
+49. Replica toggle — expand each `ServiceNode` into per-`ReplicaNode` children, re-layout on toggle
+50. Live stats overlay on graph nodes — subscribe to `metrics.live` SSE, render CPU%/memory% badges on each node
+51. Deployment highlight animation — animate in-progress deployments on the graph, cascade highlight downstream dependents
+52. Node side panel — click any node to open slide-in panel: service detail, deploy controls, log tail, metric sparklines
+53. Context menu on right-click — quick actions: deploy, rollback, stop, view logs, open terminal
+54. Cross-project graph page (`/admin/graph`) — all projects as group nodes, cross-project dependency edges, provider nodes
+55. **Platform overview dashboard** (`/dashboard`) — health score gauge, cluster resource cards (CPU/mem/disk/GPU), node status strip, recent events feed, deploy frequency sparkline, top 5 consumers table
+56. **Analytics & trends page** (`/analytics`) — deploy frequency heatmap (GitHub-style), success rate trend, build duration P50/P95, uptime leaderboard, error rate breakdown, failure reason pie chart
+57. **Project dashboard** (`/projects/:id`) — service health grid, aggregate CPU/memory stacked area chart, deployment activity swimlane per service, inline dependency graph minimap
+58. **Service monitoring page** (`/projects/:id/services/:sid`) — replica cards, per-replica CPU/memory multi-line charts, health check timeline bar, live process table, log tail
+59. **Node monitoring page** (`/admin/nodes/:id`) — CPU per-core heatmap, GPU panel (utilization/VRAM/temp/power), memory breakdown, disk I/O, top processes table, container list
+60. **Cluster map page** (`/admin/cluster`) — node grid color-coded by health, resource headroom bars, live deploy positions
+61. Export graph as SVG/PNG (`reactflow.toSvg()` / `toPng()`)
+62. `elkjs` opt-in layout for projects with >20 services
+
+### P4 — Enterprise / advanced
+
+63. OIDC SSO provider
+64. MFA (TOTP)
+65. Canary / blue-green deploy strategies
+66. Scale-to-zero + wake-on-access for previews
+67. Config-as-code (`deployer.yaml` bidirectional sync)
+68. `deployer` CLI
+69. Audit log
+70. Vault / Infisical integration
+71. Multi-region cluster federation
+72. Registry vulnerability scanning on push (Trivy / Grype)
+73. Pull-through cache (proxy upstream registries, cache layers locally)
+74. Plugin marketplace (third-party providers)
+75. Resource cost estimation (CPU-hours / mem-hours / transfer GB tracking)
+76. Inter-node traffic Sankey diagram (cluster map)
+77. Build cache with layer deduplication (BuildKit `--cache-from type=registry` — 60–80% build-time reduction)
+78. Service marketplace / one-click templates (curated JSON/YAML — Postgres, Redis, Ghost, Plausible, etc.)
+79. Ephemeral preview database branching (per-PR `pg_dump --schema-only` restore → auto-inject `DATABASE_URL`)
+80. Deployment failure root-cause analysis (LLM-assisted — last 200 log lines → 2–3 sentence diagnosis, opt-in per org)
+81. OpenTelemetry auto-instrumentation sidecar (auto-inject Node.js OTel → on-platform Jaeger/Tempo, no app code changes)
+82. Managed database add-ons ("Add Postgres" → container + auto-injected `DATABASE_URL`, supports Postgres/Redis/MySQL/MongoDB)
+83. IP allowlist / service-level firewall (Traefik `ipAllowList` middleware per service, CIDR ranges, "require VPN IP" toggle)
+84. Secrets rotation with expiry alerts (`expires_at` per secret, D-30/D-7 alerts, zero-downtime rolling restart)
+85. No-code webhook payload transformer (JSONPath rules: receive any payload → extract branch/env/service → trigger deploy)
+86. SSL expiry watchdog + proactive renewal alerts (daily scan, D-30/D-7 alerts, auto-trigger ACME renewal)
+87. Environment snapshot & restore (capture env vars + image digest + commit SHA + Traefik config; restore exact prior state)
+88. Scoped platform API keys (complete existing `ApiKeyService` 🟡 with `deploy:write` / `logs:read` / `secrets:read` + rate limiting)
+
+---
+
+## Related documents
+
+- [Platform Capability Graphs](/docs/architecture/platform-capabilities-graphs) — visual capability, hierarchy, env/dependency, and role/setup maps
+- [Platform Product Specification](/docs/architecture/platform-product-spec) — authoritative design decisions
+- [Platform Feature Target](/docs/deployment/platform-feature-target) — deployment pipeline deep-dive with MVP definition
+- [Migration Task Breakdown](/docs/deployment/migration-task-breakdown) — per-task execution checklist
+- [Architecture Overview](/docs/architecture/architecture) — system design
+- [Auth & Access Control](/docs/dev/auth-access-control) — auth implementation details

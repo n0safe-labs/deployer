@@ -1,0 +1,111 @@
+/**
+ * DatabaseModule — Provides GLOBAL_DATABASE_POOL, GLOBAL_DATABASE_CONNECTION, GlobalDatabaseService,
+ * LocalDatabaseService, LOCAL_DATABASE_CONNECTION, DatabaseProbeService, DatabaseStartupGuard,
+ * and DatabaseFailureTracker.
+ *
+ * @Global() so all modules can inject database services without explicit import.
+ *
+ * The three database services below are the new architecture's foundation:
+ * - DatabaseProbeService: Reusable DB connectivity probing with categorized error messages
+ * - DatabaseStartupGuard: Verifies DB is reachable at startup, fails with diagnostic if not
+ * - DatabaseFailureTracker: Observer that counts failures and transitions lifecycle to degraded
+ */
+
+import { AppLifecycle, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
+import {
+    createGlobalModule,
+    effectHostProvider,
+    serviceLifecycle,
+} from '@deployer/nest-effect'
+import {
+    NodeConfigRepository,
+    type NodeConfigRepositoryShape,
+} from '@deployer/node-state'
+
+import { AppLifecycleModule } from '../lifecycle'
+
+import { GLOBAL_DATABASE_POOL } from './database-connection'
+import { GlobalDatabaseModule } from './global/global-database.module'
+import { LocalDatabaseModule } from './local/local-database.module'
+import {
+    BootstrapAdvisoryLockService,
+    makeBootstrapAdvisoryLockService,
+} from './services/bootstrap-advisory-lock.service'
+import {
+    DatabaseFailureTracker,
+    makeDatabaseFailureTracker,
+} from './services/database-failure-tracker.service'
+import {
+    DatabaseProbeService,
+    makeDatabaseProbeService,
+    type DatabaseProbeServiceShape,
+} from './services/database-probe.service'
+import { DatabaseStartupGuard } from './services/database-startup-guard.service'
+import { GlobalDatabaseService } from './services/global-database.service'
+import { DatabasePort } from './storage'
+
+import type { Pool } from 'pg'
+
+export const DatabaseModule = createGlobalModule({
+    imports: [
+        // The SHARED wrapper, not `@deployer/nest-database-local`'s class: that one is
+        // a bare `@Module({})` and registers nothing, so importing it left the local
+        // SQLite connection uncreated and `LocalDatabaseLifecycleService.onModuleInit`
+        // (which applies the migrations) never ran — every read then failed with
+        // `no such table: node_config`. The shared wrapper is what calls
+        // `forRootAsync` with the path and the migrations directory.
+        LocalDatabaseModule,
+        GlobalDatabaseModule,
+        // `forRoot()` IS REQUIRED — the class is `@Module({})`, so importing it
+        // bare registers no providers and `DatabaseStartupGuard` (which injects
+        // the `AppLifecycle` tag) cannot resolve.
+        AppLifecycleModule.forRoot(),
+    ],
+    providers: [
+        // The Effect view of the global database, for services that query it as a port.
+        { provide: DatabasePort, useExisting: GlobalDatabaseService },
+        effectHostProvider(),
+        {
+            provide: DatabaseProbeService,
+            useFactory: () => makeDatabaseProbeService(),
+        },
+        {
+            provide: DatabaseStartupGuard,
+            useFactory: (
+                nodeConfigRepository: NodeConfigRepositoryShape,
+                lifecycle: AppLifecycleShape,
+                probeService: DatabaseProbeServiceShape
+            ) =>
+                new DatabaseStartupGuard.live(
+                    nodeConfigRepository,
+                    lifecycle,
+                    probeService
+                ),
+            inject: [NodeConfigRepository, AppLifecycle, DatabaseProbeService],
+        },
+        {
+            provide: DatabaseFailureTracker,
+            useFactory: (lifecycle: AppLifecycleShape) =>
+                makeDatabaseFailureTracker(lifecycle),
+            inject: [AppLifecycle],
+        },
+        serviceLifecycle(DatabaseFailureTracker),
+        // Guards the boot sequence (migrations + admin) across replicas; see the docs of the service. Lives next to the
+        // pool it borrows a connection from.
+        {
+            provide: BootstrapAdvisoryLockService,
+            useFactory: (pool: Pool) => makeBootstrapAdvisoryLockService(pool),
+            inject: [GLOBAL_DATABASE_POOL],
+        },
+        serviceLifecycle(BootstrapAdvisoryLockService),
+    ],
+    exports: [
+        DatabasePort,
+        LocalDatabaseModule,
+        GlobalDatabaseModule,
+        DatabaseProbeService,
+        DatabaseStartupGuard,
+        DatabaseFailureTracker,
+        BootstrapAdvisoryLockService,
+    ],
+})

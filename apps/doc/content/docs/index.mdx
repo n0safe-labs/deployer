@@ -1,0 +1,323 @@
+---
+title: Documentation Hub
+description: Focused entrypoint to the docs that matter most for daily development and operations.
+order: 0
+---
+
+<DocMeta source="apps/doc/content/docs" scope="canonical" />
+
+<DocCallout title="Relevance-first docs" tone="success">
+    This docs app is curated to prioritize practical workflows, architecture
+    clarity, and operational guidance.
+</DocCallout>
+
+## Start with what matters
+
+<DocCardGrid>
+    <DocCard
+        title="Getting Started"
+        href="/docs/intro/getting-started"
+        description="Environment setup, first run, and core commands."
+        badge="Onboarding"
+    />
+    <DocCard
+        title="Architecture"
+        href="/docs/architecture/architecture"
+        description="System boundaries, data flow, auth flow, and ownership rules."
+        badge="Core"
+    />
+    <DocCard
+        title="Development Workflow"
+        href="/docs/dev/development-workflow"
+        description="Day-to-day loop from implementation to validation."
+        badge="Daily"
+    />
+    <DocCard
+        title="ORPC Workflow"
+        href="/docs/dev/orpc"
+        description="How contracts, API implementation, and web hooks fit together."
+        badge="API"
+    />
+    <DocCard
+        title="Declarative Routing"
+        href="/docs/dev/routing"
+        description="Typed routes and generation workflow for the web app."
+        badge="Web"
+    />
+    <DocCard
+        title="Production Deployment"
+        href="/docs/deployment/production-deployment"
+        description="Production runtime configuration and deployment sequence."
+        badge="Ops"
+    />
+    <DocCard
+        title="API-Centric Deployment Architecture"
+        href="/docs/deployment/api-centric-deployment-architecture"
+        description="Deployment rewrite: API as the single unit, API-owned Traefik ingress, runtime-managed web app, and app-instance tokens replacing static CORS."
+        badge="Architecture"
+    />
+    <DocCard
+        title="API-Centric Implementation Blueprint"
+        href="/docs/deployment/api-centric-implementation-blueprint"
+        description="File-by-file engineering spec: contracts, supervisors, token identity, middleware wiring, test matrix, and requirement traceability."
+        badge="Execution"
+    />
+    <DocCard
+        title="Onboarding & Lifecycle — Access Matrix"
+        href="/docs/deployment/onboarding-and-lifecycle"
+        description="Every platform state: the master access matrix (setup phase × ingress), full onboarding flow, supervisor state machine, restart matrix, and failure/recovery playbook."
+        badge="Ops"
+    />
+    <DocCard
+        title="Super Admin Fleet Manager (Executive)"
+        href="/docs/deployment/super-admin-fleet-manager-executive"
+        description="One-page scope freeze and architecture snapshot for server/org CPU-RAM allocation management."
+        badge="Decision"
+    />
+    <DocCard
+        title="Super Admin Fleet Manager Architecture"
+        href="/docs/deployment/super-admin-fleet-manager-architecture"
+        description="Detailed schema, UML, ER, and sequence diagrams for the simplified Phase 1 model."
+        badge="Architecture"
+    />
+    <DocCard
+        title="Fleet Federation Architecture"
+        href="/docs/deployment/fleet-federation-architecture"
+        description="Secure multi-server architecture for super-admin, multi-org, and resilient federation."
+        badge="Federation"
+    />
+    <DocCard
+        title="Federation Handshake Protocol"
+        href="/docs/deployment/fleet-federation-handshake-protocol"
+        description="Canonical URL-first connect flow: discovery, redirect, token exchange, and secure link finalization."
+        badge="Spec"
+    />
+    <DocCard
+        title="Platform Feature Target"
+        href="/docs/deployment/platform-feature-target"
+        description="Complete feature specification for the deployer platform target state."
+        badge="Strategy"
+    />
+    <DocCard
+        title="Docker Standalone-First Roadmap"
+        href="/docs/deployment/docker-standalone-first-roadmap"
+        description="Two-phase execution plan: complete Docker operator capabilities first, then add deployment/service/project linkage as optional enrichment."
+        badge="Docker"
+    />
+    <DocCard
+        title="Docker Images Page Specification"
+        href="/docs/deployment/docker-images-page-spec"
+        description="Complete spec for Docker Images page tabs, security stages, queue/stream/result states, and backend scan ownership rules."
+        badge="Docker Spec"
+    />
+    <DocCard
+        title="Multi-Server & Multi-Org Operations"
+        href="/docs/deployment/multi-server-multi-org-operations"
+        description="Practical operating model for federation, tenancy boundaries, and direct owner-server routing."
+        badge="Ops"
+    />
+    <DocCard
+        title="Migration Master Plan"
+        href="/docs/deployment/migration-master-plan"
+        description="Step-by-step migration roadmap from v1/v2 capabilities to fully operational v3."
+        badge="Execution"
+    />
+    <DocCard
+        title="Onboarding &amp; Lifecycle (Current)"
+        href="/docs/deployment/onboarding-and-lifecycle"
+        description="The two-app model: apps/setup founds the swarm, serves the wizard and hands the entry port over; apps/api boots ONE normal graph. Includes the access matrix, restart matrix and failure playbook."
+        badge="Core"
+    />
+    <DocCard
+        title="Startup Architecture v2 (Superseded)"
+        href="/docs/architecture/startup-architecture-v2"
+        description="HISTORICAL: the sub-app trigger chain. Built, then replaced — onboarding moved to apps/setup and the API now boots one graph. Kept as a design record."
+        badge="Legacy"
+    />
+    <DocCard
+        title="Startup v2 Blueprint (Superseded)"
+        href="/docs/architecture/startup-v2-implementation-blueprint"
+        description="HISTORICAL: file-by-file plan for the v2 startup architecture that was later replaced. Kept as a design record."
+        badge="Legacy"
+    />
+    <DocCard
+        title="Startup v2 Orchestration Graph (Superseded)"
+        href="/docs/architecture/startup-v2-orchestration-graph"
+        description="HISTORICAL: Mermaid diagrams of the sub-app trigger graph. Describes a design the platform no longer uses."
+        badge="Legacy"
+    />
+    <DocCard
+        title="Startup v2 Flow Per Case (Superseded)"
+        href="/docs/architecture/startup-v2-flow-per-case"
+        description="HISTORICAL: startup flows for the replaced sub-app design — first-time setup, restart, CLI mode, degraded mode."
+        badge="Legacy"
+    />
+    <DocCard
+        title="Startup v2 Complete Bootstrap Flow (Superseded)"
+        href="/docs/architecture/startup-v2-complete-flow"
+        description="HISTORICAL: the full sub-app bootstrap diagram, including the 7 sub-apps and their trigger emissions. Describes a removed design."
+        badge="Legacy"
+    />
+    <DocCard
+        title="ORPC Auth Patterns"
+        href="/docs/dev/orpc-auth-patterns"
+        description="Auth is opt-in via middleware. Public routes use no middleware. Protected routes use createAuthMiddleware() + requireAuth(). 5 complete patterns."
+        badge="Dev"
+    />
+    <DocCard
+        title="Multi-Session Accounts"
+        href="/docs/dev/multi-session-accounts"
+        description="One browser, several signed-in accounts. How set-active rewrites the session cookie, why a switch reloads, and why sign-out clears the whole browser."
+        badge="Dev"
+    />
+</DocCardGrid>
+
+## Effect-native migration (five tracks)
+
+The API tier is Effect-native: procedures, services, streams and package layers. These five pages
+are the rules each track follows, the traps already paid for, and the checklist a unit of work is
+measured against.
+
+<DocCardGrid>
+    <DocCard
+        title="Effect Procedures"
+        href="/docs/effect/procedures"
+        description="Every oRPC handler is an .effect(); what the boundary checks that .handler() never did."
+        badge="Track 1"
+    />
+    <DocCard
+        title="Services and .live"
+        href="/docs/effect/services"
+        description="A Context.Service tag whose live IS the implementation; the shape is derived, never restated."
+        badge="Track 2"
+    />
+    <DocCard
+        title="Streams"
+        href="/docs/effect/streams"
+        description="RxJS to Effect Stream at every server layer, the operator map, and the traps that cost a debugging session."
+        badge="Track 3"
+    />
+    <DocCard
+        title="Layers for Packages"
+        href="/docs/effect/layers"
+        description="A package exports one defineEffectLayer value; the host supplies the edges it requires."
+        badge="Track 4"
+    />
+    <DocCard
+        title="No Bridges"
+        href="/docs/effect/no-bridges"
+        description="Nothing exists only to leave the Effect world and come back: the banned shapes, the legitimate discharges, the checklist."
+        badge="Track 5"
+    />
+</DocCardGrid>
+
+## Recommended learning flow
+
+<DocStepFlow
+    steps={[
+        {
+            title: 'Boot locally',
+            description:
+                'Set up env files and start the stack with the documented root scripts.',
+        },
+        {
+            title: 'Understand boundaries',
+            description:
+                'Read architecture and tech stack to align on package and app responsibilities.',
+        },
+        {
+            title: 'Implement with patterns',
+            description:
+                'Follow ORPC + routing workflows before writing feature code in web/api apps.',
+        },
+        {
+            title: 'Validate before merge',
+            description:
+                'Run lint, type-check, tests, and full check gate from repository root.',
+        },
+    ]}
+/>
+
+## Readiness checklist
+
+<DocChecklist
+    items={[
+        {
+            label: 'Local environment and services can boot cleanly',
+            done: false,
+        },
+        { label: 'Architecture boundaries are understood', done: false },
+        {
+            label: 'Feature workflow follows ORPC + routing patterns',
+            done: false,
+        },
+        { label: 'Validation gate passes before pushing', done: false },
+    ]}
+/>
+
+## Full navigation
+
+- **Intro**
+    - [Getting Started](/docs/intro/getting-started)
+- **Architecture**
+    - [Architecture Overview](/docs/architecture/architecture)
+    - [Tech Stack](/docs/architecture/tech-stack)
+    - [Internal Packages & Monorepo Model](/docs/architecture/internal-packages-monorepo)
+    - [Mesh-Consumer Boundary Pattern](/docs/architecture/mesh-consumer-boundary-pattern)
+    - [Mesh Peer Selection Algorithm](/docs/architecture/mesh-peer-selection-algorithm)
+    - [Startup Architecture v2 — Ephemeral App, DAG, Bridge](/docs/architecture/startup-architecture-v2)
+    - [Startup v2 Implementation Blueprint](/docs/architecture/startup-v2-implementation-blueprint)
+    - [Startup v2 Orchestration Graph](/docs/architecture/startup-v2-orchestration-graph)
+    - [Startup v2 Flow Per Case](/docs/architecture/startup-v2-flow-per-case)
+    - [Startup v2 Complete Bootstrap Flow](/docs/architecture/startup-v2-complete-flow)
+- **Development**
+    - [Development Workflow](/docs/dev/development-workflow)
+    - [ORPC Type-Safe API Workflow](/docs/dev/orpc)
+    - [ORPC v2 Migration & Plugins](/docs/dev/orpc-v2-migration)
+    - [Declarative Routing Workflow](/docs/dev/routing)
+    - [Database Lifecycle](/docs/dev/database-lifecycle)
+    - [Global DB Migration Management](/docs/dev/global-db-migration-management)
+    - [Client Data Layer (Hooks + Cache)](/docs/dev/client-data-layer)
+    - [ORPC Auth Patterns](/docs/dev/orpc-auth-patterns)
+    - [Service-Adapter Pattern in API](/docs/dev/api-service-adapter)
+    - [Auth Access Control with Better Auth](/docs/dev/auth-access-control)
+    - [Multi-Session — Several Accounts Per Browser](/docs/dev/multi-session-accounts)
+    - [Service Creation Wizard — Feature Reference](/docs/dev/service-wizard-features)
+- **Docker**
+    - [Docker Build Strategies](/docs/docker/docker-build-strategies)
+    - [Docker Compose Topology](/docs/docker/docker-compose)
+    - [CORS Configuration](/docs/docker/cors-configuration)
+- **Deployment**
+    - [Production Deployment](/docs/deployment/production-deployment)
+    - [API-Centric Deployment Architecture](/docs/deployment/api-centric-deployment-architecture)
+    - [API-Centric Implementation Blueprint](/docs/deployment/api-centric-implementation-blueprint)
+    - [Onboarding & Lifecycle — Access Matrix](/docs/deployment/onboarding-and-lifecycle)
+    - [Environments as First-Class Primitives](/docs/deployment/environment-primitive-architecture)
+    - [Self-Deploy & Preview-Linked Services (POC)](/docs/deployment/self-deploy-preview-linked-services-poc)
+    - [Environment-Linked Service Dependencies](/docs/deployment/environment-linked-service-dependencies)
+    - [Super Admin Fleet Manager (Executive)](/docs/deployment/super-admin-fleet-manager-executive)
+    - [Super Admin Fleet Manager Architecture](/docs/deployment/super-admin-fleet-manager-architecture)
+    - [Fleet Federation Architecture](/docs/deployment/fleet-federation-architecture)
+    - [Fleet Federation Handshake Protocol](/docs/deployment/fleet-federation-handshake-protocol)
+    - [Multi-Server & Multi-Org Operations](/docs/deployment/multi-server-multi-org-operations)
+    - [Render Deployment](/docs/deployment/render-deployment)
+    - [Platform Feature Target](/docs/deployment/platform-feature-target)
+    - [Docker Standalone-First Roadmap](/docs/deployment/docker-standalone-first-roadmap)
+    - [Docker Images Page Specification](/docs/deployment/docker-images-page-spec)
+    - [Migration Master Plan](/docs/deployment/migration-master-plan)
+- **Tooling & Ops**
+    - [Environment Template System](/docs/tooling/environment-template-system)
+    - [Copilot Setup](/docs/tooling/copilot-setup)
+    - [Project Isolation](/docs/tooling/project-isolation)
+- **Quality**
+    - [Testing](/docs/testing/testing)
+- **Reference**
+    - [Glossary](/docs/reference/glossary)
+    - [Styleguide](/docs/reference/styleguide)
+
+## Documentation principles
+
+1. Prefer canonical import names over physical paths in examples.
+2. Keep commands runnable from repository root unless otherwise stated.
+3. Link across sections instead of duplicating the same explanation.
+4. Update docs in the same change set as behavior changes.

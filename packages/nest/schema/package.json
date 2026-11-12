@@ -1,0 +1,321 @@
+{
+    "name": "@deployer/nest-schema",
+    "version": "1.0.0",
+    "description": "Drizzle table definitions for the local (SQLite) and global (Postgres) databases, plus the custom column codecs the app configures at boot.",
+    "main": "./dist/cjs/index.js",
+    "types": "./dist/types/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/types/index.d.ts",
+            "import": "./dist/esm/index.mjs",
+            "require": "./dist/cjs/index.js"
+        },
+        "./*": {
+            "types": "./dist/types/*.d.ts",
+            "import": "./dist/esm/*.mjs",
+            "require": "./dist/cjs/*.js"
+        },
+        "./codecs/codec-registry": {
+            "types": "./dist/types/codecs/codec-registry.d.ts",
+            "import": "./dist/esm/codecs/codec-registry.mjs",
+            "require": "./dist/cjs/codecs/codec-registry.js"
+        },
+        "./global": {
+            "types": "./dist/types/global/index.d.ts",
+            "import": "./dist/esm/global/index.mjs",
+            "require": "./dist/cjs/global/index.js"
+        },
+        "./global/catalog": {
+            "types": "./dist/types/global/catalog.d.ts",
+            "import": "./dist/esm/global/catalog.mjs",
+            "require": "./dist/cjs/global/catalog.js"
+        },
+        "./global/fleet/cluster": {
+            "types": "./dist/types/global/fleet/cluster.d.ts",
+            "import": "./dist/esm/global/fleet/cluster.mjs",
+            "require": "./dist/cjs/global/fleet/cluster.js"
+        },
+        "./global/fleet/cluster-migration-state": {
+            "types": "./dist/types/global/fleet/cluster-migration-state.d.ts",
+            "import": "./dist/esm/global/fleet/cluster-migration-state.mjs",
+            "require": "./dist/cjs/global/fleet/cluster-migration-state.js"
+        },
+        "./global/fleet/deployment": {
+            "types": "./dist/types/global/fleet/deployment.d.ts",
+            "import": "./dist/esm/global/fleet/deployment.mjs",
+            "require": "./dist/cjs/global/fleet/deployment.js"
+        },
+        "./global/fleet/dns-providers": {
+            "types": "./dist/types/global/fleet/dns-providers.d.ts",
+            "import": "./dist/esm/global/fleet/dns-providers.mjs",
+            "require": "./dist/cjs/global/fleet/dns-providers.js"
+        },
+        "./global/fleet/github-provider": {
+            "types": "./dist/types/global/fleet/github-provider.d.ts",
+            "import": "./dist/esm/global/fleet/github-provider.mjs",
+            "require": "./dist/cjs/global/fleet/github-provider.js"
+        },
+        "./global/fleet/gitlab-provider": {
+            "types": "./dist/types/global/fleet/gitlab-provider.d.ts",
+            "import": "./dist/esm/global/fleet/gitlab-provider.mjs",
+            "require": "./dist/cjs/global/fleet/gitlab-provider.js"
+        },
+        "./global/fleet/index": {
+            "types": "./dist/types/global/fleet/index.d.ts",
+            "import": "./dist/esm/global/fleet/index.mjs",
+            "require": "./dist/cjs/global/fleet/index.js"
+        },
+        "./global/fleet/node-network-config": {
+            "types": "./dist/types/global/fleet/node-network-config.d.ts",
+            "import": "./dist/esm/global/fleet/node-network-config.mjs",
+            "require": "./dist/cjs/global/fleet/node-network-config.js"
+        },
+        "./global/health/health": {
+            "types": "./dist/types/global/health/health.d.ts",
+            "import": "./dist/esm/global/health/health.mjs",
+            "require": "./dist/cjs/global/health/health.js"
+        },
+        "./global/health/index": {
+            "types": "./dist/types/global/health/index.d.ts",
+            "import": "./dist/esm/global/health/index.mjs",
+            "require": "./dist/cjs/global/health/index.js"
+        },
+        "./global/identity/analytics": {
+            "types": "./dist/types/global/identity/analytics.d.ts",
+            "import": "./dist/esm/global/identity/analytics.mjs",
+            "require": "./dist/cjs/global/identity/analytics.js"
+        },
+        "./global/identity/auth": {
+            "types": "./dist/types/global/identity/auth.d.ts",
+            "import": "./dist/esm/global/identity/auth.mjs",
+            "require": "./dist/cjs/global/identity/auth.js"
+        },
+        "./global/identity/index": {
+            "types": "./dist/types/global/identity/index.d.ts",
+            "import": "./dist/esm/global/identity/index.mjs",
+            "require": "./dist/cjs/global/identity/index.js"
+        },
+        "./global/identity/permissions": {
+            "types": "./dist/types/global/identity/permissions.d.ts",
+            "import": "./dist/esm/global/identity/permissions.mjs",
+            "require": "./dist/cjs/global/identity/permissions.js"
+        },
+        "./global/platform/app-config": {
+            "types": "./dist/types/global/platform/app-config.d.ts",
+            "import": "./dist/esm/global/platform/app-config.mjs",
+            "require": "./dist/cjs/global/platform/app-config.js"
+        },
+        "./global/platform/app-instance": {
+            "types": "./dist/types/global/platform/app-instance.d.ts",
+            "import": "./dist/esm/global/platform/app-instance.mjs",
+            "require": "./dist/cjs/global/platform/app-instance.js"
+        },
+        "./global/platform/deployment": {
+            "types": "./dist/types/global/platform/deployment.d.ts",
+            "import": "./dist/esm/global/platform/deployment.mjs",
+            "require": "./dist/cjs/global/platform/deployment.js"
+        },
+        "./global/platform/events": {
+            "types": "./dist/types/global/platform/events.d.ts",
+            "import": "./dist/esm/global/platform/events.mjs",
+            "require": "./dist/cjs/global/platform/events.js"
+        },
+        "./global/platform/github-provider": {
+            "types": "./dist/types/global/platform/github-provider.d.ts",
+            "import": "./dist/esm/global/platform/github-provider.mjs",
+            "require": "./dist/cjs/global/platform/github-provider.js"
+        },
+        "./global/platform/index": {
+            "types": "./dist/types/global/platform/index.d.ts",
+            "import": "./dist/esm/global/platform/index.mjs",
+            "require": "./dist/cjs/global/platform/index.js"
+        },
+        "./global/platform/schema-version": {
+            "types": "./dist/types/global/platform/schema-version.d.ts",
+            "import": "./dist/esm/global/platform/schema-version.mjs",
+            "require": "./dist/cjs/global/platform/schema-version.js"
+        },
+        "./global/platform/seed-version": {
+            "types": "./dist/types/global/platform/seed-version.d.ts",
+            "import": "./dist/esm/global/platform/seed-version.mjs",
+            "require": "./dist/cjs/global/platform/seed-version.js"
+        },
+        "./global/project/deployment": {
+            "types": "./dist/types/global/project/deployment.d.ts",
+            "import": "./dist/esm/global/project/deployment.mjs",
+            "require": "./dist/cjs/global/project/deployment.js"
+        },
+        "./global/project/deployment.schemas": {
+            "types": "./dist/types/global/project/deployment.schemas.d.ts",
+            "import": "./dist/esm/global/project/deployment.schemas.mjs",
+            "require": "./dist/cjs/global/project/deployment.schemas.js"
+        },
+        "./global/project/domain": {
+            "types": "./dist/types/global/project/domain.d.ts",
+            "import": "./dist/esm/global/project/domain.mjs",
+            "require": "./dist/cjs/global/project/domain.js"
+        },
+        "./global/project/environment": {
+            "types": "./dist/types/global/project/environment.d.ts",
+            "import": "./dist/esm/global/project/environment.mjs",
+            "require": "./dist/cjs/global/project/environment.js"
+        },
+        "./global/project/index": {
+            "types": "./dist/types/global/project/index.d.ts",
+            "import": "./dist/esm/global/project/index.mjs",
+            "require": "./dist/cjs/global/project/index.js"
+        },
+        "./global/project/project-scan-config": {
+            "types": "./dist/types/global/project/project-scan-config.d.ts",
+            "import": "./dist/esm/global/project/project-scan-config.mjs",
+            "require": "./dist/cjs/global/project/project-scan-config.js"
+        },
+        "./global/runtime/deployment": {
+            "types": "./dist/types/global/runtime/deployment.d.ts",
+            "import": "./dist/esm/global/runtime/deployment.mjs",
+            "require": "./dist/cjs/global/runtime/deployment.js"
+        },
+        "./global/runtime/deployment.schemas": {
+            "types": "./dist/types/global/runtime/deployment.schemas.d.ts",
+            "import": "./dist/esm/global/runtime/deployment.schemas.mjs",
+            "require": "./dist/cjs/global/runtime/deployment.schemas.js"
+        },
+        "./global/runtime/deployment-queue": {
+            "types": "./dist/types/global/runtime/deployment-queue.d.ts",
+            "import": "./dist/esm/global/runtime/deployment-queue.mjs",
+            "require": "./dist/cjs/global/runtime/deployment-queue.js"
+        },
+        "./global/runtime/docker-runtime-activity": {
+            "types": "./dist/types/global/runtime/docker-runtime-activity.d.ts",
+            "import": "./dist/esm/global/runtime/docker-runtime-activity.mjs",
+            "require": "./dist/cjs/global/runtime/docker-runtime-activity.js"
+        },
+        "./global/runtime/docker-security-scan": {
+            "types": "./dist/types/global/runtime/docker-security-scan.d.ts",
+            "import": "./dist/esm/global/runtime/docker-security-scan.mjs",
+            "require": "./dist/cjs/global/runtime/docker-security-scan.js"
+        },
+        "./global/runtime/github-provider": {
+            "types": "./dist/types/global/runtime/github-provider.d.ts",
+            "import": "./dist/esm/global/runtime/github-provider.mjs",
+            "require": "./dist/cjs/global/runtime/github-provider.js"
+        },
+        "./global/runtime/image-project-membership": {
+            "types": "./dist/types/global/runtime/image-project-membership.d.ts",
+            "import": "./dist/esm/global/runtime/image-project-membership.mjs",
+            "require": "./dist/cjs/global/runtime/image-project-membership.js"
+        },
+        "./global/runtime/index": {
+            "types": "./dist/types/global/runtime/index.d.ts",
+            "import": "./dist/esm/global/runtime/index.mjs",
+            "require": "./dist/cjs/global/runtime/index.js"
+        },
+        "./global/runtime/runtime": {
+            "types": "./dist/types/global/runtime/runtime.d.ts",
+            "import": "./dist/esm/global/runtime/runtime.mjs",
+            "require": "./dist/cjs/global/runtime/runtime.js"
+        },
+        "./global/traefik/index": {
+            "types": "./dist/types/global/traefik/index.d.ts",
+            "import": "./dist/esm/global/traefik/index.mjs",
+            "require": "./dist/cjs/global/traefik/index.js"
+        },
+        "./global/utils/zod-enum": {
+            "types": "./dist/types/global/utils/zod-enum.d.ts",
+            "import": "./dist/esm/global/utils/zod-enum.mjs",
+            "require": "./dist/cjs/global/utils/zod-enum.js"
+        },
+        "./local": {
+            "types": "./dist/types/local/index.d.ts",
+            "import": "./dist/esm/local/index.mjs",
+            "require": "./dist/cjs/local/index.js"
+        },
+        "./local/cluster-master-history": {
+            "types": "./dist/types/local/cluster-master-history.d.ts",
+            "import": "./dist/esm/local/cluster-master-history.mjs",
+            "require": "./dist/cjs/local/cluster-master-history.js"
+        },
+        "./local/cluster-node": {
+            "types": "./dist/types/local/cluster-node.d.ts",
+            "import": "./dist/esm/local/cluster-node.mjs",
+            "require": "./dist/cjs/local/cluster-node.js"
+        },
+        "./local/cluster-nodes": {
+            "types": "./dist/types/local/cluster-nodes.d.ts",
+            "import": "./dist/esm/local/cluster-nodes.mjs",
+            "require": "./dist/cjs/local/cluster-nodes.js"
+        },
+        "./local/node-config": {
+            "types": "./dist/types/local/node-config.d.ts",
+            "import": "./dist/esm/local/node-config.mjs",
+            "require": "./dist/cjs/local/node-config.js"
+        },
+        "./local/node-mesh-config": {
+            "types": "./dist/types/local/node-mesh-config.d.ts",
+            "import": "./dist/esm/local/node-mesh-config.mjs",
+            "require": "./dist/cjs/local/node-mesh-config.js"
+        },
+        "./local/platform-settings": {
+            "types": "./dist/types/local/platform-settings.d.ts",
+            "import": "./dist/esm/local/platform-settings.mjs",
+            "require": "./dist/cjs/local/platform-settings.js"
+        },
+        "./migrations": {
+            "types": "./dist/types/migrations.d.ts",
+            "import": "./dist/esm/migrations.mjs",
+            "require": "./dist/cjs/migrations.js"
+        }
+    },
+    "scripts": {
+        "format": "bun fmt .",
+        "format:check": "bun fmt --check .",
+        "lint": "bun lint --no-script --type-aware",
+        "lint:fix": "bun lint --no-script --fix --type-aware",
+        "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware",
+        "type-check": "bun check --no-script",
+        "test": "bun --bun vitest run",
+        "test:watch": "bun --bun vitest",
+        "build": "bun --bun pkg-build",
+        "dev": "bun --bun pkg-build --watch",
+        "clean": "rimraf dist",
+        "build:types": "bun --bun pkg-build --types",
+        "db:generate": "bun run db:global:generate && bun run db:local:generate",
+        "db:push": "bun run db:global:push && bun run db:local:push",
+        "db:studio": "bun run db:global:studio",
+        "db:global:generate": "drizzle-kit generate --config=drizzle.config.ts",
+        "db:global:push": "drizzle-kit push --config=drizzle.config.ts",
+        "db:global:studio": "drizzle-kit studio --config=drizzle.config.ts",
+        "db:local:generate": "drizzle-kit generate --config=drizzle.config.local.ts",
+        "db:local:push": "drizzle-kit push --config=drizzle.config.local.ts",
+        "db:local:studio": "drizzle-kit studio --config=drizzle.config.local.ts"
+    },
+    "dependencies": {
+        "@nestjs/common": "catalog:api:nest",
+        "@deployer/auth": "*",
+        "@deployer/contracts-common": "*",
+        "@deployer/contracts-entities": "*",
+        "@n0safe-labs/errors": "^1.0.0",
+        "drizzle-orm": "catalog:database",
+        "drizzle-zod": "catalog:database",
+        "zod": "catalog:utils"
+    },
+    "peerDependencies": {
+        "@nestjs/common": "catalog:api:nest"
+    },
+    "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@types/node": "catalog:build",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/config-vitest": "^1.0.0",
+        "@n0safe-labs/pkg-build": "^1.0.0",
+        "chokidar": "catalog:build",
+        "drizzle-kit": "catalog:database",
+        "eslint": "catalog:linting",
+        "rimraf": "catalog:build",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing"
+    },
+    "module": "./dist/esm/index.mjs"
+}

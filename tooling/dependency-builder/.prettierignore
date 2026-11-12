@@ -1,0 +1,8 @@
+dist
+coverage
+node_modules
+.turbo
+# Tool caches: `eslint --cache` writes a JSON blob prettier would otherwise try
+# to format, and this repo's prettier config resolves a `src/` path that only
+# exists after `@n0safe-labs/config-prettier` is built.
+.eslintcache

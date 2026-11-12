@@ -1,0 +1,63 @@
+{
+    "name": "@deployer/mesh-client",
+    "version": "0.0.0",
+    "private": true,
+    "description": "The caller side of the mesh: a pooled persistent RPC link, the direct-grant follower and a client built with createEffectClient. Framework-free.",
+    "main": "./dist/cjs/index.js",
+    "module": "./dist/esm/index.mjs",
+    "types": "./dist/types/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/types/index.d.ts",
+            "import": "./dist/esm/index.mjs",
+            "require": "./dist/cjs/index.js"
+        },
+        "./*": {
+            "types": "./dist/types/*.d.ts",
+            "import": "./dist/esm/*.mjs",
+            "require": "./dist/cjs/*.js"
+        }
+    },
+    "scripts": {
+        "format": "bun fmt .",
+        "format:check": "bun fmt --check .",
+        "lint": "bun lint --no-script --type-aware",
+        "lint:fix": "bun lint --no-script --fix --type-aware",
+        "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware",
+        "type-check": "bun check --no-script",
+        "build": "bun --bun pkg-build",
+        "dev": "bun --bun pkg-build --watch",
+        "clean": "rimraf dist",
+        "build:types": "bun --bun pkg-build --types",
+        "test": "bun --bun vitest run",
+        "test:watch": "bun --bun vitest",
+        "test:coverage": "bun --bun vitest run --coverage"
+    },
+    "dependencies": {
+        "@n0safe-labs/effect-core": "^1.0.0",
+        "@deployer/node-agent-contracts": "*",
+        "@orpc/client": "catalog:orpc",
+        "@orpc/effect": "catalog:orpc",
+        "effect": "catalog:effect",
+        "ws": "^8.21.0",
+        "zod": "catalog:utils"
+    },
+    "peerDependencies": {
+        "@orpc/client": "catalog:orpc"
+    },
+    "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@orpc/server": "catalog:orpc",
+        "@types/node": "catalog:build",
+        "@types/ws": "^8.18.0",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/pkg-build": "^1.0.0",
+        "chokidar": "catalog:build",
+        "eslint": "catalog:linting",
+        "rimraf": "catalog:build",
+        "typescript": "catalog:build",
+        "zod": "catalog:utils"
+    }
+}

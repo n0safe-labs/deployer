@@ -1,0 +1,274 @@
+{
+    "name": "@deployer/auth",
+    "version": "1.0.0",
+    "description": "Shared authentication configuration for Better Auth",
+    "main": "./dist/production/cjs/index.js",
+    "types": "./dist/types/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/types/index.d.ts",
+            "development": {
+                "import": "./dist/development/esm/index.mjs",
+                "require": "./dist/development/cjs/index.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/index.mjs",
+                "require": "./dist/production/cjs/index.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/index.mjs",
+                "require": "./dist/production/cjs/index.js"
+            }
+        },
+        "./*": {
+            "types": "./dist/types/*.d.ts",
+            "development": {
+                "import": "./dist/development/esm/*.mjs",
+                "require": "./dist/development/cjs/*.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/*.mjs",
+                "require": "./dist/production/cjs/*.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/*.mjs",
+                "require": "./dist/production/cjs/*.js"
+            }
+        },
+        "./server": {
+            "types": "./dist/types/server/index.d.ts",
+            "development": {
+                "import": "./dist/development/esm/server/index.mjs",
+                "require": "./dist/development/cjs/server/index.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/server/index.mjs",
+                "require": "./dist/production/cjs/server/index.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/server/index.mjs",
+                "require": "./dist/production/cjs/server/index.js"
+            }
+        },
+        "./client": {
+            "types": "./dist/types/client/index.d.ts",
+            "development": {
+                "import": "./dist/development/esm/client/index.mjs",
+                "require": "./dist/development/cjs/client/index.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/client/index.mjs",
+                "require": "./dist/production/cjs/client/index.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/client/index.mjs",
+                "require": "./dist/production/cjs/client/index.js"
+            }
+        },
+        "./react": {
+            "types": "./dist/types/react/index.d.ts",
+            "development": {
+                "import": "./dist/development/esm/react/index.mjs",
+                "require": "./dist/development/cjs/react/index.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/react/index.mjs",
+                "require": "./dist/production/cjs/react/index.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/react/index.mjs",
+                "require": "./dist/production/cjs/react/index.js"
+            }
+        },
+        "./react/session": {
+            "react-server": {
+                "types": "./dist/types/react/session/server.d.ts",
+                "development": {
+                    "import": "./dist/development/esm/react/session/server.mjs",
+                    "require": "./dist/development/cjs/react/session/server.js"
+                },
+                "production": {
+                    "import": "./dist/production/esm/react/session/server.mjs",
+                    "require": "./dist/production/cjs/react/session/server.js"
+                },
+                "default": {
+                    "import": "./dist/production/esm/react/session/server.mjs",
+                    "require": "./dist/production/cjs/react/session/server.js"
+                }
+            },
+            "default": {
+                "types": "./dist/types/react/session/client.d.ts",
+                "development": {
+                    "import": "./dist/development/esm/react/session/client.mjs",
+                    "require": "./dist/development/cjs/react/session/client.js"
+                },
+                "production": {
+                    "import": "./dist/production/esm/react/session/client.mjs",
+                    "require": "./dist/production/cjs/react/session/client.js"
+                },
+                "default": {
+                    "import": "./dist/production/esm/react/session/client.mjs",
+                    "require": "./dist/production/cjs/react/session/client.js"
+                }
+            }
+        },
+        "./react/session/client": {
+            "types": "./dist/types/react/session/client.d.ts",
+            "development": {
+                "import": "./dist/development/esm/react/session/client.mjs",
+                "require": "./dist/development/cjs/react/session/client.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/react/session/client.mjs",
+                "require": "./dist/production/cjs/react/session/client.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/react/session/client.mjs",
+                "require": "./dist/production/cjs/react/session/client.js"
+            }
+        },
+        "./react/session/server": {
+            "types": "./dist/types/react/session/server.d.ts",
+            "development": {
+                "import": "./dist/development/esm/react/session/server.mjs",
+                "require": "./dist/development/cjs/react/session/server.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/react/session/server.mjs",
+                "require": "./dist/production/cjs/react/session/server.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/react/session/server.mjs",
+                "require": "./dist/production/cjs/react/session/server.js"
+            }
+        },
+        "./authz": {
+            "types": "./dist/types/authz/index.d.ts",
+            "development": {
+                "import": "./dist/development/esm/authz/index.mjs",
+                "require": "./dist/development/cjs/authz/index.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/authz/index.mjs",
+                "require": "./dist/production/cjs/authz/index.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/authz/index.mjs",
+                "require": "./dist/production/cjs/authz/index.js"
+            }
+        },
+        "./audit": {
+            "types": "./dist/types/audit/index.d.ts",
+            "development": {
+                "import": "./dist/development/esm/audit/index.mjs",
+                "require": "./dist/development/cjs/audit/index.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/audit/index.mjs",
+                "require": "./dist/production/cjs/audit/index.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/audit/index.mjs",
+                "require": "./dist/production/cjs/audit/index.js"
+            }
+        },
+        "./rules": {
+            "types": "./dist/types/rules/index.d.ts",
+            "development": {
+                "import": "./dist/development/esm/rules/index.mjs",
+                "require": "./dist/development/cjs/rules/index.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/rules/index.mjs",
+                "require": "./dist/production/cjs/rules/index.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/rules/index.mjs",
+                "require": "./dist/production/cjs/rules/index.js"
+            }
+        },
+        "./adapters/better-auth": {
+            "types": "./dist/types/adapters/better-auth/index.d.ts",
+            "development": {
+                "import": "./dist/development/esm/adapters/better-auth/index.mjs",
+                "require": "./dist/development/cjs/adapters/better-auth/index.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/adapters/better-auth/index.mjs",
+                "require": "./dist/production/cjs/adapters/better-auth/index.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/adapters/better-auth/index.mjs",
+                "require": "./dist/production/cjs/adapters/better-auth/index.js"
+            }
+        },
+        "./adapters/better-auth/plugins": {
+            "types": "./dist/types/adapters/better-auth/plugins/index.d.ts",
+            "development": {
+                "import": "./dist/development/esm/adapters/better-auth/plugins/index.mjs",
+                "require": "./dist/development/cjs/adapters/better-auth/plugins/index.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/adapters/better-auth/plugins/index.mjs",
+                "require": "./dist/production/cjs/adapters/better-auth/plugins/index.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/adapters/better-auth/plugins/index.mjs",
+                "require": "./dist/production/cjs/adapters/better-auth/plugins/index.js"
+            }
+        },
+        "./mail": {
+            "types": "./dist/types/mail/index.d.ts",
+            "import": "./dist/esm/mail/index.mjs",
+            "require": "./dist/cjs/mail/index.js"
+        }
+    },
+    "scripts": {
+        "format": "bun fmt .",
+        "format:check": "bun fmt --check .",
+        "lint": "bun lint --no-script --type-aware",
+        "lint:fix": "bun lint --no-script --fix --type-aware",
+        "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware",
+        "type-check": "bun check --no-script",
+        "test": "bun --bun vitest run",
+        "test:watch": "bun --bun vitest",
+        "test:coverage": "bun --bun vitest run --coverage",
+        "build": "bun --bun pkg-build",
+        "dev": "bun --bun pkg-build --watch",
+        "clean": "rimraf dist",
+        "build:types": "bun --bun pkg-build --types"
+    },
+    "dependencies": {
+        "@better-auth/agent-auth": "catalog:auth",
+        "@better-auth/api-key": "catalog:auth",
+        "@better-auth/core": "catalog:auth",
+        "@better-auth/passkey": "catalog:auth",
+        "@n0safe-labs/type-guards": "^1.0.0",
+        "@orpc/contract": "catalog:orpc",
+        "@simplewebauthn/server": "^13.2.2",
+        "better-auth": "catalog:auth",
+        "better-call": "catalog:auth",
+        "cookie": "^1.1.1",
+        "react": "catalog:react",
+        "sonner": "catalog:ui",
+        "zod": "catalog:utils"
+    },
+    "devDependencies": {
+        "@types/node": "catalog:build",
+        "eslint": "catalog:linting",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@types/react": "catalog:react",
+        "vitest": "catalog:testing",
+        "@vitest/coverage-v8": "catalog:testing",
+        "server-only": "catalog:utils",
+        "typescript": "catalog:build",
+        "@n0safe-labs/pkg-build": "^1.0.0"
+    },
+    "peerDependencies": {
+        "drizzle-orm": "catalog:database",
+        "@tanstack/react-query": "catalog:tanstack"
+    },
+    "module": "./dist/production/esm/index.mjs"
+}

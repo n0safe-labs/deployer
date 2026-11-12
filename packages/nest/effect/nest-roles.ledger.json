@@ -1,0 +1,4 @@
+{
+    "noInjectableService": ["src/effect-runtime.ts"],
+    "noNestLifecycleHook": ["src/effect-lifecycle.ts", "src/effect-runtime.ts"]
+}

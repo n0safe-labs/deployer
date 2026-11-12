@@ -1,0 +1,168 @@
+---
+title: Cluster Signing Keys & Shared Secrets
+description: How cluster-wide secrets (LB route tokens, mesh keys, diag keys) are stored in PostgreSQL and distributed to all nodes automatically.
+order: 6
+---
+
+## The problem with environment-only secrets
+
+In a multi-node cluster, every node must share the same signing secrets for:
+
+- Forward tokens (`LB_ROUTE_SECRET`) — a token signed by NODE-A must be verifiable by NODE-B
+- Mesh internal keys (`MESH_STREAM_SHARED_SECRET`) — inter-node API calls
+- Diagnostic access keys (`LB_DIAGNOSTIC_SECRET`) — analytics gate
+
+If secrets only live in `.env` files, adding a new node requires manually copying secrets and redeploying. Rotating a secret means updating every node's env file and restarting all services.
+
+**Solution**: secrets are the authoritative source in the `cluster_signing_keys` table in the shared PostgreSQL. Environment variables serve as **cold-start fallback only**.
+
+---
+
+## `cluster_signing_keys` table
+
+```sql
+create table cluster_signing_keys (
+  id               uuid primary key default gen_random_uuid(),
+  cluster_id       uuid not null,
+  kid              text not null unique,          -- key identifier, e.g. "lb-route-2025-03"
+  algorithm        text not null default 'HS256', -- HS256, HS512, RS256, etc.
+  status           text not null default 'active',-- active | expiring | revoked
+  secret_material  text not null,                -- encrypted at rest (encryptedText column type)
+  public_jwk       jsonb,                         -- for asymmetric keys only
+  activated_at     timestamptz not null,
+  expires_at       timestamptz,                   -- null = no expiry
+  rotated_at       timestamptz,
+  revoked_at       timestamptz,
+  created_at       timestamptz not null,
+  updated_at       timestamptz not null
+);
+```
+
+Each signing key has a **`kid` (key ID)** so tokens can embed which key was used to sign them. The verifying node fetches the correct key by `kid` instead of trying all active keys.
+
+---
+
+## Key lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> active : cluster bootstrap\nnew key generated and persisted
+
+    active --> expiring : admin rotates\nnew key inserted as active\nold key.status → expiring\nold key.rotated_at = now()
+
+    note right of expiring
+        Both active and expiring keys
+        are accepted for verification.
+        New tokens are signed with active only.
+        Existing in-flight tokens (60s TTL)
+        still validate against expiring key.
+    end note
+
+    expiring --> revoked : rotation window passed\n(typically: maxTokenTTL + buffer)\nstatus → revoked
+
+    revoked --> [*] : cleanup job\nrecord deleted
+```
+
+---
+
+## How each node gets the secret
+
+```mermaid
+sequenceDiagram
+    participant NewNode as New Node boot
+    participant API as API (local)
+    participant PG as PostgreSQL
+    participant LB as LB app (local)
+
+    NewNode->>API: starts up
+    API->>PG: SELECT * FROM cluster_signing_keys\nWHERE cluster_id = $clusterId\nAND status IN ('active','expiring')\nORDER BY activated_at DESC
+    PG-->>API: [{kid:'lb-route-2025-03', secretMaterial:'<encrypted>', status:'active'}, ...]
+    API->>API: decrypt secretMaterial\ncache in memory as SigningKeyStore
+
+    API->>LB: POST /internal/cluster/signing-keys\n{keys: [{kid, secret, status}]}\nx-mesh-internal-key: <MESH_STREAM_SHARED_SECRET>
+    LB->>LB: load into routeSecrets cache\n{active: latestKey, verify: [active, ...expiring]}
+
+    Note over NewNode,LB: Node is now ready.\nAll signed tokens from other nodes can be verified.
+```
+
+---
+
+## Key rotation — zero downtime
+
+```mermaid
+sequenceDiagram
+    participant Admin
+    participant APIA as API  ANY-NODE
+    participant PG as PostgreSQL
+    participant Mesh as Mesh broadcast
+    participant AllLBs as All LB apps
+
+    Admin->>APIA: POST /admin/cluster/rotate-signing-key\n{keyKind: 'lb-route'}
+
+    APIA->>APIA: generate new 32-byte random secret
+    APIA->>PG: INSERT cluster_signing_keys\n{kid:'lb-route-2025-04', status:'active', secretMaterial: encrypt(newSecret)}
+    APIA->>PG: UPDATE cluster_signing_keys\nSET status='expiring', rotated_at=now()\nWHERE kid='lb-route-2025-03'
+
+    APIA->>Mesh: broadcast SigningKeyRotatedEvent\n{clusterId, newKid: 'lb-route-2025-04'}
+
+    Mesh-->>AllLBs: event received on all nodes
+
+    AllLBs->>APIA: GET /core/mesh/trust/keyring/secrets
+    APIA->>PG: SELECT active + expiring keys
+    PG-->>APIA: [{kid:'lb-route-2025-04', status:'active'}, {kid:'lb-route-2025-03', status:'expiring'}]
+    APIA-->>AllLBs: keys payload
+
+    AllLBs->>AllLBs: update routeSecrets cache\nactive = 2025-04\nverify = [2025-04, 2025-03]
+
+    Note over Admin,AllLBs: New tokens signed with 2025-04.\nIn-flight tokens signed with 2025-03\nstill pass verification.\nAfter maxTokenTTL (60s) + buffer:\nrevoke 2025-03.
+```
+
+---
+
+## Encryption at rest
+
+The `secret_material` column uses the `encryptedText` custom Drizzle column type. This encrypts the raw secret bytes using a per-cluster `DATABASE_ENCRYPTION_KEY` (a node-local env var that is **never stored in the DB itself**).
+
+```
+Database stores:  encrypt(rawSecret, DATABASE_ENCRYPTION_KEY)
+API decrypts to:  rawSecret  (in memory only, never logged)
+LB receives:      rawSecret  (over internal mesh call, encrypted in transit via TLS)
+```
+
+This means even if the database is compromised, the raw secrets are not directly readable without the encryption key.
+
+---
+
+## Secret kinds
+
+| `kid` prefix     | Used for                                       | Signing algorithm |
+| ---------------- | ---------------------------------------------- | ----------------- |
+| `lb-route-*`     | Forward tokens, route hint tokens              | HS256             |
+| `lb-diag-*`      | Diagnostic / analytics access key              | HS256             |
+| `mesh-stream-*`  | Internal mesh-to-mesh HTTP call authentication | HS256             |
+| `cluster-join-*` | Cluster join grant tokens                      | HS256             |
+
+---
+
+## Environment variable fallback
+
+On first boot (before any DB connection is available — e.g. during the setup wizard), nodes fall back to environment variables:
+
+| Env var                            | Fallback for                                               |
+| ---------------------------------- | ---------------------------------------------------------- |
+| `LB_FORWARD_TOKEN_SECRET`          | `lb-route-*` active key (canonical — preferred)            |
+| `LB_FORWARD_TOKEN_SECRET_PREVIOUS` | `lb-route-*` expiring keys (canonical — preferred)         |
+| `LB_ROUTE_SECRET`                  | `lb-route-*` active key (legacy alias — still accepted)    |
+| `LB_ROUTE_SECRET_PREVIOUS`         | `lb-route-*` expiring keys (legacy alias — still accepted) |
+| `LB_DIAGNOSTIC_SECRET`             | `lb-diag-*` active key                                     |
+| `MESH_STREAM_SHARED_SECRET`        | `mesh-stream-*` active key                                 |
+
+Once the DB is connected and keys are synced, the in-memory cache takes over. The env vars remain as emergency fallback only.
+
+---
+
+## Related documentation
+
+- [Instance Ports](./instance-ports.mdx) — Traefik ingress conventions
+- [Fleet Federation Handshake Protocol](./fleet-federation-handshake-protocol.mdx) — cluster join grants
+- [Database Lifecycle](../dev/database-lifecycle.mdx) — Drizzle migrations, schema management

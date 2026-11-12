@@ -1,0 +1,273 @@
+# =====================================================================
+# PROD profile — production build, EVERYTHING API-managed (final build).
+#
+# SETUP BOOTS FIRST, THEN CREATES THE API TIER ON THE SWARM.
+# `setup` is the entry point in production: it founds or joins the cluster and
+# schedules the microservices tier (`svc-bff` plus five `svc-*`) as swarm services
+# from `DEPLOYER_BFF_IMAGE` and `DEPLOYER_SVC_*_IMAGE`. The tier is NOT compose
+# services here — a compose-managed container would not be part of the cluster
+# setup just built, so it would have no placement, no restart policy across
+# nodes, and no `service ls` visibility.
+#
+# `build-svc-*` exist so `docker compose up --build` produces those image tags
+# locally; setup consumes the TAGS, not the builds. In a real deployment the tags
+# point at a registry instead and nothing else changes.
+#
+# ── PROFILES: WHICH IMAGES THIS RUN PRODUCES ────────────────────────────
+#
+#   COMPOSE_PROFILES=all    setup + every app image (the default)
+#   COMPOSE_PROFILES=api    setup + the tier images (BFF and five services), and the swarm it builds
+#   COMPOSE_PROFILES=web    setup + the web image
+#   COMPOSE_PROFILES=doc    setup + the doc image
+#
+# Here a profile selects which IMAGES are produced, not which containers stay
+# up: `setup-prod` is the only long-running service, and `web-prod`/`doc-prod`
+# build their image, print the tag, and exit. Building all three on a run that
+# only needs the API would be minutes of work for an unused tag.
+#
+# `setup-prod` carries every profile because it IS the entry point: a run that
+# selected `web` alone would produce an image for a swarm nothing founded.
+# =====================================================================
+
+name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}
+
+# Shared shape of the six image producers (see `build-svc-bff` below).
+x-tier-build: &tier-build
+  context: ../../../../../..
+  dockerfile: ./products/internal/deployer/infra/docker/builder/api/Dockerfile.api.prod
+  secrets:
+    - turbo_token
+    - turbo_team
+    - turbo_api
+
+x-tier-producer: &tier-producer
+  # Every profile, because `setup-prod` gates on these services
+  # (`service_completed_successfully`) and `setup-prod` carries every profile —
+  # a `depends_on` to a service whose profile is inactive makes the whole
+  # compose project invalid, so the dependency's profiles must be a superset of
+  # its dependents'.
+  profiles: ["all", "api", "web", "doc"]
+  # Runs once, ensures the tag exists, exits. `restart: "no"` is required —
+  # the default restart policy would loop it forever.
+  restart: "no"
+
+services:
+  # ── 1. Build-only: produces the tier images: produces the tier images, then exits ───────────────────
+  #
+  # Compose services rather than a build step on `setup`, because a health-gated
+  # startup must not CONTAIN a multi-minute build: it would make the healthcheck's
+  # start_period meaningless, and it would put two responsibilities (produce an
+  # image, then run onboarding) in one container.
+  #
+  # One definition (`x-tier-producer`) and six small overrides: the app (scope,
+  # directory, port) and the tag. `APP_PORT` only drives EXPOSE and the image
+  # HEALTHCHECK; the app binds the port setup configures it with.
+  build-svc-bff:
+    <<: *tier-producer
+    build:
+      <<: *tier-build
+      args:
+        PRUNE_SCOPE: "@deployer/bff"
+        APP_DIR: products/internal/deployer/apps/api/bff
+        APP_PORT: "3005"
+    image: ${DEPLOYER_BFF_IMAGE:-deployer-svc-bff:local}
+    command: ["echo", "bff image built: ${DEPLOYER_BFF_IMAGE:-deployer-svc-bff:local}"]
+
+  build-svc-health:
+    <<: *tier-producer
+    build:
+      <<: *tier-build
+      args:
+        PRUNE_SCOPE: "@deployer/svc-health"
+        APP_DIR: products/internal/deployer/apps/api/services/health
+        APP_PORT: "3101"
+    image: ${DEPLOYER_SVC_HEALTH_IMAGE:-deployer-svc-health:local}
+    command: ["echo", "health image built: ${DEPLOYER_SVC_HEALTH_IMAGE:-deployer-svc-health:local}"]
+
+  build-svc-identity:
+    <<: *tier-producer
+    build:
+      <<: *tier-build
+      args:
+        PRUNE_SCOPE: "@deployer/svc-identity"
+        APP_DIR: products/internal/deployer/apps/api/services/identity
+        APP_PORT: "3102"
+    image: ${DEPLOYER_SVC_IDENTITY_IMAGE:-deployer-svc-identity:local}
+    command: ["echo", "identity image built: ${DEPLOYER_SVC_IDENTITY_IMAGE:-deployer-svc-identity:local}"]
+
+  build-svc-project:
+    <<: *tier-producer
+    build:
+      <<: *tier-build
+      args:
+        PRUNE_SCOPE: "@deployer/svc-project"
+        APP_DIR: products/internal/deployer/apps/api/services/project
+        APP_PORT: "3103"
+    image: ${DEPLOYER_SVC_PROJECT_IMAGE:-deployer-svc-project:local}
+    command: ["echo", "project image built: ${DEPLOYER_SVC_PROJECT_IMAGE:-deployer-svc-project:local}"]
+
+  build-svc-fleet:
+    <<: *tier-producer
+    build:
+      <<: *tier-build
+      args:
+        PRUNE_SCOPE: "@deployer/svc-fleet"
+        APP_DIR: products/internal/deployer/apps/api/services/fleet
+        APP_PORT: "3104"
+    image: ${DEPLOYER_SVC_FLEET_IMAGE:-deployer-svc-fleet:local}
+    command: ["echo", "fleet image built: ${DEPLOYER_SVC_FLEET_IMAGE:-deployer-svc-fleet:local}"]
+
+  build-svc-runtime:
+    <<: *tier-producer
+    build:
+      <<: *tier-build
+      args:
+        PRUNE_SCOPE: "@deployer/svc-runtime"
+        APP_DIR: products/internal/deployer/apps/api/services/runtime
+        APP_PORT: "3105"
+    image: ${DEPLOYER_SVC_RUNTIME_IMAGE:-deployer-svc-runtime:local}
+    command: ["echo", "runtime image built: ${DEPLOYER_SVC_RUNTIME_IMAGE:-deployer-svc-runtime:local}"]
+
+  # ── 2. Setup: founds the cluster, schedules the API, hands over, exits ────
+  setup-prod:
+    extends:
+      file: ./common/setup/docker-compose.config.prod.yml
+      service: setup
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-setup-prod
+    # Every profile: setup is the entry point, so a run that selected only an
+    # image producer would still have nothing to schedule that image onto.
+    profiles: ["all", "api", "web", "doc"]
+    depends_on:
+      # Only the IMAGES are a prerequisite. Setup itself founds the swarm, so it
+      # cannot wait for anything cluster-related — that is the work.
+      build-svc-bff:
+        condition: service_completed_successfully
+      build-svc-health:
+        condition: service_completed_successfully
+      build-svc-identity:
+        condition: service_completed_successfully
+      build-svc-project:
+        condition: service_completed_successfully
+      build-svc-fleet:
+        condition: service_completed_successfully
+      build-svc-runtime:
+        condition: service_completed_successfully
+    volumes:
+      # The swarms it creates live on the host engine, so it drives the socket.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # The SAME SQLite file the API reads: setup writes the swarm participation
+      # decision and the database URL, and the API is their reader.
+      - api_local_db_data_prod:/app/data
+      # The mesh agent's control socket (`/run/deployer-node/agent.sock`). Setup
+      # starts the agent before founding the swarm and drives it over this
+      # socket. Restated here because the prod setup variant does not extend
+      # the setup base, which is where the other profiles inherit it from.
+      - deployer-node-agent-run:/run/deployer-node
+      # The admin door: setup joins the swarm and issues tokens over it, never over the services' socket.
+      - deployer-node-agent-admin:/run/deployer-node-admin
+    environment:
+      # ── THE SHARED NODE-STATE VOLUME, NAMED EXACTLY AS COMPOSE CREATED IT ──
+      # Setup schedules the API and mounts this volume into that task, so it must
+      # name the SAME volume this container writes. Compose prefixes volumes with
+      # the project name, which setup cannot guess — so the resolved name is
+      # passed in rather than reconstructed. Without it the task mounts an empty
+      # volume and the API boots with no node state.
+      NODE_LOCAL_DB_VOLUME: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_api_local_db_data_prod
+    networks:
+      deployer_platform:
+        aliases:
+          - setup-prod
+          - setup
+      app_network_prod:
+        aliases:
+          - setup-prod
+          - setup
+
+  # ── IMAGE PRODUCERS, not runtime services ─────────────────────────────────
+  #
+  # This profile is swarm-managed: SETUP is the only long-running service. Web
+  # and doc exist here for exactly one reason — to make their IMAGES exist, so the
+  # cluster has something to schedule. They therefore carry no runtime command:
+  # each starts, prints the tag it produced, and exits.
+  #
+  # The build and env come from the `common/*/config.prod.yml` variants, which
+  # carry the `NEXT_PUBLIC_*` values baked into the client bundle. Only the
+  # SERVICE SHAPE is overridden here.
+  #
+  # `restart: "no"` is required, not cosmetic: the default restart policy would
+  # loop them forever. `depends_on` is deliberately absent — an image build does
+  # not depend on the platform being converged, so gating it on setup's health
+  # would put a multi-minute human step in front of a build.
+  web-prod:
+    extends:
+      file: ./common/web/docker-compose.config.prod.yml
+      service: web
+    image: ${DEPLOYER_WEB_IMAGE:-deployer-web:local}
+    profiles: ["all", "web"]
+    command: ["echo", "web image built: ${DEPLOYER_WEB_IMAGE:-deployer-web:local}"]
+    restart: "no"
+    networks:
+      app_network_prod: {}
+
+  doc-prod:
+    extends:
+      file: ./common/doc/docker-compose.config.prod.yml
+      service: doc
+    image: ${DEPLOYER_DOC_IMAGE:-deployer-doc:local}
+    profiles: ["all", "doc"]
+    command: ["echo", "doc image built: ${DEPLOYER_DOC_IMAGE:-deployer-doc:local}"]
+    restart: "no"
+    networks:
+      app_network_prod: {}
+
+networks:
+  deployer_platform:
+    name: deployer-platform
+    driver: bridge
+  app_network_prod:
+    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_app_network_prod
+    driver: bridge
+
+volumes:
+  api_local_db_data_prod:
+    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_api_local_db_data_prod
+  api_db_data_prod:
+    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_api_db_data_prod
+  redis_data_prod:
+    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-redis-data
+  bun_cache_prod:
+    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_bun_cache_prod
+  turbo_cache_prod:
+    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_turbo_cache_prod
+  # Turbopack filesystem cache — one volume per app, so web and doc never
+  # share a cache directory (their graph roots differ: web/ vs doc/).
+  web_next_cache_prod:
+    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_web_next_cache_prod
+  doc_next_cache_prod:
+    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_doc_next_cache_prod
+  api_uploads_prod:
+    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_api_uploads_prod
+  web_instance_token_prod:
+    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_web_instance_token_prod
+  deployer-traefik-config:
+    name: ${TRAEFIK_CONFIG_VOLUME:-deployer-traefik-config}
+  # The mesh agent's control-socket volume. NAMED LITERALLY, never
+  # project-prefixed: the agent container and the API swarm service setup
+  # schedules mount it by this exact name.
+  deployer-node-agent-run:
+    name: deployer-node-agent-run
+  # The admin door's own volume, named literally like the run volume: the agent, setup and the few operator-facing apps
+  # mount it by this exact name.
+  deployer-node-agent-admin:
+    name: deployer-node-agent-admin
+
+# Turbo remote-cache credentials, read from the project environment (`.env`).
+# Consumed by `RUN --mount=type=secret` in the Dockerfiles, so they never land
+# in an image layer or in `docker history`. Unset/empty = local cache only.
+secrets:
+  turbo_token:
+    environment: TURBO_TOKEN
+  turbo_team:
+    environment: TURBO_TEAM
+  turbo_api:
+    environment: TURBO_API

@@ -1,0 +1,34 @@
+# Deployer CI: check, type-check and build. It never deploys, pushes images or publishes anything.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
+    with:
+      scripts: |
+        check:self-contained
+        type-check
+    secrets: inherit
+
+  build:
+    needs: checks
+    uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
+    with:
+      # `test:build` runs the build with mock environment variables (see packages/config/env).
+      scripts: |
+        test:build
+      timeout-minutes: 45
+    secrets: inherit

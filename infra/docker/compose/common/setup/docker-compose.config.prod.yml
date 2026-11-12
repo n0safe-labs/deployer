@@ -1,0 +1,92 @@
+# =====================================================================
+# Setup PROD variant — INCLUDE-ONLY. Extends the setup base; carries the
+# prod build and the healthcheck that the prod compose gates on.
+#
+# WHAT IS DIFFERENT FROM dev
+# `SETUP_MODE=prod` changes one thing and one thing only: instead of waiting for
+# a compose-managed BFF, setup CREATES the microservices tier as swarm services
+# from `DEPLOYER_BFF_IMAGE` and the `DEPLOYER_SVC_*_IMAGE` tags. Everything downstream — the readiness gate, the ingress
+# retarget, the exit — is identical, which is the point: the local path is a
+# faithful rehearsal of a real deployment.
+#
+# NO `ports:` — reached through Traefik only (see the base config). Especially
+# true here: this container holds the docker socket so it can found a swarm.
+# =====================================================================
+services:
+  setup:
+    # The setup app's OWN image, not the API's.
+    #
+    # Using the API image here (with a CMD override) would work but ship the
+    # whole product surface into a pre-auth container — see the Dockerfile's
+    # header. `turbo prune setup` resolves setup's graph, so this image contains
+    # the wizard and its packages and nothing else.
+    build:
+      context: ../../../../../../../..
+      dockerfile: ./products/internal/deployer/infra/docker/builder/setup/Dockerfile.setup.prod
+      secrets:
+        - turbo_token
+        - turbo_team
+        - turbo_api
+      tags:
+        - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-setup-prod:latest"
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      SETUP_MODE: "prod"
+      # The tags setup schedules. Produced by the `build-svc-*` services in
+      # docker-compose.prod.yml, or pulled from a registry in a real deploy —
+      # setup does not care which, it receives the references and schedules them.
+      # The SAME defaults as the producers, so "the image compose built" and "the
+      # image the platform schedules" cannot drift into two tags.
+      DEPLOYER_BFF_IMAGE: ${DEPLOYER_BFF_IMAGE:-deployer-svc-bff:local}
+      DEPLOYER_SVC_HEALTH_IMAGE: ${DEPLOYER_SVC_HEALTH_IMAGE:-deployer-svc-health:local}
+      DEPLOYER_SVC_IDENTITY_IMAGE: ${DEPLOYER_SVC_IDENTITY_IMAGE:-deployer-svc-identity:local}
+      DEPLOYER_SVC_PROJECT_IMAGE: ${DEPLOYER_SVC_PROJECT_IMAGE:-deployer-svc-project:local}
+      DEPLOYER_SVC_FLEET_IMAGE: ${DEPLOYER_SVC_FLEET_IMAGE:-deployer-svc-fleet:local}
+      DEPLOYER_SVC_RUNTIME_IMAGE: ${DEPLOYER_SVC_RUNTIME_IMAGE:-deployer-svc-runtime:local}
+      DEPLOYER_SVC_REPLICAS: ${DEPLOYER_SVC_REPLICAS:-1}
+      # The image setup runs the node's mesh agent from (a plain host-network
+      # container, started before the swarm is founded). This variant does not
+      # extend the setup base, so it is declared here as well.
+      NODE_AGENT_IMAGE: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:local}
+      # Production drives the real dataplane: a cluster cannot span nodes on a
+      # kernel-less mesh. Overridable so a smoke test can run without NET_ADMIN.
+      # The BFF's INTERNAL port (the tier's only public surface).
+      SETUP_API_PORT: ${API_PORT:-3005}
+      # NOTHING RUNS TRAEFIK IN THIS PROFILE — the API is a swarm task that setup
+      # itself schedules, so it cannot supervise the ingress before it exists. So
+      # SETUP runs the bootstrap ingress; without it this app is unreachable (it
+      # publishes no ports, and publishing them would expose the pre-auth wizard),
+      # the wizard can never be completed, and the gate never opens. The API's
+      # supervisor promotes the ingress to a swarm GLOBAL service after the gate.
+      MANAGED_TRAEFIK_ENABLED: "false"
+      # ── THE PLATFORM'S SHARED AUTH SECRET, WHICH A TASK CANNOT INHERIT ──────
+      # Setup FORWARDS this into every service it schedules. A swarm task inherits
+      # nothing from this compose project, so the managed web console — whose env
+      # schema REQUIRES it (`min(1)`, unlike the API's optional one) — crash-looped
+      # with no running task and nothing in the supervisor's report saying why:
+      #
+      #   ✖ Invalid input: expected string, received undefined → at AUTH_SECRET
+      #
+      # The SAME value must reach the API (it signs the session cookie) and the
+      # web app (its middleware decrypts it), so it is forwarded rather than
+      # defaulted independently in each task. NO FALLBACK here on purpose:
+      # production already refuses to boot without a real secret
+      # (`schema-codecs.ts`), so a silent default would only move the failure.
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required in production}
+    healthcheck:
+      # The compose gate for `web-prod`, which cannot observe a swarm task. 200
+      # only once setup has watched the API turn green AND handed the ingress
+      # over — so `service_healthy` here means "the platform is converged".
+      #
+      # NOTE this is a LATER gate than the one `api-dev` uses in dev: there, the
+      # gate means "the API may start" (compose starts the API itself). Here
+      # setup both opens the gate and schedules the task, so the same endpoint
+      # is also the final readiness signal.
+      test: wget --no-verbose --tries=1 --spider http://127.0.0.1:3016/setup/health || exit 1
+      # Long: a prod boot founds a swarm, schedules the API task, waits for
+      # migrations and admin bootstrap on a cold database, then hands over.
+      start_period: 60s
+      interval: 15s
+      timeout: 10s
+      retries: 60

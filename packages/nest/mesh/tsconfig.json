@@ -1,0 +1,10 @@
+{
+    "$schema": "https://json.schemastore.org/tsconfig",
+    "extends": "@n0safe-labs/config-typescript/config/nestjs.json",
+    "include": ["pkg-build.config.ts", "src/**/*"],
+    "compilerOptions": {
+        "paths": {
+            "@deployer/nest-mesh/*": ["./src/*"]
+        }
+    }
+}

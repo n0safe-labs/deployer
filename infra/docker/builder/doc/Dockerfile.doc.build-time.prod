@@ -1,0 +1,357 @@
+# syntax=docker/dockerfile:1-labs
+# TODO(split): this build still assumes the MONOREPO root as build context and a root `package.json` /
+# `turbo.json` / `bun.lock` / `patches` (they now live in `products/internal/deployer/`). Once the product is its
+# own repo the context is the product root and the org `@n0safe-labs/*` packages come from the registry via
+# `bun install`; until then build from a monorepo checkout and COPY those files from the product dir.
+# Production Dockerfile for Doc App - BUILD-TIME COMPILATION
+# This version builds the Next.js doc app during Docker build phase
+# Recommended for: Render, Vercel, and platforms that scan for open ports during build
+# Multi-stage build optimized for caching:
+# base -> pruner-json -> pruner-full -> installer -> builder -> runner
+#
+# The pruner is split in two stages: pruner-json handles only manifests
+# (super-stable cache) and pruner-full bind-mounts sources to produce out/full/.
+
+# ===================================
+# Stage 1: Base - Install global dependencies and set environment
+# ===================================
+# >>> shared-prod-base (generated from ../Dockerfile.base by sync-base.ts; do not edit here)
+ARG BUN_VERSION=1.4.4
+FROM oven/bun:${BUN_VERSION}-alpine AS shared-prod-base
+
+# BuildKit cache mounts break `install.globalStore`: `bunfig.toml` sets it, which points `node_modules/.bun/<pkg>` at an
+# absolute path under the cache mount used below; a cache mount is not committed to the layer, so those links would ship
+# without their targets (ENOENT on every runtime import). The env var overrides bunfig.toml. See AGENTS.md → "One bun download cache".
+ENV BUN_INSTALL_GLOBAL_STORE=0
+
+# The union of what the production images need: `nodejs` for Turbo's wrapper script, `jq` to read package exports, `wget`
+# for healthchecks, `dumb-init` for the Next runners.
+RUN apk add --no-cache libc6-compat tar jq nodejs wget dumb-init
+
+# ONE cache `id` for the whole directory (it otherwise defaults to the mount target, i.e. a second download cache per
+# Dockerfile), mounted on the cache SUBDIR (mounting `/root/.bun` masks the global bin dir the install just wrote), and
+# `sharing=shared` so concurrent builds stay parallel — bun publishes cache entries atomically.
+RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    bun install -g turbo@^2 node-gyp
+WORKDIR /app
+# <<< shared-prod-base
+FROM shared-prod-base AS base
+ENV NODE_ENV=production
+ARG API_URL=http://localhost:3001
+ARG NEXT_PUBLIC_API_URL=http://localhost:3001
+ARG API_PORT=3001
+ARG NEXT_PUBLIC_APP_URL=http://localhost:3000
+ARG NEXT_PUBLIC_APP_PORT=3000
+ARG NEXT_PUBLIC_DOC_URL=http://localhost:3020
+ARG NEXT_PUBLIC_DOC_PORT=3020
+ARG AUTH_SECRET=QgafJQw3O/k1gambz7YGKjtj5ZZe0dnL/WlSw4PtMDc=
+
+# ===================================
+# Stage 2a: pruner-json — manifests only (very stable cache)
+# ===================================
+FROM base AS pruner-json
+WORKDIR /app
+
+COPY turbo.json package.json ./
+COPY bun.lock* ./
+COPY --parents **/package.json ./
+
+# `@deployer/doc`, NOT `doc`: the scope is a WORKSPACE PACKAGE NAME, and every
+# application here is scoped. `turbo prune doc` fails with
+# "Invalid scope. Package with name doc in `package.json` not found."
+RUN --mount=type=cache,target=/root/.cache/turbo \
+  turbo prune @deployer/doc --docker
+
+# Inject source.config.ts into out/json/ so the installer stage picks it
+# up via `COPY --from=pruner-json /app/out/json/ .` without an extra
+# build-context COPY. fumadocs-mdx postinstall needs this file to exist.
+COPY products/internal/deployer/apps/doc/source.config.ts /app/out/json/products/internal/deployer/apps/doc/source.config.ts
+
+# ===================================
+# Stage 2b: pruner-full — sources via bind mount
+# ===================================
+FROM base AS pruner-full
+WORKDIR /app
+
+COPY --from=pruner-json /app/out/json/ ./
+
+RUN --mount=type=bind,target=/src \
+  --mount=type=cache,target=/root/.cache/turbo \
+  cp /src/turbo.json . && \
+  cp /src/bun.lock* . 2>/dev/null || true ; \
+  tar -C /src -cf - products/internal/deployer/apps products/internal/deployer/packages packages tooling 2>/dev/null | tar -xf - 2>/dev/null || true ; \
+  turbo prune @deployer/doc --docker && \
+  # THE PRUNING TURBO IS NOT THE BUILDING TURBO — see AGENTS.md, "The pruning
+  # turbo writes the turbo.json the build parses". `turbo prune` re-serialises
+  # turbo.json from ITS OWN version, and this stage runs the `turbo@^2` global
+  # install while the build runs the LOCKFILE-PINNED turbo from node_modules.
+  # A newer prune writes futureFlags an older build rejects outright, and drops
+  # `remoteCache` that the `--remote-only` build below requires.
+  cp /app/turbo.json /app/out/full/turbo.json
+
+# ===================================
+# Stage 3: Installer - Install dependencies from pruned lockfile
+# ===================================
+FROM base AS installer
+WORKDIR /app
+
+# Install build tools (python3/make/g++/musl-dev) required by bun ci to
+# extract optional native dependencies like ssh2 -> cpu-features.
+# Without these, optional deps are installed as empty stub directories
+# (Bun does not run native postinstall scripts on Alpine without them).
+# BuildKit cache mount keeps the apk package cache across builds.
+RUN --mount=type=cache,target=/var/cache/apk,sharing=locked \
+    apk add --no-cache python3 make g++ gcc musl-dev
+
+COPY --from=pruner-json /app/out/json/ .
+
+# ── ORIGINAL LOCKFILE, NOT THE PRUNED ONE ─────────────────────────────────
+# `turbo prune` rewrites bun.lock and HOISTS packages that were nested, losing
+# their resolutions. Measured on `api`: it hoists `log-symbols@4.1.0` to a bare
+# entry but drops the `is-unicode-supported@^0.1.0` it needs, so that resolves
+# to the ESM-only 2.1.0 while `log-symbols` is CJS. The build then dies with:
+#
+#   TypeError: isUnicodeSupported is not a function.
+#   (In 'isUnicodeSupported()', 'isUnicodeSupported' is an instance of Module)
+#
+# The ORIGINAL lockfile keeps the correct tree and `bun ci` accepts it against
+# the pruned manifests (verified). turborepo#10783 / #11074 class of corruption.
+# NOT a `|| bun install` fallback: `bun ci` SUCCEEDS on the corrupt file, so the
+# fallback never fires and the wrong tree installs silently.
+COPY --from=pruner-full /app/bun.lock ./bun.lock
+# out/json/ contains a consistent pruned bun.lock — use that one.
+
+# ── WHY THE ROOT `scripts/` DIRECTORY ───────────────────────────────────────
+# `bun ci` runs the root `postinstall`,
+# `scripts/link-workspace-self-references.ts`, which creates the
+# `node_modules/<own-name> -> ../..` self-link that `bun install` never makes.
+# `turbo prune` keeps only what the pruned TARGET needs and a root script is not
+# one of its dependencies, so without this COPY the install dies with
+# `Module not found "scripts/link-workspace-self-references.ts"`.
+COPY scripts ./scripts
+
+# ── `pkg-build`'s LAUNCHER, BECAUSE BUN ONLY LINKS BINS THAT EXIST ──────────
+# `out/json/` is manifests only, so `tooling/bin-pkg-build/bin/pkg-build.mjs` is
+# absent here and bun never creates `node_modules/.bin/pkg-build`. Every
+# `@deployer/config-*` package builds with `bun --bun pkg-build`, so the bake
+# would die with `Script not found "pkg-build"`.
+COPY tooling/bin-pkg-build/bin ./tooling/bin-pkg-build/bin
+
+# `patchedDependencies` in the root package.json: bun refuses to install when
+# the patch file it names is not in the build context.
+COPY patches ./patches
+RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+  bun ci
+
+# ===================================
+# Stage 4: Builder - Build the application (generate + build)
+# ===================================
+FROM base AS builder
+WORKDIR /app
+
+# Install build tools needed for native dependencies
+RUN apk add --no-cache python3 make g++ gcc musl-dev
+
+# Pruned source from pruner-full (out/full/) — local image-to-image COPY
+# out/full/ contains the pruned bun.lock at the root (consistent).
+COPY --from=pruner-full /app/out/full/ .
+# Copy the pruned bun.lock (from out/json/) so turbo can parse workspace
+# info. out/full/ doesn't include a bun.lock at the root.
+COPY --from=pruner-full /app/bun.lock ./bun.lock
+
+# Copy node_modules from installer — single-tar pattern
+# (one tar -cf + one tar -xf, no find/subshell loops, excludes *.map/.cache/.turbo)
+#
+# IMPORTANT: `cd /mnt/installer` MUST happen BEFORE the globs are expanded.
+# The globs `apps/*/node_modules` etc. are expanded by the shell relative to
+# the current working directory. If they run from /app (the runner's dir), they
+# only match node_modules dirs that already exist in the pruned source — and
+# apps/<app>/node_modules is NOT part of the source, so it would be silently
+# skipped and never copied, breaking module resolution at runtime.
+RUN --mount=type=bind,from=installer,source=/app,target=/mnt/installer \
+    cd /mnt/installer && \
+    # Depth-agnostic discovery — see AGENTS.md, "Discover node_modules with
+    # find, never a glob list".
+    PATHS="node_modules $(find products/internal/deployer/apps products/internal/deployer/packages packages tooling -type d -name node_modules -prune -print | tr '\n' ' ')"; \
+    tar -cf - --exclude='*.map' --exclude='.cache' --exclude='.turbo' $PATHS | \
+    tar -xf - -C /app --owner=root --group=root
+
+# Copy turbo cache directories (workspace-level only; root /.turbo doesn't exist)
+COPY --parents --chmod=a+w **/.turbo/ ./
+
+# Run fumadocs-mdx postinstall to generate .source files
+# (postinstall didn't run in installer stage because source.config.ts path was
+#  outside out/json/ — now that we use out/full/ instead, this step is a safety net
+#  for cases where the postinstall needs to be re-run after the source is updated.)
+RUN cd products/internal/deployer/apps/doc && bun run postinstall
+
+# Generate routes
+RUN --mount=type=cache,id=deployer-turbo-cache,target=/turbo-cache,sharing=shared \
+    --mount=type=secret,id=turbo_token,env=TURBO_TOKEN,required=false \
+    --mount=type=secret,id=turbo_team,env=TURBO_TEAM,required=false \
+    --mount=type=secret,id=turbo_api,env=TURBO_API,required=false \
+    --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    --mount=type=cache,target=/root/.cache \
+    --mount=type=cache,target=/tmp/turbo-restore,id=turbo-doc-prod-generate,sharing=locked \
+    set -eux; \
+    if [ -d /tmp/turbo-restore/wt ]; then \
+      cp -an /tmp/turbo-restore/wt/. /app/ 2>/dev/null || true; \
+    fi; \
+    bunx turbo run generate --cache-dir=/turbo-cache --filter=@deployer/doc...; \
+    rm -rf /tmp/turbo-restore/wt; \
+    mkdir -p /tmp/turbo-restore/wt; \
+    cd /app; \
+    find . -path ./node_modules -prune -o -name .turbo -type d -print0 | \
+      while IFS= read -r -d '' d; do \
+        parent=$(dirname "$d"); \
+        mkdir -p "/tmp/turbo-restore/wt/$parent"; \
+        cp -r "$d" "/tmp/turbo-restore/wt/$parent/"; \
+      done
+
+# Build the doc app
+# The `.next/cache` mount is what makes `turbopackFileSystemCacheForBuild` pay
+# off here: without it, each `docker build` starts from a clean layer and the
+# build cache is written into a layer that is discarded. With it, Turbopack's
+# cache survives between builds. `sharing=locked` keeps concurrent builds from
+# corrupting the same cache.
+RUN --mount=type=cache,id=deployer-turbo-cache,target=/turbo-cache,sharing=shared \
+    --mount=type=secret,id=turbo_token,env=TURBO_TOKEN,required=false \
+    --mount=type=secret,id=turbo_team,env=TURBO_TEAM,required=false \
+    --mount=type=secret,id=turbo_api,env=TURBO_API,required=false \
+    --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    --mount=type=cache,target=/root/.cache \
+    --mount=type=cache,target=/app/products/internal/deployer/apps/doc/.next/cache,sharing=locked,id=turbopack-doc-prod-build \
+    --mount=type=cache,target=/tmp/turbo-restore,id=turbo-doc-prod-build,sharing=locked \
+    set -eux; \
+    if [ -d /tmp/turbo-restore/wt ]; then \
+      cp -an /tmp/turbo-restore/wt/. /app/ 2>/dev/null || true; \
+    fi; \
+    bunx turbo run build --cache-dir=/turbo-cache --filter=@deployer/doc...; \
+    rm -rf /tmp/turbo-restore/wt; \
+    mkdir -p /tmp/turbo-restore/wt; \
+    cd /app; \
+    find . -path ./node_modules -prune -o -name .turbo -type d -print0 | \
+      while IFS= read -r -d '' d; do \
+        parent=$(dirname "$d"); \
+        mkdir -p "/tmp/turbo-restore/wt/$parent"; \
+        cp -r "$d" "/tmp/turbo-restore/wt/$parent/"; \
+      done
+
+# ── PRUNE devDependencies HERE, WHERE THE TREE IS COMPLETE ──────────────────
+# MUST run in the builder: the runtime receives each workspace's `node_modules`
+# by having it COPIED out of this stage, so pruning here is what makes the
+# runtime image smaller. The same work in the runner is impossible — it never
+# receives `bun.lock`, the `tooling/*` manifests, or `scripts/`, and the
+# install that used to sit there died with
+# `error: Workspace not found "tooling/eslint"` (x7, measured).
+#
+# `bun prune` and NOT `rm -rf node_modules && bun install --production`: same
+# final tree (1462 MB, verified), but 0.9s against 18s, and purely local
+# (verified with `--network=none`). `bun pm prune` is a different, non-existent
+# command — `bun prune` is top-level.
+#
+# ── WHY `scripts/` IS STILL NEEDED, AND WHY THE RE-LINK IS NOT OPTIONAL ────
+# The root `postinstall` is `scripts/link-workspace-self-references.ts`, and
+# `turbo prune` does not bring it: a root script is not a dependency of any
+# workspace, so the pruner drops it.
+#
+# The installer already needs it for the install-time postinstall. Here the
+# reason is narrower: **`bun prune` DELETES the self-links it created**, because
+# `node_modules/<own-name> -> ../..` is not an entry in `bun.lock`. Measured:
+# present before the prune, ABSENT after. So the prune must be followed by an
+# explicit re-link, or node fails to load any dist barrel that re-imports its
+# own package by name.
+COPY scripts ./scripts
+RUN bun prune --production && \
+    bun --bun run scripts/link-workspace-self-references.ts
+
+# ===================================
+# Stage 6: Runner - Production runtime
+# ===================================
+FROM base AS runner
+
+# Install Node.js and create user in single layer (no build tools in production)
+RUN apk add --no-cache nodejs && \
+    ln -sf $(which bun) /usr/local/bin/npm && \
+    addgroup --system --gid 1001 nodejs && \
+    adduser --system --uid 1001 nextjs
+ENV PATH="/usr/bin:${PATH}"
+
+# Copy only what's needed to run Next.js:
+# - Root workspace files
+COPY --from=builder --chown=nextjs:nodejs /app/package.json /app/turbo.json ./
+# - Built doc app (.next + public + package.json + config + generated content)
+COPY --from=builder --chown=nextjs:nodejs /app/products/internal/deployer/apps/doc/.next ./products/internal/deployer/apps/doc/.next
+COPY --from=builder --chown=nextjs:nodejs /app/products/internal/deployer/apps/doc/public ./products/internal/deployer/apps/doc/public
+COPY --from=builder --chown=nextjs:nodejs /app/products/internal/deployer/apps/doc/package.json ./products/internal/deployer/apps/doc/
+COPY --from=builder --chown=nextjs:nodejs /app/products/internal/deployer/apps/doc/next.config.ts ./products/internal/deployer/apps/doc/
+COPY --from=builder --chown=nextjs:nodejs /app/products/internal/deployer/apps/doc/source.config.ts ./products/internal/deployer/apps/doc/
+# - Fumadocs generated source and content directories (required at runtime)
+COPY --from=builder --chown=nextjs:nodejs /app/products/internal/deployer/apps/doc/.source ./products/internal/deployer/apps/doc/.source
+COPY --from=builder --chown=nextjs:nodejs /app/products/internal/deployer/apps/doc/content ./products/internal/deployer/apps/doc/content
+# - Built packages (directories determined by parsing package.json exports)
+RUN --mount=type=bind,from=builder,source=/app,target=/mnt/builder \
+    cd /mnt/builder && \
+    for pkgDir in packages/* packages/*/* products/internal/deployer/packages/* products/internal/deployer/packages/*/*; do \
+        pkgJson="$pkgDir/package.json"; \
+        if [ -f "$pkgJson" ]; then \
+            mkdir -p "/app/$pkgDir"; \
+            cp "$pkgJson" "/app/$pkgDir/"; \
+            exportDirs=$(jq -r '.exports // {} | if type == "string" then . elif type == "object" then [.. | strings] | .[] else empty end' "$pkgJson" 2>/dev/null | grep -oE '^\./[^/]+' | sed 's|^\./||' | sort -u); \
+            mainDirs=$(jq -r '[.main, .module, .types] | .[] // empty' "$pkgJson" 2>/dev/null | grep -oE '^\./[^/]+' | sed 's|^\./||' | sort -u); \
+            allDirs=$(echo -e "$exportDirs\n$mainDirs" | grep -v '^$' | sort -u); \
+            for dir in $allDirs; do \
+                if [ -d "$pkgDir/$dir" ]; then \
+                    cp -r "$pkgDir/$dir" "/app/$pkgDir/"; \
+                fi; \
+            done; \
+            if [ -f "$pkgDir/tsconfig.json" ]; then \
+                cp "$pkgDir/tsconfig.json" "/app/$pkgDir/"; \
+            fi; \
+        fi; \
+    done && \
+    # Single-tar pattern for all node_modules (root + apps + packages)
+    # Preserves symlinks via tar; excludes *.map/.cache/.turbo noise
+    # Build the path list first so we use ONE tar -cf (concatenated multi-tar
+    # streams lose per-package symlinks during extraction)
+    # IMPORTANT: `cd /mnt/builder` MUST happen BEFORE the globs are expanded.
+    # The globs `apps/*/node_modules` etc. are expanded by the shell relative to
+    # the current working directory. If they run from /app (the runner's dir),
+    # they only match node_modules dirs that already exist in the pruned source
+    # — and apps/<app>/node_modules is NOT part of the source, so it would be
+    # silently skipped and never copied, breaking module resolution at runtime.
+    cd /mnt/builder && \
+    PATHS="node_modules $(find products/internal/deployer/apps products/internal/deployer/packages packages tooling -type d -name node_modules -prune -print | tr '\n' ' ')"; \
+    tar -cf - --exclude='*.map' --exclude='.cache' --exclude='.turbo' $PATHS | \
+    tar -xf - -C /app --owner=root --group=root && \
+    chown -R nextjs:nodejs /app/products/internal/deployer/packages /app/packages && \
+    # The build above writes `.next/cache` through a BuildKit cache mount, which
+    # is deliberately NOT committed to the image layer. The runtime still needs
+    # a writable `.next/cache` for the incremental (ISR/fetch) cache, so recreate
+    # it empty and owned by the runtime user.
+    mkdir -p /app/products/internal/deployer/apps/doc/.next/cache && \
+    chown -R nextjs:nodejs /app/products/internal/deployer/apps/doc/.next
+
+# devDependencies were already dropped in the BUILDER stage (see the prune
+# there). Nothing to re-install here: the runner does not even have `bun.lock`
+# or the `tooling/*` manifests this install would need, which is why the
+# install that used to sit here failed with `Workspace not found`.
+
+# Switch to nextjs user
+USER nextjs
+
+# Expose port
+EXPOSE 3000
+
+# Set environment variables
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=${NEXT_PUBLIC_APP_PORT}
+
+# Health check for deployment platforms
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
+  CMD wget --no-verbose --tries=1 --spider ${NEXT_PUBLIC_APP_URL} || exit 1
+
+WORKDIR /app
+ENTRYPOINT ["dumb-init", "--"]
+CMD ["sh", "-c", "bun run --cwd=products/internal/deployer/apps/doc start"]

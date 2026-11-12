@@ -1,0 +1,13 @@
+{
+    "$schema": "https://json.schemastore.org/tsconfig",
+    "extends": "@n0safe-labs/config-typescript/config/base.json",
+    "include": ["pkg-build.config.ts", "src/**/*"],
+    "compilerOptions": {
+        "types": ["node", "bun"],
+        "target": "ES2022",
+        "lib": ["ES2022"],
+        "paths": {
+            "@deployer/node-state/*": ["./src/*"]
+        }
+    }
+}

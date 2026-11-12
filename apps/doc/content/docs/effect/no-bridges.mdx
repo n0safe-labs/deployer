@@ -1,0 +1,97 @@
+---
+title: No Bridges
+description: Nothing exists only to leave the Effect world and come back.
+order: 5
+---
+
+<DocCallout title="The rule" tone="danger">
+    A **bridge** is code whose only job is to leave the Effect world and come back. Its fix is
+    never "wrap it better": convert the collaborator so the caller's own type is already right.
+</DocCallout>
+
+## The four shapes, in order of how often they appear
+
+```ts
+// ✗ a controller/queue holding a runtime to unwrap one call
+const x = await this.runtime.runPromise(Effect.flatMap(Svc, (s) => s.call()))
+
+// ✗ an Observable wrapped around an Effect Stream
+Effect.runFork(stream.pipe(Stream.runForEach((e) => Effect.sync(() => sub.next(e)))))
+
+// ✗ an Effect unwrapped inside an RxJS operator
+mergeMap((e) => from(host.runUnwrapped(Effect.gen(function* () { ... }))))
+
+// ✗ a Subject converted back into a stream by the consumer that needs one
+subject.asObservable() → Stream.fromAsyncIterable(...)
+```
+
+The migration deleted all four: the `makeLocalNodeOperations(host, …)` Promise face over the
+mesh's node operations, the `watchPublicAccessPoint` Observable-on-a-fiber, the project/service
+namespace adapters running an Effect on a host to hand an Observable to a Stream bus, and the
+`jobQueued$` Subject behind the deployment worker.
+
+## Legitimate discharges of `R`
+
+- **A procedure.** `.effect()` puts `R` in the procedure's type; the module's providers satisfy
+  it; `bootstrapApiServer` refuses to start while anything is unmet.
+- **Background work.** `host.fork(label, effect)` / `host.runUnwrapped(effect)` run on the app
+  runtime, which holds everything. That is a real capability, used by the queue's worker
+  lifecycle and a Promise-based auto-scan queue — not by an async method that could have been
+  an Effect.
+
+Illegitimate: `Pick<EffectHostShape, 'fork'>` (the `Pick` instantiates the generic at its
+constraints and rejects any program needing a service), and capturing a context with
+`Effect.runPromise` because the surrounding function is not an Effect.
+
+## The transport edges are not bridges
+
+A conversion at the outermost edge is what makes a bridge unnecessary deeper in:
+
+| Edge | Why it converts |
+|---|---|
+| `packages/nest/effect/src/requirements.ts` | oRPC validates a streaming output as an `AsyncIteratorObject`; the procedure returns a `Stream` |
+| `health.module.ts` (`@Sse`) | Nest's SSE transport speaks Observable and has no Effect runtime |
+| `packages/transport/orpc` observable | the browser has no Effect runtime |
+| mesh `effect/context` | the node router is served in-process, so the call carries the service's own context |
+
+Each has a comment saying so. A new one needs the same justification: *the consumer's type is the
+transport's, not ours*.
+
+## No type lies
+
+```ts
+as never               // claims a failure cannot happen
+as unknown as X        // erases both sides
+as Stream<…>           // silences a channel mismatch
+value!                 // non-null assertion
+```
+
+A cast that removes `E` or `R` is the bug; declare them, or provide them. Where a signature
+forces `never` on a value that can fail, the signature is wrong: `filterRuntimeEvents` and
+`relayableRuntimeEvents` were made generic in `<E, R>` for exactly this.
+
+The one remaining assertion is `host.context()` → `Context.Context<Requirements>` in the two
+namespace adapters: the app runtime holds those services by construction, and the cast names them
+instead of widening to `unknown`.
+
+## Definition of done, per unit
+
+- [ ] `.effect(function* …)` at every handler in the unit; no constructor left for them.
+- [ ] No `runPromise`/`runFork`/`runSync`/`runUnwrapped` outside `endpoints.ts`, `effect-host.ts`,
+      `bootstrapApiServer`, or a documented Promise-facing API.
+- [ ] No `Observable` in the unit's server-side chain.
+- [ ] No `static readonly make`; shape = impl class; `live` declared after the impl.
+- [ ] `grep -n "as never\|as unknown as\|@ts-ignore\|@ts-expect-error"` on the touched files: zero.
+- [ ] Dead code produced by the change is deleted, not deprecated.
+- [ ] Specs converted, not deleted; a spec asserting RxJS mechanics asserts the same behaviour
+      on a Stream.
+- [ ] Comments explain why, and change with the code.
+
+```bash
+bun x turbo run build:types type-check test --filter=@deployer/<pkg> --continue
+# + lint when the unit touched production files
+bun x turbo run build:types type-check test lint --filter=@deployer/<pkg> --continue
+```
+
+Compare against a stashed baseline before claiming green: a count above it is a regression, below
+it is a win.

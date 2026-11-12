@@ -1,0 +1,145 @@
+---
+title: Swarm Orchestration
+description: Swarm runtime baseline — SDK-first execution backend, mesh master election, shared nodes, and the cluster API.
+order: 25
+---
+
+<DocMeta source="docs/swarm-orchestration/README.md" scope="canonical" />
+
+## Overview
+
+The v3 production baseline is a **Docker Swarm cluster** driven **entirely through the dockerode SDK** (no `docker` CLI in platform code — enforced by `scripts/check-swarm-cli-lock.sh`). The platform converges every node — including single-node dev/prod hosts — into a real Swarm cluster so the API runs ONE code path for every fleet size.
+
+Key capabilities implemented:
+
+- **Swarm execution backend** — user deployments run as Swarm services behind the existing `DeploymentRuntimeRunner` contract (`swarm` runner), with typed spec mappers, task-convergence health gates, routes served to Traefik by the API's HTTP provider (no service labels, no Traefik swarm provider), and a Compose→Swarm realizer (no `docker stack deploy` — the platform implements the transform itself).
+- **Master election** — the controlling manager is elected by the mesh: weighted scoring (latency/jitter/memory/CPU/stability/quorum/hysteresis), eligibility gates, odd-quorum planning, term-guarded CAS (single winner), cooldown + `δ_master` hysteresis, and a watchdog with Suspect/grace → takeover + step-down (quorum-loss guard: never elect into a broken cluster).
+- **Node sharing** — no dedicated workers: every node runs control-plane and user workloads (default role `both`; the only hard constraints are `deployer.ingress`, `deployer.tenant.*`, and infra). Platform control plane deployed via `infra/infra/docker/compose/docker-stack.deploy.yml` (spread preferences, `max_replicas_per_node: 1`, start-first rollback updates).
+- **Swarm rides the mesh** — every node's Swarm advertises, listens and carries its data path on the node's **WireGuard mesh address**, so cluster traffic is encrypted by the mesh and 2377/7946/4789 are never bound on a public interface (see [Swarm addresses](#swarm-addresses-the-mesh)).
+- **Fleet lifecycle** — idempotent cluster bootstrap (`swarmInit`), join tokens persisted locally (never `.env`), periodic `docker node ls` inventory with drift reconciliation, and lifecycle ops (remove/scale/rollback).
+- **Cluster API** — `clusterContract` (`/cluster`): snapshot, node inventory, master view, node role/ingress label updates (authenticated).
+
+## Design & status
+
+Full design docs and the phased implementation checklist live in `docs/swarm-orchestration/`:
+
+- `README.md` — hub, terminology, topology, principles
+- `01-single-node-unified-mode.md` · `02-master-election-algorithm.md` · `03-master-takeover-failover.md` · `04-node-sharing-and-placement.md` · `05-swarm-execution-backend.md`
+- `IMPLEMENTATION_TODO.md` — P0–P8 checklist with landed/remaining status
+
+## Developer workflow
+
+Swarm is entirely API-driven — no CLI scripts, and **not optional**: the deployer always
+runs its supervised workloads on Swarm. Only _how_ a node enters the cluster is decided.
+
+- During setup the wizard records how this node joins the cluster (`SWARM_MODE=create|join`,
+  persisted in `node_config.swarmConfig`) and its role policy (`SWARM_POLICY=auto|manager|worker`).
+- The engine is converged **at boot, before setup** by `SwarmBootstrapService` — never deferred — so
+  the supervisors always have a swarm to schedule onto. There is **no plain-container fallback**: if
+  the engine cannot converge, a supervisor reports `unavailable` and degrades loudly instead of
+  running a second, container-based copy of its process.
+- `SwarmParticipationService.converge()` applies the participation config (founding the cluster, or
+  joining an existing one with a token + control-plane addresses) plus the role policy — idempotent,
+  best-effort. The wizard then records the intent (`SWARM_MODE=create|join`, persisted in
+  `node_config.swarmConfig`); a node that already founded a **lone** cluster leaves it to honour a
+  `join` choice, so no node ends up in a cluster it invented.
+- Layering — **Swarm schedules everything**: both the **workloads Deployer owns** (user
+  deployments/projects/services via the `runners/swarm` execution backend, with per-project overlay
+  networks + services) **and Deployer's own platform infra** (Traefik ingress, the global Postgres,
+  Redis, the scaled database-service instances, the public edge connector, the managed web
+  console). Each supervisor declares a `scope`: `node-local → swarm-global` (one task per
+  node) or `mesh-wide → swarm-replicated` (one shared service). The one exception is the
+  per-node **`deployer-node-agent`** and the doors it runs: a plain host-network container,
+  because Swarm binds the mesh address it creates and so cannot schedule it. `ensureOverlayNetwork` still refuses to
+  reuse a non-overlay (compose bridge) same-name network for a workload.
+- `check:swarm:cli-lock` guards the SDK-first rule in CI.
+
+## Swarm addresses: the mesh
+
+Swarm is bound to the node's mesh address, never to a LAN or public address and never to an
+env-configured one (there is no `SWARM_ADVERTISE_ADDR`):
+
+| Swarm option    | Value                                                    |
+| --------------- | -------------------------------------------------------- |
+| `AdvertiseAddr` | `<mesh address>:2377`                                    |
+| `ListenAddr`    | `<mesh address>:2377`                                    |
+| `DataPathAddr`  | `<mesh address>` — VXLAN (4789) travels inside WireGuard |
+
+- **Loopback fallback.** When the node has no mesh interface (no WireGuard kernel module, the
+  agent cannot run, or the mesh is not up yet), Swarm binds `127.0.0.1` and the node runs as a
+  single-node cluster. Nothing falls back to `0.0.0.0`.
+- **Join grants only carry manager mesh addresses.** A joining node is first admitted into the
+  mesh by any existing member, brings its WireGuard links up, and only then runs the swarm join
+  against `<manager mesh address>:2377` with its own mesh address as advertise address.
+- **Re-anchoring.** A single-node swarm founded before the mesh existed (advertising `127.0.0.1`)
+  is re-anchored onto its mesh address the first time it issues a join grant
+  (`--force-new-cluster` with the mesh address), which keeps its services and happens once.
+- Nodes that already shared a swarm before the mesh existed are not moved automatically: re-run
+  the join flow on each. See [Networking](/docs/deployment/networking) for the full join journey
+  and current limits.
+
+## Node labels — the durable record
+
+A node's platform configuration lives on the **Swarm node**, never only in a local cache.
+The API's local inventory is rebuilt from `docker node ls` on every sweep, so any value that
+exists solely there is destroyed by the next sweep — the labels are the source of truth.
+
+| Label                  | Values                          | Meaning                                                                    |
+| ---------------------- | ------------------------------- | -------------------------------------------------------------------------- |
+| `deployer.ingress`     | `"true"` (absent = false)       | Node may run the node-local ingress (Traefik global service).              |
+| `deployer.node.role`   | `both` \| `control` \| `worker` | Platform role. **`both` is the default and is stored as an ABSENT label.** |
+| `deployer.region`      | free-form                       | Spread preference source for `prefer-region` placement.                    |
+| `deployer.tenant.<id>` | `"true"`                        | Restricted to a tenant's dedicated deployments.                            |
+
+Vocabulary note: the participation **policy** (`auto` / `manager` / `worker`) describes how a node
+_joins_; the **role** label describes what a node _is_. The mapping is
+`auto → both`, `manager → control`, `worker → worker`
+(`platformRoleForPolicy` in `packages/nest/nodes/src/swarm-node-labels.ts`, the SSOT for
+every label key and reader).
+
+Two placement constraints derive from these labels: the ingress uses
+`node.labels.deployer.ingress == true` (declared once in the supervisor topology and applied by
+the Traefik supervisor), and tenant/dedicated deployments use `node.labels.deployer.tenant.<id>`.
+
+## Master: engine leader vs platform master
+
+Two different notions exist and must not be conflated:
+
+- **Raft leader** — engine truth, reported in the cluster **snapshot** (`snapshot.master`,
+  `localNode.isMaster`). It is what the Swarm engine itself uses for quorum.
+- **Platform master** — the mesh election result persisted by `SwarmLeadershipService` and
+  exposed through `cluster.getMaster()` (weighted scoring, quorum gate, hysteresis, cooldown,
+  term-guarded claim, watchdog). The staleness window it reports uses the SAME env knobs as the
+  elector (`SWARM_HEARTBEAT_TTL_MS` + `SWARM_MASTER_GRACE_MS`) so the view can never disagree
+  with the watchdog.
+
+Node role/ingress updates go through `POST /nodes/{id}/update`, which the Docker Engine API
+expects as a **flat `NodeSpec`** with `version` in the query string. Wrapping the spec in a nested
+`Spec` object makes the daemon read an empty top-level `Role` and reject the call with
+`400 invalid Role: ""` (the body is built by `DockerService.buildSwarmNodeSpecPayload`, which is
+unit-tested without a daemon).
+
+### The label map is REPLACED, never merged
+
+`NodeSpec.Labels` is the **authoritative** map. Every caller passes a **complete desired set** —
+it derives the map from the node's current labels and then adds or removes entries (that is
+exactly how `both` is expressed: by _dropping_ the key). The update therefore sends the map
+as-is; only a role/availability update, which has no labels of its own, inherits the current
+labels.
+
+Merging the request over the existing labels resurrects every key the caller deliberately
+dropped, which makes a role change **irreversible**: reverting a node to `both` returned
+`HTTP 200` with the correct body while the engine kept `deployer.node.role=control`, and the next
+inventory sweep read the old role straight back.
+
+For the same reason `ClusterService.updateNodeLabels` answers from a **re-inspect of the engine**
+after the write, not from the requested values — the response and the inventory cache describe the
+node as it now _is_, so a write the engine did not apply is visible immediately instead of being
+reported as success.
+
+## Related documentation
+
+- [Architecture](/docs/architecture/architecture) — Docker topology / Swarm baseline
+- [Production Deployment](/docs/deployment/production-deployment) — target topology, replica policy, Traefik-first ingress
+- [Networking: mesh, lanes and edge providers](/docs/deployment/networking) — the mesh Swarm rides on, and how nodes join
+- [Platform Source of Truth](/docs/architecture/platform-source-of-truth) — baseline statements §17/§23

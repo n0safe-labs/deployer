@@ -1,0 +1,551 @@
+---
+title: Migration Master Plan (v2/v1 → v3)
+description: Step-by-step execution plan to migrate and upgrade the platform toward full deployability.
+order: 30
+---
+
+<DocMeta source="v3 codebase audit + migration inventory" scope="canonical" />
+
+## Objective
+
+Migrate and upgrade to a fully operational deployment platform in v3, prioritizing runtime value over horizontal endpoint parity.
+
+Target architecture is **config-driven automation**: deployment, preview, ordering, dependencies, and rollback should be executed from strong typed templates.
+
+This plan follows a **vertical-slice strategy**:
+
+1. Define the full target feature set.
+2. Implement end-to-end runtime slices that deliver real deploy capability.
+3. Backfill remaining module parity and hardening.
+
+See target scope in [Platform Feature Target](/docs/deployment/platform-feature-target).
+
+## Migration principles
+
+1. **Migration = upgrade**, not copy/paste parity.
+2. **Contracts first** (`standard.zod` builder), then API, then web domain layer/pages.
+3. **No fake done**: deploy success means runtime + routing + health verified.
+4. **One source of truth** for orchestration state transitions.
+5. **Quality gate always green** (`bun run check`) at each phase boundary.
+6. **Configuration over hardcode**: all provider and strategy variations must be represented in templates.
+7. **Compile before execute**: every run must produce a deterministic execution plan from template inputs.
+8. **Internal infrastructure first**: mesh routing, load balancer hardening, and cluster secret management must be production-ready before migrating deployment features that depend on them. Phases 11–12 (mesh topology + active-active LB) are treated as platform infrastructure, not optional features — migration work in Phases 4–10 assumes this infrastructure is reliable.
+
+> **Current strategic state (2026-03-09)**: Phases 11–12 are in active hardening. All feature migration (Phases 4+) is on hold until Phase 12 is closed. This ensures that deployment routing, stream continuation, secret rotation, and trust model are solid before any user-facing migration work builds on top of them.
+
+## Foundational architecture to migrate toward
+
+### Config objects (versioned)
+
+- `ProviderTemplate`
+- `BuildTemplate`
+- `DeployTemplate`
+- `RouteTemplate`
+- `PreviewTemplate`
+- `DependencyTemplate`
+
+### Compiler + orchestrator boundary
+
+1. Config templates + runtime context are validated.
+2. Compiler emits executable DAG with rollback edges.
+3. Orchestrator executes DAG and emits typed lifecycle events.
+4. Reconciler verifies desired vs actual state and heals drift.
+
+## Phase-by-phase roadmap
+
+### Phase 0 — Baseline and guardrails
+
+**Goal**: lock down reference behavior and migration safety.
+
+Steps:
+
+1. Build migration inventory by module (v2 not yet in v3).
+2. Identify blockers in runtime-critical modules (`orchestration`, `deployment`, `service`, `project`, `github`, `traefik`).
+3. Freeze a baseline test matrix for API, contracts, and key web domain hooks.
+4. Confirm docs baseline and keep this plan updated in same change sets.
+5. Define template versioning and inheritance rules (global -> provider -> project -> env -> run).
+
+Exit criteria:
+
+- Runtime-critical missing modules are ranked by impact and dependency.
+- Baseline quality gate is reproducible.
+
+### Phase 1 — Vertical Slice A: deploy to live URL
+
+**Goal**: a single-service GitHub branch deploy becomes truly operational.
+
+Steps:
+
+1. Wire orchestration queue/executor into deployment trigger path.
+2. Implement template compiler for Provider + Build + Deploy + Route baseline.
+3. Implement deployment phases as concrete actions:
+    - source fetch
+    - build
+    - container run/update
+    - Traefik route sync
+    - health check gate
+4. Persist phase transitions and emit stream events at each step.
+5. Implement failure handling with clear error surfaces.
+6. Add rollback to previous successful deployment.
+
+Exit criteria:
+
+- Triggering deployment produces a reachable URL when successful.
+- Health check gating prevents false-positive success.
+- Rollback path validated.
+- Deployment behavior is explainable from template versions used.
+
+### Phase 2 — Vertical Slice B: preview environments
+
+**Goal**: PR/branch preview lifecycle is automated.
+
+Steps:
+
+1. Introduce `PreviewTemplate` with naming, domain, retention, and cleanup strategy.
+2. Normalize preview naming and domain strategy.
+3. Implement webhook-to-preview orchestration flow.
+4. Add preview env variable overlays.
+5. Add auto-cleanup (merge/close/TTL).
+6. Add idempotency protections for repeated webhook deliveries.
+
+Exit criteria:
+
+- Preview created/updated from PR events.
+- Preview URL becomes reachable and tracked.
+- Preview teardown is automatic and auditable.
+
+### Phase 3 — Vertical Slice C: fleet control
+
+**Goal**: multi-service projects deploy safely with dependency order.
+
+Steps:
+
+1. Introduce `DependencyTemplate` and project-level dependency policies.
+2. Materialize dependency graph execution from `service_dependencies`.
+3. Add rollout strategies (ordered, parallel-with-constraints).
+4. Add fleet-level rollback semantics.
+5. Add reconciliation loop for drift (container/routing/status mismatch).
+6. Add operator actions for restart/redeploy/reconcile.
+
+Exit criteria:
+
+- Multi-service deployment order is deterministic.
+- Partial failures do not corrupt fleet state.
+- Recovery operations are available and tested.
+
+### Phase 4 — Module parity completion and hardening
+
+**Goal**: complete remaining v2/v1 parity modules after runtime core is stable.
+
+Priority order (default):
+
+1. `orchestration`
+2. `project` / `service` deep parity
+3. `ci-cd`
+4. `github` advanced flows
+5. `websocket` real-time UX
+6. `cleanup`, `providers`, long-tail modules
+
+Steps:
+
+1. Contract migration using `standard.zod` builder patterns.
+2. API migration with strict controller/service/repository boundaries.
+3. Web domain integration (`src/domains/<feature>/{endpoints,hooks,invalidations}.ts`) and typed routing integration.
+4. Service + controller unit tests for each module.
+5. Cross-module integration test updates.
+6. Replace remaining hardcoded decision logic with template-driven execution.
+
+Exit criteria:
+
+- Module parity reached for agreed scope.
+- No regression in previous vertical slices.
+
+### Phase 5 — Production readiness
+
+**Goal**: platform is release-safe under real operational conditions.
+
+Steps:
+
+1. Add integration/e2e scenarios:
+    - first deploy
+    - failed deploy + rollback
+    - preview create/update/delete
+    - fleet rolling deploy
+2. Add observability SLO checks (latency, failure reason quality, stream completeness).
+3. Validate security posture (auth guards, ownership checks, secret handling).
+4. Document runbooks (incident, rollback, stuck deployment recovery).
+5. Add simulation mode and policy-gate checks in CI for configuration changes.
+
+Exit criteria:
+
+- Release checklist passes.
+- Known failure modes have documented operational procedures.
+
+## Master scope map (reference only)
+
+This section is a **scope/reference map**, not the execution tracker.
+
+Execution tracking source-of-truth:
+
+- Use [Migration Task Breakdown](/docs/deployment/migration-task-breakdown) for all status updates.
+- Do **not** mark progress in this file.
+
+### A. Program governance and scope control
+
+- [ ] Create migration board with epics: `Template Platform`, `Runtime Orchestration`, `Preview`, `Fleet`, `Security`, `Observability`, `Web UX`, `Parity Modules`.
+- [ ] Define release milestones (`MVP`, `Preview GA`, `Fleet GA`, `Production GA`).
+- [ ] Define blocking criteria for each milestone (no milestone bypass without explicit acceptance).
+- [ ] Map module ownership (maintainer per module and per epic).
+- [ ] Enforce “docs-in-same-PR” policy for behavior changes.
+
+### B. Template platform foundation (highest priority)
+
+- [ ] Implement versioned schema contracts for:
+    - [ ] `ProviderTemplate`
+    - [ ] `BuildTemplate`
+    - [ ] `DeployTemplate`
+    - [ ] `RouteTemplate`
+    - [ ] `PreviewTemplate`
+    - [ ] `DependencyTemplate`
+- [ ] Add template compatibility matrix (provider × build strategy × deploy strategy × environment).
+- [ ] Build template validation engine (structural + semantic validations).
+- [ ] Build template inheritance resolver:
+    - [ ] global -> provider
+    - [ ] provider -> project
+    - [ ] project -> environment
+    - [ ] environment -> deployment-run override
+- [ ] Add template version migration framework (up/down transforms + safety checks).
+- [ ] Add template provenance model (record exact version IDs used by each deployment).
+- [ ] Add immutable “compiled plan snapshot” persistence for every run.
+
+### C. Compiler and orchestration core
+
+- [ ] Implement plan compiler (`template + context -> DAG`).
+- [ ] Enforce deterministic compilation (same inputs => same plan hash).
+- [ ] Implement orchestration worker queue with idempotent job handling.
+- [ ] Define state machine for deployment phases with strict transition guards.
+- [ ] Implement retry/backoff policies per task type.
+- [ ] Add rollback edges directly in compiled DAG.
+- [ ] Add cancellation + resume semantics for in-flight deployments.
+- [ ] Emit typed events for all node transitions (start, success, fail, retry, rollback).
+- [ ] Add dead-letter queue + replay tooling for failed orchestration jobs.
+
+### D. Deploy-to-live vertical slice (MVP-critical)
+
+- [ ] Wire deployment trigger endpoint to orchestration queue.
+- [ ] Implement source checkout adapter path (GitHub baseline).
+- [ ] Implement build execution path with artifact metadata capture.
+- [ ] Implement container lifecycle actions (create/start/replace/cleanup).
+- [ ] Implement Traefik route apply + verification step.
+- [ ] Implement readiness/health gate before success state.
+- [ ] Persist complete timeline (phase durations + structured logs).
+- [ ] Implement rollback to previous successful deployment.
+- [ ] Add smoke e2e: trigger -> reachable URL -> health green.
+
+### E. Preview environment automation
+
+- [ ] Implement `PreviewTemplate` compiler integration.
+- [ ] Define deterministic preview naming (`service + branch/PR + hash`).
+- [ ] Implement webhook-driven preview create/update workflows.
+- [ ] Implement preview-specific environment overlays and secret scoping.
+- [ ] Implement preview DNS/routing + TLS application.
+- [ ] Implement auto-cleanup rules:
+    - [ ] on PR merge
+    - [ ] on PR close
+    - [ ] on TTL expiry
+- [ ] Add idempotency keys for repeated webhook deliveries.
+- [ ] Add preview lifecycle audit trail.
+
+### F. Fleet orchestration and dependency ordering
+
+- [ ] Implement service DAG generation from `service_dependencies` + template policies.
+- [ ] Add deployment strategies:
+    - [ ] ordered serial
+    - [ ] constrained parallel
+    - [ ] rolling windows
+    - [ ] canary progression (feature-flagged until stable)
+- [ ] Implement cross-service health gates and dependency-aware readiness.
+- [ ] Implement fleet rollback semantics (local rollback vs full rollback modes).
+- [ ] Implement partial failure containment (failure domain boundaries).
+- [ ] Implement project-level and cross-project dependency gates (configurable).
+- [ ] Add reconciliation loop for drift between desired and actual state.
+
+### G. Traefik and networking hardening
+
+- [ ] Harmonize route template output with Traefik schema models.
+- [ ] Implement route conflict detection before apply.
+- [ ] Implement certificate lifecycle management (issue/renew/revoke/expiry alerts).
+- [ ] Add middleware chain policy checks (security headers, auth, rate-limit presets).
+- [ ] Add route health probes and automatic disable/fallback behavior.
+- [ ] Implement safe rollback of route changes on failed deploy.
+
+### H. Provider ecosystem and strategy harmonization
+
+- [ ] Normalize provider adapters to a unified source context contract.
+- [ ] Define provider capability flags (supports PR previews, tags, webhook signatures, etc.).
+- [ ] Add strategy compatibility checks at compile time.
+- [ ] Add fallback behavior for unsupported provider features.
+- [ ] Build conformance test suite for each provider adapter.
+
+### I. CI/CD rules and policy engine
+
+- [ ] Migrate/upgrade `ci-cd` module as policy-backed automation layer.
+- [ ] Add rule DSL for trigger conditions (branch/tag/PR labels/target branch).
+- [ ] Add approval gates and protected windows.
+- [ ] Add blast-radius policy limits (max services/projects impacted per run).
+- [ ] Add policy enforcement report in deployment timeline.
+
+### J. Security and multi-tenant safety
+
+- [ ] Validate ownership checks on every deployment mutation endpoint.
+- [ ] Enforce RBAC permissions for project/fleet operations.
+- [ ] Scope API keys per project and capability.
+- [ ] Harden secret lifecycle (encryption, rotation, revocation).
+- [ ] Add audit trail for sensitive actions (template edit, deploy override, policy bypass).
+- [ ] Add webhook verification hardening and replay protection.
+
+### K. Observability and reliability engineering
+
+- [ ] Standardize deployment event taxonomy across modules.
+- [ ] Add correlation IDs from trigger to final state.
+- [ ] Add metrics dashboards (success rate, MTTR, deploy latency, rollback rate).
+- [ ] Add alerting for stuck phases and repeated failure patterns.
+- [ ] Add SLO definitions and SLO-aware rollback hooks.
+- [ ] Implement incident runbooks with known failure signatures.
+
+### L. Web control plane completion
+
+- [ ] Build template management UI (CRUD, validation preview, version history).
+- [ ] Build plan simulation UI (read-only execution preview and risk hints).
+- [ ] Build deployment timeline + stream viewer with filter/search.
+- [ ] Build preview environments dashboard (status, URL, TTL, cleanup controls).
+- [ ] Build fleet operations dashboard (dependency graph + rollout controls).
+- [ ] Add policy violation and compatibility warnings in UI before launch.
+
+### M. Harmonization and technical debt closure
+
+- [ ] Harmonize naming and enums across contracts/API/schema/events.
+- [ ] Harmonize error model across modules (typed exceptions + consistent error payloads).
+- [ ] Remove hardcoded strategy/provider branches replaced by templates.
+- [ ] Consolidate duplicate config structures into shared typed packages.
+- [ ] Enforce shared coding patterns from AGENTS conventions.
+- [ ] Add architecture decision records for major template/compiler decisions.
+
+### N. Migration parity tracks (v2/v1 -> v3)
+
+- [ ] `orchestration` module migration + runtime integration.
+- [ ] `project` and `service` deep parity migration.
+- [ ] `ci-cd` migration integrated with template/policy architecture.
+- [ ] `github` advanced workflows parity (webhooks, app flows, edge cases).
+- [ ] `websocket` real-time deployment UX parity.
+- [ ] `cleanup` and long-tail operational modules parity.
+
+### O. Advanced ideas implementation tracks
+
+- [ ] **Plan Simulation Mode**
+    - [ ] compile-only endpoint
+    - [ ] simulation risk scoring
+    - [ ] operator approval flow
+- [ ] **Plan Diff & Approval**
+    - [ ] previous vs next plan diff engine
+    - [ ] mandatory approval policy hooks
+- [ ] **Policy Engine for Safe Deploys (Policy-as-Code)**
+    - [ ] policy bundle loader
+    - [ ] compile-time and pre-run enforcement
+    - [ ] time-window and freeze-window enforcement
+    - [ ] approval rule integration (team/role/environment based)
+    - [ ] blast-radius limit enforcement
+- [ ] **Progressive Delivery**
+    - [ ] canary percentage ramps
+    - [ ] automatic rollback on SLO breach
+- [ ] **Environment Matrix Deploys**
+    - [ ] orchestrated multi-environment execution graph
+    - [ ] dependency-aware promotion rules
+- [ ] **Cross-Project Dependency Graph**
+    - [ ] inter-project dependency registry
+    - [ ] gate-aware scheduling
+- [ ] **Drift Detection and Auto-Reconcile**
+    - [ ] desired/actual state diff service
+    - [ ] safe reconcile executor
+- [ ] **Template Marketplace (internal)**
+    - [ ] signed template catalog
+    - [ ] quality badge and compatibility metadata
+- [ ] **SLO-Aware Auto-Rollback**
+    - [ ] error-budget policy integration
+    - [ ] metric-threshold breach rollback triggers
+    - [ ] cooldown + retry guardrails to avoid rollback loops
+- [ ] **Config Provenance Timeline**
+    - [ ] deployment-level config provenance view
+    - [ ] audit export API
+- [ ] **Cell-based Fleet Scheduling**
+    - [ ] fleet cell model (region/class/capacity)
+    - [ ] placement policy engine
+- [ ] **Automatic Capacity Rebalancing**
+    - [ ] utilization-driven move planner
+    - [ ] controlled live migration rules
+- [ ] **Failure Domain Isolation**
+    - [ ] blast-radius segmentation policies
+    - [ ] project isolation enforcement
+
+## No-step-missed coverage matrix
+
+This matrix is the final verification layer to ensure no target capability is silently skipped.
+
+### Core capability coverage (from Platform Feature Target)
+
+- [ ] **0) Configuration template control plane** covered by sections B, C, M.
+- [ ] **1) Project and service modeling** covered by sections F, N, J.
+- [ ] **2) Source integrations (GitHub first)** covered by sections D, H, N.
+- [ ] **3) Build and artifact flow** covered by sections D, C, P.
+- [ ] **4) Runtime orchestration and fleet control** covered by sections C, F, N.
+- [ ] **5) Traefik routing and domains** covered by sections G, D, P.
+- [ ] **6) Preview environments** covered by sections E, L, P.
+- [ ] **7) Deployment observability and event streams** covered by sections K, L, P.
+- [ ] **8) Security and access control** covered by sections J, I, P.
+- [ ] **9) Web control plane UX** covered by sections L, O.
+
+### Advanced ideas one-to-one coverage (must all be implemented or explicitly deferred)
+
+- [ ] **1. Plan Simulation Mode** covered by O + L + P.
+- [ ] **2. Policy Engine for Safe Deploys** covered by O + I + J.
+- [ ] **3. Progressive Delivery Strategies** covered by O + F + K.
+- [ ] **4. Environment Matrix Deploys** covered by O + F + Q.
+- [ ] **5. Cross-Project Dependency Graph** covered by O + F.
+- [ ] **6. Drift Detection and Auto-Reconcile** covered by O + F + K.
+- [ ] **7. Template Marketplace (internal)** covered by O + B + M.
+- [ ] **8. SLO-Aware Auto-Rollback** covered by O + K + P.
+- [ ] **9. Config Provenance Timeline** covered by O + B + K.
+
+### Defer/acceptance rule
+
+- [ ] Any unchecked advanced-idea item must include an explicit defer decision with rationale, owner, and target milestone.
+
+### P. Test strategy and release gates
+
+- [ ] Add contract tests for all template and plan APIs.
+- [ ] Add integration tests for each vertical slice.
+- [ ] Add chaos/failure tests (network issues, route apply failure, stuck jobs).
+- [ ] Add performance tests for compiler/orchestrator throughput.
+- [ ] Add security tests (authz, secret access, webhook replay).
+- [ ] Keep `bun run check` green throughout migration.
+- [ ] Define production release checklist with explicit sign-off owners.
+
+### Q. Production rollout and operations
+
+- [ ] Stage rollout plan (dev -> staging -> canary prod -> full prod).
+- [ ] Data migration and backfill plan for new template/provenance models.
+- [ ] Backup/restore tests before first production cutover.
+- [ ] Operator onboarding and runbook drills.
+- [ ] Post-release validation window and rollback triggers.
+
+## Suggested execution order (critical path)
+
+1. B (Template foundation)
+2. C (Compiler + orchestrator)
+3. D (Deploy-to-live MVP)
+4. E (Preview automation)
+5. F + G (Fleet + routing hardening)
+6. I + J + K (Policy, security, reliability)
+7. L + M (Web UX + harmonization)
+8. N (Remaining parity modules)
+9. O + P + Q (advanced tracks, gates, and production rollout)
+
+## Milestone gates (definition of done)
+
+### MVP gate (Deploy-to-live)
+
+- [ ] Template compile works for Provider + Build + Deploy + Route.
+- [ ] Single-service GitHub deployment reaches healthy live URL.
+- [ ] Rollback to previous successful deployment works.
+- [ ] Deployment timeline is complete and queryable.
+- [ ] Minimum e2e scenario is green in CI.
+
+### Preview GA gate
+
+- [ ] PR/branch previews create and update automatically.
+- [ ] Auto-cleanup works for merge/close/TTL paths.
+- [ ] Webhook delivery idempotency is validated.
+- [ ] Preview dashboard and audit trail are available.
+
+### Fleet GA gate
+
+- [ ] Service dependency DAG execution is deterministic.
+- [ ] Rolling/parallel constrained strategies are verified.
+- [ ] Fleet rollback + partial failure containment are validated.
+- [ ] Drift reconcile loop is running and observable.
+
+### Production GA gate
+
+- [ ] Security and ownership checks are fully enforced.
+- [ ] SLOs, alerts, and incident runbooks are in place.
+- [ ] Chaos/failure tests pass agreed threshold.
+- [ ] Release runbook and rollback playbook are validated in staging.
+
+## Dependency map and parallel workstreams
+
+### Hard dependencies (must happen in order)
+
+1. `Template schemas` -> `Template inheritance` -> `Compiler` -> `Orchestrator` -> `Deploy MVP`
+2. `Deploy MVP` -> `Preview automation` -> `Fleet orchestration`
+3. `Fleet orchestration` -> `Policy/Security/SLO` -> `Production GA`
+
+### Parallelizable tracks (after compiler baseline)
+
+- [ ] Web UX track can proceed in parallel with backend features using mocked plan snapshots.
+- [ ] Provider conformance track can proceed per adapter once unified source contract is stable.
+- [ ] Observability dashboards can proceed after event taxonomy is frozen.
+- [ ] Policy engine implementation can proceed with read-only enforcement before blocking mode.
+
+### Critical blocker watchlist
+
+- [ ] Orchestration queue reliability (without this, all higher layers are unstable).
+- [ ] Traefik route apply/rollback reliability (without this, deployment success is misleading).
+- [ ] Secrets and auth correctness (without this, production rollout is blocked).
+- [ ] Plan determinism (without this, simulation and approvals are untrustworthy).
+
+## Module migration checklist template
+
+Use this checklist for each migrated module:
+
+- [ ] Contract uses `standard.zod` builder (no raw `oc.route()`)
+- [ ] API handlers use `requireAuth()`
+- [ ] Business logic only in service layer
+- [ ] Repository layer limited to data access
+- [ ] Service unit tests cover happy path + conflict + not-found + null return
+- [ ] Controller tests verify ORPC handler wiring
+- [ ] Web domain layer created using current pattern (`src/domains/<feature>/{endpoints,hooks,invalidations}.ts`) and consumed by UI routes/components
+- [ ] Typed route files generated where UI changes are introduced
+- [ ] Template-backed config exists for provider/strategy-specific behavior (no hardcoded branches)
+- [ ] Compiler output can be inspected for a deployment before execution
+- [ ] Docs updated in same change set
+- [ ] `bun run check` passes
+
+## Backlog hygiene rules
+
+- [ ] Every checkbox maps to at least one test (unit, integration, e2e, or chaos).
+- [ ] Every runtime behavior change includes docs + operator note in same PR.
+- [ ] Every advanced idea starts in non-blocking mode before enforcement mode.
+- [ ] No feature marked done without telemetry and failure diagnostics.
+- [ ] No milestone promoted if blocking criteria remain open.
+
+## Recommended execution cadence
+
+- Keep PRs small and slice-oriented.
+- Merge only green quality gates.
+- Re-verify cross-module dependencies at each phase transition.
+
+## Success definition
+
+Migration is complete only when the platform can reliably:
+
+1. Deploy production services automatically,
+2. Control multi-service fleets safely,
+3. Manage preview environments lifecycle without manual intervention,
+4. Provide operator-grade observability and rollback.
+
+## Related docs
+
+- [Migration Task Breakdown](/docs/deployment/migration-task-breakdown)
+- [Platform Feature Target](/docs/deployment/platform-feature-target)
+- [Production Deployment](/docs/deployment/production-deployment)
+- [Testing](/docs/testing/testing)

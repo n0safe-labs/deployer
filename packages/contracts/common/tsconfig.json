@@ -1,0 +1,15 @@
+{
+    "extends": "@n0safe-labs/config-typescript/config/base.json",
+    "compilerOptions": {
+        "outDir": "dist",
+        "declaration": true,
+        "declarationMap": true,
+        "esModuleInterop": true,
+        "skipLibCheck": true,
+        "moduleResolution": "bundler",
+        "paths": {
+            "@deployer/contracts-common/*": ["./src/*"]
+        }
+    },
+    "include": ["pkg-build.config.ts", "src/**/*"]
+}

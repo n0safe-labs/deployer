@@ -1,0 +1,80 @@
+---
+title: Auth Access Control with Better Auth
+description: Authentication, role/permission enforcement, and plugin utility usage in the API.
+order: 9
+---
+
+<DocMeta
+    source=".docs/core-concepts/07-BETTER-AUTH-INTEGRATION.md, .docs/features/BETTER-AUTH-PLUGIN-UTILITIES.md"
+    scope="canonical"
+/>
+
+## Core rule
+
+Auth entity operations must go through `AuthService.api` (or typed plugin utilities built on top of it), not direct table mutation.
+
+## The oRPC gate is the only gate
+
+There is no Nest guard and no auth decorator. Every endpoint is an oRPC procedure, and it declares its own access:
+
+1. `requireAuth()` resolves the session and puts the user on `context.auth`.
+2. `.access({ permission, scope })` is the authorization decision (typed by the authz catalog).
+3. The handler reads `context.auth`; `publicAccess()` is the explicit opt-out.
+
+A Nest controller that is not an oRPC procedure is unguarded by construction — mount authorization on the procedure,
+not on the transport.
+
+## Role + permission strategy
+
+- Use role checks for broad access tiers.
+- Use permission checks for fine-grained actions.
+- Prefer centralized permission definitions (shared config) over inline ad-hoc objects.
+
+## Plugin utilities (admin + organization)
+
+Use plugin utilities where available to reduce boilerplate header passing and keep auth operations consistent.
+
+Expected benefits:
+
+- less repeated request-header plumbing,
+- clearer access-control semantics,
+- better type inference for plugin actions.
+
+## Anti-patterns (forbidden)
+
+- direct inserts/updates/deletes on auth-managed tables,
+- bypassing guard/decorator flow with manual request parsing,
+- role/permission logic duplicated in controllers.
+
+<DocCallout title="Important" tone="warning">
+    When you need user/org/admin auth mutations, route them through Better Auth
+    APIs and plugin wrappers; never handcraft DB writes for auth tables.
+</DocCallout>
+
+## Suggested endpoint checklist
+
+<DocChecklist
+    items={[
+        {
+            label: 'Route has explicit auth intent (public/optional/restricted)',
+            done: false,
+        },
+        {
+            label: 'Session/user extracted via decorators, not raw request parsing',
+            done: false,
+        },
+        {
+            label: 'Authorization uses role/permission decorators or middleware',
+            done: false,
+        },
+        {
+            label: 'Auth mutations go through AuthService.api or plugin utilities',
+            done: false,
+        },
+    ]}
+/>
+
+## Related docs
+
+- [Service-Adapter Pattern in API](/docs/dev/api-service-adapter)
+- [ORPC Type-Safe API](/docs/dev/orpc)

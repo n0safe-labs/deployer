@@ -1,0 +1,11 @@
+# *
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /auth/
+
+# Host
+Host: http://web.deployer.localhost
+
+# Sitemaps
+Sitemap: http://web.deployer.localhost/sitemap.xml

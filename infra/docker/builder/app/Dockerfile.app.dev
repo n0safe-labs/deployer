@@ -1,0 +1,468 @@
+# syntax=docker/dockerfile:1-labs
+# TODO(split): this build still assumes the MONOREPO root as build context and a root `package.json` /
+# `turbo.json` / `bun.lock` / `patches` (they now live in `products/internal/deployer/`). Once the product is its
+# own repo the context is the product root and the org `@n0safe-labs/*` packages come from the registry via
+# `bun install`; until then build from a monorepo checkout and COPY those files from the product dir.
+#
+# ONE dev image for every application in the `dev-dependency-builder` profile,
+# parameterised by `APP`.
+#
+# ── Why one file ─────────────────────────────────────────────────────────────
+#
+# The four applications need the same five stages; only the prune target differs.
+# Four copies meant four places to fix a bug, and — worse — TWO different `base`
+# stages (api/setup installed Node and @nestjs/cli, web/doc did not), which is two
+# sets of layers where one suffices.
+#
+# ── Where the sharing stops, and why it stops there ──────────────────────────
+#
+# An instruction's cache key includes the build ARGs in scope at that point. So
+# `ARG APP` is declared as LATE as possible: everything above it is byte-identical
+# for all four applications and BuildKit serves it from cache.
+#
+#   shared across applications:
+#     the base (apk, Node, global tools), the root manifests, every package.json
+#     in the repository, the installer's manifest COPY, and the entrypoint
+#
+#   per-application:
+#     the prune, the pruned install, node_modules, and the runner's source COPY
+#
+# Declaring `ARG APP` at the top of the file would make every layer above
+# per-application and this file would share nothing — which is exactly what the
+# four-copy version already did, so it would be a rewrite with no gain.
+#
+# ── Placement rule for a shared step ─────────────────────────────────────────
+#
+# A step that is IDENTICAL for every application must sit ABOVE the first
+# per-application step, or it is not shared. This applies even to instructions
+# that do not mention `APP`: BuildKit's cache key for a COPY includes the layer it
+# is applied to, so a build-context COPY placed after a per-application COPY is
+# itself per-application.
+#
+# Measured: the entrypoint COPY was NOT cached for the second application when it
+# sat at the end of the runner stage; moved above the pruned source, it is.
+#
+# ── Merged where the steps had no cacheable boundary ─────────────────────────
+#
+# Adjacent instructions that are always invalidated together were merged, because
+# each one is a stored layer:
+#   * node/npm/npx symlinks + the global install → one RUN
+#   * three ENV lines → one ENV
+#   * turbo.json + package.json + bun.lock* → one COPY
+#   * pruned source + pruned lockfile → one COPY (pruner-full places the lockfile
+#     inside `out/full/` so the runner needs a single COPY for both)
+#
+# Redundant `WORKDIR /app` lines were removed from the stages: they are all
+# `FROM base` and inherit it, and a redundant WORKDIR is still a layer.
+#
+# Net effect on the runner stage: 6 steps → 4.
+#
+# ── This image PRUNES but does not BUILD ─────────────────────────────────────
+#
+# Internal packages are built by the `dependency-builder` container and published
+# to the shared `dep-output` volume. At start, `entrypoint-app.sh` points each
+# pruned package's `dist/` at that volume and waits for the builder's first build.
+#
+# Build:
+#   docker build -f docker/builder/app/Dockerfile.app.dev --build-arg APP=@deployer/bff .
+#
+# `APP` is the workspace PACKAGE NAME (not the directory) — see the note on
+# `APP_SRC_DIR` below, which exists precisely because the two differ once a
+# package is scoped.
+
+ARG APP
+
+# ===================================
+# Stage 1: Base — shared by every application
+# ===================================
+# >>> shared-dev-base (generated from ../Dockerfile.base by sync-base.ts; do not edit here)
+ARG BUN_VERSION=1.4.4
+FROM oven/bun:${BUN_VERSION}-alpine AS shared-dev-base
+ENV BUN_INSTALL_GLOBAL_STORE=0
+
+# The union of what the dev applications and the dependency builder need.
+RUN apk add --no-cache bash curl wget git tar jq python3 make g++ gcc musl-dev libc6-compat
+
+# Node 22 in the shared base (not per application) so its ~120MB layer is stored once for every dev image.
+COPY --from=node:22-alpine /usr/local /usr/local
+
+RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    ln -sf /usr/local/bin/node /usr/bin/node && \
+    ln -sf /usr/local/bin/npm /usr/bin/npm && \
+    ln -sf /usr/local/bin/npx /usr/bin/npx && \
+    bun install -g turbo@^2 @nestjs/cli node-gyp
+WORKDIR /app
+# <<< shared-dev-base
+FROM shared-dev-base AS base
+
+# ===================================
+# Stage 2a: Pruner JSON — manifests only
+# Input  : turbo.json + root package.json + bun.lock + **/package.json
+# Output : out/json/  (pruned package.json structure)
+# ===================================
+FROM base AS pruner-json
+
+# ── Shared: byte-identical for every application ─────────────────────────────
+# Root manifests in ONE instruction. They all live at the repository root and
+# they change together, so separate COPYs were two extra layers with no cache
+# benefit — a manifest edit invalidates this layer regardless.
+#
+# `bun.lock*` matches the lockfile whatever it is named; this repository has
+# `bun.lock`.
+COPY turbo.json package.json bun.lock* ./
+
+# All package.json files across the monorepo (preserves directory structure)
+COPY --parents **/package.json ./
+
+# fumadocs-mdx's postinstall reads this file, and the installer stage sees only
+# `out/json/`. Copied unconditionally — Docker has no conditional COPY — to a
+# scratch path, and placed into the pruned tree below where the app check can
+# decide.
+#
+# A plain COPY (not a bind mount) on purpose: the file's CONTENT is then in the
+# cache key, so editing it can never leave a stale layer behind. The cost is that
+# this one line makes pruner-json depend on a doc file for every application,
+# which is acceptable for a file that changes almost never.
+COPY products/internal/deployer/apps/doc/source.config.ts /tmp/doc-source.config.ts
+
+# ── Per-application: everything below here ──────────────────────────────────
+# Declared last, so every layer above stays shared.
+ARG APP
+
+RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    if [ -z "$APP" ]; then echo "APP build-arg is required" >&2; exit 1; fi && \
+    bun x turbo prune "$APP" --docker && \
+    if [ "$APP" = "@deployer/doc" ]; then \
+        mkdir -p /app/out/json/products/internal/deployer/apps/doc && \
+        cp /tmp/doc-source.config.ts /app/out/json/products/internal/deployer/apps/doc/source.config.ts ; \
+    fi
+
+# ===================================
+# Stage 2b: Pruner Full — sources via bind mount
+# Input  : out/json/ from pruner-json + bind-mounted build context (sources)
+# Output : out/full/  (pruned source files)
+# Cache  : the bind mount is not in the cache key
+# ===================================
+FROM base AS pruner-full
+
+# Take the pruned package.json structure (cache key: pruner-json output)
+COPY --from=pruner-json /app/out/json/ ./
+
+ARG APP
+
+# Bind-mount the build context to access source files at build time.
+# The bind mount does NOT participate in cache key calculation, so source changes
+# in unrelated apps don't invalidate this stage.
+# We copy the source files into the current directory so turbo prune can find
+# them — turbo prune reads from the CWD, not from the bind-mount path.
+# (turbo prune then filters to only the workspaces needed for the target app.)
+#
+# `tooling` IS INCLUDED, and that is not optional: the workspace globs reach it
+# (`tooling/**`), so `@n0safe-labs/pkg-build` and the shared config packages live there.
+# Copying only `apps packages` left turbo unable to resolve them, and the baked
+# build then died with:
+#
+#   @n0safe-labs/pkg-build:build: error: Module not found "src/main.ts"
+#
+# because the pruned tree contained the package's manifest but not its source.
+RUN --mount=type=bind,target=/src \
+    --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    cp /src/turbo.json . && \
+    cp /src/bun.lock* . 2>/dev/null || true ; \
+    tar -C /src -cf - products/internal/deployer/apps products/internal/deployer/packages packages tooling 2>/dev/null | tar -xf - 2>/dev/null || true ; \
+    bun x turbo prune "$APP" --docker && \
+    # THE PRUNING TURBO IS NOT THE BUILDING TURBO — see AGENTS.md, "The pruning
+    # turbo writes the turbo.json the build parses". `turbo prune` re-serialises
+    # turbo.json from ITS OWN version, and this stage does not necessarily run
+    # the lockfile-pinned one. A different prune writes futureFlags another
+    # version rejects outright, and drops `remoteCache`. Restoring the
+    # repository's OWN file makes the prune binary's version irrelevant.
+    cp /app/turbo.json /app/out/full/turbo.json && \
+    cp /app/bun.lock /app/out/full/bun.lock
+
+# `out/full/` has no lockfile of its own (verified for every application), so the
+# ORIGINAL one is placed there. That is what lets the runner fetch the source AND
+# its lockfile with ONE COPY instead of two — and it must be the original, not
+# the pruned one, for the reason documented at the installer stage below.
+#
+# (The prune above writes `out/` fresh, so the pruned `out/json/bun.lock` is
+# written too; it is deliberately NOT what reaches the installer.)
+
+# ===================================
+# Stage 3: Installer — the pruned dependency subset only
+# ===================================
+FROM base AS installer
+
+# Copy ONLY the pruned manifests (not every workspace).
+# out/json/ ALSO carries a pruned bun.lock, consistent with those manifests.
+COPY --from=pruner-json /app/out/json/ .
+
+# ── WHY THE ROOT `scripts/` DIRECTORY ───────────────────────────────────────
+# `bun ci` runs the root `postinstall`, which is
+# `scripts/link-workspace-self-references.ts` — it creates the
+# `node_modules/<own-name> -> ../..` self-link that `bun install` never makes, and
+# without it a package's own emitted `dist` cannot resolve its own name (the reason
+# `db:generate` failed outside the container).
+#
+# `turbo prune` includes only what the PRUNED TARGET needs, and a root script is not
+# one of its dependencies, so the file was absent here and `bun ci` died with
+# `Module not found "scripts/link-workspace-self-references.ts"` — an error that names
+# the script but not the pruning decision behind it.
+COPY scripts ./scripts
+
+# ── `pkg-build`'s LAUNCHER, BECAUSE BUN ONLY LINKS BINS THAT EXIST ──────────
+# `out/json/` is manifests only, so `tooling/bin-pkg-build/bin/pkg-build.mjs` is
+# absent here and bun never creates `node_modules/.bin/pkg-build`. The `baked`
+# mode build then dies with `Script not found "pkg-build"`, because every
+# `@deployer/config-*` package's `build` script is `bun --bun pkg-build`.
+# The committed launcher is all the link needs; the package itself is built from
+# `out/full/` in the runner stage.
+COPY tooling/bin-pkg-build/bin ./tooling/bin-pkg-build/bin
+
+# ── USE THE ORIGINAL LOCKFILE, NOT THE PRUNED ONE ───────────────────────────
+# `turbo prune` rewrites bun.lock and HOISTS packages that were nested, losing
+# their nested resolutions. Measured on `api`: it hoists `log-symbols@4.1.0` to
+# a bare entry but drops the `is-unicode-supported@^0.1.0` it depends on, so
+# that package resolves to the ESM-only 2.1.0 while `log-symbols` is CJS. The
+# build then dies deep in a dependency with:
+#
+#   TypeError: isUnicodeSupported is not a function.
+#   (In 'isUnicodeSupported()', 'isUnicodeSupported' is an instance of Module)
+#
+# The ORIGINAL lockfile keeps the correct tree, and `bun ci` accepts it against
+# the pruned manifests (verified: installs clean, and the CJS `require` resolves
+# `is-unicode-supported@0.1.0`). This is the turborepo#10783 / #11074 class of
+# prune-lockfile corruption; using the source lockfile sidesteps it entirely.
+# NOT a `|| bun install` fallback — `bun ci` SUCCEEDS on the corrupted file, so
+# a fallback never triggers and the wrong tree is installed silently.
+COPY --from=pruner-full /app/bun.lock ./bun.lock
+
+# ── THE INSTALL IS ALWAYS FULL. THE PRUNE OF devDeps HAPPENS IN THE RUNNER. ──
+# `bun ci --production` here would be wrong, and measurably so: the `baked` build
+# below runs `turbo run build` over every internal package, and those packages'
+# build scripts use `@n0safe-labs/pkg-build`, `typescript`, `tsup`… — all
+# devDependencies. A production install at THIS stage therefore fails the bake:
+#
+#   @n0safe-labs/pkg-build:build: error: script "build" exited with code 1
+#   ERROR run failed: command exited (1)
+#
+# So the order must be: install everything → build the packages → THEN drop what
+# only the build needed. See `APP_INSTALL_PRODUCTION` in the runner stage, which
+# does the removal AFTER the bake and after this stage's tree is copied across.
+# `patchedDependencies` in the root package.json: bun refuses to install when
+# the patch file it names is not in the build context.
+COPY patches ./patches
+RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    --mount=type=cache,target=/root/.cache,sharing=shared \
+    bun ci
+
+# ===================================
+# Stage 4: Runner — development runtime
+# ===================================
+FROM base AS runner
+
+# Create npm symlink to avoid "npm not found" warnings during builds
+RUN ln -sf $(which bun) /usr/local/bin/npm
+
+# One ENV instruction instead of three: they are set together and nothing can be
+# cached between them.
+#   NEXT_TELEMETRY_DISABLED is meaningless to the NestJS/Vite applications and
+#   only silences telemetry, so one value serves all four.
+ENV NODE_ENV=development \
+    LOG_LEVEL=debug \
+    NEXT_TELEMETRY_DISABLED=1
+
+# The shared-output entrypoint: links each package's `dist/` at the volume the
+# dependency-builder writes, waits for its first build, then starts the dev
+# server.
+#
+# Placed BEFORE the per-application layers, and that placement is the point.
+# BuildKit's cache key for a COPY includes the layer it is applied to, so a
+# build-context COPY that follows a per-application instruction is itself
+# per-application — measured: this step was NOT cached for the second
+# application when it sat at the end of the stage. Above them, it is shared.
+COPY --chmod=755 products/internal/deployer/infra/docker/builder/app/entrypoint-app.sh /usr/local/bin/entrypoint-app
+
+# Pruned source WITH its pruned lockfile, in one COPY: pruner-full placed the
+# lockfile inside `out/full/` for exactly this reason. This and the RUN below are
+# the only two per-application layers in the stage.
+COPY --from=pruner-full /app/out/full/ .
+
+# Copy node_modules from the installer — single-tar pattern, no find/subshell
+# loops.
+#
+# IMPORTANT: `cd /mnt/installer` MUST happen BEFORE the globs are expanded. The
+# globs are expanded by the shell relative to the current working directory; from
+# /app they would only match node_modules that already exist in the pruned source,
+# and `apps/<app>/node_modules` is NOT part of the source, so it would be silently
+# skipped and never copied — breaking module resolution at runtime.
+#
+# ── WHY `apps/*/*/node_modules` IS IN THE LIST ──────────────────────────────
+# `bunfig.toml` sets `linker = "isolated"`, so every workspace resolves its
+# dependencies from its OWN `node_modules` — there is no hoisted root to fall back
+# on. The list must therefore name EVERY workspace that can own one, at the depth
+# it actually sits at:
+#
+#   apps/api/node_modules               apps/*/node_modules
+#   apps/api/services/health/…          apps/*/*/node_modules   <- was missing
+#   apps/api/shared/…                   apps/*/*/node_modules   (already covered)
+#
+# Without the three-level pattern the SERVICE workspaces' node_modules were never
+# copied. The container then started, found no `reflect-metadata` next to its own
+# package, and died with:
+#
+#   error: Cannot find package 'reflect-metadata' from '/app/apps/api/services/health'
+#
+# which reads like a missing dependency rather than a missing COPY — the package
+# was installed the whole time, in the installer stage, and simply not carried
+# across.
+RUN --mount=type=bind,from=installer,source=/app,target=/mnt/installer \
+    cd /mnt/installer && \
+    # Depth-agnostic discovery (`find -prune`), not a hand-written glob list.
+    # The list this replaced named `apps/*/*/*/node_modules` and stopped at
+    # `tooling/*/*/node_modules`, so the workspace at
+    # `tooling/eslint/plugins/progress` was silently skipped and the build died
+    # with `Cannot find module 'nanospinner'` from a workspace whose
+    # node_modules was never copied.
+    PATHS="node_modules $(find products/internal/deployer/apps products/internal/deployer/packages packages tooling -type d -name node_modules -prune -print | tr '\n' ' ')"; \
+    tar -cf - --exclude='*.map' --exclude='.cache' --exclude='.turbo' $PATHS | \
+    tar -xf - -C /app --owner=root --group=root
+
+# ── Where this application's internal packages come from ────────────────────
+#
+# The two DECLARED dependency modes, because the platforms genuinely differ:
+#
+#   volume  compose-managed dev. A `dependency-builder` container owns the
+#           packages, publishes them to the shared `dep-output` volume once, and
+#           every application reads them. Nothing is built here, so four
+#           applications do not each build the same shared packages.
+#
+#   baked   swarm-managed (`dev-supervised`, `prod`). The application runs as a
+#           swarm SERVICE, and a service is the unit of deployment: it cannot be
+#           handed a compose volume of prebuilt packages. The packages are built
+#           into the image instead, which is what makes the image self-contained.
+#
+# `ARG` is declared HERE, not at the top of the file, for the same reason `APP`
+# is: an instruction's cache key includes the build args in scope, so hoisting it
+# would make every shared layer above per-mode.
+ARG APP_DEPS_MODE=volume
+ENV APP_DEPS_MODE=${APP_DEPS_MODE}
+
+# ── `ARG APP` MUST BE RE-DECLARED IN EVERY STAGE THAT READS IT ───────────────
+# An ARG declared in one stage is NOT in scope in the next: `FROM` starts a fresh
+# scope, and only `ENV` values survive. The declarations above are in
+# `pruner-json` and `pruner-full`, so `APP` was EMPTY here — and an empty value
+# does not fail loudly, it produces a silently wrong command:
+#
+#   bun x turbo run build --filter="..." --filter="!"
+#   x selector not used: selector "..." must have a reference, directory, or name pattern
+#
+# so the baked build died for the WEB app only (the API's image happened to be
+# cached from an earlier state). Declaring it here is what makes the `--filter`
+# below resolve to `web...` rather than `...`.
+ARG APP
+
+# ── WHY THE PATH IS A SECOND ARG AND NOT DERIVED FROM `APP` ─────────────────
+# `APP` is a workspace PACKAGE NAME, because that is what `turbo prune` and
+# `turbo run --filter` accept — neither takes a directory. The runner stage needs
+# the source DIRECTORY to `WORKDIR` into, and for a service the two do not agree:
+# the name is `@deployer/svc-health` and the path is `api/services/health`.
+#
+# They coincided for the four original apps (`api` → `api`), which is why one arg
+# was enough until services arrived; deriving the path from the name would now
+# produce `/app/apps/@deployer/svc-health`, a directory that never exists.
+#
+# `APP_SRC_DIR` and not `APP_DIR`: `APP_DIR` is already an environment variable
+# meaning the repository ROOT (`/app`), read by `entrypoint-app.sh`. Two meanings
+# for one name is how a later edit points one of them at the wrong tree.
+#
+# NO DEFAULT. A default would have to be `${APP}`, which relies on ARG-default
+# expansion inside the Dockerfile — so a build that forgot to pass the arg would
+# silently work for the four original apps and silently fail for a service, which
+# is the failure this arg exists to prevent. Every caller states it explicitly
+# instead, so `grep APP_SRC_DIR infra/docker/compose` enumerates the truth.
+ARG APP_SRC_DIR
+
+# `PKG_BUILD_KEEP_DIST` is deliberately NOT set: in baked mode there is no
+# published volume to detach from, so the packages' own destructive clean is the
+# correct behaviour.
+RUN if [ "$APP_DEPS_MODE" = "baked" ]; then \
+        echo "baking internal packages for ${APP} into the image" && \
+        bun x turbo run build --filter="${APP}..." --filter="!${APP}" ; \
+    else \
+        echo "volume mode: internal packages are read from dep-output" ; \
+    fi
+
+# ── DROP THE BUILD TOOLCHAIN, NOW THAT THE BUILD IS DONE ────────────────────
+# This MUST come after the bake above and before the app starts. Order is the
+# whole point:
+#
+#   install everything   → the bake needs turbo, @n0safe-labs/pkg-build, typescript
+#   build the packages   → the bake runs here
+#   delete dev-only dirs → nothing needs them again
+#
+# Measured on `deployer-svc-health`, whose entire job is a liveness probe: its
+# image carried 1082 MB of `node_modules/.bun`, of which ~575 MB was toolchain
+# that never runs —
+#
+#   next + @next/swc (gnu AND musl)       300 MB
+#   eslint + @typescript-eslint           152 MB
+#   turbo + @turbo/linux-64                84 MB
+#   typescript (three versions)            71 MB
+#   @tsc-rs, prettier, vitest, vite…      ~120 MB
+#
+# Next is pulled in only because `@n0safe-labs/ui` lists it in devDependencies and
+# bun's ISOLATED linker (this repo's `linker = "isolated"`) installs a
+# dependency's devDependencies when the dependency is a workspace. No NestJS
+# service imports it.
+#
+# ── THIS SHRINKS THE FILESYSTEM, NOT THE IMAGE SIZE ────────────────────────
+# Be precise about what this achieves. The 1.14 GB `node_modules` layer is written
+# by the COPY above, and deleting files in a LATER layer only adds a whiteout — the
+# bytes remain in the layer, so `docker images` still reports ~2.8 GB. Measured:
+# `.bun` went 1082 MB → 507 MB inside a running container while the image size did
+# not move at all.
+#
+# What it DOES buy: a smaller writable layer at runtime, faster `docker cp`/`export`,
+# and a smaller CVE-scan surface. It is kept because it is free.
+#
+# SHRINKING THE IMAGE ITSELF requires the toolchain to never enter a layer — i.e.
+# a multi-stage split where a BUILD-ONLY stage installs everything and bakes, and
+# the final stage copies ONLY the app's runtime dependency closure out of it. That
+# image does not exist yet; this one is the dev image and stays a full build
+# environment by design. `docs/` records the numbers so that work can be scoped.
+#
+# ── WHY `APP_INSTALL_PRODUCTION` STAYS OPT-IN ──────────────────────────────
+# With the toolchain gone, `bun --watch`, `bun run test` and `bun run lint` no
+# longer work inside the container — which a DEVELOPER wants from a dev image.
+# Only deployment targets set it.
+ARG APP_INSTALL_PRODUCTION=0
+RUN if [ "$APP_INSTALL_PRODUCTION" = "1" ]; then \
+        echo "production image: removing the build toolchain" && \
+        cd /app/node_modules/.bun 2>/dev/null && \
+        rm -rf \
+            next@* @next+* \
+            typescript@* @typescript+* @tsc-rs+* \
+            eslint@* @typescript-eslint+* \
+            turbo@* @turbo+* \
+            prettier@* @deployer+config-prettier* \
+            vitest@* @vitest+* vite@* @rolldown+* \
+            knip@* nyc@* rimraf@* \
+            unplugin-swc@* @swc+* \
+        2>/dev/null ; \
+        echo "toolchain removed — .bun is now $(du -sm /app/node_modules/.bun 2>/dev/null | cut -f1) MB" ; \
+    else \
+        echo "dev image: toolchain kept (watch / test / lint work)" ; \
+    fi
+
+# The application's own directory. This is what lets the entrypoint identify the
+# application from its working directory in BOTH modes, so neither compose nor a
+# swarm service spec needs to pass the name.
+WORKDIR /app/products/internal/deployer/apps/${APP_SRC_DIR}
+
+ENTRYPOINT ["/usr/local/bin/entrypoint-app"]
+
+# One command for every application: all four `dev` scripts are `bun run dev`
+# (api's adds its own `dotenv`), and the entrypoint has already changed into the
+# application's directory. No per-app `command:` is needed in compose.
+CMD ["bun", "run", "dev"]
