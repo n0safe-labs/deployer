@@ -1,12 +1,16 @@
 #!/usr/bin/env -S bun
 
 import { existsSync } from 'fs'
-import { join } from 'path'
+import { createRequire } from 'module'
+import { dirname, join } from 'path'
 import { spawnSync } from 'child_process'
 
-const LOCAL_CLI_PKG_DIR = join(
-    process.cwd(),
-    '../../vendor/tooling/bin-declarative-routing'
+// The CLI is a dependency of this app: resolve it through node_modules (a workspace link in the monorepo, the
+// published package when this repository is checked out on its own).
+const LOCAL_CLI_PKG_DIR = dirname(
+    createRequire(join(process.cwd(), 'package.json')).resolve(
+        '@n0safe-labs/cli-declarative-routing/package.json'
+    )
 )
 const LOCAL_CLI_DIST_ENTRY = join(LOCAL_CLI_PKG_DIR, 'dist/index.js')
 

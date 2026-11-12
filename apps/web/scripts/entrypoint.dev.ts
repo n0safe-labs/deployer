@@ -2,13 +2,17 @@
 
 import { spawn, spawnSync } from 'child_process'
 import { existsSync } from 'fs'
-import { join } from 'path'
+import { createRequire } from 'module'
+import { dirname, join } from 'path'
 import { validateWebEnvSafe, webEnvIsValid } from '@deployer/env'
 import zod from 'zod/v4'
 
-const DECLARATIVE_ROUTING_PKG_DIR = join(
-    process.cwd(),
-    '../../vendor/tooling/bin-declarative-routing'
+// The CLI is a dependency of this app: resolve it through node_modules (a workspace link in the monorepo, the
+// published package when this repository is checked out on its own).
+const DECLARATIVE_ROUTING_PKG_DIR = dirname(
+    createRequire(join(process.cwd(), 'package.json')).resolve(
+        '@n0safe-labs/cli-declarative-routing/package.json'
+    )
 )
 const DECLARATIVE_ROUTING_DIST = join(
     DECLARATIVE_ROUTING_PKG_DIR,
