@@ -138,7 +138,7 @@
         "@n0safe-labs/cli-declarative-routing": "^0.1.22",
         "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-prettier": "^1.0.0",
-        "@n0safe-labs/config-tailwind": "^0.1.0",
+        "@n0safe-labs/config-tailwind": "^0.1.1",
         "@n0safe-labs/config-typescript": "^0.1.0",
         "@n0safe-labs/config-vitest": "^1.0.0",
         "dotenv": "catalog:dev",
