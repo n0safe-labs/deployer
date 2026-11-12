@@ -55,9 +55,12 @@ async function runWithEnvironment(
         process.exit(1)
     }
 
-    // Arguments are quoted individually, then joined: the shell must see the same
-    // word boundaries `spawn(..., { shell: true })` would have given it.
-    const shellCommand = [cmd, ...rest].map(shellQuote).join(' ')
+    // Several arguments (`--command bash -c 'exit 7'`) are quoted individually, then joined: the shell must see the
+    // same word boundaries `spawn(..., { shell: true })` would have given it. A SINGLE argument is the documented
+    // quoted form (`--command "bun run dev"`): it is already a shell command line, and quoting it as one word would
+    // make the shell look for a program literally named `bun run dev`.
+    const shellCommand =
+        rest.length === 0 ? cmd : [cmd, ...rest].map(shellQuote).join(' ')
 
     try {
         const result = await $`${{ raw: shellCommand }}`
