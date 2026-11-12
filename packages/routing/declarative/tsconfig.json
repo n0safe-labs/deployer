@@ -1,5 +1,5 @@
 {
-    "extends": "@n0safe-labs/config-typescript/config/react-library.json",
+    "extends": "./node_modules/@n0safe-labs/config-typescript/config/react-library.json",
     "compilerOptions": {
         "jsx": "react-jsx",
         "esModuleInterop": true,

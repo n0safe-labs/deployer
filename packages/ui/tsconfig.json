@@ -1,5 +1,5 @@
 {
-    "extends": "@n0safe-labs/config-typescript/config/nextjs.json",
+    "extends": "./node_modules/@n0safe-labs/config-typescript/config/nextjs.json",
     "compilerOptions": {
         "outDir": "dist",
         "paths": {

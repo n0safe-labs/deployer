@@ -1,5 +1,5 @@
 {
-    "extends": "@n0safe-labs/config-typescript/config/base.json",
+    "extends": "./node_modules/@n0safe-labs/config-typescript/config/base.json",
     "compilerOptions": {
         // `bun` is REQUIRED: `src/cli.ts` uses the `Bun` global (`Bun.$` for command
         // execution). Without the lib entry the TYPE-EMIT pass fails with
