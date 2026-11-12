@@ -728,7 +728,7 @@
         "@n0safe-labs/cli-declarative-routing": "^0.1.22",
         "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-prettier": "^1.0.0",
-        "@n0safe-labs/config-tailwind": "^0.1.0",
+        "@n0safe-labs/config-tailwind": "^0.1.1",
         "@n0safe-labs/config-typescript": "^0.1.0",
         "@n0safe-labs/config-vitest": "^1.0.0",
         "@tailwindcss/postcss": "catalog:styling",
@@ -2679,7 +2679,7 @@
 
     "@n0safe-labs/config-prettier": ["@n0safe-labs/config-prettier@1.0.0", "https://npm.pkg.github.com/download/@n0safe-labs/config-prettier/1.0.0/d78504e38e01d819e22b39da3fc67d92fd6261e7", {}, "sha512-QLkUZnfgde4jub+4RJTKuTtE6KgLLiUqS4c3vKjK2+B12Cx+HNDdBwRDDboCvGwTjYayeGTgXWBThmnBCODagQ=="],
 
-    "@n0safe-labs/config-tailwind": ["@n0safe-labs/config-tailwind@0.1.0", "https://npm.pkg.github.com/download/@n0safe-labs/config-tailwind/0.1.0/c200dd8b7c18ff833119be5e2989c74f4908c898", {}, "sha512-EzhNicfyVSEQXSkVnJoNoONWf5uMkANwHT/bkzeU6pME/tilQOJCBXkHegsJpngp6kC6B3wUZIx/ilZvOh5HtA=="],
+    "@n0safe-labs/config-tailwind": ["@n0safe-labs/config-tailwind@0.1.1", "https://npm.pkg.github.com/download/@n0safe-labs/config-tailwind/0.1.1/71dad8ac5dfe068028c839da68717f7029dcb0ab", { "peerDependencies": { "tailwindcss": "^4", "tailwindcss-animate": "^1.0.7" } }, "sha512-ly7qjuj6glNjQi6bWalpSwYPwfFE4rZvE8glhuB+Hd5LSKR+EH/rtxSzyo/YM0FkqHGibmhhfbEM64h8rarUew=="],
 
     "@n0safe-labs/config-typescript": ["@n0safe-labs/config-typescript@0.1.0", "https://npm.pkg.github.com/download/@n0safe-labs/config-typescript/0.1.0/2b133f4a8915c219c2f4d21ebfe11f0dc5bac4e8", {}, "sha512-wNxOiR16Zd1LHWh7KthseBraMtvFWidU9+THT+NNqL0m7eDeWEQ+S7XP/6wCDohRDK15eyoPiubBU5dCsHTXvA=="],
 
