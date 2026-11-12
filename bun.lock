@@ -725,7 +725,7 @@
         "@better-fetch/fetch": "^1.3.1",
         "@deployer/config-eslint": "^0.1.0",
         "@eslint/eslintrc": "catalog:linting",
-        "@n0safe-labs/cli-declarative-routing": "^0.1.21",
+        "@n0safe-labs/cli-declarative-routing": "^0.1.22",
         "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-prettier": "^1.0.0",
         "@n0safe-labs/config-tailwind": "^0.1.0",
@@ -2673,7 +2673,7 @@
 
     "@n0safe-labs/check-product": ["@n0safe-labs/check-product@0.1.0", "https://npm.pkg.github.com/download/@n0safe-labs/check-product/0.1.0/56628c80eba164cbf659c34dca33effc9aa9e698", { "bin": { "check-product": "src/cli.ts" } }, "sha512-K1e80jhBfWBu5TrRTGpCubyhc2t1eHXerAdYjJLP+vz5mnzWPdMdoVbSHDH20cQIJfUkI48LYu6BCFG/sV2RLw=="],
 
-    "@n0safe-labs/cli-declarative-routing": ["@n0safe-labs/cli-declarative-routing@0.1.21", "https://npm.pkg.github.com/download/@n0safe-labs/cli-declarative-routing/0.1.21/dd60a1b1f8ee76e0169a35230954dae3f89db2e3", { "dependencies": { "@antfu/ni": "^30.1.0", "@n0safe-labs/type-guards": "^1.0.0", "@parcel/watcher": "^2.5.4", "boxen": "^8.0.1", "commander": "^15.0.0", "diff": "^9.0.0", "execa": "^9.6.1", "fs-extra": "^11.2.0", "glob": "^13.0.3", "handlebars": "^4.7.8", "kleur": "^4.1.5", "log-symbols": "^7.0.1", "magicast": "^0.5.1", "ora": "^9.0.0", "prompts": "^2.4.2", "zod": "^4.0.0" }, "bin": { "declarative-routing": "dist/index.js" } }, "sha512-rM9E9v/h9gaj3DjZJMnhKWmts5ONM7Aa6wmizQ8DnLv25VVqybUJrg7zGBxgLxWLMkCrh5ovwIPlICO35Q9l5Q=="],
+    "@n0safe-labs/cli-declarative-routing": ["@n0safe-labs/cli-declarative-routing@0.1.22", "https://npm.pkg.github.com/download/@n0safe-labs/cli-declarative-routing/0.1.22/b04cddf374001baf69f1bceda70038615b220f4c", { "dependencies": { "@antfu/ni": "^30.1.0", "@n0safe-labs/type-guards": "^1.0.0", "@parcel/watcher": "^2.5.4", "boxen": "^8.0.1", "commander": "^15.0.0", "diff": "^9.0.0", "execa": "^9.6.1", "fs-extra": "^11.2.0", "glob": "^13.0.3", "handlebars": "^4.7.8", "kleur": "^4.1.5", "log-symbols": "^7.0.1", "magicast": "^0.5.1", "ora": "^9.0.0", "prompts": "^2.4.2", "zod": "^4.0.0" }, "bin": { "declarative-routing": "dist/index.js" } }, "sha512-RjYHMkCZyih2i+MNpf5tJDO8I8hiaGotmLVLYx56pWvXkOqgqVdZfT8R2/gn3aUKrOWFfr6x704RP2Eu9U5ydg=="],
 
     "@n0safe-labs/config-eslint": ["@n0safe-labs/config-eslint@0.1.0", "https://npm.pkg.github.com/download/@n0safe-labs/config-eslint/0.1.0/60c7fc7fd2cb96d8efe635a7decc6f5ac582fdba", {}, "sha512-hVUCzHdbSNnCninJbzyt7K8BUCGh+gJrgwv+cT1RbU/jDRT5JrR5rJPdrfuN0Z1rihDsKu0Hjza5Be85dLvCOA=="],
 
