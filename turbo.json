@@ -392,6 +392,10 @@
         "package.json"
       ]
     },
+    "@deployer/web#type-check": {
+      "dependsOn": ["^build:types", "^build"],
+      "inputs": ["**/*.ts", "**/*.tsx", "package.json", "tsconfig.json"]
+    },
     "@deployer/doc#type-check": {
       "dependsOn": ["^build:types"],
       "inputs": [
