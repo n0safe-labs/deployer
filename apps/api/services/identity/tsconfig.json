@@ -1,5 +1,5 @@
 {
-    "extends": "./node_modules/@n0safe-labs/config-typescript/nestjs",
+    "extends": "./node_modules/@n0safe-labs/config-typescript/config/nestjs.json",
     "compilerOptions": {
         "emitDecoratorMetadata": true,
         "experimentalDecorators": true,
