@@ -51,7 +51,7 @@
         "vitest": "catalog:testing",
         "@vitest/coverage-v8": "catalog:testing",
         "typescript": "catalog:build",
-        "@n0safe-labs/pkg-build": "^1.0.2"
+        "@n0safe-labs/pkg-build": "^1.0.3"
     },
     "module": "./dist/esm/index.mjs"
 }

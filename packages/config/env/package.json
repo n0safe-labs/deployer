@@ -70,7 +70,7 @@
         "@n0safe-labs/config-prettier": "^1.0.0",
         "@n0safe-labs/config-typescript": "^0.1.0",
         "@n0safe-labs/config-vitest": "^1.0.0",
-        "@n0safe-labs/pkg-build": "^1.0.2",
+        "@n0safe-labs/pkg-build": "^1.0.3",
         "typescript": "catalog:build",
         "vitest": "catalog:testing"
     },
