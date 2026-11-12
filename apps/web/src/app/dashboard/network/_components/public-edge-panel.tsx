@@ -13,17 +13,17 @@ import {
     Alert,
     AlertDescription,
     AlertTitle,
-} from '@deployer/ui/components/shadcn/alert'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+} from '@n0safe-labs/ui/components/shadcn/alert'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
-import { Checkbox } from '@deployer/ui/components/shadcn/checkbox'
+} from '@n0safe-labs/ui/components/shadcn/card'
+import { Checkbox } from '@n0safe-labs/ui/components/shadcn/checkbox'
 import {
     Dialog,
     DialogContent,
@@ -31,18 +31,18 @@ import {
     DialogFooter,
     DialogHeader,
     DialogTitle,
-} from '@deployer/ui/components/shadcn/dialog'
-import { Input } from '@deployer/ui/components/shadcn/input'
-import { Label } from '@deployer/ui/components/shadcn/label'
+} from '@n0safe-labs/ui/components/shadcn/dialog'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@deployer/ui/components/shadcn/select'
-import { Switch } from '@deployer/ui/components/shadcn/switch'
-import { cn } from '@deployer/ui/lib/utils'
+} from '@n0safe-labs/ui/components/shadcn/select'
+import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
+import { cn } from '@n0safe-labs/ui/lib/utils'
 
 import { useDNSProviders } from '@/domains/dns-providers/hooks'
 import {

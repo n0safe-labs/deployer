@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** A typed 404 rather than a null return, so a client gets a code. */
 export class UserNotFound extends domainError('UserNotFound', 'not_found')<{

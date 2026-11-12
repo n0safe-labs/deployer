@@ -30,7 +30,7 @@ import type {
     PageRouteHelpers,
     RouteSearchPatch,
 } from '@deployer/declarative-routing/types'
-import { isObjectLike } from '@deployer/type-guards'
+import { isObjectLike } from '@n0safe-labs/type-guards'
 
 // ============================================================================
 // Configuration - Must be set before using session wrappers

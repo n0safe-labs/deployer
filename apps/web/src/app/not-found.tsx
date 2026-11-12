@@ -1,6 +1,6 @@
 import { Compass, LayoutDashboard } from 'lucide-react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { AuthDashboard, Home } from '@/routes'
 

@@ -2,7 +2,7 @@ import { fromNodeHeaders } from 'better-auth/node'
 import { Effect } from 'effect'
 import z from 'zod/v4'
 
-import { Actor, CurrentActor } from '@deployer/effect-core'
+import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
 import { actorFromContext } from '@deployer/effect-orpc'
 import {
     effectMiddleware,

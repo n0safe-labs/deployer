@@ -81,7 +81,7 @@ import type { DomainRoutingService } from '@deployer/shared/core/modules/domain/
 import type { CoreEventSyncServiceShape } from '@deployer/shared/core/modules/events/index'
 import type { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import type { TraefikConfigRefresherShape } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import { lift } from '../../../core/effects'
 import {

@@ -4,7 +4,7 @@ import { Box } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { useSafeQueryParamStatesFromZod } from '@deployer/use-safe-query-param-states-from-zod'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import {
     EmptyState,

@@ -1,14 +1,14 @@
 import { Calendar } from 'lucide-react'
 import { type ChangeEvent, useMemo, useState } from 'react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Input } from '@deployer/ui/components/shadcn/input'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import {
     Popover,
     PopoverContent,
     PopoverTrigger,
-} from '@deployer/ui/components/shadcn/popover'
+} from '@n0safe-labs/ui/components/shadcn/popover'
 
 import { LogsViewer } from '@/components/atomics/organisms/logs'
 

@@ -1,12 +1,12 @@
 import { Config } from 'tailwindcss'
-import sharedConfig from '@deployer/config-tailwind'
+import sharedConfig from '@n0safe-labs/config-tailwind'
 
 const config: Config = {
     content: [
         './src/**/*.{js,ts,jsx,tsx,mdx}',
-        '../../packages/ui/base/src/components/**/*.{ts,tsx}',
-        '../../packages/ui/base/src/lib/**/*.{ts,tsx}',
-        '../../packages/ui/base/src/index.tsx',
+        '../../vendor/packages/ui/src/components/**/*.{ts,tsx}',
+        '../../vendor/packages/ui/src/lib/**/*.{ts,tsx}',
+        '../../packages/ui/src/components/**/*.{ts,tsx}',
     ],
     darkMode: 'class',
     presets: [sharedConfig],

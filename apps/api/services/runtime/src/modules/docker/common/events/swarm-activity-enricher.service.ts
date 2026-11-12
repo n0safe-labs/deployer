@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common'
 
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import type { DockerEngineShape } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 /** A synthesized activity: the docker event enriched with real swarm state. */
 export type SwarmActivityEnrichment = {

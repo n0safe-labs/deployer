@@ -113,7 +113,7 @@ function makeClusterService(ports: Ports): ClusterServiceShape {
 
 - `makeClusterService(ports)` is an ordinary function that closes over its ports and returns the methods. No class, no
   `this`, no decorator.
-- `serviceOver(deps, make)` (`@deployer/effect-core`) resolves the ports from the Effect context **each time a method runs**
+- `serviceOver(deps, make)` (`@n0safe-labs/effect-core`) resolves the ports from the Effect context **each time a method runs**
   and forwards to `make`'s method. The result is a plain constant, which is why a module can provide it with `useValue`
   and why `R` of every method includes the ports (`Over<Shape, Ports>`).
 - Use `serviceOver` for **stateless** services. `make` runs again on each call, so it must not hold state.
@@ -278,7 +278,7 @@ gate runs. The credentials in use today are:
 - an **API key** in `x-api-key` or `Authorization: Bearer dk_…`,
 - a **mesh internal key** in `x-mesh-internal-key`.
 
-The `Actor` is `{ kind: "user", id, role, sessionId } | { kind: "system", id }` (`@deployer/effect-core`). Write a new
+The `Actor` is `{ kind: "user", id, role, sessionId } | { kind: "system", id }` (`@n0safe-labs/effect-core`). Write a new
 credential kind as a plain function `credential → Effect<Actor, Unauthorized>` plus the middleware that puts the result in
 `context.auth` — not as a class with `validate()`. 🧭 Today `authMiddleware()` does this resolution inside the oRPC context;
 extracting each kind into its own small function is part of the migration, not done yet.
@@ -333,7 +333,7 @@ replaced, and its safelist (`/health`, `/metrics`, `/favicon.ico`) becomes a con
 
 ### 7.1 `Ambient` ✅
 
-`@deployer/effect-core` defines what a request carries: `CurrentActor`, `Correlation`, `HttpRequest`. They have **no
+`@n0safe-labs/effect-core` defines what a request carries: `CurrentActor`, `Correlation`, `HttpRequest`. They have **no
 default**: a method that reads one carries it in `R`, and only a boundary can provide it — `.effect()` for a request,
 `systemRequest` for a worker or a boot task. So "is there a request?" is never an `if`; it is a type.
 
@@ -347,7 +347,7 @@ live. All four are now **plain functions** (`apps/api/shared/src/core/middleware
 
 | Was | Now | Wired? |
 |---|---|---|
-| `LoggerMiddleware` | `accessLog()` / `accessLogEdge()` — logs when the response closes, uses `@deployer/logger` | no (as before) |
+| `LoggerMiddleware` | `accessLog()` / `accessLogEdge()` — logs when the response closes, uses `@n0safe-labs/logger` | no (as before) |
 | `InternalErrorContextMiddleware` | `requestContext()` / `requestContextEdge()` — `x-request-id`, echoed on the response | no (as before) |
 | `SsrAuthGuardMiddleware` | `ssrAuthRedirect(auth)` / `ssrAuthRedirectEdge(auth)` — `/manage/*` → login; the login page is exempt | no (`ARCH-089` decides if the SSR pages exist) |
 | `ServiceAuthContextMiddleware` | `serviceAuthContextEdge()` — binds the CALLER's credentials for the BFF's fan-out | **yes**, `bff/src/main.ts` → `edge: [serviceAuthContextEdge()]` |
@@ -417,7 +417,7 @@ that uses it may still be running.
 - `EffectHost` is the one place non-request Effect work starts (`run`, `fork`, `context`). A service never touches the
   runtime directly, and a spec substitutes the host with a fake that records programs instead of running them.
 - Process-lifetime state (a handle to close, a background fiber for the whole process) uses the `AppLifecycle` tag
-  (`@deployer/lifecycle`), provided globally by `AppLifecycleModule`.
+  (`@n0safe-labs/lifecycle`), provided globally by `AppLifecycleModule`.
 - **Do not**: fork in a constructor, `setInterval`/`setTimeout` for background work, or start a loop from a request handler.
   Those are untracked and survive shutdown.
 

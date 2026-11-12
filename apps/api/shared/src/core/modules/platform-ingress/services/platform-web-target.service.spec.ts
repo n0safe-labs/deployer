@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { provideTo } from '@deployer/effect-core'
+import { provideTo } from '@n0safe-labs/effect-core'
 
 import { PlatformConfigService } from './platform-config.service'
 import { PlatformWebTargetService } from './platform-web-target.service'

@@ -7,9 +7,9 @@ import {
     OctagonAlert,
 } from 'lucide-react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Card, CardContent } from '@deployer/ui/components/shadcn/card'
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Card, CardContent } from '@n0safe-labs/ui/components/shadcn/card'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import { StatusDot } from '@/components/dashboard'
 import { cn } from '@/lib/utils'

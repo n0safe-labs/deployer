@@ -4,7 +4,7 @@ import { Context, Effect } from 'effect'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import z from 'zod/v4'
 
-import { CurrentActor } from '@deployer/effect-core'
+import { CurrentActor } from '@n0safe-labs/effect-core'
 import { procedure, type RequiredBy } from '@deployer/nest-effect'
 
 import { signSystemActorClaim, SYSTEM_ACTOR_HEADER } from '../system-actor'

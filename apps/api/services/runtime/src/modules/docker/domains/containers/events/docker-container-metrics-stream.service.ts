@@ -7,12 +7,12 @@ import {
     type DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
 import type { DockerEngineShape } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@deployer/effect-core'
-import { AppLogger } from '@deployer/logger'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
+import { AppLogger } from '@n0safe-labs/logger'
 import type { DockerRuntimeEventsStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/runtime/shared'
 import { AbstractDomainEventStreamService } from '@deployer/shared/core/modules/events/base/index'
 import { type CoreEventStreamPoolServiceShape } from '@deployer/shared/core/modules/events/base/index'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import {
     isRuntimeEventFilterNode,

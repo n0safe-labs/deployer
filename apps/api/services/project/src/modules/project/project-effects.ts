@@ -6,7 +6,7 @@ import {
     BadRequestError,
     ForbiddenError,
     ValidationError,
-} from '@deployer/errors'
+} from '@n0safe-labs/errors'
 import type { RuntimeConfigurationInvalid } from '@deployer/shared/core/modules/configuration/configuration.errors'
 import {
     DomainAlreadyExistsError,
@@ -105,7 +105,7 @@ export function toFailure(cause: unknown): AttemptFailure {
 /**
  * Lift a synchronous rule or parse into the Effect error channel.
  *
- * The rules throw `@deployer/errors` classes and the parsers throw `ZodError`: the known refusals
+ * The rules throw `@n0safe-labs/errors` classes and the parsers throw `ZodError`: the known refusals
  * become the project domain's tagged failures, anything else is a defect (a bug, not a refusal).
  */
 export function rule<A>(

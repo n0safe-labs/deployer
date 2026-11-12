@@ -3,8 +3,8 @@
 import { Eye, EyeOff } from 'lucide-react'
 import { useState } from 'react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Input } from '@deployer/ui/components/shadcn/input'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 /** A secret field: masked by default, with an explicit reveal. Never autofilled. */
 export function SecretInput({

@@ -2,7 +2,7 @@
 
 import { Loader2 } from 'lucide-react'
 
-import { Label } from '@deployer/ui/components/shadcn/label'
+import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
 import { EnvironmentBadge } from '@/components/dashboard'
 import { useProjectEnvironments } from '@/domains/project/hooks'

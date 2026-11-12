@@ -1,7 +1,7 @@
 import { Search } from 'lucide-react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Input } from '@deployer/ui/components/shadcn/input'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { DockerSelectionToggle } from '@/app/dashboard/docker/_components/docker-page-utilities'
 

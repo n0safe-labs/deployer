@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** A repository URL or a branch/tag/commit is not one `git` may be given (it could become an option or an unsupported remote). */
 export class GitInputInvalid extends domainError(

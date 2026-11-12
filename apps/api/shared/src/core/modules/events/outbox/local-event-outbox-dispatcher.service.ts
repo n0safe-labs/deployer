@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 
 import { coreDomainEventEnvelopeSchema } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
-import { AppLifecyclePhase, type AppLifecycleShape } from '@deployer/lifecycle'
+import { AppLifecyclePhase, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import type {

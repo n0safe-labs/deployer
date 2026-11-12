@@ -1,4 +1,4 @@
-import { isRecord, isObjectLike } from '@deployer/type-guards'
+import { isRecord, isObjectLike } from '@n0safe-labs/type-guards'
 
 import { deploymentStoragePolicySchema } from '../base/storage-policy.schema'
 
@@ -10,7 +10,7 @@ import type {
 /**
  * Resolves the deployment storage policy from the service's custom data
  * (when set via the service metadata). Uses runtime type guards from
- * @deployer/type-guards in place of `as Record<string, unknown>` casts to
+ * @n0safe-labs/type-guards in place of `as Record<string, unknown>` casts to
  * avoid the runtime lie.
  */
 export const serviceCustomDataStoragePolicyResolver: DeploymentStoragePolicyResolver =

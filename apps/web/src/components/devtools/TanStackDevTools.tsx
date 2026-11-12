@@ -20,9 +20,9 @@ import {
     MasterTokenProvider,
     useMasterToken,
 } from '@deployer/auth/client/plugins/masterToken/components/provider'
-import { logger } from '@deployer/logger'
-import { isRecord } from '@deployer/type-guards'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { logger } from '@n0safe-labs/logger'
+import { isRecord } from '@n0safe-labs/type-guards'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Command,
     CommandInput,
@@ -30,19 +30,19 @@ import {
     CommandEmpty,
     CommandGroup,
     CommandItem,
-} from '@deployer/ui/components/shadcn/command'
+} from '@n0safe-labs/ui/components/shadcn/command'
 import {
     DropdownMenu,
     DropdownMenuTrigger,
     DropdownMenuContent,
     DropdownMenuItem,
-} from '@deployer/ui/components/shadcn/dropdown-menu'
+} from '@n0safe-labs/ui/components/shadcn/dropdown-menu'
 import {
     Popover,
     PopoverTrigger,
     PopoverContent,
-} from '@deployer/ui/components/shadcn/popover'
-import { Switch } from '@deployer/ui/components/shadcn/switch'
+} from '@n0safe-labs/ui/components/shadcn/popover'
+import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
 
 import { authClient, signOut, useSession } from '@/lib/auth'
 import { orpc } from '@/lib/orpc'

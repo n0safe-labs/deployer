@@ -98,7 +98,7 @@ function resolveExport(pkg: PackageExports, subpath: string): string | null {
         /**
          * Walk the condition tree for a JS target.
          *
-         * NESTED conditions are the norm for a JSX package: `@deployer/ui`
+         * NESTED conditions are the norm for a JSX package: `@n0safe-labs/ui`
          * nests under `development`/`production` so a consumer's bundler picks
          * the matching React JSX runtime. Looking only for a top-level `import`
          * finds NOTHING there, which reported every one of its ~1000 subpath

@@ -10,7 +10,7 @@
  * with a documented reason — a package that self-imports by name must keep each module
  * in its own file, because inlining would drag a `"use client"` directive into the
  * middle of the importer, where Turbopack rejects it. 16 packages self-import by name
- * in source (`@deployer/ui` alone has 53 `"use client"` files), so the rule is correct
+ * in source (`@n0safe-labs/ui` alone has 53 `"use client"` files), so the rule is correct
  * and stays.
  *
  * The consequence is that EMITTED output contains specifiers like
@@ -73,7 +73,7 @@ let created = 0;
 let present = 0;
 const skipped: string[] = [];
 
-for (const base of ["apps", "packages", "tooling", "infra"]) {
+for (const base of ["apps", "packages", "infra", "tooling", "vendor"]) {
 	const baseDir = join(ROOT, base);
 	if (!existsSync(baseDir)) continue;
 

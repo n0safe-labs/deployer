@@ -25,7 +25,7 @@ import type {
 import { platformOverlayForPrefix } from '@deployer/docker'
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import { toDockerServiceSpec } from '@deployer/docker'
-import { AppError, TimeoutError } from '@deployer/errors'
+import { AppError, TimeoutError } from '@n0safe-labs/errors'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 import { verifySwarmRouteAgainstTraefik } from '@deployer/shared/core/modules/traefik/services/swarm-route-verifier'
 import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'

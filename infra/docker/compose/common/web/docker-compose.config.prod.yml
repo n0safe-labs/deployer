@@ -5,8 +5,8 @@ services:
   web:
     restart: unless-stopped
     build:
-      context: ../../../../..
-      dockerfile: ./infra/docker/builder/web/Dockerfile.web.runtime.prod
+      context: ../../../../../../../..
+      dockerfile: ./products/internal/deployer/infra/docker/builder/web/Dockerfile.web.runtime.prod
       secrets:
         - turbo_token
         - turbo_team
@@ -57,4 +57,4 @@ services:
       # pre-creates this directory owned by nextjs, and Docker seeds a fresh
       # named volume with the image's ownership — so the volume is writable
       # without running the build as root.
-      - web_next_cache_prod:/app/apps/web/.next/cache
+      - web_next_cache_prod:/app/products/internal/deployer/apps/web/.next/cache

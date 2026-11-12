@@ -1,4 +1,8 @@
 # syntax=docker/dockerfile:1-labs
+# TODO(split): this build still assumes the MONOREPO root as build context and a root `package.json` /
+# `turbo.json` / `bun.lock` / `patches` (they now live in `products/internal/deployer/`). Once the product is its
+# own repo the context is the product root and the org `@n0safe-labs/*` packages come from the registry via
+# `bun install`; until then build from a monorepo checkout and COPY those files from the product dir.
 # Production Dockerfile for Doc App - BUILD-TIME COMPILATION
 # This version builds the Next.js doc app during Docker build phase
 # Recommended for: Render, Vercel, and platforms that scan for open ports during build
@@ -61,7 +65,7 @@ RUN --mount=type=cache,target=/root/.cache/turbo \
 # Inject source.config.ts into out/json/ so the installer stage picks it
 # up via `COPY --from=pruner-json /app/out/json/ .` without an extra
 # build-context COPY. fumadocs-mdx postinstall needs this file to exist.
-COPY apps/doc/source.config.ts /app/out/json/apps/doc/source.config.ts
+COPY products/internal/deployer/apps/doc/source.config.ts /app/out/json/products/internal/deployer/apps/doc/source.config.ts
 
 # ===================================
 # Stage 2b: pruner-full — sources via bind mount
@@ -75,7 +79,7 @@ RUN --mount=type=bind,target=/src \
   --mount=type=cache,target=/root/.cache/turbo \
   cp /src/turbo.json . && \
   cp /src/bun.lock* . 2>/dev/null || true ; \
-  tar -C /src -cf - apps packages tooling 2>/dev/null | tar -xf - 2>/dev/null || true ; \
+  tar -C /src -cf - products/internal/deployer/apps products/internal/deployer/packages packages tooling 2>/dev/null | tar -xf - 2>/dev/null || true ; \
   turbo prune @deployer/doc --docker && \
   # THE PRUNING TURBO IS NOT THE BUILDING TURBO — see AGENTS.md, "The pruning
   # turbo writes the turbo.json the build parses". `turbo prune` re-serialises
@@ -168,7 +172,7 @@ RUN --mount=type=bind,from=installer,source=/app,target=/mnt/installer \
     cd /mnt/installer && \
     # Depth-agnostic discovery — see AGENTS.md, "Discover node_modules with
     # find, never a glob list".
-    PATHS="node_modules $(find apps packages tooling -type d -name node_modules -prune -print | tr '\n' ' ')"; \
+    PATHS="node_modules $(find products/internal/deployer/apps products/internal/deployer/packages packages tooling -type d -name node_modules -prune -print | tr '\n' ' ')"; \
     tar -cf - --exclude='*.map' --exclude='.cache' --exclude='.turbo' $PATHS | \
     tar -xf - -C /app --owner=root --group=root
 
@@ -179,7 +183,7 @@ COPY --parents --chmod=a+w **/.turbo/ ./
 # (postinstall didn't run in installer stage because source.config.ts path was
 #  outside out/json/ — now that we use out/full/ instead, this step is a safety net
 #  for cases where the postinstall needs to be re-run after the source is updated.)
-RUN cd apps/doc && bun run postinstall
+RUN cd products/internal/deployer/apps/doc && bun run postinstall
 
 # Generate routes
 RUN --mount=type=cache,id=deployer-turbo-cache,target=/turbo-cache,sharing=shared \
@@ -216,7 +220,7 @@ RUN --mount=type=cache,id=deployer-turbo-cache,target=/turbo-cache,sharing=share
     --mount=type=secret,id=turbo_api,env=TURBO_API,required=false \
     --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
     --mount=type=cache,target=/root/.cache \
-    --mount=type=cache,target=/app/apps/doc/.next/cache,sharing=locked,id=turbopack-doc-prod-build \
+    --mount=type=cache,target=/app/products/internal/deployer/apps/doc/.next/cache,sharing=locked,id=turbopack-doc-prod-build \
     --mount=type=cache,target=/tmp/turbo-restore,id=turbo-doc-prod-build,sharing=locked \
     set -eux; \
     if [ -d /tmp/turbo-restore/wt ]; then \
@@ -277,18 +281,18 @@ ENV PATH="/usr/bin:${PATH}"
 # - Root workspace files
 COPY --from=builder --chown=nextjs:nodejs /app/package.json /app/turbo.json ./
 # - Built doc app (.next + public + package.json + config + generated content)
-COPY --from=builder --chown=nextjs:nodejs /app/apps/doc/.next ./apps/doc/.next
-COPY --from=builder --chown=nextjs:nodejs /app/apps/doc/public ./apps/doc/public
-COPY --from=builder --chown=nextjs:nodejs /app/apps/doc/package.json ./apps/doc/
-COPY --from=builder --chown=nextjs:nodejs /app/apps/doc/next.config.ts ./apps/doc/
-COPY --from=builder --chown=nextjs:nodejs /app/apps/doc/source.config.ts ./apps/doc/
+COPY --from=builder --chown=nextjs:nodejs /app/products/internal/deployer/apps/doc/.next ./products/internal/deployer/apps/doc/.next
+COPY --from=builder --chown=nextjs:nodejs /app/products/internal/deployer/apps/doc/public ./products/internal/deployer/apps/doc/public
+COPY --from=builder --chown=nextjs:nodejs /app/products/internal/deployer/apps/doc/package.json ./products/internal/deployer/apps/doc/
+COPY --from=builder --chown=nextjs:nodejs /app/products/internal/deployer/apps/doc/next.config.ts ./products/internal/deployer/apps/doc/
+COPY --from=builder --chown=nextjs:nodejs /app/products/internal/deployer/apps/doc/source.config.ts ./products/internal/deployer/apps/doc/
 # - Fumadocs generated source and content directories (required at runtime)
-COPY --from=builder --chown=nextjs:nodejs /app/apps/doc/.source ./apps/doc/.source
-COPY --from=builder --chown=nextjs:nodejs /app/apps/doc/content ./apps/doc/content
+COPY --from=builder --chown=nextjs:nodejs /app/products/internal/deployer/apps/doc/.source ./products/internal/deployer/apps/doc/.source
+COPY --from=builder --chown=nextjs:nodejs /app/products/internal/deployer/apps/doc/content ./products/internal/deployer/apps/doc/content
 # - Built packages (directories determined by parsing package.json exports)
 RUN --mount=type=bind,from=builder,source=/app,target=/mnt/builder \
     cd /mnt/builder && \
-    for pkgDir in packages/* packages/*/*; do \
+    for pkgDir in packages/* packages/*/* products/internal/deployer/packages/* products/internal/deployer/packages/*/*; do \
         pkgJson="$pkgDir/package.json"; \
         if [ -f "$pkgJson" ]; then \
             mkdir -p "/app/$pkgDir"; \
@@ -317,16 +321,16 @@ RUN --mount=type=bind,from=builder,source=/app,target=/mnt/builder \
     # — and apps/<app>/node_modules is NOT part of the source, so it would be
     # silently skipped and never copied, breaking module resolution at runtime.
     cd /mnt/builder && \
-    PATHS="node_modules $(find apps packages tooling -type d -name node_modules -prune -print | tr '\n' ' ')"; \
+    PATHS="node_modules $(find products/internal/deployer/apps products/internal/deployer/packages packages tooling -type d -name node_modules -prune -print | tr '\n' ' ')"; \
     tar -cf - --exclude='*.map' --exclude='.cache' --exclude='.turbo' $PATHS | \
     tar -xf - -C /app --owner=root --group=root && \
-    chown -R nextjs:nodejs /app/packages && \
+    chown -R nextjs:nodejs /app/products/internal/deployer/packages /app/packages && \
     # The build above writes `.next/cache` through a BuildKit cache mount, which
     # is deliberately NOT committed to the image layer. The runtime still needs
     # a writable `.next/cache` for the incremental (ISR/fetch) cache, so recreate
     # it empty and owned by the runtime user.
-    mkdir -p /app/apps/doc/.next/cache && \
-    chown -R nextjs:nodejs /app/apps/doc/.next
+    mkdir -p /app/products/internal/deployer/apps/doc/.next/cache && \
+    chown -R nextjs:nodejs /app/products/internal/deployer/apps/doc/.next
 
 # devDependencies were already dropped in the BUILDER stage (see the prune
 # there). Nothing to re-install here: the runner does not even have `bun.lock`
@@ -350,4 +354,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
 
 WORKDIR /app
 ENTRYPOINT ["dumb-init", "--"]
-CMD ["sh", "-c", "bun run --cwd=apps/doc start"]
+CMD ["sh", "-c", "bun run --cwd=products/internal/deployer/apps/doc start"]

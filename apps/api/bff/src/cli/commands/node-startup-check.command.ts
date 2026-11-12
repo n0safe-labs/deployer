@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url'
 import { Logger, Inject } from '@nestjs/common'
 import { Command, CommandRunner } from 'nest-commander'
 
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import type { SetupState } from '@deployer/nest-schema/local/node-config'
 import {
     NodeConfigRepository,

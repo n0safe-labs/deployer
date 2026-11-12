@@ -22,10 +22,10 @@
  *   1. `[ -f .../setup-wizard.mjs ]` — FILE EXISTENCE. The image had already
  *      built that file, so the test passed instantly and waited for nothing.
  *   2. `Bun.resolveSync` on ONE package — real, but the packages rebuild in
- *      PARALLEL and finish at different times. `@deployer/ui` being ready said
+ *      PARALLEL and finish at different times. `@n0safe-labs/ui` being ready said
  *      nothing about `@deployer/orpc-utils`, and the app died on the next import.
  *   3. Every `@deployer/*` DEPENDENCY — but some are config-only
- *      (`@deployer/config-typescript`), have no `exports`, and can never resolve.
+ *      (`@n0safe-labs/config-typescript`), have no `exports`, and can never resolve.
  *      Waiting on them would time out on a package that was never importable.
  *
  * The invariant is: **every `@deployer/*` specifier the app's SOURCE actually
@@ -42,13 +42,13 @@
  * Exits non-zero on timeout rather than waiting forever, so a package that never
  * builds is a visible container failure instead of a silent hang.
  *
- * Usage: wait-for-workspace-packages <app-dir>   (default: /app/apps/setup)
+ * Usage: wait-for-workspace-packages <app-dir>   (default: /app/products/internal/deployer/apps/setup)
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-const appDir = process.argv[2] ?? "/app/apps/setup";
+const appDir = process.argv[2] ?? "/app/products/internal/deployer/apps/setup";
 const srcDir = path.join(appDir, "src");
 
 const PASSES_REQUIRED = 2;
@@ -129,7 +129,7 @@ function packageOf(specifier: string): string | null {
 
   const parts = specifier.split("/");
   const name = specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  return name.startsWith("@deployer/") ? name : null;
+  return name.startsWith("@deployer/") || name.startsWith("@n0safe-labs/") ? name : null;
 }
 
 const required = [

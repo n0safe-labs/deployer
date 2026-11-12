@@ -1,4 +1,4 @@
-import { defineEffectLayer } from '@deployer/effect-core'
+import { defineEffectLayer } from '@n0safe-labs/effect-core'
 
 import { SystemMetrics } from './system-metrics'
 

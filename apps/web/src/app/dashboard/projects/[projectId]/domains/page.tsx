@@ -5,21 +5,21 @@ import { useParams } from 'next/navigation'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 import {
     Table,
     TableBody,
     TableHead,
     TableHeader,
     TableRow,
-} from '@deployer/ui/components/shadcn/table'
+} from '@n0safe-labs/ui/components/shadcn/table'
 
 import { EmptyState, PageSkeleton } from '@/components/dashboard'
 import {

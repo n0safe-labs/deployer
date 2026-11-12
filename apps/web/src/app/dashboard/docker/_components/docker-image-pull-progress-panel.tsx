@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useRef } from 'react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 export interface DockerPullLayerRow {
     id: string

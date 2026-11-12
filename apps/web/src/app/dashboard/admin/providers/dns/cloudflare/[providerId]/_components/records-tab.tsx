@@ -13,19 +13,19 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import z from 'zod/v4'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Card, CardContent } from '@deployer/ui/components/shadcn/card'
-import { Input } from '@deployer/ui/components/shadcn/input'
-import { Label } from '@deployer/ui/components/shadcn/label'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Card, CardContent } from '@n0safe-labs/ui/components/shadcn/card'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@deployer/ui/components/shadcn/select'
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+} from '@n0safe-labs/ui/components/shadcn/select'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 import {
     Table,
     TableBody,
@@ -33,8 +33,8 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-} from '@deployer/ui/components/shadcn/table'
-import { useSafeQueryParamStatesFromZod } from '@deployer/use-safe-query-param-states-from-zod'
+} from '@n0safe-labs/ui/components/shadcn/table'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import { EmptyState, FilteredEmptyState } from '@/components/dashboard'
 import {

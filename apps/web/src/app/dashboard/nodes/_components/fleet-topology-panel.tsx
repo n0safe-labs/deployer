@@ -3,14 +3,14 @@
 import { Activity, Network } from 'lucide-react'
 import { useMemo } from 'react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 
 import { useFleetServers } from '@/domains/fleet/hooks'
 import { useMeshSseState } from '@/domains/mesh/hooks'

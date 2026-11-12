@@ -52,7 +52,7 @@ pairs, and `bootstrapApiServer` accepts only a root whose set is empty. Visibili
 | `@deployer/docker` (host, engine, provisioning, scanner pool) | `nest-docker` and the `DockerService` host. Each app's docker module provides `DockerHost`, `DockerEngine`, `ScannerPool`, `PostgresProvisioner`; callers inject the engine |
 | `@deployer/supervision` | `nest-supervisor-core` |
 | `@deployer/node-state` (repositories and `LocalDatabase` provided under their tags) | `nest-database-local`, `nest-nodes` |
-| `@deployer/lifecycle` (`AppLifecycleModule.forRoot()` provides `AppLifecycle`) | `nest-lifecycle` |
+| `@n0safe-labs/lifecycle` (`AppLifecycleModule.forRoot()` provides `AppLifecycle`) | `nest-lifecycle` |
 | `@deployer/environment` (each app's `EnvModule` provides its `EnvService` token) | `nest-env` |
 | `@deployer/database` | `nest-database-core` |
 | `@deployer/platform-supervisors` (each supervisor is a `make…Registration` in `apps/api/shared/.../supervisors`; `SupervisorsModule` provides the `SupervisorOrchestrator` tag, the RxJS `SupervisorEventBus` stays the observability surface) | every `apps/api/shared` supervisor (app-wiring, redis, managed-web, global-db, database-service, edge-connector, local-db, traefik); the Promise `BaseSupervisorService`, `BaseDockerSupervisorService` and `BaseMultiSupervisorService` are deleted |

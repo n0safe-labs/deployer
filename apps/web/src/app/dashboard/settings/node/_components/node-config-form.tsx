@@ -1,9 +1,9 @@
 'use client'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Input } from '@deployer/ui/components/shadcn/input'
-import { Label } from '@deployer/ui/components/shadcn/label'
-import { Textarea } from '@deployer/ui/components/shadcn/textarea'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { Label } from '@n0safe-labs/ui/components/shadcn/label'
+import { Textarea } from '@n0safe-labs/ui/components/shadcn/textarea'
 
 import type { useNodeConfigForm } from './use-node-config-form'
 

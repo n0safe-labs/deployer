@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The cluster settings that hold the ingress lanes could not be read or written; the cause stays server-side. */
 export class IngressLanesUnavailable extends domainError(

@@ -1,7 +1,7 @@
 'use client'
 
-import { Input } from '@deployer/ui/components/shadcn/input'
-import { Textarea } from '@deployer/ui/components/shadcn/textarea'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { Textarea } from '@n0safe-labs/ui/components/shadcn/textarea'
 
 import { cn } from '@/lib/utils'
 

@@ -1,7 +1,7 @@
 import type { FactoryProvider, InjectionToken } from '@nestjs/common'
 import { Cause, Context, Effect, Exit, Layer, Option, Scope } from 'effect'
 
-import type { AnyEffectLayer, AnyServiceKey } from '@deployer/effect-core'
+import type { AnyEffectLayer, AnyServiceKey } from '@n0safe-labs/effect-core'
 
 import { EffectRuntime } from './effect-runtime'
 

@@ -3,7 +3,7 @@ import type {
     DockerImageSecurityScanSummary,
     DockerVulnerabilityEntry,
 } from '@deployer/contracts-entities'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 interface DockerContainerSecurityTabProps {
     severityCounts: Record<DockerVulnerabilityEntry['severity'], number>

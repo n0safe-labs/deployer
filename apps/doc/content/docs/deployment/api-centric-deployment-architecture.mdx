@@ -994,11 +994,11 @@ Atomic phases; every phase type-checks, tests green, docs updated, conventional 
 
 The API serves its own management pages (`/manage/web-app`, `/manage/login`) as
 server-rendered React views with `@nestjs-ssr/react` — the same Tailwind theme,
-`@deployer/ui` components and Better Auth as the web app:
+`@n0safe-labs/ui` components and Better Auth as the web app:
 
 - `RenderModule.forRoot({ project: "api", viewsDir: "src/views", vite: { port: 5173 } })` in `AppModule` (main-app). Dev proxies to the `dev:vite` dev server (port from `vite.config.ts`); production builds `dist/api/client` + `dist/api/server` via `bun scripts/build.ts`.
-- Views live in `apps/api/src/views/` (layout, global.css importing `@deployer/ui/styles/globals.css`, pages). The web app's own UI shares the same Tailwind tokens.
-- **Fully dynamic**: views call the API through typed ORPC ops (React Query + TanStack Form + `@deployer/ui` components) — no HTTP form POSTs / redirects. `PlatformConsoleController` only renders via `@Render`; every action is an ORPC implementation in `PlatformManagedWebController` (toggle/restart/origin/tunnel), backed by `PlatformManagedWebService`.
+- Views live in `apps/api/src/views/` (layout, global.css importing `@n0safe-labs/ui/styles/globals.css`, pages). The web app's own UI shares the same Tailwind tokens.
+- **Fully dynamic**: views call the API through typed ORPC ops (React Query + TanStack Form + `@n0safe-labs/ui` components) — no HTTP form POSTs / redirects. `PlatformConsoleController` only renders via `@Render`; every action is an ORPC implementation in `PlatformManagedWebController` (toggle/restart/origin/tunnel), backed by `PlatformManagedWebService`.
 - Auth: `SsrAuthGuardMiddleware` (AppModule `configure`) checks the Better Auth session server-side for every `/manage/*` route except `/manage/login`, which renders the shared login screen.
 - `@Render` is imported from `@nestjs-ssr/react` (aliased `SsrRender`) — never the `Render` template decorator from `@nestjs/common`.
   | **4 — Hardening + docs** | E2E for the three flows (prod-boot, side-by-side, BYO registration), security tests (revocation, rate-limit, stale sweep), docs app updates (deployment + architecture sections, this page finalized from _design_ to _current_). | Leftover dead flags/utils from the old CORS path (`knip` clean). |

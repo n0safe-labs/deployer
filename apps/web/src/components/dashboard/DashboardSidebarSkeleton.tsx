@@ -22,8 +22,8 @@ import {
     SidebarMenuItem,
     SidebarRail,
     SidebarSeparator,
-} from '@deployer/ui/components/shadcn/sidebar'
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+} from '@n0safe-labs/ui/components/shadcn/sidebar'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import { Home as HomeRoute } from '@/routes'
 

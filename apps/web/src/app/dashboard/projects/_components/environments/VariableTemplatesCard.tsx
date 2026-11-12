@@ -4,14 +4,14 @@ import { Pencil, Plus, Trash2, FileText } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 import {
     Dialog,
     DialogContent,
@@ -19,9 +19,9 @@ import {
     DialogFooter,
     DialogHeader,
     DialogTitle,
-} from '@deployer/ui/components/shadcn/dialog'
-import { Input } from '@deployer/ui/components/shadcn/input'
-import { Label } from '@deployer/ui/components/shadcn/label'
+} from '@n0safe-labs/ui/components/shadcn/dialog'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import {
     Table,
     TableBody,
@@ -29,7 +29,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-} from '@deployer/ui/components/shadcn/table'
+} from '@n0safe-labs/ui/components/shadcn/table'
 
 import { EmptyState } from '@/components/dashboard'
 import {

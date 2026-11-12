@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { Context, Effect } from 'effect'
 
 import type { PreviewTemplateConfig } from '@deployer/contracts-entities'
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 import { slugify } from '../../../utils/slug.utils'
 

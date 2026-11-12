@@ -1,4 +1,4 @@
-import { AppLogger } from '@deployer/logger'
+import { AppLogger } from '@n0safe-labs/logger'
 
 /**
  * Page Performance Timing Utilities

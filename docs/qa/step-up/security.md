@@ -13,7 +13,7 @@ not carry today. How should it be threaded?
 
 **A**: Extend `Actor` with `sessionId`.
 
-**Consequence, as implemented**: the user variant of `Actor` (`@deployer/effect-core`) is
+**Consequence, as implemented**: the user variant of `Actor` (`@n0safe-labs/effect-core`) is
 `{ kind: "user"; id; role; sessionId: string | null }`. `actorFromContext` fills it from
 `context.auth.session.id`, i.e. the session Better Auth verified for the request. `null` means "no session identity"
 (anonymous, mesh, system, a test) and a step-up refuses it rather than guessing.

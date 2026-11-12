@@ -3,8 +3,8 @@
 import { CircleDot } from 'lucide-react'
 import { useTheme } from 'next-themes'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { cn } from '@deployer/ui/lib/utils'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { cn } from '@n0safe-labs/ui/lib/utils'
 
 import {
     Map,

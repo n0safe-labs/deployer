@@ -7,8 +7,8 @@ import {
     CurrentActor,
     HttpRequest,
     systemRequest,
-} from '@deployer/effect-core'
-import { ForbiddenError } from '@deployer/errors'
+} from '@n0safe-labs/effect-core'
+import { ForbiddenError } from '@n0safe-labs/errors'
 import { clearRoleSnapshot } from '@deployer/shared/core/authz/role-catalog'
 
 import { DatabasePort } from '@identity/core/database/database.port'

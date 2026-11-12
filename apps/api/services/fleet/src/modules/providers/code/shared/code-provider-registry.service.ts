@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import type { RequirementsOf } from '@deployer/effect-core'
+import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import type { DeploymentSourceCheckoutContext } from '@deployer/contracts-entities'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 

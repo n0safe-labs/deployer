@@ -60,7 +60,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const COMPOSE_DIR = join(ROOT, 'infra', 'docker', 'compose')
+const COMPOSE_DIR = join(ROOT, '.', 'infra', 'docker', 'compose')
 
 /** The profile every application service belongs to; the default selection. */
 const DEFAULT_PROFILE = 'all'

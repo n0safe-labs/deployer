@@ -6,9 +6,9 @@ import {
     Alert,
     AlertDescription,
     AlertTitle,
-} from '@deployer/ui/components/shadcn/alert'
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+} from '@n0safe-labs/ui/components/shadcn/alert'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 /** Skeleton shaped like a provider page: header, one banner, one table/card block. */
 export function ProviderPageSkeleton({

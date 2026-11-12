@@ -34,11 +34,11 @@ Both are expected and intentionally different.
 | `@deployer/contracts-entities`   | `packages/contracts/entities`    |
 | `@deployer/auth`                 | `packages/auth`                  |
 | `@deployer/orpc-utils`           | `packages/transport/orpc`        |
-| `@deployer/errors`               | `packages/utils/errors`          |
-| `@deployer/logger`               | `packages/infrastructure/logger` |
+| `@n0safe-labs/errors`               | `packages/utils/errors`          |
+| `@n0safe-labs/logger`               | `packages/infrastructure/logger` |
 | `@deployer/declarative-routing`  | `packages/routing/declarative`   |
 | `@deployer/env`                  | `packages/config/env`            |
-| `@deployer/ui`                   | `packages/ui/base`               |
+| `@n0safe-labs/ui`                   | `packages/ui/base`               |
 | `@deployer/environment`          | `packages/environment`           |
 | `@deployer/nest-schema`          | `packages/nest/schema`           |
 | `@deployer/nest-database-core`   | `packages/nest/database-core`    |
@@ -46,7 +46,7 @@ Both are expected and intentionally different.
 | `@deployer/nest-docker`          | `packages/nest/docker`           |
 | `@deployer/nest-nodes`           | `packages/nest/nodes`            |
 | `@deployer/nest-supervisor-core` | `packages/nest/supervisor-core`  |
-| `@deployer/lifecycle`            | `packages/lifecycle`             |
+| `@n0safe-labs/lifecycle`            | `packages/lifecycle`             |
 | `@deployer/events`               | `packages/events`                |
 
 ## The `packages/nest/*` family
@@ -128,7 +128,7 @@ package's `dist/`:
 
 ```ts
 // packages/<name>/pkg-build.config.ts
-import { build } from '@deployer/pkg-build/config'
+import { build } from '@n0safe-labs/pkg-build/config'
 
 export default build({
     root: 'src',
@@ -139,7 +139,7 @@ export default build({
 Every key is optional; `build({})` means "defaults apply". The config is
 validated against a Zod schema (unknown keys fail the build) and is part of the
 package's TS program, so a misspelled key fails `type-check` with a suggestion
-rather than being silently ignored. `@deployer/pkg-build/config` exports the
+rather than being silently ignored. `@n0safe-labs/pkg-build/config` exports the
 `build()` entry point, the `defineConfig()` declarer, the `PkgBuildConfig` type,
 and the schema. See `tooling/bin-pkg-build/AGENTS.md` for the full key reference.
 

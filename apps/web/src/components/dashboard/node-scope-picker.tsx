@@ -8,7 +8,7 @@ import {
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@deployer/ui/components/shadcn/select'
+} from '@n0safe-labs/ui/components/shadcn/select'
 
 import { useFleetServers } from '@/domains/fleet/hooks'
 import { useMeshLocalNode } from '@/domains/mesh/hooks'

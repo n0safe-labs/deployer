@@ -10,7 +10,7 @@ import {
     type DockerContainer,
     type DockerImage,
 } from '@deployer/contracts-entities'
-import { isRecord, nonEmptyString } from '@deployer/type-guards'
+import { isRecord, nonEmptyString } from '@n0safe-labs/type-guards'
 
 export const DEPLOYMENT_ENVIRONMENTS = new Set([
     'production',

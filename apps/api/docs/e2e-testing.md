@@ -25,7 +25,7 @@ A spec that boots nothing is a unit spec: it belongs next to its class as `*.spe
 | The app's runtime binding | `<app>/src/e2e/runtime.ts`: binds the harness to this app's root module |
 | The harness | `shared/src/e2e-harness/shared-api-runtime` (`manager`, `orpc`, `request-override`, `types`) |
 | Vitest lifecycle | `shared/src/e2e-harness/vitest` (`global-setup`, `setup`, `shared-postgres`, `teardown`, `bun-sqlite-shim`) |
-| Vitest config | `@deployer/config-vitest/service` (`tooling/vitest/src/service.ts`), used by each app's `vitest.config.mts` |
+| Vitest config | `@n0safe-labs/config-vitest/service` (`tooling/vitest/src/service.ts`), used by each app's `vitest.config.mts` |
 
 Each app has two vitest projects: `<app>-unit` (`src/**/*.{test,spec}.{ts,tsx}`, excluding
 `*.e2e-spec.ts`) and `<app>-e2e` (`src/**/*.e2e-spec.ts`).

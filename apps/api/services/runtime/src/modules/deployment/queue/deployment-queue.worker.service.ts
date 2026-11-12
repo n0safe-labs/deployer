@@ -27,7 +27,7 @@ import {
 } from '@deployer/contracts-entities'
 import { deploymentSourceCheckoutContextSchema } from '@deployer/contracts-entities'
 import type { DeploymentQueueJob } from '@deployer/contracts-entities'
-import type { AppError } from '@deployer/errors'
+import type { AppError } from '@n0safe-labs/errors'
 import {
     BadRequestError,
     ConflictError,
@@ -35,7 +35,7 @@ import {
     NotFoundError,
     UnauthorizedError,
     ValidationError,
-} from '@deployer/errors'
+} from '@n0safe-labs/errors'
 import type {
     EffectHostShape,
     ServiceLifecycleShape,

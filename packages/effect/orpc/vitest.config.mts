@@ -8,7 +8,7 @@ export default defineConfig({
     resolve: {
         // Cross-package imports resolve to source so tests never depend on a prior `build:types`.
         alias: {
-            '@deployer/effect-core': src('core'),
+            '@n0safe-labs/effect-core': src('core'),
             '@deployer/effect-infra': src('infra'),
         },
     },

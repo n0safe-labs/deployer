@@ -9,7 +9,7 @@
 
 import React, { ReactNode } from 'react'
 
-import { logger } from '@deployer/logger'
+import { logger } from '@n0safe-labs/logger'
 
 import { ErrorBoundary } from './ErrorBoundary'
 import { FeatureErrorFallback } from './FeatureErrorFallback'

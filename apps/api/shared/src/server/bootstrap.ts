@@ -3,7 +3,7 @@ import { ExpressAdapter } from '@nestjs/platform-express'
 import { Effect } from 'effect'
 import express from 'express'
 
-import { logger } from '@deployer/logger'
+import { logger } from '@n0safe-labs/logger'
 import { type RequirementsMet } from '@deployer/nest-effect'
 
 import {

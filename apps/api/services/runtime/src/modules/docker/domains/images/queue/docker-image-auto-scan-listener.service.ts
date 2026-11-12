@@ -1,7 +1,7 @@
 import { Context, Effect, Fiber, Stream } from 'effect'
 
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
-import { AppLogger } from '@deployer/logger'
+import { AppLogger } from '@n0safe-labs/logger'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 import { heavyWorkSnapshot } from '@deployer/shared/core/utils/heavy-work.registry'
 

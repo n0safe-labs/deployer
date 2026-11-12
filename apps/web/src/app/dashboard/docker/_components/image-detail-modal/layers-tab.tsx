@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 
 import type { DockerImageLayerEntry } from '@deployer/contracts-entities'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import { DockerCopyableId } from '../docker-copy-button'
 import { DockerRelativeTime } from '../docker-relative-time'

@@ -12,7 +12,7 @@ export default defineConfig({
         // copy of the runtime — two `Layer`/`Context` classes — and a layer built by one copy
         // cannot be provided to an effect from the other ("self.build is not a function").
         alias: {
-            '@deployer/effect-core': src('core'),
+            '@n0safe-labs/effect-core': src('core'),
             '@deployer/effect-infra': src('infra'),
             effect: fileURLToPath(
                 new URL('./node_modules/effect', import.meta.url)

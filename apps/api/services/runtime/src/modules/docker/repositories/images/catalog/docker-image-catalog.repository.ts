@@ -1,6 +1,6 @@
 import type { DockerImage } from '@deployer/contracts-entities'
 import type { DockerImageListInput } from '@deployer/runtime-contracts/modules/docker/images/list'
-import { isRecord, isObjectLike } from '@deployer/type-guards'
+import { isRecord, isObjectLike } from '@n0safe-labs/type-guards'
 
 import type { DockerRepository } from '../../facade/docker.repository'
 

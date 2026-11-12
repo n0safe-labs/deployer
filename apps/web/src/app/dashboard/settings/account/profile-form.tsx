@@ -17,19 +17,19 @@ import {
     Avatar,
     AvatarFallback,
     AvatarImage,
-} from '@deployer/ui/components/shadcn/avatar'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+} from '@n0safe-labs/ui/components/shadcn/avatar'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
-import { Input } from '@deployer/ui/components/shadcn/input'
-import { Label } from '@deployer/ui/components/shadcn/label'
-import { Separator } from '@deployer/ui/components/shadcn/separator'
+} from '@n0safe-labs/ui/components/shadcn/card'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { Label } from '@n0safe-labs/ui/components/shadcn/label'
+import { Separator } from '@n0safe-labs/ui/components/shadcn/separator'
 
 import { useSession, authClient } from '@/lib/auth'
 import { formatDateTime } from '@/lib/format/date'

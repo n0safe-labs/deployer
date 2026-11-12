@@ -5,8 +5,8 @@ import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
-import { DataTable } from '@deployer/ui/components/data-table/data-table'
-import { useSafeQueryParamStatesFromZod } from '@deployer/use-safe-query-param-states-from-zod'
+import { DataTable } from '@n0safe-labs/ui/components/data-table/data-table'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import {
     EmptyState,

@@ -1,4 +1,4 @@
-import { logger } from '@deployer/logger'
+import { logger } from '@n0safe-labs/logger'
 
 const setupLogger = logger.scope('SetupStorage')
 

@@ -8,7 +8,7 @@ import {
     type DockerEntityStreamChunk,
     type DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 export const ENTITY_KINDS: readonly DockerEntityKind[] = [
     'container',

@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The local SQLite database could not be opened, migrated or queried. */
 export class LocalDatabaseError extends domainError(

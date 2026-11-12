@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** No stored report has this id (or it is not downloadable). `what` names which kind of report. */
 export class AnalyticsReportNotFound extends domainError(

@@ -10,9 +10,9 @@ import {
 } from 'lucide-react'
 import { useEffect } from 'react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { TableCell, TableRow } from '@deployer/ui/components/shadcn/table'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { TableCell, TableRow } from '@n0safe-labs/ui/components/shadcn/table'
 
 import { StatusBadge } from '@/components/dashboard'
 import { useDomainReachabilityCheck } from '@/domains/reachability/hooks'

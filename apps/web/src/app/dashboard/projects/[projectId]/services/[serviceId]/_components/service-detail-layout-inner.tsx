@@ -8,10 +8,10 @@ import {
     Alert,
     AlertDescription,
     AlertTitle,
-} from '@deployer/ui/components/shadcn/alert'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Switch } from '@deployer/ui/components/shadcn/switch'
+} from '@n0safe-labs/ui/components/shadcn/alert'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
 
 import { PageHeader } from '@/components/dashboard'
 import { useProject } from '@/domains/project/hooks'

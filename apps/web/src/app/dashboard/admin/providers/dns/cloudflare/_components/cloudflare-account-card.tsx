@@ -9,8 +9,8 @@ import {
     Trash2,
 } from 'lucide-react'
 
-import { Button, buttonVariants } from '@deployer/ui/components/shadcn/button'
-import { Card, CardContent } from '@deployer/ui/components/shadcn/card'
+import { Button, buttonVariants } from '@n0safe-labs/ui/components/shadcn/button'
+import { Card, CardContent } from '@n0safe-labs/ui/components/shadcn/card'
 
 import { cn } from '@/lib/utils'
 import { AuthDashboardAdminProvidersDnsCloudflareProviderId } from '@/routes'

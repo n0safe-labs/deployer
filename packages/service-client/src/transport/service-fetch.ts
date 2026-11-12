@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 
-import { fromAbortable, runPromiseUnwrapped } from '@deployer/effect-core'
+import { fromAbortable, runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 import { ServiceUnreachable } from '../errors'
 

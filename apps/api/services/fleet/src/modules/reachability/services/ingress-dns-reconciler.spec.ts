@@ -1,7 +1,7 @@
 import { Effect, Fiber } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { Over, RequirementsOf } from '@deployer/effect-core'
+import type { Over, RequirementsOf } from '@n0safe-labs/effect-core'
 import type { EffectHostShape } from '@deployer/nest-effect'
 
 import { startIngressDnsReconciler } from './ingress-dns-reconciler'

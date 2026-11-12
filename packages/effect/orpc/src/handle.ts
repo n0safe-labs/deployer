@@ -1,8 +1,8 @@
 import { ORPCError } from '@orpc/client'
 import { Cause, Effect } from 'effect'
 
-import { Correlation } from '@deployer/effect-core'
-import type { DomainError } from '@deployer/effect-core'
+import { Correlation } from '@n0safe-labs/effect-core'
+import type { DomainError } from '@n0safe-labs/effect-core'
 
 import { catchDomainErrors } from './map-domain-error'
 

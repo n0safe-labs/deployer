@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ContextFilterLogger } from '@deployer/logger'
+import { ContextFilterLogger } from '@n0safe-labs/logger'
 
 const FILTER_ENV = 'TEST_CONTEXT_DEBUG_FILTER'
 const FALLBACK_ENV = 'TEST_CONTEXT_DEBUG_ENABLED'

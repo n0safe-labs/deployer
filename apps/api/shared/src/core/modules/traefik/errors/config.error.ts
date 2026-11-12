@@ -1,6 +1,6 @@
-import { domainError } from '@deployer/effect-core'
-import { AppError } from '@deployer/errors'
-import type { ValidationIssue } from '@deployer/errors'
+import { domainError } from '@n0safe-labs/effect-core'
+import { AppError } from '@n0safe-labs/errors'
+import type { ValidationIssue } from '@n0safe-labs/errors'
 
 /**
  * Base error class for all Traefik-related errors

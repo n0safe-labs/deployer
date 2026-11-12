@@ -17,7 +17,7 @@ import queryString from 'query-string'
 import React, { Suspense } from 'react'
 import { z } from 'zod'
 
-import { useSafeQueryParamStatesFromZod } from '@deployer/use-safe-query-param-states-from-zod'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import type {} from '@deployer/declarative-routing/types'
 import type {

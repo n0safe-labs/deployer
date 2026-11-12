@@ -9,7 +9,7 @@ import {
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 
 /**
  * Plain answers about exposure, computed by the API from the lanes and the edge

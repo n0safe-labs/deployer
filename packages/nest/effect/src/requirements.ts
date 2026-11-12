@@ -206,7 +206,7 @@ export type RequirementProcedure<
  * `.handler()` alike — gets the authz gate appended **after** the middlewares the controller declared. Two reasons for
  * the middleware and not the HTTP interceptor: it runs on the VALIDATED input (so a scope read from the payload is a
  * typed value), and it never decodes a body twice. The cost is that a controller bypassing this builder bypasses the
- * gate, which is why `implement` is banned in `*.controller.ts` (see `tooling/eslint`).
+ * gate, which is why `implement` is banned in `*.controller.ts` (see `tooling/config-eslint`).
  */
 export function procedure<
     TContract extends RouterContract,

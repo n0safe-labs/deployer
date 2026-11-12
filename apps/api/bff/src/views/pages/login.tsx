@@ -5,24 +5,24 @@ import { AlertCircle, Loader2, Shield } from 'lucide-react'
 import React, { useState } from 'react'
 
 import { createAuthClientFactory } from '@deployer/auth/client'
-import { Alert, AlertDescription } from '@deployer/ui/components/shadcn/alert'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Alert, AlertDescription } from '@n0safe-labs/ui/components/shadcn/alert'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
-import { Input } from '@deployer/ui/components/shadcn/input'
-import { Label } from '@deployer/ui/components/shadcn/label'
+} from '@n0safe-labs/ui/components/shadcn/card'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
 /**
  * Login screen for API-served pages that require auth (guarded server-side by
  * the manage-auth middleware). Signs in through the SAME Better Auth server
  * the web app uses (`/api/auth`), then navigates to the console.
  *
- * TanStack Form + @deployer/ui — same stack as the web app's sign-in page.
+ * TanStack Form + @n0safe-labs/ui — same stack as the web app's sign-in page.
  */
 const auth = createAuthClientFactory({ basePath: '/api/auth' })
 

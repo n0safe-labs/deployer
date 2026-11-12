@@ -2,7 +2,7 @@ import { Cause, Context, Effect, Exit } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { PublicLane } from '@deployer/contracts-entities/entities/ingress/index'
-import { provideTo } from '@deployer/effect-core'
+import { provideTo } from '@n0safe-labs/effect-core'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import type { EdgeContext } from '@deployer/shared/core/modules/edge/edge-provider'
 import { makeEdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'

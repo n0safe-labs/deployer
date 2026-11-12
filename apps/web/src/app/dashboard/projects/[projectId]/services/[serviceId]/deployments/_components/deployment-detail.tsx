@@ -2,8 +2,8 @@
 
 import { ExternalLink } from 'lucide-react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Table,
     TableBody,
@@ -11,7 +11,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-} from '@deployer/ui/components/shadcn/table'
+} from '@n0safe-labs/ui/components/shadcn/table'
 
 import {
     EnvironmentBadge,

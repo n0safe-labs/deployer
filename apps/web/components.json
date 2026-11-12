@@ -5,7 +5,7 @@
     "tsx": true,
     "tailwind": {
         "config": "tailwind.config.mts",
-        "css": "../../packages/ui/base/src/styles/globals.css",
+        "css": "../../vendor/packages/ui/src/styles/globals.css",
         "baseColor": "neutral",
         "cssVariables": true,
         "prefix": ""

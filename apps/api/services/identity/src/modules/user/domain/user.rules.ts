@@ -4,7 +4,7 @@ import {
     isPlatformAdministrator,
 } from '@deployer/auth/authz'
 import type { Permission } from '@deployer/auth/authz'
-import { ForbiddenError, ValidationError } from '@deployer/errors'
+import { ForbiddenError, ValidationError } from '@n0safe-labs/errors'
 import { roleHasPermission } from '@deployer/shared/core/authz/role-catalog'
 
 import type { Actor, User, UserPatch } from './user.types'

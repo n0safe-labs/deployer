@@ -2,8 +2,8 @@
 
 import { type ReactNode, useMemo, useState } from 'react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Dialog,
     DialogContent,
@@ -11,13 +11,13 @@ import {
     DialogFooter,
     DialogHeader,
     DialogTitle,
-} from '@deployer/ui/components/shadcn/dialog'
+} from '@n0safe-labs/ui/components/shadcn/dialog'
 import {
     Tabs,
     TabsContent,
     TabsList,
     TabsTrigger,
-} from '@deployer/ui/components/shadcn/tabs'
+} from '@n0safe-labs/ui/components/shadcn/tabs'
 
 import { useDockerRuntimeEntityDetail } from '@/domains/docker/hooks'
 

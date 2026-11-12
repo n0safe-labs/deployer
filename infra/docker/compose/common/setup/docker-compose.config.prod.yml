@@ -21,8 +21,8 @@ services:
     # header. `turbo prune setup` resolves setup's graph, so this image contains
     # the wizard and its packages and nothing else.
     build:
-      context: ../../../../..
-      dockerfile: ./infra/docker/builder/setup/Dockerfile.setup.prod
+      context: ../../../../../../../..
+      dockerfile: ./products/internal/deployer/infra/docker/builder/setup/Dockerfile.setup.prod
       secrets:
         - turbo_token
         - turbo_team

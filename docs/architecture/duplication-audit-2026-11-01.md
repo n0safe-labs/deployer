@@ -8,7 +8,7 @@ were implemented and verified. Everything else is ranked below as backlog.
 
 | Duplicate | Copies | Now |
 |---|---|---|
-| Non-empty-string coercer (`asNonEmptyString`, `asNullableString`, `toNonEmptyString`, `toOptionalNonEmptyString`) | 4 named + 12 inline, 3 apps | `nonEmptyString(value: unknown): string \| null` in `@deployer/type-guards`, next to the existing `isNonEmptyString` predicate |
+| Non-empty-string coercer (`asNonEmptyString`, `asNullableString`, `toNonEmptyString`, `toOptionalNonEmptyString`) | 4 named + 12 inline, 3 apps | `nonEmptyString(value: unknown): string \| null` in `@n0safe-labs/type-guards`, next to the existing `isNonEmptyString` predicate |
 | `DEFAULT_NODE_ID` + `resolveNodeId` | 4 byte-identical, 3 apps | `@deployer/env` (`src/node-id.ts`); the outbox's `nodeId`-first branch stays at its call site |
 | Service catalog (`API_SERVICES`, `apiServicePort`, `apiServiceUrl`, `API_SERVICE_PORTS` parsing) + name rule | 2 implementations, one wrong | `@deployer/env` (`src/services.ts`) + `apiServiceName(name, prefix)`; `apps/api/shared/src/server/service-address.ts` deleted, 12 importers moved; setup's hardcoded `3101…3105` map and its `?? 3101` fallback are gone, and an unknown tier app is now a compile error |
 | Credential digest + `timingSafeEqual` | 2 (node-agent) | node-agent calls `credentialVerifier` from `@deployer/mesh/server`; rotation grace unchanged |
@@ -43,7 +43,7 @@ project 181, runtime 528/530 (the two known docker/scanner e2e).
 6. **`/proc/net/route` + `primaryLanAddress`** — 3 parsers (`packages/docker/src/client/host-address.ts:25`,
    `setup/.../swarm-bootstrap.service.ts:187-261`, `setup/.../bootstrap-ingress.service.ts:892`) and 4 mesh-address
    readers.
-7. **`describeError` / `formatError`** — 11 named copies and ~177 inline ternaries in 125 files; `@deployer/errors`
+7. **`describeError` / `formatError`** — 11 named copies and ~177 inline ternaries in 125 files; `@n0safe-labs/errors`
    already exports `getErrorMessage` and is used by none of the API tier. Largest payoff, purely mechanical.
 8. **`ServiceClient` duplicated** — `apps/api/shared/src/server/service-client.ts` is a functional subset of
    `@deployer/service-client` (no caller credentials, no date revival, no error normalization), and both are live.

@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The machine's readings could not be taken. */
 export class MetricsUnavailable extends domainError(

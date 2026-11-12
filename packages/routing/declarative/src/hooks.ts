@@ -34,7 +34,7 @@ import { useCallback, useMemo } from 'react'
 import { z } from 'zod'
 
 import type { RouteBuilder } from '@deployer/declarative-routing/make-route'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 // ============================================================================
 // Types

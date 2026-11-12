@@ -8,14 +8,14 @@ import {
     Alert,
     AlertDescription,
     AlertTitle,
-} from '@deployer/ui/components/shadcn/alert'
-import { buttonVariants } from '@deployer/ui/components/shadcn/button'
+} from '@n0safe-labs/ui/components/shadcn/alert'
+import { buttonVariants } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Tabs,
     TabsContent,
     TabsList,
     TabsTrigger,
-} from '@deployer/ui/components/shadcn/tabs'
+} from '@n0safe-labs/ui/components/shadcn/tabs'
 
 import { PageHeader } from '@/components/dashboard'
 import { useDNSProviders } from '@/domains/dns-providers/hooks'

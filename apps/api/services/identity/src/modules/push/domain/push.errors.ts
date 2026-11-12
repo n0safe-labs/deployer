@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /**
  * Raised for an unknown endpoint AND for one owned by somebody else: the two are

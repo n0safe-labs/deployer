@@ -1,7 +1,7 @@
 import { Cause, Effect, Exit } from 'effect'
 import { describe, it, expect, vi } from 'vitest'
 
-import { provideTo } from '@deployer/effect-core'
+import { provideTo } from '@n0safe-labs/effect-core'
 
 import { FleetInvalid } from '@/core/fleet.errors'
 import { Git, type GitShape } from '@/core/ports/git.port'

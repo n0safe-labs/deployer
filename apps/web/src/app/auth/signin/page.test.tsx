@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
     useSetupState: vi.fn(),
 }))
 
-vi.mock('@deployer/ui/components/shadcn/button', () => ({
+vi.mock('@n0safe-labs/ui/components/shadcn/button', () => ({
     Button: ({
         children,
         ...props
@@ -18,13 +18,13 @@ vi.mock('@deployer/ui/components/shadcn/button', () => ({
     ),
 }))
 
-vi.mock('@deployer/ui/components/shadcn/input', () => ({
+vi.mock('@n0safe-labs/ui/components/shadcn/input', () => ({
     Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => (
         <input {...props} />
     ),
 }))
 
-vi.mock('@deployer/ui/components/shadcn/card', () => ({
+vi.mock('@n0safe-labs/ui/components/shadcn/card', () => ({
     Card: ({ children }: { children: React.ReactNode }) => (
         <div>{children}</div>
     ),
@@ -42,7 +42,7 @@ vi.mock('@deployer/ui/components/shadcn/card', () => ({
     ),
 }))
 
-vi.mock('@deployer/ui/components/shadcn/alert', () => ({
+vi.mock('@n0safe-labs/ui/components/shadcn/alert', () => ({
     Alert: ({ children }: { children: React.ReactNode }) => (
         <div>{children}</div>
     ),
@@ -51,7 +51,7 @@ vi.mock('@deployer/ui/components/shadcn/alert', () => ({
     ),
 }))
 
-vi.mock('@deployer/ui/components/shadcn/label', () => ({
+vi.mock('@n0safe-labs/ui/components/shadcn/label', () => ({
     Label: ({
         children,
         ...props
@@ -60,7 +60,7 @@ vi.mock('@deployer/ui/components/shadcn/label', () => ({
     ),
 }))
 
-vi.mock('@deployer/ui/components/atomics/atoms/Icon', () => ({
+vi.mock('@n0safe-labs/ui/components/atomics/atoms/Icon', () => ({
     Spinner: () => <span>spinner</span>,
     AlertCircle: () => <span>alert</span>,
 }))

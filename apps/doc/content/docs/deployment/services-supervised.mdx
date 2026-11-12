@@ -136,7 +136,7 @@ takes `node_modules/.bun` from 1082 MB to 507 MB.
 
 Setup does not work that way. Its image CMD is `bun run dev`
 (`Dockerfile.app.dev`), which runs `scripts/entrypoint.dev.ts` and spawns **both**
-`dev:vite` and `dev:nest`. It is a Vite SSR app: `@deployer/vite-assets` proxies
+`dev:vite` and `dev:nest`. It is a Vite SSR app: `@n0safe-labs/vite-assets` proxies
 `/vite/` to a listener on 5174, and with nothing bound there the wizard renders
 inert HTML with every asset 404ing. So stripping devDependencies deletes `vite`
 and the container crash-loops forever:

@@ -11,9 +11,9 @@ import {
     FieldGroup,
     FieldSet,
     FieldLegend,
-} from '@deployer/ui/components/shadcn/field'
-import { Input } from '@deployer/ui/components/shadcn/input'
-import { Textarea } from '@deployer/ui/components/shadcn/textarea'
+} from '@n0safe-labs/ui/components/shadcn/field'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { Textarea } from '@n0safe-labs/ui/components/shadcn/textarea'
 
 import { RequiredError } from './required-error'
 

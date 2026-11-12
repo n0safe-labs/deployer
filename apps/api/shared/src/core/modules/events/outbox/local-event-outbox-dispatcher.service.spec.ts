@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { AppLifecyclePhase, type AppLifecycleShape } from '@deployer/lifecycle'
+import { AppLifecyclePhase, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
 
 import { LocalEventOutboxDispatcherService } from './local-event-outbox-dispatcher.service'
 

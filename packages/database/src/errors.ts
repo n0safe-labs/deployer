@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The handle was read before anything gave it a connection. */
 export class DatabaseNotInitialized extends domainError(

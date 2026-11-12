@@ -6,18 +6,18 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { SERVICE_TYPES } from '@deployer/contracts-common'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
-import { Input } from '@deployer/ui/components/shadcn/input'
-import { Label } from '@deployer/ui/components/shadcn/label'
-import { Switch } from '@deployer/ui/components/shadcn/switch'
-import { Textarea } from '@deployer/ui/components/shadcn/textarea'
+} from '@n0safe-labs/ui/components/shadcn/card'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { Label } from '@n0safe-labs/ui/components/shadcn/label'
+import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
+import { Textarea } from '@n0safe-labs/ui/components/shadcn/textarea'
 
 import { AutocompleteField } from '@/app/dashboard/projects/_components/steps/autocomplete-field'
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'

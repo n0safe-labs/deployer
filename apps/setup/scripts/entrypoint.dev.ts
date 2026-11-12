@@ -5,7 +5,7 @@
  * Setup needs TWO processes, exactly as the API does
  * (`apps/api/scripts/entrypoint.dev.ts` spawns `dev:vite` then starts Nest):
  *
- *   1. Vite, in the background — the SSR wizard's client bundle. `@deployer/vite-assets`
+ *   1. Vite, in the background — the SSR wizard's client bundle. `@n0safe-labs/vite-assets`
  *      proxies `/vite/` to a listener on 5174, so with nothing bound there the
  *      page renders as inert HTML and every asset 404s.
  *   2. Nest, in the FOREGROUND — the container's exit code is the health of the

@@ -2,7 +2,7 @@
  * Merging container, image, network, volume and stack lists from many nodes into one universe: dedupe replicas by
  * fingerprint, group for the inventory, worst-status-wins merges, and the filter/sort/paginate rules. Pure.
  */
-import { BadRequestError } from '@deployer/errors'
+import { BadRequestError } from '@n0safe-labs/errors'
 import {
     dockerContainerInspectDetailSchema,
     dockerNetworkSchema,
@@ -23,7 +23,7 @@ import type {
     DockerContainerGroupedListItem,
     DockerContainerListInput,
 } from '@deployer/runtime-contracts/modules/docker/containers/shared'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import {
     normalizeComparableValue,

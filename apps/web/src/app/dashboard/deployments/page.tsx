@@ -5,22 +5,22 @@ import { useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
-import { Input } from '@deployer/ui/components/shadcn/input'
+} from '@n0safe-labs/ui/components/shadcn/card'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@deployer/ui/components/shadcn/select'
+} from '@n0safe-labs/ui/components/shadcn/select'
 
 import {
     PageHeader,

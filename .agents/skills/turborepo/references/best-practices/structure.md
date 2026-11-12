@@ -167,7 +167,7 @@ packages/ui/
 
 ```json
 {
-  "name": "@deployer/ui", // Unique, namespaced name
+  "name": "@n0safe-labs/ui", // Unique, namespaced name
   "version": "0.0.0", // Version (can be 0.0.0 for internal)
   "private": true, // Prevents accidental publishing
   "exports": {

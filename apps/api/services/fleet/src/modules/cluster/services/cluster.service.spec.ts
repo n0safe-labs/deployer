@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 import type { ClusterSnapshot } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
-import { provideTo } from '@deployer/effect-core'
+import { provideTo } from '@n0safe-labs/effect-core'
 import {
     ClusterNodeRepository,
     NodeConfigRepository,

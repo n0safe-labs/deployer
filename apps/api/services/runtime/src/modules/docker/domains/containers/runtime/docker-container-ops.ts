@@ -8,7 +8,7 @@ import type {
     DockerFileEntry,
 } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import type {
     DockerContainerCreateDirectoryBodyInput,
     DockerContainerDeletePathBodyInput,

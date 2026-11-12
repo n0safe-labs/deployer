@@ -4,13 +4,13 @@ import { ArrowLeft } from 'lucide-react'
 import { useParams } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 import {
     Tabs,
     TabsContent,
     TabsList,
     TabsTrigger,
-} from '@deployer/ui/components/shadcn/tabs'
+} from '@n0safe-labs/ui/components/shadcn/tabs'
 
 import { PageHeader, PageErrorState, ScopeLabel } from '@/components/dashboard'
 import { useDeploymentList } from '@/domains/deployment/hooks'

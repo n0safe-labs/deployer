@@ -7,8 +7,8 @@ import {
     Alert,
     AlertDescription,
     AlertTitle,
-} from '@deployer/ui/components/shadcn/alert'
-import { Button } from '@deployer/ui/components/shadcn/button'
+} from '@n0safe-labs/ui/components/shadcn/alert'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { TableSkeleton } from '@/components/dashboard/Skeletons'
 import { isDefinedORPCError, getErrorMessage } from '@/lib/orpc/typed-errors'

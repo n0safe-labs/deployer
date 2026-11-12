@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common'
 import { Context, Effect } from 'effect'
 
-import { AppLifecyclePhase, type AppLifecycleShape } from '@deployer/lifecycle'
+import { AppLifecyclePhase, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import type { Pool } from 'pg'

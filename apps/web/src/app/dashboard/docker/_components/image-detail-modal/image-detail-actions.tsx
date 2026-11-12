@@ -2,7 +2,7 @@
 
 import { Download, Play, ScanSearch, Tag, Trash2, Upload } from 'lucide-react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import type { LucideIcon } from 'lucide-react'
 

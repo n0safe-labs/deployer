@@ -3,14 +3,14 @@
 import { MoreHorizontal, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
 
 import type { DockerContainer } from '@deployer/contracts-entities'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
-} from '@deployer/ui/components/shadcn/dropdown-menu'
+} from '@n0safe-labs/ui/components/shadcn/dropdown-menu'
 
 import { DockerContainerDetailModalTrigger } from '../../_components/container-detail-modal'
 import { isLive } from '../_utils/container-rows'

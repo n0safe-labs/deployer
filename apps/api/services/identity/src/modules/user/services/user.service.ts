@@ -1,7 +1,7 @@
 import { hashPassword } from 'better-auth/crypto'
 import { Context, Effect } from 'effect'
 
-import { CurrentActor, type Ambient } from '@deployer/effect-core'
+import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 import { actionHash } from '@identity/core/utils/action-hash'

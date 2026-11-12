@@ -1,7 +1,7 @@
 import express from 'express'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { AppError } from '@deployer/errors'
+import { AppError } from '@n0safe-labs/errors'
 
 import { MODULE_OPTIONS_TOKEN } from '../core/modules/auth/definitions/auth-module-definition'
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 
-import type { LogData } from '@deployer/logger'
+import type { LogData } from '@n0safe-labs/logger'
 
 import type {
     ContextFilterDebugLogger,

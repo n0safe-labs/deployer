@@ -38,7 +38,7 @@ const TO = 'bun check --no-script'
 
 function main(): void {
     const manifests = new Glob(
-        '{apps,packages,tooling,infra}/**/package.json'
+        '{apps,packages,infra,packages,tooling}/**/package.json'
     ).scanSync({ cwd: ROOT, absolute: true })
 
     let rewritten = 0

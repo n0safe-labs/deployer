@@ -12,7 +12,7 @@ import {
     type AnyEffectLayer,
     type EffectLayerRequirements,
     type EffectLayerSuccess,
-} from '@deployer/effect-core'
+} from '@n0safe-labs/effect-core'
 
 import { effectLayerProviders } from './effect-layer-providers'
 import {

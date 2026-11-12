@@ -30,7 +30,7 @@ import type { UnionMember } from '../schemas'
  * outside the workspace root, and says so once per package:
  *
  *     WARNING  tar attempts to write outside of directory:
- *              /dep-output/packages/@deployer/pkg-build/dist
+ *              /dep-output/packages/@n0safe-labs/pkg-build/dist
  *
  * The result is not a partial cache but NO cache: measured 2 entries written for
  * 38 packages, so every run rebuilt everything and `cache hit` never appeared.
@@ -206,17 +206,17 @@ export class TurboRunner {
     /**
      * Make the published artifacts RESOLVABLE from where they now live.
      *
-     * A package's built `.mjs` contains bare imports (`@deployer/type-guards`,
+     * A package's built `.mjs` contains bare imports (`@n0safe-labs/type-guards`,
      * `rxjs`, `react`). Node and Bun resolve those by walking UP from the
      * importing file, so once `dist/` is published outside its package the walk
      * starts at `<outputRoot>/packages/<name>/` — which holds only `dist/`.
      * Every bare import then fails:
      *
-     *     error: Cannot find module '@deployer/type-guards' from
+     *     error: Cannot find module '@n0safe-labs/type-guards' from
      *     '/dep-output/packages/@deployer/nest-docker/dist/esm/index-b7a21c1e.mjs'
      *
      * Verified in the running stack: symlinked `dist/` gave exactly that error
-     * for `@deployer/nest-docker`, `@deployer/orpc-utils` and `@deployer/ui`, and copying
+     * for `@deployer/nest-docker`, `@deployer/orpc-utils` and `@n0safe-labs/ui`, and copying
      * `package.json` next to the published `dist/` plus a `node_modules`
      * symlink at the volume root made all three resolve.
      *
@@ -403,7 +403,7 @@ export class TurboRunner {
      *   excluded applications from the build graph: apps/**
      *   entering watch mode
      *   · Running build in 40 packages
-     *   @deployer/pkg-build:build: cache miss, executing 9f4839ced0cfb079
+     *   @n0safe-labs/pkg-build:build: cache miss, executing 9f4839ced0cfb079
      *
      * The apps then failed with `Module not found` for eight packages and a
      * Turbopack error naming a file that existed:

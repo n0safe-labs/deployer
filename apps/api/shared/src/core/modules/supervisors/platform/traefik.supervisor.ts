@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 
 import type { DockerEngineShape } from '@deployer/docker'
 import { platformOverlayForPrefix } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import { splitManagedEnv } from '@deployer/env'
 import {
     NODE_DOORS_SETTING_KEY,

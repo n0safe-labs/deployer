@@ -1,0 +1,71 @@
+{
+    "name": "@deployer/config-eslint",
+    "version": "0.1.0",
+    "description": "Deployer's ESLint presets and rules: wraps @n0safe-labs/config-eslint and adds the module-graph gate, Nest role bans and schema ownership.",
+    "type": "module",
+    "main": "./dist/index.mjs",
+    "types": "./dist/types/index.d.ts",
+    "files": [
+        "dist"
+    ],
+    "exports": {
+        ".": {
+            "types": "./dist/types/index.d.ts",
+            "import": "./dist/index.mjs",
+            "default": "./dist/index.mjs"
+        },
+        "./library": {
+            "types": "./dist/types/library.d.ts",
+            "import": "./dist/library.mjs",
+            "default": "./dist/library.mjs"
+        },
+        "./nextjs": {
+            "types": "./dist/types/nextjs.d.ts",
+            "import": "./dist/nextjs.mjs",
+            "default": "./dist/nextjs.mjs"
+        },
+        "./react": {
+            "types": "./dist/types/react.d.ts",
+            "import": "./dist/react.mjs",
+            "default": "./dist/react.mjs"
+        },
+        "./nestjs": {
+            "types": "./dist/types/nestjs.d.ts",
+            "import": "./dist/nestjs.mjs",
+            "default": "./dist/nestjs.mjs"
+        },
+        "./architecture": {
+            "types": "./dist/types/architecture.d.ts",
+            "import": "./dist/architecture.mjs",
+            "default": "./dist/architecture.mjs"
+        }
+    },
+    "scripts": {
+        "build": "bun --bun pkg-build",
+        "build:types": "bun --bun pkg-build --types",
+        "dev": "bun --bun pkg-build --watch",
+        "format": "bun fmt .",
+        "format:check": "bun fmt --check .",
+        "type-check": "bun check --no-script",
+        "test": "bun --bun vitest run",
+        "test:watch": "bun --bun vitest",
+        "clean": "rimraf dist"
+    },
+    "dependencies": {
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "typescript-7-1": "npm:typescript@7.1.0-beta",
+        "zod": "catalog:utils"
+    },
+    "devDependencies": {
+        "@types/node": "catalog:build",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/pkg-build": "^1.0.0",
+        "eslint": "catalog:linting",
+        "rimraf": "catalog:build",
+        "typescript": "catalog:build",
+        "typescript-eslint": "^8.61.1",
+        "vitest": "catalog:testing"
+    },
+    "license": "MIT",
+    "private": true
+}

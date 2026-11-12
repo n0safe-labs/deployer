@@ -5,14 +5,14 @@ import { useParams } from 'next/navigation'
 import { useMemo } from 'react'
 
 import { ENV_NAMES } from '@deployer/contracts-common'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 import {
     Table,
     TableBody,
@@ -20,7 +20,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-} from '@deployer/ui/components/shadcn/table'
+} from '@n0safe-labs/ui/components/shadcn/table'
 
 import {
     EmptyState,

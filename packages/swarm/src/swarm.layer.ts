@@ -1,7 +1,7 @@
 import { Layer } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
-import { defineEffectLayer } from '@deployer/effect-core'
+import { defineEffectLayer } from '@n0safe-labs/effect-core'
 import {
     ClusterNodeRepository,
     NodeConfigRepository,

@@ -190,7 +190,7 @@ export async function startSharedWebContainer(): Promise<string> {
         )
     }
 
-    // Repo root is two levels up from apps/web.
+    // Repo root is five levels up from products/internal/deployer/apps/web.
     const repoRoot = resolve(cwd, '../..')
 
     logWeb('globalSetup start: starting shared web container')

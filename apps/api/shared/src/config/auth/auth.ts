@@ -4,7 +4,7 @@ import { Logger } from '@nestjs/common'
 
 import type { AuthAuditEvent, AuthAuditSink } from '@deployer/auth/audit'
 import { betterAuthFactory } from '@deployer/auth/server'
-import { getErrorMessage } from '@deployer/errors'
+import { getErrorMessage } from '@n0safe-labs/errors'
 import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
 
 import { makeMailSink } from './mail-sink'

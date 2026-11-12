@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The supervised resource cannot run in this deployment (no swarm and not deployment-managed). */
 export class SupervisedResourceUnavailable extends domainError(

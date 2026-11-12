@@ -144,7 +144,7 @@ It derives the application's name from the working directory
 environment beyond `APP_DIR` and `DEP_OUTPUT_ROOT`.
 
 **The volume path is keyed by NPM NAME, not directory name.** The builder
-publishes `@deployer/logger` at `packages/@deployer/logger/dist`; using the directory
+publishes `@n0safe-labs/logger` at `packages/@n0safe-labs/logger/dist`; using the directory
 (`logger`) would point the symlink at a directory nothing writes to.
 
 ### Why the builder image is NOT pruned
@@ -432,7 +432,7 @@ missing COPY. Measured: the workspace at `tooling/eslint/plugins/progress`
 (one level past `tooling/*/*/`) was skipped, and the build died with
 
 ```text
-@deployer/config-eslint-plugins-progress:build: error TS2307:
+@n0safe-labs/config-eslint-plugins-progress:build: error TS2307:
   Cannot find module 'nanospinner'
 ```
 
@@ -528,7 +528,7 @@ brings neither, because a root script is not a dependency of any workspace.
 No cache mount is needed: prune never resolves, so there is nothing to fetch.
 
 Verified safe for the `api` runtime after pruning: `pg`, `drizzle-orm`,
-`drizzle-kit`, `@nestjs/core`, `reflect-metadata`, `@deployer/logger` and
+`drizzle-kit`, `@nestjs/core`, `reflect-metadata`, `@n0safe-labs/logger` and
 `drizzle-orm/node-postgres/migrator` all still resolve, `dist/main` is present,
 and the image has **0 dangling symlinks**. Resolution parity with the
 `rm -rf` + install arm was checked for both `node` and `bun`.

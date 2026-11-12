@@ -1,7 +1,7 @@
 import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { provideTo } from '@deployer/effect-core'
+import { provideTo } from '@n0safe-labs/effect-core'
 
 import { FleetUpstreamFailed } from '@/core/fleet.errors'
 

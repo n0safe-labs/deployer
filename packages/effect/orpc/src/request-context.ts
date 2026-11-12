@@ -6,7 +6,7 @@ import {
     CurrentActor,
     HttpRequest,
     type Ambient,
-} from '@deployer/effect-core'
+} from '@n0safe-labs/effect-core'
 
 type HeadersLike =
     | { get(name: string): string | null }

@@ -6,7 +6,7 @@ import {
     Avatar,
     AvatarFallback,
     AvatarImage,
-} from '@deployer/ui/components/shadcn/avatar'
+} from '@n0safe-labs/ui/components/shadcn/avatar'
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -14,12 +14,12 @@ import {
     DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
-} from '@deployer/ui/components/shadcn/dropdown-menu'
+} from '@n0safe-labs/ui/components/shadcn/dropdown-menu'
 import {
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
-} from '@deployer/ui/components/shadcn/sidebar'
+} from '@n0safe-labs/ui/components/shadcn/sidebar'
 
 import { revalidateAllAction } from '@/components/signout/revalidateAll.action'
 import { useSession, signOut } from '@/lib/auth'

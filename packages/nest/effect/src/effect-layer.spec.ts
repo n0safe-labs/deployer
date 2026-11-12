@@ -2,7 +2,7 @@ import { Context, Effect, Layer } from 'effect'
 import { Test } from '@nestjs/testing'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { defineEffectLayer } from '@deployer/effect-core'
+import { defineEffectLayer } from '@n0safe-labs/effect-core'
 
 import { EffectRuntimeModule } from './effect-runtime.module'
 import { createModuleContext } from './create-module-context'

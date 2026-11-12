@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The engine has no such object (HTTP 404). `resource` names it for the client, e.g. `swarm service 'web'`. */
 export class DockerNotFound extends domainError('DockerNotFound', 'not_found')<{

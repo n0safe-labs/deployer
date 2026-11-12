@@ -10,7 +10,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import React, { StrictMode } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 
-import ThemeProvider from '@deployer/ui/components/theme-provider'
+import ThemeProvider from '@n0safe-labs/ui/components/theme-provider'
 
 import { viewQueryClient } from './lib/query-client'
 
@@ -42,7 +42,7 @@ interface ViteImportMeta extends ImportMeta {
     ) => Record<string, { readonly default: ViewComponent }>
 }
 
-// Shared Tailwind v4 theme (same as the web app): @deployer/ui globals.
+// Shared Tailwind v4 theme (same as the web app): @n0safe-labs/ui globals.
 import './global.css'
 
 const componentName = window.__COMPONENT_NAME__

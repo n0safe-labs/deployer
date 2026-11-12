@@ -122,9 +122,9 @@ describe('UnionPlanner', () => {
             },
             'apps/doc': {
                 name: 'doc',
-                dependencies: { '@deployer/type-guards': '*' },
+                dependencies: { '@n0safe-labs/type-guards': '*' },
             },
-            'packages/type-guards': { name: '@deployer/type-guards' },
+            'packages/type-guards': { name: '@n0safe-labs/type-guards' },
             'packages/env': { name: '@deployer/env' },
         })
 
@@ -132,7 +132,7 @@ describe('UnionPlanner', () => {
 
         // Nothing doc declares depends on @deployer/env; only the root does.
         expect(union).toContain('@deployer/env')
-        expect(union).toContain('@deployer/type-guards')
+        expect(union).toContain('@n0safe-labs/type-guards')
         // An external root devDependency is not a workspace, so it is excluded.
         expect(union).not.toContain('typescript')
     })
@@ -184,17 +184,17 @@ describe('UnionPlanner', () => {
                 dependencies: { '@deployer/shared': '*' },
             },
             'packages/shared': { name: '@deployer/shared' },
-            'packages/logger': { name: '@deployer/logger' },
+            'packages/logger': { name: '@n0safe-labs/logger' },
             'tooling/dependency-builder': {
                 name: '@deployer/dependency-builder',
-                dependencies: { '@deployer/logger': '*' },
+                dependencies: { '@n0safe-labs/logger': '*' },
             },
         })
 
         const union = plan(root, ['api'])
 
         // The tool resolves @deployer/* at runtime, so its deps must be built too.
-        const logger = union.find((m) => m.name === '@deployer/logger')
+        const logger = union.find((m) => m.name === '@n0safe-labs/logger')
         expect(logger).toBeDefined()
         expect(logger?.contributors).toEqual(['dependency-builder'])
         // It is not itself part of the union: it runs from source.
@@ -208,17 +208,17 @@ describe('UnionPlanner', () => {
             '.': { name: 'root', private: true },
             'apps/api': {
                 name: 'api',
-                dependencies: { '@deployer/logger': '*' },
+                dependencies: { '@n0safe-labs/logger': '*' },
             },
-            'packages/logger': { name: '@deployer/logger' },
+            'packages/logger': { name: '@n0safe-labs/logger' },
             'tooling/dependency-builder': {
                 name: '@deployer/dependency-builder',
-                dependencies: { '@deployer/logger': '*' },
+                dependencies: { '@n0safe-labs/logger': '*' },
             },
         })
 
         const union = plan(root, ['api'])
-        const logger = union.filter((m) => m.name === '@deployer/logger')
+        const logger = union.filter((m) => m.name === '@n0safe-labs/logger')
 
         expect(logger).toHaveLength(1)
         expect(logger[0]?.contributors).toEqual(['api', 'dependency-builder'])

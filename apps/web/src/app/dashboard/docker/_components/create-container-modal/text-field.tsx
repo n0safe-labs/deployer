@@ -1,6 +1,6 @@
 'use client'
 
-import { Input } from '@deployer/ui/components/shadcn/input'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { FieldError, Field, SELECT_CLASS } from './form-primitives'
 

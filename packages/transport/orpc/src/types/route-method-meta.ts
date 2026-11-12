@@ -7,7 +7,7 @@ import {
     withMeta,
 } from '@deployer/orpc-utils/types/type-helpers'
 import type { HTTPMethod } from '@deployer/orpc-utils/types/types'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 /**
  * @fileoverview Mount method helper for ORPC contracts

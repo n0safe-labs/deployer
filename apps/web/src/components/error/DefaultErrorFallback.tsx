@@ -10,7 +10,7 @@
 import { AlertCircle, RotateCcw } from 'lucide-react'
 import React from 'react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { ErrorDetails } from './ErrorDetails'
 

@@ -8,7 +8,7 @@ import zod from 'zod/v4'
 
 const DECLARATIVE_ROUTING_PKG_DIR = join(
     process.cwd(),
-    '../../tooling/bin-declarative-routing'
+    '../../vendor/tooling/bin-declarative-routing'
 )
 const DECLARATIVE_ROUTING_DIST = join(
     DECLARATIVE_ROUTING_PKG_DIR,
@@ -41,7 +41,7 @@ function ensureLocalDeclarativeRoutingBuilt(): void {
     }
 
     console.log(
-        '🔨 Building local @deployer/cli-declarative-routing package...'
+        '🔨 Building local @n0safe-labs/cli-declarative-routing package...'
     )
 
     const result = spawnSync(
@@ -55,7 +55,7 @@ function ensureLocalDeclarativeRoutingBuilt(): void {
 
     if (result.status !== 0) {
         console.error(
-            '❌ Failed to build local @deployer/cli-declarative-routing package'
+            '❌ Failed to build local @n0safe-labs/cli-declarative-routing package'
         )
         process.exit(1)
     }

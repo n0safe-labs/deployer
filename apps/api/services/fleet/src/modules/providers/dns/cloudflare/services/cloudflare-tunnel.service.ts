@@ -10,7 +10,7 @@
  */
 import { Context, Effect } from 'effect'
 
-import type { RequirementsOf } from '@deployer/effect-core'
+import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { attempt } from '@/core/effects'
 import {

@@ -4,7 +4,7 @@ import { call, os } from '@orpc/server'
 import { Context } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { HttpRequest } from '@deployer/effect-core'
+import { HttpRequest } from '@n0safe-labs/effect-core'
 
 import { access } from './authz'
 import { procedure } from './requirements'

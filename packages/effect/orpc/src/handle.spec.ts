@@ -2,7 +2,7 @@ import { ORPCError } from '@orpc/client'
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { Correlation, CurrentActor, domainError } from '@deployer/effect-core'
+import { Correlation, CurrentActor, domainError } from '@n0safe-labs/effect-core'
 
 import { handle } from './handle'
 import {

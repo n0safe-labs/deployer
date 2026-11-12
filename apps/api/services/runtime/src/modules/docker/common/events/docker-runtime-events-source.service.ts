@@ -6,7 +6,7 @@ import type { DockerEngineShape, DockerError } from '@deployer/docker'
 import type { DockerRuntimeEventsStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/runtime/shared'
 import { AbstractDomainEventStreamService } from '@deployer/shared/core/modules/events/base/index'
 import { type CoreEventStreamPoolServiceShape } from '@deployer/shared/core/modules/events/base/index'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import { isRuntimeEventFilterNode } from '../runtime/runtime-event-filter'
 

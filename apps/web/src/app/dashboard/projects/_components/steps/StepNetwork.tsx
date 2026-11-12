@@ -6,23 +6,23 @@ import {
     Alert,
     AlertDescription,
     AlertTitle,
-} from '@deployer/ui/components/shadcn/alert'
-import { Checkbox } from '@deployer/ui/components/shadcn/checkbox'
+} from '@n0safe-labs/ui/components/shadcn/alert'
+import { Checkbox } from '@n0safe-labs/ui/components/shadcn/checkbox'
 import {
     Field,
     FieldLabel,
     FieldDescription,
-} from '@deployer/ui/components/shadcn/field'
-import { Input } from '@deployer/ui/components/shadcn/input'
+} from '@n0safe-labs/ui/components/shadcn/field'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@deployer/ui/components/shadcn/select'
-import { Switch } from '@deployer/ui/components/shadcn/switch'
-import { cn } from '@deployer/ui/lib/utils'
+} from '@n0safe-labs/ui/components/shadcn/select'
+import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
+import { cn } from '@n0safe-labs/ui/lib/utils'
 
 import { AutocompleteField } from './autocomplete-field'
 import { Section } from './step-section'

@@ -109,19 +109,19 @@ fi
 #
 # ── BOTH TREES, NOT JUST `packages` ─────────────────────────────────────────
 # `tooling/` holds BUILDABLE packages that applications import at runtime
-# (`@deployer/cli-declarative-routing` is in `apps/web`'s devDeps and its
+# (`@n0safe-labs/cli-declarative-routing` is in `apps/web`'s devDeps and its
 # `dist/index.js` is read by `dr:build`; `@deployer/config-*` and
-# `@deployer/pkg-build` are in every app's manifest). Walking only
+# `@n0safe-labs/pkg-build` are in every app's manifest). Walking only
 # `$APP_DIR/packages` left every one of them unlinked, so the app kept the
 # `dist/` the IMAGE happened to hold and `apps/web/scripts/entrypoint.dev.ts`
 # rebuilt the CLI itself on each start — the "run, then rerun at runtime" this
 # volume exists to remove. Measured: the builder publishes
-# `packages/@deployer/cli-declarative-routing/dist` into the volume while
+# `packages/@n0safe-labs/cli-declarative-routing/dist` into the volume while
 # `/app/tooling/bin-declarative-routing/dist` stayed a real, image-owned directory.
 #
-# The volume path uses each package's NPM NAME (`@deployer/logger`), not its
+# The volume path uses each package's NPM NAME (`@n0safe-labs/logger`), not its
 # directory name (`logger`): the builder publishes by name, so a scoped package
-# lands at `packages/@deployer/logger/dist`. Using the directory name would point the
+# lands at `packages/@n0safe-labs/logger/dist`. Using the directory name would point the
 # symlink at a directory nothing ever writes to.
 linked=0
 while IFS= read -r pkg_path; do
@@ -142,7 +142,7 @@ while IFS= read -r pkg_path; do
     # The volume holds one directory per UNION member — the packages the
     # builder was asked to build for the enabled applications. A buildable
     # package that is NOT in that union (`@deployer/dependency-builder`,
-    # `@deployer/runthenkill`) has no volume entry and must keep the `dist/`
+    # `@n0safe-labs/runthenkill`) has no volume entry and must keep the `dist/`
     # its own image already carries.
     #
     # Without this check the loop below reaches the read-only `mkdir` for those
@@ -190,7 +190,7 @@ while IFS= read -r pkg_path; do
     fi
 
     linked=$((linked + 1))
-done < <(find "$APP_DIR/packages" "$APP_DIR/tooling" \
+done < <(find "$APP_DIR/products/internal/deployer/packages" "$APP_DIR/packages" "$APP_DIR/tooling" \
     -name package.json -not -path '*/node_modules/*' 2>/dev/null |
     sed 's|/package.json$||' | sort -u)
 

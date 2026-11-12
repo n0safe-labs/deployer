@@ -8,9 +8,9 @@ import {
     Alert,
     AlertDescription,
     AlertTitle,
-} from '@deployer/ui/components/shadcn/alert'
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Checkbox } from '@deployer/ui/components/shadcn/checkbox'
+} from '@n0safe-labs/ui/components/shadcn/alert'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Checkbox } from '@n0safe-labs/ui/components/shadcn/checkbox'
 import {
     Field,
     FieldLabel,
@@ -18,15 +18,15 @@ import {
     FieldGroup,
     FieldSet,
     FieldLegend,
-} from '@deployer/ui/components/shadcn/field'
-import { Input } from '@deployer/ui/components/shadcn/input'
+} from '@n0safe-labs/ui/components/shadcn/field'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@deployer/ui/components/shadcn/select'
+} from '@n0safe-labs/ui/components/shadcn/select'
 
 import { githubAppEndpoints } from '@/domains/github-apps/endpoints'
 import {

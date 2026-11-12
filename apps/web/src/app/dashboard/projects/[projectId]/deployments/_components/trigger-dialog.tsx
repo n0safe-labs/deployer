@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Dialog,
     DialogContent,
@@ -10,15 +10,15 @@ import {
     DialogFooter,
     DialogHeader,
     DialogTitle,
-} from '@deployer/ui/components/shadcn/dialog'
-import { Label } from '@deployer/ui/components/shadcn/label'
+} from '@n0safe-labs/ui/components/shadcn/dialog'
+import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@deployer/ui/components/shadcn/select'
+} from '@n0safe-labs/ui/components/shadcn/select'
 
 export interface TriggerChoice {
     serviceId: string

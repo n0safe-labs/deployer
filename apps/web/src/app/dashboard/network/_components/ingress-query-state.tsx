@@ -1,7 +1,7 @@
 'use client'
 
 import type { IngressState } from '@deployer/fleet-contracts/modules/reachability/index'
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import { PageErrorState } from '@/components/dashboard'
 import { useIngress } from '@/domains/reachability/hooks'

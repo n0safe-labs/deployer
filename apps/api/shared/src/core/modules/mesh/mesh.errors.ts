@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The mesh URL a caller gave is not a URL. */
 export class MeshPeerUrlInvalid extends domainError(

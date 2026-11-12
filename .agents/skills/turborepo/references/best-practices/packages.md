@@ -20,7 +20,7 @@ Export TypeScript directly. The consuming app's bundler compiles it.
 ```json
 // packages/ui/package.json
 {
-  "name": "@deployer/ui",
+  "name": "@n0safe-labs/ui",
   "exports": {
     "./button": "./src/button.tsx",
     "./card": "./src/card.tsx"
@@ -51,7 +51,7 @@ Package handles its own compilation.
 ```json
 // packages/ui/package.json
 {
-  "name": "@deployer/ui",
+  "name": "@n0safe-labs/ui",
   "exports": {
     "./button": {
       "types": "./src/button.tsx",
@@ -93,10 +93,10 @@ Package handles its own compilation.
 ```json
 {
   "exports": {
-    ".": "./src/index.ts", // @deployer/ui
-    "./button": "./src/button.tsx", // @deployer/ui/button
-    "./card": "./src/card.tsx", // @deployer/ui/card
-    "./hooks": "./src/hooks/index.ts" // @deployer/ui/hooks
+    ".": "./src/index.ts", // @n0safe-labs/ui
+    "./button": "./src/button.tsx", // @n0safe-labs/ui/button
+    "./card": "./src/card.tsx", // @n0safe-labs/ui/card
+    "./hooks": "./src/hooks/index.ts" // @n0safe-labs/ui/hooks
   }
 }
 ```
@@ -124,8 +124,8 @@ Package handles its own compilation.
 // apps/web/package.json
 {
   "dependencies": {
-    "@deployer/ui": "workspace:*" // pnpm/bun
-    // "@deployer/ui": "*"         // npm/yarn
+    "@n0safe-labs/ui": "workspace:*" // pnpm/bun
+    // "@n0safe-labs/ui": "*"         // npm/yarn
   }
 }
 ```
@@ -140,7 +140,7 @@ pnpm install  # Updates lockfile with new dependency
 
 ```typescript
 // apps/web/src/page.tsx
-import { Button } from '@deployer/ui/button';
+import { Button } from '@n0safe-labs/ui/button';
 
 export default function Page() {
   return <Button>Click me</Button>;
@@ -223,12 +223,12 @@ packages/
 ```json
 // BAD: No exports defined
 {
-  "name": "@deployer/ui"
+  "name": "@n0safe-labs/ui"
 }
 
 // GOOD: Clear exports
 {
-  "name": "@deployer/ui",
+  "name": "@n0safe-labs/ui",
   "exports": {
     "./button": "./src/button.tsx"
   }
@@ -239,11 +239,11 @@ packages/
 
 ```json
 // pnpm/bun
-{ "@deployer/ui": "workspace:*" }  // Correct
+{ "@n0safe-labs/ui": "workspace:*" }  // Correct
 
 // npm/yarn
-{ "@deployer/ui": "*" }            // Correct
-{ "@deployer/ui": "workspace:*" }  // Wrong for npm/yarn!
+{ "@n0safe-labs/ui": "*" }            // Correct
+{ "@n0safe-labs/ui": "workspace:*" }  // Wrong for npm/yarn!
 ```
 
 ### Missing from turbo.json Outputs

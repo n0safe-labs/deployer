@@ -14,12 +14,12 @@ import {
 } from 'lucide-react'
 
 import type { DockerFileEntry } from '@deployer/contracts-entities'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     ContextMenuItem,
     ContextMenuLabel,
     ContextMenuSeparator,
-} from '@deployer/ui/components/shadcn/context-menu'
+} from '@n0safe-labs/ui/components/shadcn/context-menu'
 
 import { DockerFileBrowser } from '../../docker-file-browser'
 

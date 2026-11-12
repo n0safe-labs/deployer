@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 
 import { EventLogUnavailable, type EventLogStoreShape } from '@deployer/events'
-import { AppLifecycle, type AppLifecycleShape } from '@deployer/lifecycle'
+import { AppLifecycle, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
 import {
     createGlobalModule,
     EffectHost,

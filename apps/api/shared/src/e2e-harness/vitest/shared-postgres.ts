@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 import Dockerode from 'dockerode'
 import { Pool } from 'pg'
 
-import { getErrorMessage } from '@deployer/errors'
+import { getErrorMessage } from '@n0safe-labs/errors'
 
 import { SHARED_POSTGRES_CONNECTION_URI_ENV } from '../shared-api-runtime/types'
 

@@ -3,7 +3,7 @@ import { scryptSync } from 'crypto'
 import { Logger } from '@nestjs/common'
 import { Redacted } from 'effect'
 
-import { runSyncUnwrapped } from '@deployer/effect-core'
+import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 import { makeSyncSecretBox, validateRootSecret } from '@deployer/effect-infra'
 import { validateApiEnvPath } from '@deployer/env'
 import {

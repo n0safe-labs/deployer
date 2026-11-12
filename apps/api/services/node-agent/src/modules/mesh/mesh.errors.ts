@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** No live replica of the service is known to the directory. */
 export class MeshNoReplica extends domainError('MeshNoReplica', 'not_found')<{

@@ -1,4 +1,4 @@
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 import { type LinkPoolOptions, linkPool } from './pool/link-pool'
 

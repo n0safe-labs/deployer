@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config'
-import { workspaceSourceAliases } from '@deployer/config-vitest'
+import { workspaceSourceAliases } from '@n0safe-labs/config-vitest'
 
 export default defineConfig({
     test: {

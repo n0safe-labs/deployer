@@ -9,13 +9,13 @@ import {
     Alert,
     AlertDescription,
     AlertTitle,
-} from '@deployer/ui/components/shadcn/alert'
+} from '@n0safe-labs/ui/components/shadcn/alert'
 import {
     Card,
     CardContent,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 
 import { PageSkeleton } from '@/components/dashboard'
 import { useDockerContainerList } from '@/domains/docker/hooks'

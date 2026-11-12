@@ -5,7 +5,7 @@ import { RequestCompressionHandlerPlugin } from '@orpc/server/plugins'
 import { ZodToJsonSchemaConverter } from '@orpc/zod'
 import { Context } from 'effect'
 
-import { HttpRequest } from '@deployer/effect-core'
+import { HttpRequest } from '@n0safe-labs/effect-core'
 import { domainErrorInterceptor } from '@deployer/effect-orpc'
 import { configureBoundary, type BoundaryOptions } from '@deployer/nest-effect'
 import { configureAuthz } from '@deployer/nest-effect/authz'

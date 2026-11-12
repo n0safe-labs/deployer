@@ -1,6 +1,6 @@
 import { Search } from 'lucide-react'
 
-import { Input } from '@deployer/ui/components/shadcn/input'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 interface LogsSearchInputProps {
     value: string

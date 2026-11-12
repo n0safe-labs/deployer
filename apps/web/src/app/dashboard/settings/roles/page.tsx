@@ -5,16 +5,16 @@ import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { PERMISSIONS } from '@deployer/auth/authz'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+} from '@n0safe-labs/ui/components/shadcn/card'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 import {
     Table,
     TableBody,
@@ -22,7 +22,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-} from '@deployer/ui/components/shadcn/table'
+} from '@n0safe-labs/ui/components/shadcn/table'
 
 import { PageErrorState, PageHeader } from '@/components/dashboard'
 import {

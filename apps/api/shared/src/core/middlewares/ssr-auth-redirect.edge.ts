@@ -1,4 +1,4 @@
-import { logger } from '@deployer/logger'
+import { logger } from '@n0safe-labs/logger'
 
 import { edgeAt, type HttpEdgeEntry } from '../../server/http-edge'
 import { normalizeHeaders } from '../modules/auth/services/auth-core.service'

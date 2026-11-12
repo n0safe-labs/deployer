@@ -105,17 +105,17 @@ export default defineConfig(({ isSsrBuild }) => ({
         ],
     },
     ssr: {
-        // @deployer/ui, lucide-react, sonner etc are workspace/local deps the SSR
+        // @n0safe-labs/ui, lucide-react, sonner etc are workspace/local deps the SSR
         // bundle must inline (vite would externalize node_modules otherwise).
         noExternal: [
             '@nestjs-ssr/react',
-            '@deployer/ui',
+            '@n0safe-labs/ui',
             // Workspace ORPC helpers must be inlined too: loaded externally, they
             // resolve their OWN @tanstack/react-query (see the dedupe note above).
             '@deployer/orpc-utils',
             '@deployer/bff-contracts',
             '@deployer/contracts-entities',
-            '@deployer/errors',
+            '@n0safe-labs/errors',
             '@tanstack/react-query',
             '@tanstack/react-form',
             'next-themes',

@@ -5,7 +5,7 @@ import {
     TooltipContent,
     TooltipProvider,
     TooltipTrigger,
-} from '@deployer/ui/components/shadcn/tooltip'
+} from '@n0safe-labs/ui/components/shadcn/tooltip'
 
 import type { ReactNode } from 'react'
 

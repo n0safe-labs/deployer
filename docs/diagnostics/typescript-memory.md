@@ -130,7 +130,7 @@ single `tsc` runs.
 | Package manifests | `exports.types` → `dist/types/**`; top-level `types` → `dist/types/index.d.ts`; every pkg-build package gets `build:types` (`scripts/normalize-package-exports.ts`, idempotent) |
 | `turbo.json` | New `build:types` task (`dependsOn: ["^build:types"]`, outputs `dist/types/**`); `type-check`, `lint`, `compile` depend on `^build:types` |
 | Root `package.json` | `build:types` → `turbo run build:types`; `watch:types` → `turbo watch build:types` |
-| `@deployer/config-typescript` | Removed the shared `tsBuildInfoFile`; each project now writes its own buildinfo (default location, e.g. `apps/api/dist/tsconfig.tsbuildinfo`). `.gitignore` covers `*.tsbuildinfo` |
+| `@n0safe-labs/config-typescript` | Removed the shared `tsBuildInfoFile`; each project now writes its own buildinfo (default location, e.g. `apps/api/dist/tsconfig.tsbuildinfo`). `.gitignore` covers `*.tsbuildinfo` |
 | `@deployer/contracts-entities` | No combined router export (TS7056); per-module contracts stay exported |
 | `apps/api` / `apps/web` / `apps/setup` | Compose the router locally (`app-contract.ts`), where `declaration` is off |
 | `@deployer/auth` | Named `ReturnType<…>` annotations on plugin wrappers/factory; explicit `Auth<ReturnType<typeof createAuthConfig<TSchema>>>`; nameable plugin tuples |
@@ -141,15 +141,15 @@ single `tsc` runs.
 
 `turbo run build:types` across all 32 tasks (30 packages + the builder's own JS
 build and declarations): **~18 s** cold, cached afterwards. Heaviest packages:
-`@deployer/contracts-entities` 230 declarations/0.4 s, `@deployer/auth` 64/≈3 s, `@deployer/ui`
-88/3.4 s. `@deployer/config-eslint` keeps its custom bundler for JS and uses pkg-build
+`@deployer/contracts-entities` 230 declarations/0.4 s, `@deployer/auth` 64/≈3 s, `@n0safe-labs/ui`
+88/3.4 s. `@n0safe-labs/config-eslint` keeps its custom bundler for JS and uses pkg-build
 for declarations.
 
-The builder itself (`@deployer/pkg-build`) is a NestJS + nest-commander CLI, built
+The builder itself (`@n0safe-labs/pkg-build`) is a NestJS + nest-commander CLI, built
 with its own pipeline. Consumers execute its **built** CLI
 (`dist/cjs/main.js`): bun resolves `tsconfig.json` from the cwd, so running the
 CLI source under a consumer's tsconfig drops its decorators. Turbo orders
-`@deployer/pkg-build#build` before `build:types` via an explicit task dependency.
+`@n0safe-labs/pkg-build#build` before `build:types` via an explicit task dependency.
 
 ## Type completeness after the switch
 

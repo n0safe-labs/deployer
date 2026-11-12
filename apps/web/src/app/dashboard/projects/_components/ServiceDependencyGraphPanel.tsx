@@ -20,14 +20,14 @@ import '@/assets/css/xyflow.css'
 import { AlertCircle, GitBranch, Link2, FolderTree, Layers } from 'lucide-react'
 
 import { ENV_NAMES, type EnvName } from '@deployer/contracts-common'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 
 import { StatusBadge, statusMeta } from '@/components/dashboard'
 import { serviceEndpoints } from '@/domains/service/endpoints'

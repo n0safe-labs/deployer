@@ -43,7 +43,7 @@ my-monorepo/
   "name": "web",
   "private": true,
   "dependencies": {
-    "@deployer/ui": "workspace:*",
+    "@n0safe-labs/ui": "workspace:*",
     "next": "latest"
   }
 }
@@ -58,7 +58,7 @@ my-monorepo/
 ```json
 // packages/ui/package.json
 {
-  "name": "@deployer/ui",
+  "name": "@n0safe-labs/ui",
   "exports": {
     "./button": "./src/button.tsx",
     "./card": "./src/card.tsx"
@@ -74,7 +74,7 @@ Export TypeScript directly; let the app's bundler compile it.
 
 ```json
 {
-  "name": "@deployer/ui",
+  "name": "@n0safe-labs/ui",
   "exports": {
     "./button": "./src/button.tsx"
   }
@@ -90,7 +90,7 @@ Package compiles itself with `tsgo` or bundler.
 
 ```json
 {
-  "name": "@deployer/ui",
+  "name": "@n0safe-labs/ui",
   "exports": {
     "./button": {
       "types": "./src/button.tsx",
@@ -134,10 +134,10 @@ Use workspace protocol for internal packages:
 
 ```json
 // pnpm/bun
-{ "@deployer/ui": "workspace:*" }
+{ "@n0safe-labs/ui": "workspace:*" }
 
 // npm/yarn
-{ "@deployer/ui": "*" }
+{ "@n0safe-labs/ui": "*" }
 ```
 
 ## Exports Best Practices
@@ -178,7 +178,7 @@ export * from './modal';
 
 ```json
 // Good
-{ "name": "@deployer/ui" }
+{ "name": "@n0safe-labs/ui" }
 { "name": "@acme/utils" }
 
 // Avoid (conflicts with npm registry)
@@ -195,7 +195,7 @@ export * from './modal';
 import { Button } from "../../packages/ui/src/button";
 
 // GOOD: Install and import properly
-import { Button } from "@deployer/ui/button";
+import { Button } from "@n0safe-labs/ui/button";
 ```
 
 ### Shared Code in Apps

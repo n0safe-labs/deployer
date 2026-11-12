@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /**
  * A setup run (local or remote) stopped. `reason` is what the wizard shows the operator: the step's own message, which is

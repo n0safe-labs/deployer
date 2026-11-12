@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** A project already owns a domain with the same name. */
 export class DomainAlreadyExistsError extends domainError(

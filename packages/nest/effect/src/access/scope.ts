@@ -1,7 +1,7 @@
 import { Context } from 'effect'
 
 import type { ScopeKind } from '@deployer/auth/authz'
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 import type { Effect } from 'effect'
 

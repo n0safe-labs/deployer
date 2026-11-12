@@ -3,9 +3,9 @@
 import { Fingerprint } from 'lucide-react'
 import * as React from 'react'
 
-import { Spinner } from '@deployer/ui/components/atomics/atoms/Icon'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Spinner } from '@n0safe-labs/ui/components/atomics/atoms/Icon'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { authClient } from '@/lib/auth'
 

@@ -140,7 +140,7 @@ it is never the one consumer missing from the graph it computes.
   holding only `dist/`. Every bare import fails:
 
     ```text
-    error: Cannot find module '@deployer/type-guards' from
+    error: Cannot find module '@n0safe-labs/type-guards' from
     '/dep-output/packages/@deployer/nest-docker/dist/esm/index-b7a21c1e.mjs'
     ```
 
@@ -218,7 +218,7 @@ compose file and the workspace tree have diverged.
 ## Boundaries
 
 - Never import from `apps/*`. This tool describes the workspace graph; it is not
-  part of it. Its only internal dependencies are `@deployer/logger` and
-  `@deployer/type-guards`.
+  part of it. Its only internal dependencies are `@n0safe-labs/logger` and
+  `@n0safe-labs/type-guards`.
 - Never hardcode a package list. Everything comes from the manifests, which is
   what makes "built once" true by construction rather than by maintenance.

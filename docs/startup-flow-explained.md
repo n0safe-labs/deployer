@@ -233,8 +233,8 @@ they would be a second implementation or dead weight.
 | `@deployer/nest-nodes` | **yes** | `NodeConfigRepository` — reads *and writes* of the shared row |
 | `@deployer/nest-database-local` | **yes** | the SQLite connection, with the app supplying path + migrations |
 | `@deployer/nest-schema` | **yes** | the table definitions (and the migrations that create them) |
-| `@deployer/logger`, `@deployer/errors` | **yes** | no `console.log`, no bare `Error` |
-| `@deployer/ui` | **yes** | the wizard components, shared with the web app — one implementation |
+| `@n0safe-labs/logger`, `@n0safe-labs/errors` | **yes** | no `console.log`, no bare `Error` |
+| `@n0safe-labs/ui` | **yes** | the wizard components, shared with the web app — one implementation |
 | oRPC **client** (`@orpc/client`, `@orpc/tanstack-query`) | **yes** | the view layer is typed end-to-end against `AppContract` |
 | oRPC **server** (`ORPCModule`) | **no — deleted** | setup implements **zero** procedures. Registering a router with no procedures loads a module whose only effect is to route nothing. The contract's value here is on the CLIENT side. |
 | `@deployer/nest-lifecycle` | **no** | its vocabulary is "one process booting: config → DB → mesh → serving". Setup's machine answers "may the API start yet?" — a statement about *another* process. Folding them together would push the API's bootstrap vocabulary into setup's public readiness contract, which compose parses. |

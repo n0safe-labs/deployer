@@ -2,7 +2,7 @@
 
 import { useCallback } from 'react'
 
-import { useSafeQueryParamStatesFromZod } from '@deployer/use-safe-query-param-states-from-zod'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import {
     projectFilterSchema,
@@ -17,7 +17,7 @@ import {
  * Filters are shared across Overview and Dependencies tabs;
  * the Deployments tab uses a separate schema.
  *
- * Uses the @deployer/use-safe-query-param-states-from-zod pattern
+ * Uses the @n0safe-labs/use-safe-query-param-states-from-zod pattern
  * for bidirectional URL sync with debounced writes.
  */
 

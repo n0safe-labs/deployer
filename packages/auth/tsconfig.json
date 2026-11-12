@@ -1,5 +1,5 @@
 {
-    "extends": "../../tooling/typescript/config/react-library.json",
+    "extends": "@n0safe-labs/config-typescript/config/react-library.json",
     "compilerOptions": {
         "outDir": "dist",
         "jsx": "react-jsx",

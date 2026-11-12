@@ -4,16 +4,16 @@ import {
     Field,
     FieldLabel,
     FieldDescription,
-} from '@deployer/ui/components/shadcn/field'
-import { Input } from '@deployer/ui/components/shadcn/input'
+} from '@n0safe-labs/ui/components/shadcn/field'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@deployer/ui/components/shadcn/select'
-import { Switch } from '@deployer/ui/components/shadcn/switch'
+} from '@n0safe-labs/ui/components/shadcn/select'
+import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
 
 import { RequiredError } from '../required-error'
 

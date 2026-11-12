@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import React from 'react'
 import { renderToString, renderToPipeableStream } from 'react-dom/server'
 
-import ThemeProvider from '@deployer/ui/components/theme-provider'
+import ThemeProvider from '@n0safe-labs/ui/components/theme-provider'
 
 import type { RenderContext } from '@nestjs-ssr/react'
 

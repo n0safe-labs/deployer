@@ -3,25 +3,25 @@
 import { Sparkles, ChevronDown, Loader2 } from 'lucide-react'
 import { useState } from 'react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Collapsible,
     CollapsibleTrigger,
     CollapsibleContent,
-} from '@deployer/ui/components/shadcn/collapsible'
+} from '@n0safe-labs/ui/components/shadcn/collapsible'
 import {
     Field,
     FieldLabel,
     FieldDescription,
-} from '@deployer/ui/components/shadcn/field'
-import { Input } from '@deployer/ui/components/shadcn/input'
+} from '@n0safe-labs/ui/components/shadcn/field'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@deployer/ui/components/shadcn/select'
+} from '@n0safe-labs/ui/components/shadcn/select'
 
 import { githubAppEndpoints } from '@/domains/github-apps/endpoints'
 

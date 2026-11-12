@@ -1,6 +1,6 @@
 'use client'
 
-import { MultiSelect } from '@deployer/ui/components/shadcn/multi-select'
+import { MultiSelect } from '@n0safe-labs/ui/components/shadcn/multi-select'
 
 import {
     SELECT_CLASS,

@@ -1,7 +1,7 @@
 import { migrate as migratePg } from 'drizzle-orm/node-postgres/migrator'
 
-import { AppError } from '@deployer/errors'
-import { isRecord } from '@deployer/type-guards'
+import { AppError } from '@n0safe-labs/errors'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { GlobalDatabase } from '../global/global-database.service'
 

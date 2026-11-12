@@ -116,7 +116,7 @@ Both run Bun's built-in tools; no workspace invokes the ESLint or Prettier CLI.
   `bun run prettify`, `bun run format`, `bun run format:check`. Turbo tasks are
   `lint`, `lint:fix`, `lint:fix+`, `prettify`, `format:check`.
 - **Lint policy** lives in each workspace's `eslint.config.ts`; the shared rules
-  are in `tooling/eslint` (`@deployer/config-eslint`). `bunfig.toml` holds only
+  are in `tooling/eslint` (`@n0safe-labs/config-eslint`). `bunfig.toml` holds only
   repo-wide lint defaults (`allowUnsupported`, ignore patterns) — never a rule
   that duplicates a config file.
 - **Format policy** lives in `tooling/prettier` plus each workspace's

@@ -10,7 +10,7 @@ import {
 
 import { Effect } from 'effect'
 
-import { fromAbortable } from '@deployer/effect-core'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import { FsError } from './errors'
 import { fsError, kindFromStats } from './helpers'

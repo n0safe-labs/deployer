@@ -5,7 +5,7 @@ import type {
     DockerRuntimeActivitySeverity,
     DockerRuntimeActivityCategory,
 } from '@deployer/contracts-entities'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { SwarmActivityEnrichment } from './swarm-activity-enricher.service'
 

@@ -12,11 +12,11 @@ import { hydrateRoot } from 'react-dom/client'
 
 import type { RenderContext } from '@nestjs-ssr/react'
 
-// Shared Tailwind v4 theme (same as the web app): @deployer/ui globals.
+// Shared Tailwind v4 theme (same as the web app): @n0safe-labs/ui globals.
 import './global.css'
 import { viewQueryClient } from './lib/query-client'
 
-import ThemeProvider from '@deployer/ui/components/theme-provider'
+import ThemeProvider from '@n0safe-labs/ui/components/theme-provider'
 
 /** What a page component receives: the server-rendered payload. */
 type PageProps = Record<string, unknown>

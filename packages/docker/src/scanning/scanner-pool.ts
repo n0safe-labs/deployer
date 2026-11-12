@@ -120,6 +120,17 @@ function scannerBuildContext(config: ScannerConfig): string | null {
     let dir = path.resolve(process.cwd())
     for (let depth = 0; depth < 6; depth += 1) {
         candidates.push(path.join(dir, 'docker', 'scanner-runner'))
+        candidates.push(
+            path.join(
+                dir,
+                'products',
+                'internal',
+                'deployer',
+                'infra',
+                'docker',
+                'scanner-runner'
+            )
+        )
         const parent = path.dirname(dir)
         if (parent === dir) break
         dir = parent
@@ -282,7 +293,7 @@ export function makeScannerPool(deps: {
                         const context = scannerBuildContext(config)
                         if (context === null) {
                             yield* Effect.logWarning(
-                                `Scanner-runner build context "infra/docker/scanner-runner/" not found from cwd "${process.cwd()}" — ` +
+                                `Scanner-runner build context "products/internal/deployer/infra/docker/scanner-runner/" not found from cwd "${process.cwd()}" — ` +
                                     'skipping build (one attempt per process). Manual fallback: bun --bun run docker:build:scanner-runner'
                             )
                             return false

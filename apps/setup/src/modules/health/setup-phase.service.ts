@@ -60,7 +60,7 @@ export class SetupPhaseService extends Context.Service<
  * The phase is only ever moved by the service that does the work; nothing here
  * guesses or infers.
  *
- * WHY NOT `@deployer/lifecycle`'s `AppLifecycle`
+ * WHY NOT `@n0safe-labs/lifecycle`'s `AppLifecycle`
  * Both are RxJS phase state machines, but they answer different questions and
  * must not be merged:
  *

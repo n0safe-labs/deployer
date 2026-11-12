@@ -64,11 +64,11 @@ export function buildDockerEntityEventChunk(input: {
 
 | Setting | Value | Source |
 |---------|-------|--------|
-| `strict` | `true` | `@deployer/config-typescript/config/base.json` |
-| `noUncheckedIndexedAccess` | `true` | `@deployer/config-typescript/config/base.json` |
-| `verbatimModuleSyntax` | `true` (nestjs preset) | `@deployer/config-typescript/config/nestjs.json` |
-| `noFallthroughCasesInSwitch` | `false` (relaxed for nestjs) | `@deployer/config-typescript/config/nestjs.json` |
-| `noImplicitAny` | `false` (relaxed for nestjs) | `@deployer/config-typescript/config/nestjs.json` |
+| `strict` | `true` | `@n0safe-labs/config-typescript/config/base.json` |
+| `noUncheckedIndexedAccess` | `true` | `@n0safe-labs/config-typescript/config/base.json` |
+| `verbatimModuleSyntax` | `true` (nestjs preset) | `@n0safe-labs/config-typescript/config/nestjs.json` |
+| `noFallthroughCasesInSwitch` | `false` (relaxed for nestjs) | `@n0safe-labs/config-typescript/config/nestjs.json` |
+| `noImplicitAny` | `false` (relaxed for nestjs) | `@n0safe-labs/config-typescript/config/nestjs.json` |
 
 > **Do not weaken these** without team discussion. If a library forces you to, wrap it in a typed adapter instead.
 

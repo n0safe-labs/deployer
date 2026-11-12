@@ -173,7 +173,7 @@
         "build:types": "bun --bun pkg-build --types"
     },
     "dependencies": {
-        "@deployer/type-guards": "*",
+        "@n0safe-labs/type-guards": "^1.0.0",
         "nuqs": "catalog:web",
         "query-string": "catalog:utils",
         "zod": "catalog:utils"
@@ -194,18 +194,19 @@
         }
     },
     "devDependencies": {
-        "@types/node": "catalog:build",
         "@deployer/auth": "*",
-        "@deployer/use-safe-query-param-states-from-zod": "*",
-        "@deployer/config-eslint": "*",
-        "@deployer/config-prettier": "*",
-        "@deployer/config-typescript": "*",
+        "@deployer/config-eslint": "^0.1.0",
+        "@types/node": "catalog:build",
         "@types/nprogress": "catalog:web",
         "@types/react": "catalog:react",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/pkg-build": "^1.0.0",
+        "@n0safe-labs/use-safe-query-param-states-from-zod": "^0.1.0",
         "eslint": "catalog:linting",
         "server-only": "catalog:utils",
-        "typescript": "catalog:build",
-        "@deployer/pkg-build": "*"
+        "typescript": "catalog:build"
     },
     "module": "./dist/production/esm/index.mjs"
 }

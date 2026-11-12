@@ -6,7 +6,7 @@ import {
     hasProperty,
     isError,
     isObjectWithMessage,
-} from '@deployer/type-guards'
+} from '@n0safe-labs/type-guards'
 
 import { scopedLogger } from './logger'
 import { DependencyBuilderModule } from './modules/dependency-builder.module'

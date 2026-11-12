@@ -5,7 +5,7 @@ import {
     DialogDescription,
     DialogHeader,
     DialogTitle,
-} from '@deployer/ui/components/shadcn/dialog'
+} from '@n0safe-labs/ui/components/shadcn/dialog'
 
 import { shortId } from '../../_utils/format'
 import { DockerCopyableId } from '../docker-copy-button'

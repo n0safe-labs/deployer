@@ -84,7 +84,7 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Status: done (2026-10-30) · Verified-in-code: yes
   - Evidence: one mapper by kind (`ACTION_BY_KIND: Record<ErrorKind, ErrorAction>`) in `@deployer/effect-orpc/map-domain-error.ts`, applied once in `handle`; a seventh kind is a compile error; no `catchTag`/`catchAll` remains in any controller (grep); `map-domain-error.spec.ts` + `handle.spec.ts`.
   - Priority-review (2026-10-26): promoted P1 to P0: P0 item `SEC-057` lists `EFF-012` in Deps (verified in auth-security.md).
-  - Design-impact (2026-10-26): re-scoped. Mapping is BY KIND (six kinds from `standard-errors.ts`, exhaustive switch) with `domainError(tag, kind)` in `@deployer/effect-core` (`EFF-182`), applied once in the `handle` wrapper (`EFF-181`); no per-tag table and no per-controller `effect/wrap` installs.
+  - Design-impact (2026-10-26): re-scoped. Mapping is BY KIND (six kinds from `standard-errors.ts`, exhaustive switch) with `domainError(tag, kind)` in `@n0safe-labs/effect-core` (`EFF-182`), applied once in the `handle` wrapper (`EFF-181`); no per-tag table and no per-controller `effect/wrap` installs.
 - [x] `EFF-013` **Defect policy: what a non-declared failure returns (500 body), how it is logged, correlation id, cause preserved; configure `RethrowHandlerPlugin` accordingly** · NEW · P1 · S · Deps: `EFF-012`, `EFF-014`, `EFF-024` · See also: `EFF-062`
   - Why/Problem: anything that is not an `ORPCError` is rethrown raw (`Cause.squash`); the sample surfaces it as 500 plus a console line; identity returns a bare `INTERNAL_SERVER_ERROR` with a `cause`; no policy for logging or ids. Infrastructure errors (DB down) should be `Effect.orDie` with a logged cause.
   - Do: define 500 body shape with correlation id, log the full `Cause`, never leak `cause`, document `orDie` use for infra errors; test.
@@ -134,7 +134,7 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Do: helper in the package that forwards the fiber signal; use it in the `Db` primitive and the health port; lint/convention: `tryPromise` must take the signal; test that interruption aborts the operation.
   - Done when: an interruption test shows the abortable operation cancelled.
   - Status: todo · Verified-in-code: partial · Source: effect-architecture.md#4.4, #5.6, #7.2
-  - Design-impact (2026-10-26): re-scoped. `fromAbortable` lives in `@deployer/effect-core` (`EFF-160`, transformer T2 in `EFF-265`); the ESLint ban on signal-less `tryPromise` is part of `EFF-168`.
+  - Design-impact (2026-10-26): re-scoped. `fromAbortable` lives in `@n0safe-labs/effect-core` (`EFF-160`, transformer T2 in `EFF-265`); the ESLint ban on signal-less `tryPromise` is part of `EFF-168`.
 - [~] `EFF-021` **Resource policy: which resources stay Nest providers (DB pool, Docker client, mesh sockets) vs scoped Layers with `Effect.acquireRelease` (child processes, streams)** · NEW · P2 · M · Deps: `EFF-009`, `DEC-EFF-1` · See also: `EFF-110`, `EFF-111`
   - Why/Problem: layer-less design cannot express acquire/release at service level; long runtime/fleet operations (deployments, Docker streams) need explicit cancellation and scoped cleanup; handlers have no `Scope` (wrap `acquireRelease` in `Effect.scoped`).
   - Do: decide per resource class; document the pattern with a worked example; wire into fleet prerequisites.
@@ -153,9 +153,9 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Done when: the doc names the helper and a spec asserts interruption on disconnect.
   - Status: todo · Verified-in-code: no · Source: effect-ecosystem-research.md#2.11, #7
   - Design-impact (2026-10-26): stays as the confirmation spike; disconnect interruption on Bun is also covered by `EFF-173` (S1).
-- [ ] `EFF-024` **Effect `Logger` layer bridged to `@deployer/logger`, per-request annotations (request id, actor) via `Effect.annotateLogs`** · NEW · P1 · M · Deps: `EFF-014` · See also: `OBS-005`
-  - Why/Problem: no Effect `Logger` layer; sample logs with `console.error` (`app.module.ts:63`); `@deployer/logger`/Nest `Logger` used in shared code; no home for per-request data.
-  - Do: Logger layer in the infra layer that delegates to `@deployer/logger`; correlation id format decided; document.
+- [ ] `EFF-024` **Effect `Logger` layer bridged to `@n0safe-labs/logger`, per-request annotations (request id, actor) via `Effect.annotateLogs`** · NEW · P1 · M · Deps: `EFF-014` · See also: `OBS-005`
+  - Why/Problem: no Effect `Logger` layer; sample logs with `console.error` (`app.module.ts:63`); `@n0safe-labs/logger`/Nest `Logger` used in shared code; no home for per-request data.
+  - Do: Logger layer in the infra layer that delegates to `@n0safe-labs/logger`; correlation id format decided; document.
   - Done when: a handler log line carries request id and actor id.
   - Status: todo · Verified-in-code: yes · Source: effect-architecture.md#5.9, #7.1.13, effect-ecosystem-research.md#2.8
   - Design-impact (2026-10-26): implemented as layer `EFF-214` (`Logger` + `Correlation` + `Tracer` + `Metrics`); annotations are applied once in the `handle` wrapper.
@@ -262,7 +262,7 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Status: todo (unblocked 2026-10-26: DEC-EFF-6 resolved) · Verified-in-code: partial · Source: effect-architecture.md#5.8, #9 D6, effect-ecosystem-research.md#2.3, #7
   - Design-impact (2026-10-26): unblocked by DEC-EFF-6 (adjusted): zod at contract and config edges; Effect Schema is explicitly allowed in workflow/queue/outbox payloads, claims and config code; lint restricts Effect Schema imports to those folders (`EFF-168`).
 - [ ] `EFF-042` **ESLint rules for Effect: floating Effects, forbid `Effect.runPromise` outside boundaries, no `any`/`as` at the Effect boundary, no raw `process.env`, unwrap `Redacted` only at edges, no `Effect.provide` in `effect/wrap`** · NEW · P2 · M · Deps: `EFF-028` · See also: `EFF-041`
-  - Why/Problem: sample lint is recommended presets only (no type-aware rules, no Effect rules, no formatter); the repo lint config is in `tooling/eslint` (`@deployer/config-eslint`).
+  - Why/Problem: sample lint is recommended presets only (no type-aware rules, no Effect rules, no formatter); the repo lint config is in `tooling/eslint` (`@n0safe-labs/config-eslint`).
   - Do: add an Effect preset in `tooling/eslint` and enable it in migrated workspaces; `bun lint` only (never raw eslint).
   - Done when: each rule has a failing fixture.
   - Status: todo · Verified-in-code: partial · Source: effect-architecture.md#2, #7.1.16, #7.2
@@ -623,10 +623,10 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Done when: equal or greater coverage under the new style.
   - Status: todo · Verified-in-code: yes · Source: effect-health-identity.md#3, #4.5
   - Design-impact (2026-10-26): re-scoped. Port the tests with Test layers; the coverage rule is unchanged.
-- [ ] `EFF-102` **Draw the decision on cost vs value of a third error flavour: keep `@deployer/errors` classes only as `cause` in migrated modules, then remove** · ENHANCE · P3 · S · Deps: `EFF-080`
-  - Why/Problem: `Data.TaggedError` plus `@deployer/errors` classes still used as `cause` (`user.rules.ts`).
+- [ ] `EFF-102` **Draw the decision on cost vs value of a third error flavour: keep `@n0safe-labs/errors` classes only as `cause` in migrated modules, then remove** · ENHANCE · P3 · S · Deps: `EFF-080`
+  - Why/Problem: `Data.TaggedError` plus `@n0safe-labs/errors` classes still used as `cause` (`user.rules.ts`).
   - Do: remove the legacy errors from migrated modules.
-  - Done when: no `@deployer/errors` in migrated domains.
+  - Done when: no `@n0safe-labs/errors` in migrated domains.
   - Status: todo · Verified-in-code: yes · Source: effect-architecture.md#4.7
   - Design-impact (2026-10-26): re-scoped. `DomainError` is the only error base; legacy `AppError` is converted by `fromLegacyError` (T10, `EFF-268`) only inside islands.
 
@@ -978,7 +978,7 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Do: write the strata/principles/composition-root sections of `docs/architecture/14-effect-services.md` from target doc sections 0-2; record "Nest = transitional shell then island, oRPC stays, `effect/http` rejected"; link `docs/qa/effect/architecture.md`; list the 12 principles as review criteria.
   - Done when: `14-effect-services.md` states the decision and no AGENTS/ARCHITECTURE file still recommends the hybrid.
   - Status: todo · Verified-in-code: n/a · Source: effect-target-architecture.md#0, #1, #2
-- [ ] `EFF-160` **Create `@deployer/effect-core`: `DomainError`/`domainError`, `ErrorKind` + mapping table, `Actor`/`CurrentActor`/`Correlation`/`Ambient`, `IdGen`, `fromAbortable`, `AssertNoLeak`, claim types, `ResiliencePolicy` types, `Redacted`/`Config` helpers, branded ids** · NEW · P1 · M · Deps: `EFF-141`, `EFF-011`, `DEC-EFF-37` · See also: `EFF-182`, `EFF-185`, `EFF-213`
+- [ ] `EFF-160` **Create `@n0safe-labs/effect-core`: `DomainError`/`domainError`, `ErrorKind` + mapping table, `Actor`/`CurrentActor`/`Correlation`/`Ambient`, `IdGen`, `fromAbortable`, `AssertNoLeak`, claim types, `ResiliencePolicy` types, `Redacted`/`Config` helpers, branded ids** · NEW · P1 · M · Deps: `EFF-141`, `EFF-011`, `DEC-EFF-37` · See also: `EFF-182`, `EFF-185`, `EFF-213`
   - Why/Problem: pure, Bun-free foundation that every other package and mesh-agent import; replaces parts of `packages/nest/effect`.
   - Do: scaffold with `create-package`, `effect` as exact peer, zero Nest/Bun imports, README, knip entry; port only what step 0 needs first.
   - Done when: package builds with 0 type/lint errors and is consumed by `effect-orpc`; `bun why effect` shows one copy.
@@ -1278,7 +1278,7 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Do: `IdGen { next, correlation, token }`, `IdGen.Sequential`, `TestClock`, seeded `Random`; lint bans `Date.now`/`randomUUID` in L1-L3.
   - Done when: lease/retry specs run on `TestClock`.
   - Status: todo · Verified-in-code: yes · Source: effect-layers-catalog.md#A3
-- [ ] `EFF-214` **A4 `Observability`: `Logger` (JSON prod/pretty dev, delegating to `@deployer/logger`) + `Correlation` + `Tracer` + `Metrics`; annotations `{service, correlationId, actorId, route, deploymentId?}`** · NEW · P1 · M · Deps: `EFF-211`, `EFF-213` · See also: `EFF-024`..`EFF-027`, `OBS-005`, `SEC-045`, `IDEA-067`, `ARCH-066`
+- [ ] `EFF-214` **A4 `Observability`: `Logger` (JSON prod/pretty dev, delegating to `@n0safe-labs/logger`) + `Correlation` + `Tracer` + `Metrics`; annotations `{service, correlationId, actorId, route, deploymentId?}`** · NEW · P1 · M · Deps: `EFF-211`, `EFF-213` · See also: `EFF-024`..`EFF-027`, `OBS-005`, `SEC-045`, `IDEA-067`, `ARCH-066`
   - Why/Problem: [Wave 0, L0] 32 `console.*` calls (grep) in `preflight.service.ts:170`, `services/*/src/main.ts`, `mesh-query-builder.ts`; `codec-registry.ts` logs error shape; correlation id first (DEC-EFF-12).
   - Do: `ObservabilityLive`, `Logger.Test`, metric names fixed in one file, flush on scope exit; every outgoing client call forwards the id.
   - Done when: a handler log line carries request id and actor id; defect responses return the id.

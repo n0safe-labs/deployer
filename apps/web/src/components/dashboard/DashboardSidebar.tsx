@@ -9,8 +9,8 @@ import {
     Collapsible,
     CollapsibleTrigger,
     CollapsibleContent,
-} from '@deployer/ui/components/shadcn/collapsible'
-import ModeToggle from '@deployer/ui/components/shadcn/mode-toggle'
+} from '@n0safe-labs/ui/components/shadcn/collapsible'
+import ModeToggle from '@n0safe-labs/ui/components/shadcn/mode-toggle'
 import {
     Sidebar,
     SidebarContent,
@@ -29,7 +29,7 @@ import {
     SidebarRail,
     SidebarSeparator,
     useSidebar,
-} from '@deployer/ui/components/shadcn/sidebar'
+} from '@n0safe-labs/ui/components/shadcn/sidebar'
 
 import { useIsPlatformAdmin } from '@/lib/access/platform-role'
 import { AuthDashboard } from '@/routes'

@@ -1,7 +1,7 @@
 import { Cause, Context, Effect, Stream } from 'effect'
 
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
-import { AppLogger } from '@deployer/logger'
+import { AppLogger } from '@n0safe-labs/logger'
 import type { EffectHostShape } from '@deployer/nest-effect'
 
 import { DockerRuntimeActivities } from '../../repositories/runtime/docker-runtime-activities'

@@ -3,12 +3,12 @@
 import { Sparkles, ChevronDown, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import {
     Collapsible,
     CollapsibleTrigger,
     CollapsibleContent,
-} from '@deployer/ui/components/shadcn/collapsible'
+} from '@n0safe-labs/ui/components/shadcn/collapsible'
 
 import type { useRunnerDetection } from '../runner-detection-context'
 

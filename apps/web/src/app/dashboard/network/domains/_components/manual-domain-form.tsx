@@ -3,21 +3,21 @@
 import { useForm } from '@tanstack/react-form'
 import { toast } from 'sonner'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { DialogFooter } from '@deployer/ui/components/shadcn/dialog'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { DialogFooter } from '@n0safe-labs/ui/components/shadcn/dialog'
 import {
     Field,
     FieldDescription,
     FieldLabel,
-} from '@deployer/ui/components/shadcn/field'
-import { Input } from '@deployer/ui/components/shadcn/input'
+} from '@n0safe-labs/ui/components/shadcn/field'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@deployer/ui/components/shadcn/select'
+} from '@n0safe-labs/ui/components/shadcn/select'
 
 import { useAddProjectDomain } from '@/domains/domain/hooks'
 import {

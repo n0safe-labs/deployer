@@ -1,6 +1,6 @@
 'use client'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Dialog,
     DialogContent,
@@ -8,7 +8,7 @@ import {
     DialogFooter,
     DialogHeader,
     DialogTitle,
-} from '@deployer/ui/components/shadcn/dialog'
+} from '@n0safe-labs/ui/components/shadcn/dialog'
 
 import type { Confirmation } from '../_utils/node-change-guard'
 

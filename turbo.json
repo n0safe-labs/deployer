@@ -184,7 +184,7 @@
     "build:types": {
       "dependsOn": [
         "^build:types",
-        "@deployer/pkg-build#build"
+        "@n0safe-labs/pkg-build#build"
       ],
       "outputs": [
         "dist/types/**"
@@ -329,7 +329,7 @@
     "lint": {
       "dependsOn": [
         "^build:types",
-        "@deployer/config-eslint#build"
+        "@n0safe-labs/config-eslint#build"
       ],
       "inputs": [
         "src/**",
@@ -341,7 +341,7 @@
       "cache": false,
       "dependsOn": [
         "^build:types",
-        "@deployer/config-eslint#build"
+        "@n0safe-labs/config-eslint#build"
       ],
       "inputs": [
         "src/**",
@@ -353,7 +353,7 @@
       "cache": false,
       "dependsOn": [
         "^build:types",
-        "@deployer/config-eslint#build"
+        "@n0safe-labs/config-eslint#build"
       ],
       "inputs": [
         "src/**",
@@ -363,13 +363,13 @@
     },
     "format": {
       "dependsOn": [
-        "@deployer/config-prettier#build"
+        "@n0safe-labs/config-prettier#build"
       ]
     },
     "format:check": {
       "dependsOn": [
         "^lint",
-        "@deployer/config-prettier#build"
+        "@n0safe-labs/config-prettier#build"
       ]
     },
     "clean": {
@@ -394,6 +394,7 @@
       ]
     },
     "@deployer/doc#type-check": {
+      "dependsOn": ["^build:types"],
       "inputs": [
         "**/*.ts",
         "**/*.tsx",
@@ -405,6 +406,14 @@
       "dependsOn": [
         "^build:types"
       ],
+      "inputs": [
+        "**/*.ts",
+        "**/*.tsx",
+        "package.json",
+        "tsconfig.json"
+      ]
+    },
+    "typecheck": {
       "inputs": [
         "**/*.ts",
         "**/*.tsx",

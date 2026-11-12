@@ -1,4 +1,4 @@
-import { AppLogger } from '@deployer/logger'
+import { AppLogger } from '@n0safe-labs/logger'
 
 /** Identifies this tool as the source of every log line it writes. */
 const APP_SOURCE_TAG = 'dependency-builder'

@@ -2,7 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
-import { ForbiddenError } from '@deployer/errors'
+import { ForbiddenError } from '@n0safe-labs/errors'
 import {
     approvalConsumeContract,
     approvalDecideContract,

@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import {
     domainEnvironmentVariablesSchema,

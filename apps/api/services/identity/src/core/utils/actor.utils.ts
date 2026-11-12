@@ -1,4 +1,4 @@
-import type { Actor as CurrentActor } from '@deployer/effect-core'
+import type { Actor as CurrentActor } from '@n0safe-labs/effect-core'
 
 /** The caller, as resolved by the BFF and forwarded over the service boundary. */
 export type Actor = {

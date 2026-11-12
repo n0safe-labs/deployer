@@ -1,5 +1,5 @@
 import { collaboratorSchema, projectSchema } from '@deployer/contracts-entities'
-import { ForbiddenError, ValidationError } from '@deployer/errors'
+import { ForbiddenError, ValidationError } from '@n0safe-labs/errors'
 
 import type { z } from 'zod/v4'
 
@@ -109,7 +109,7 @@ function assertKnownRole(role: string): asserts role is ProjectRole {
  *
  * Kept pure: no database, no Nest container, no HTTP, and no `@nestjs/common`
  * import. That is what lets a service, a worker and a test all enforce the same
- * policy, and it is why the errors thrown here are `@deployer/errors` domain
+ * policy, and it is why the errors thrown here are `@n0safe-labs/errors` domain
  * errors — the transport maps them (`transformAppErrorToORPCError`), so the
  * domain never has to know it is being reached over HTTP.
  */

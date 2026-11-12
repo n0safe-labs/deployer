@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The runtime configuration could not be resolved: the input (or the resolved result) broke its schema. `issues` names every violation. */
 export class RuntimeConfigurationInvalid extends domainError(

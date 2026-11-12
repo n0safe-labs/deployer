@@ -12,9 +12,9 @@ import {
 } from 'lucide-react'
 import { useMemo } from 'react'
 
-import { buttonVariants } from '@deployer/ui/components/shadcn/button'
-import { Card, CardContent } from '@deployer/ui/components/shadcn/card'
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+import { buttonVariants } from '@n0safe-labs/ui/components/shadcn/button'
+import { Card, CardContent } from '@n0safe-labs/ui/components/shadcn/card'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import { useDNSProviders } from '@/domains/dns-providers/hooks'
 import { useGitHubApps } from '@/domains/github-apps/hooks'

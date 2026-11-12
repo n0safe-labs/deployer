@@ -1,6 +1,6 @@
 'use client'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { cn } from '@/lib/utils'
 

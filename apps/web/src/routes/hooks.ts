@@ -8,7 +8,7 @@ import { z } from 'zod'
 import {
     UseSafeQueryParamStatesOptions,
     useSafeQueryParamStatesFromZod,
-} from '@deployer/use-safe-query-param-states-from-zod'
+} from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import { emptySchema, RouteBuilder } from './makeRoute'
 

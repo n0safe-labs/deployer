@@ -2,9 +2,9 @@
 
 import { useCallback, useMemo } from 'react'
 
-import { DataTableColumnHeader } from '@deployer/ui/components/data-table/column-header'
-import { DataTable } from '@deployer/ui/components/data-table/data-table'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { DataTableColumnHeader } from '@n0safe-labs/ui/components/data-table/column-header'
+import { DataTable } from '@n0safe-labs/ui/components/data-table/data-table'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import type { ColumnDef } from '@tanstack/react-table'
 

@@ -1,4 +1,4 @@
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 /**
  * ProjectDetailSkeleton — project-shell-shaped loading state.

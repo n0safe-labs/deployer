@@ -1,5 +1,5 @@
 // import { Monitoring } from 'react-scan/monitoring/next'
-import '@deployer/ui/styles/globals.css'
+import '@n0safe-labs/ui/styles/globals.css'
 // Configure server auth for declarative routing SessionPage wrappers
 // This must be imported before any SessionPage is used
 import '@/routes/configure-auth'
@@ -8,9 +8,9 @@ import Script from 'next/script'
 import NextTopLoader from 'nextjs-toploader'
 import { type JSX } from 'react'
 
-import { Toaster } from '@deployer/ui/components/shadcn/sonner'
-import ThemeProvider from '@deployer/ui/components/theme-provider'
-import { cn } from '@deployer/ui/lib/utils'
+import { Toaster } from '@n0safe-labs/ui/components/shadcn/sonner'
+import ThemeProvider from '@n0safe-labs/ui/components/theme-provider'
+import { cn } from '@n0safe-labs/ui/lib/utils'
 
 import { TanStackDevTools } from '@/components/devtools/TanStackDevTools'
 import { PostSetupHints } from '@/components/setup/post-setup-hints'

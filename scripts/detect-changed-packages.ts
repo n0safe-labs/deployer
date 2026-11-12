@@ -44,7 +44,7 @@ function getChangedFiles(options: GitDiffOptions = {}): string[] {
  * Extract package/app name from file path
  */
 function extractPackageName(file: string, type: 'packages' | 'apps'): string | null {
-  const parts = file.split('/')
+  const parts = file.replace(/^products\/internal\/deployer\//, '').split('/')
   if (parts[0] === type && parts.length > 1) {
     if (parts[1] === undefined) return null
     return parts[1]

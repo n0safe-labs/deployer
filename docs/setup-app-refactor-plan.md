@@ -45,7 +45,7 @@ traffic before setup finishes.
 
 ### Non-goals
 
-- Not changing the user-facing wizard (same steps, same shared `@deployer/ui` components).
+- Not changing the user-facing wizard (same steps, same shared `@n0safe-labs/ui` components).
 - Not changing the setup *contract* semantics (`/setup/*` keeps its shape for the client).
 - Not touching the build pipeline (`turbo prune` + the existing Dockerfiles) beyond the tags needed.
 
@@ -233,7 +233,7 @@ The single most important table in this plan. "Where does this run?"
 
 | Concern | Setup app | Full API | Shared package |
 |---|---|---|---|
-| Wizard UI (React, SSR, Vite) | **yes** | — | `@deployer/ui` (components) |
+| Wizard UI (React, SSR, Vite) | **yes** | — | `@n0safe-labs/ui` (components) |
 | **Wizard state (`/setup/state`, `/setup/node-status`)** | **yes** (reads `node_config`) | — | `@deployer/nest-nodes` |
 | **Pre-flight probes (`probe/database`, `probe/mesh`)** | **yes** (pure network) | — | `@deployer/nest-reachability` |
 | Stream SSE to the client | **yes** (forwards) | produces | — |
@@ -337,8 +337,8 @@ and one was **split**, because the audit proved they failed the rule.
 | `@deployer/nest-supervisors` | `core/modules/supervisors` (impls only) | ~4.3k | API: 1 file. Setup: **0** | **REJECTED — see below** |
 | `@deployer/nest-platform-ingress` | `core/modules/platform-ingress` + traefik builders | ~1.4k | API: 6 files across 4 areas. Setup: **0** | **REJECTED — see below** |
 
-Already shared and unchanged: `@deployer/env`, `@deployer/errors`, `@deployer/logger`, `@deployer/types`,
-`@deployer/orpc-utils`, `@deployer/auth`, `@deployer/contracts-*`, `@deployer/ui`.
+Already shared and unchanged: `@deployer/env`, `@n0safe-labs/errors`, `@n0safe-labs/logger`, `@deployer/types`,
+`@deployer/orpc-utils`, `@deployer/auth`, `@deployer/contracts-*`, `@n0safe-labs/ui`.
 
 #### Why the three rejected entries fail the rule
 
@@ -657,7 +657,7 @@ apps/setup/
 | From | To | Note |
 |---|---|---|
 | `apps/api/src/sub-apps/setup-wizard/*` (12 files) | `apps/setup/src/modules/wizard/` | controllers + ORPC module, minus the sub-app plumbing |
-| `apps/api/src/views/setup/**` | `apps/setup/src/views/setup/**` | the wizard React tree (already shared from `@deployer/ui`) |
+| `apps/api/src/views/setup/**` | `apps/setup/src/views/setup/**` | the wizard React tree (already shared from `@n0safe-labs/ui`) |
 | `apps/api/src/views/pages/setup.tsx` | `apps/setup/src/views/pages/setup.tsx` | |
 | `apps/api/src/views/setup-adapters/**` | `apps/setup/src/views/setup-adapters/**` | API-side adapter |
 | `apps/api/src/views/{layout,entry-client,entry-server,index.html,global.css}` | `apps/setup/src/views/` | the setup app gets its own Vite/SSR app |
@@ -669,7 +669,7 @@ apps/setup/
 The setup app gets its **own** `views/` (Vite config, entry points, layout) rather than importing
 the API's. Reason: the API's view entries auto-discover *all* views via
 `import.meta.glob('@/**/views/**/*.tsx')`; sharing them would drag every product page into the
-setup bundle. The **components** stay shared in `@deployer/ui` — only the app shell is duplicated,
+setup bundle. The **components** stay shared in `@n0safe-labs/ui` — only the app shell is duplicated,
 which is the same pattern `apps/web` already uses.
 
 ---

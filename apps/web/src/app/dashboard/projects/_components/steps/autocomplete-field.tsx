@@ -3,7 +3,7 @@
 import { Check, ChevronsUpDown, PencilLine } from 'lucide-react'
 import { useState } from 'react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Command,
     CommandEmpty,
@@ -11,13 +11,13 @@ import {
     CommandInput,
     CommandItem,
     CommandList,
-} from '@deployer/ui/components/shadcn/command'
+} from '@n0safe-labs/ui/components/shadcn/command'
 import {
     Popover,
     PopoverContent,
     PopoverTrigger,
-} from '@deployer/ui/components/shadcn/popover'
-import { cn } from '@deployer/ui/lib/utils'
+} from '@n0safe-labs/ui/components/shadcn/popover'
+import { cn } from '@n0safe-labs/ui/lib/utils'
 
 /**
  * Combobox-style field: pick a preset OR type a custom value.

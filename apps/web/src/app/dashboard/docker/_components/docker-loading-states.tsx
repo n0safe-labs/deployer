@@ -2,8 +2,8 @@
 
 import { Loader2 } from 'lucide-react'
 
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
-import { TableCell, TableRow } from '@deployer/ui/components/shadcn/table'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
+import { TableCell, TableRow } from '@n0safe-labs/ui/components/shadcn/table'
 
 import { cn } from '@/lib/utils'
 

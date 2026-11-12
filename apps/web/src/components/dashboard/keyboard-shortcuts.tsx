@@ -9,7 +9,7 @@ import {
     DialogDescription,
     DialogHeader,
     DialogTitle,
-} from '@deployer/ui/components/shadcn/dialog'
+} from '@n0safe-labs/ui/components/shadcn/dialog'
 
 import {
     AuthDashboard,

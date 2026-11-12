@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { Actor, Correlation, CurrentActor } from '@deployer/effect-core'
+import { Actor, Correlation, CurrentActor } from '@n0safe-labs/effect-core'
 
 import { PushInvalid, PushSubscriptionNotFound } from '../domain/push.errors'
 import {

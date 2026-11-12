@@ -4,7 +4,7 @@ import {
     Tooltip,
     TooltipContent,
     TooltipTrigger,
-} from '@deployer/ui/components/shadcn/tooltip'
+} from '@n0safe-labs/ui/components/shadcn/tooltip'
 
 import { useClusterSnapshot } from '@/domains/cluster/hooks'
 

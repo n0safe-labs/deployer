@@ -5,16 +5,16 @@ import { useParams } from 'next/navigation'
 import { useMemo } from 'react'
 
 import { ENV_NAMES } from '@deployer/contracts-common'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+} from '@n0safe-labs/ui/components/shadcn/card'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import { StatusBadge } from '@/components/dashboard'
 import { EmptyState } from '@/components/dashboard'

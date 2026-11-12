@@ -12,7 +12,7 @@ import {
     type DockerEngineShape,
 } from '@deployer/docker'
 import { DockerNotFound, platformNetworkName } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 import { EnvService } from '@/config/env/env.module'
 

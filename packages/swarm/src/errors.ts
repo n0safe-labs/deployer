@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The local engine is not in a state the operation needs, e.g. it is not an active swarm member. */
 export class SwarmUnavailable extends domainError(

@@ -3,15 +3,15 @@
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+} from '@n0safe-labs/ui/components/shadcn/card'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import {
     getErrorMessage,

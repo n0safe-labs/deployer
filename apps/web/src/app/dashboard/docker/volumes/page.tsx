@@ -4,9 +4,9 @@ import { RefreshCw, Search } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
 import { z } from 'zod'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Input } from '@deployer/ui/components/shadcn/input'
-import { useSafeQueryParamStatesFromZod } from '@deployer/use-safe-query-param-states-from-zod'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import {
     useDockerRuntimeEventSubscriber,

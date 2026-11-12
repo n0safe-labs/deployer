@@ -1,0 +1,23 @@
+{
+    "extends": "@n0safe-labs/config-typescript/config/base.json",
+    "compilerOptions": {
+        "types": ["node"],
+        "outDir": "./dist",
+        "declaration": true,
+        "declarationMap": true,
+        "sourceMap": true,
+        "allowJs": true,
+        "noImplicitAny": false,
+        "noUncheckedIndexedAccess": false,
+        "paths": {
+            "@/*": ["./src/*"]
+        }
+    },
+    "include": ["pkg-build.config.ts", "architecture.config.ts", "src/**/*"],
+    "exclude": [
+        "node_modules",
+        "dist",
+        "**/*.test.ts",
+        "**/*.spec.ts"
+    ]
+}

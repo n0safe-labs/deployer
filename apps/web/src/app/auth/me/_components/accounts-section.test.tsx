@@ -20,7 +20,7 @@ vi.mock('@/lib/auth', () => ({
     useSession: mocks.useSession,
 }))
 
-vi.mock('@deployer/logger', () => ({
+vi.mock('@n0safe-labs/logger', () => ({
     logger: { error: vi.fn() },
 }))
 

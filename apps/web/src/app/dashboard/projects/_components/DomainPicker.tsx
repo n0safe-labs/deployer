@@ -1,7 +1,7 @@
 'use client'
 
-import { Label } from '@deployer/ui/components/shadcn/label'
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+import { Label } from '@n0safe-labs/ui/components/shadcn/label'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import { useProjectDomains } from '@/domains/domain/hooks'
 import { cn } from '@/lib/utils'

@@ -1,12 +1,12 @@
 import { Suspense } from 'react'
 
 import { createSessionLayout } from '@deployer/declarative-routing/layout-wrappers/server'
-import { Separator } from '@deployer/ui/components/shadcn/separator'
+import { Separator } from '@n0safe-labs/ui/components/shadcn/separator'
 import {
     SidebarProvider,
     SidebarInset,
     SidebarTrigger,
-} from '@deployer/ui/components/shadcn/sidebar'
+} from '@n0safe-labs/ui/components/shadcn/sidebar'
 
 import {
     DashboardSidebar,

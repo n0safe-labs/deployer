@@ -1,7 +1,7 @@
 'use client'
 
 import type { DockerImageInspectDetail } from '@deployer/contracts-entities'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import { formatBytes } from '../../_utils/format'
 import { DockerCopyableId } from '../docker-copy-button'

@@ -37,7 +37,7 @@ import type {
     UpdateIngressInput,
 } from '@deployer/fleet-contracts/modules/reachability/contracts'
 import type { NodeDoorStatus, NodeDoorView } from '@deployer/mesh-client'
-import type { RequirementsOf } from '@deployer/effect-core'
+import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
 import {
     IngressLanesService,

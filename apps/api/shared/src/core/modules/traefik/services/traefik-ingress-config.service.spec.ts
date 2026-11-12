@@ -10,7 +10,7 @@ import {
 } from '@deployer/contracts-entities/entities/ingress/index'
 import type { DockerEngineShape } from '@deployer/docker'
 import { DockerEngine } from '@deployer/docker'
-import { provideTo } from '@deployer/effect-core'
+import { provideTo } from '@n0safe-labs/effect-core'
 
 import { EdgeProviderRegistry } from '../../edge/edge-provider.registry'
 import {

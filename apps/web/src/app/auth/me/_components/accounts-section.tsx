@@ -18,17 +18,17 @@ import {
 } from 'lucide-react'
 import * as React from 'react'
 
-import { Spinner } from '@deployer/ui/components/atomics/atoms/Icon'
-import { Avatar, AvatarFallback } from '@deployer/ui/components/shadcn/avatar'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button, buttonVariants } from '@deployer/ui/components/shadcn/button'
+import { Spinner } from '@n0safe-labs/ui/components/atomics/atoms/Icon'
+import { Avatar, AvatarFallback } from '@n0safe-labs/ui/components/shadcn/avatar'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button, buttonVariants } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 import {
     Dialog,
     DialogContent,
@@ -36,8 +36,8 @@ import {
     DialogFooter,
     DialogHeader,
     DialogTitle,
-} from '@deployer/ui/components/shadcn/dialog'
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+} from '@n0safe-labs/ui/components/shadcn/dialog'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import { useSession } from '@/lib/auth'
 import { cn } from '@/lib/utils'

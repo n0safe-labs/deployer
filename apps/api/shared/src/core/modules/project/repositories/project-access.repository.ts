@@ -3,7 +3,7 @@ import { Context, Effect } from 'effect'
 
 import type { ProjectRole } from '@deployer/auth'
 import type { DatabaseHandleShape } from '@deployer/database'
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 import {
     projectCollaborators,
     projects,

@@ -2,7 +2,7 @@
 
 import { Check } from 'lucide-react'
 
-import { cn } from '@deployer/ui/lib/utils'
+import { cn } from '@n0safe-labs/ui/lib/utils'
 
 import { RUNNER_META } from '../runner-presets'
 

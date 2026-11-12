@@ -9,8 +9,8 @@ services:
         soft: 65536
         hard: 65536
     build:
-      context: ../../../../..
-      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
+      context: ../../../../../../../..
+      dockerfile: ./products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
       tags:
         - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-doc-dev:latest"
       args:
@@ -55,7 +55,7 @@ services:
       #
       # Verified on Next 16.3.4: `next dev` reclaims a leftover lock file when
       # its recorded PID is gone, so the volume cannot wedge startup either.
-      - doc_next_cache_dev:/app/apps/doc/.next/dev/cache
+      - doc_next_cache_dev:/app/products/internal/deployer/apps/doc/.next/dev/cache
       # The shared internal-package output, written by `dependency-builder`.
       # READ-ONLY: a stray build here cannot corrupt the tree for other apps.
       - dep_output_dev:/app/dep-output:ro
@@ -63,30 +63,31 @@ services:
       watch:
         # Restart when Docker Compose configuration changes
         - action: restart
-          path: ../../../../..
+          path: ../../../../../../../..
           target: /app
           include:
-            - infra/docker/compose/common/doc/docker-compose.config.dev.yml
-            - infra/docker/compose/docker-compose.services.dev.yml
+            - products/internal/deployer/infra/docker/compose/common/doc/docker-compose.config.dev.yml
+            - products/internal/deployer/infra/docker/compose/docker-compose.services.dev.yml
         # Rebuild when critical dependency or config files change
         - action: rebuild
-          path: ../../../../..
+          path: ../../../../../../../..
           target: /app
           include:
             - package.json
             - bun.lock*
             - turbo.json
-            - apps/doc/package.json
-            - apps/doc/tsconfig.json
-            - apps/doc/tsconfig.*.json
-            - apps/doc/source.config.ts
-            - infra/docker/builder/app/Dockerfile.app.dev
-            - infra/docker/builder/app/entrypoint-app.sh
+            - products/internal/deployer/apps/doc/package.json
+            - products/internal/deployer/apps/doc/tsconfig.json
+            - products/internal/deployer/apps/doc/tsconfig.*.json
+            - products/internal/deployer/apps/doc/source.config.ts
+            - products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
+            - products/internal/deployer/infra/docker/builder/app/entrypoint-app.sh
+            - products/internal/deployer/packages/**/package.json
             - packages/**/package.json
         # Sync source code excluding node_modules and build artifacts
         - action: sync
           initial_sync: true
-          path: ../../../../..
+          path: ../../../../../../../..
           target: /app
           ignore:
             - node_modules/

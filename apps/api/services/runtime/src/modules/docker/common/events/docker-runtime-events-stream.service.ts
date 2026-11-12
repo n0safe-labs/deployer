@@ -2,7 +2,7 @@ import { Cause, Context, Effect, Stream } from 'effect'
 
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import type { DockerError } from '@deployer/docker'
-import { AppLogger } from '@deployer/logger'
+import { AppLogger } from '@n0safe-labs/logger'
 
 import type { DockerRuntimeMeshRelayService } from '../mesh/docker-runtime-mesh-relay.service'
 

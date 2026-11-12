@@ -488,15 +488,15 @@ Legend: **EN** effect-native (tags + layers) · **EN⁻** Effect code, no tag ·
 | `packages/contracts/{bff,common,entities,fleet,health,identity,node-agent,project,runtime}` | — | no | no | — | N/A (9 packages) |
 | `packages/database` | `@deployer/database` | yes | no | **none** | **EN⁻** — `makeDatabaseHandle` is a shape; no tag, no Layer, no `CurrentTx` |
 | `packages/docker` | `@deployer/docker` | yes | no | 6 | EN (reference quality) |
-| `packages/effect/core` | `@deployer/effect-core` | yes | no | 2 | EN |
+| `packages/effect/core` | `@n0safe-labs/effect-core` | yes | no | 2 | EN |
 | `packages/effect/infra` | `@deployer/effect-infra` | yes | no | 5 | EN |
 | `packages/effect/orpc` | `@deployer/effect-orpc` | yes | no | helpers | EN |
 | `packages/effect/platform` | `@deployer/effect-platform` | yes | no | 1 | EN |
 | `packages/effect/reachability` | `@deployer/effect-reachability` | yes | no | functions | EN |
 | `packages/environment` | `@deployer/environment` | yes | no | 1 | EN |
 | `packages/events` | `@deployer/events` | yes | no | **none** | **EN⁻** |
-| `packages/infrastructure/logger` | `@deployer/logger` | no | no | — | PT — still a Pino singleton, not the L0 `Logger` |
-| `packages/lifecycle` | `@deployer/lifecycle` | yes | no | 1 | EN |
+| `packages/infrastructure/logger` | `@n0safe-labs/logger` | no | no | — | PT — still a Pino singleton, not the L0 `Logger` |
+| `packages/lifecycle` | `@n0safe-labs/lifecycle` | yes | no | 1 | EN |
 | `packages/mesh/client` | `@deployer/mesh-client` | yes | no | **none** | **EN⁻** |
 | `packages/mesh/server` | `@deployer/mesh-server` | **devDep only** | no | — | PT |
 | `packages/mesh/service` | `@deployer/mesh-service` | yes | no | **none** | **EN⁻** |
@@ -513,7 +513,7 @@ Legend: **EN** effect-native (tags + layers) · **EN⁻** Effect code, no tag ·
 | `packages/swarm` | `@deployer/swarm` | yes | no | 7 | EN |
 | `packages/system-metrics` | `@deployer/system-metrics` | yes | no | 1 | EN |
 | `packages/transport/orpc` | `@deployer/orpc-utils` | no | no | — | PT |
-| `packages/ui/base` | `@deployer/ui` | no | no | — | N/A |
+| `packages/ui/base` | `@n0safe-labs/ui` | no | no | — | N/A |
 | `packages/utils/{errors,provider-schema,type-guards,vite-assets}` | — | no | no | — | PT |
 | `packages/utils/use-safe-query-param-states-from-zod` | — | no | no | — | N/A |
 
@@ -603,7 +603,7 @@ Three naming conventions coexist for the same concept (`test`, `fake`, `script`)
 
 ### 10.8 Dead packages
 
-- `@deployer/runthenkill` (`tooling/bin-runthenkill`) — **zero consumers**; only comments in
+- `@n0safe-labs/runthenkill` (`tooling/bin-runthenkill`) — **zero consumers**; only comments in
   `infra/docker/builder/app/entrypoint-app.sh:145` and `tooling/bin-pkg-build/src/services/pkg-builder.*`.
 - `@deployer/effect-platform` and `@deployer/effect-reachability` have exactly one consumer each
   (`git.service.ts:9`; `egress.service.ts:13`) — alive but thin.

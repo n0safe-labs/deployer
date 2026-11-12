@@ -14,7 +14,7 @@ import {
     CommandList,
     CommandSeparator,
     CommandShortcut,
-} from '@deployer/ui/components/shadcn/command'
+} from '@n0safe-labs/ui/components/shadcn/command'
 
 import { useProjectList } from '@/domains/project/hooks'
 import { useServiceList } from '@/domains/service/hooks'

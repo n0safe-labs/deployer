@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
 import { AuthDashboard } from '@/routes'

@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Redacted } from 'effect'
 
-import { fromAbortable } from '@deployer/effect-core'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import { OpenFailed, SealError, type UnknownKeyId } from './errors'
 import { KeyRing, type KeyPurpose } from './key-ring'

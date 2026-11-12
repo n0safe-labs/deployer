@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 
-import { BadRequestError, ValidationError } from '@deployer/errors'
+import { BadRequestError, ValidationError } from '@n0safe-labs/errors'
 
 import { PushInvalid } from '../domain/push.errors'
 

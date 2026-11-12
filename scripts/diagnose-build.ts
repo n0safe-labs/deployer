@@ -36,6 +36,7 @@ interface DirectoryListOptions {
 }
 
 const ROOT = process.cwd()
+const DEPLOYER = '.'
 const REPORT: DiagnosticReport = {
   timestamp: new Date().toISOString(),
   root: ROOT,
@@ -221,10 +222,10 @@ function checkDependencyResolution(): void {
   log('DEPS', '\nChecking dependency resolution', 'info')
 
   const paths: string[] = [
-    'packages/contracts/common',
-    'apps/api/bff',
-    'apps/api/shared',
-    'apps/web',
+    `${DEPLOYER}/packages/contracts/common`,
+    `${DEPLOYER}/apps/api/bff`,
+    `${DEPLOYER}/apps/api/shared`,
+    `${DEPLOYER}/apps/web`,
   ]
 
   for (const path of paths) {
@@ -262,10 +263,10 @@ function checkSourceFiles(): void {
   log('SOURCE', '\nChecking source files', 'info')
 
   const criticalFiles: string[] = [
-    'packages/contracts/bff/index.ts',
-    'packages/contracts/runtime/index.ts',
-    'apps/api/bff/src/main.ts',
-    'packages/nest/schema/drizzle.config.ts',
+    `${DEPLOYER}/packages/contracts/bff/index.ts`,
+    `${DEPLOYER}/packages/contracts/runtime/index.ts`,
+    `${DEPLOYER}/apps/api/bff/src/main.ts`,
+    `${DEPLOYER}/packages/nest/schema/drizzle.config.ts`,
   ]
 
   for (const file of criticalFiles) {
@@ -376,19 +377,19 @@ function generateReport(): void {
   checkEnv()
   checkSourceFiles()
   checkDependencyResolution()
-  checkNodeModules('packages/contracts/bff', 'BFF Contracts Package')
-  checkNodeModules('apps/api/bff', 'BFF Application')
-  checkNodeModules('apps/api/shared', 'API Services Shared Package')
-  checkNodeModules('apps/web', 'Web Application')
+  checkNodeModules(`${DEPLOYER}/packages/contracts/bff`, 'BFF Contracts Package')
+  checkNodeModules(`${DEPLOYER}/apps/api/bff`, 'BFF Application')
+  checkNodeModules(`${DEPLOYER}/apps/api/shared`, 'API Services Shared Package')
+  checkNodeModules(`${DEPLOYER}/apps/web`, 'Web Application')
   checkDockerEnvironment()
 
   // Additional directory listings
   console.log(`\n${colors.cyan}📂 Directory Structure:${colors.reset}`)
   console.log(`${colors.cyan}packages/:${colors.reset}`)
-  listDirectory('packages', 2).forEach(line => console.log('  ' + line))
+  listDirectory(`${DEPLOYER}/packages`, 2).forEach(line => console.log('  ' + line))
 
   console.log(`\n${colors.cyan}apps/:${colors.reset}`)
-  listDirectory('apps', 2).forEach(line => console.log('  ' + line))
+  listDirectory(`${DEPLOYER}/apps`, 2).forEach(line => console.log('  ' + line))
 
   console.log(`\n${colors.cyan}node_modules (root level):${colors.reset}`)
   const nodeModulesItems = listDirectory('node_modules', 1).slice(0, 20)

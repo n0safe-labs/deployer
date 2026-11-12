@@ -4,7 +4,7 @@ import {
     isDomainError,
     type DomainError,
     type ErrorKind,
-} from '@deployer/effect-core'
+} from '@n0safe-labs/effect-core'
 import { standardErrorActions } from '@deployer/orpc-utils'
 
 import type { ORPCError } from '@orpc/client'

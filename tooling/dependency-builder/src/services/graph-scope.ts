@@ -38,9 +38,17 @@ export type StripResult =
  * `workspaceRoots`), so applications stay discoverable from `COMPOSE_PROFILES`
  * even though the manifest no longer lists them.
  *
- * Only `apps`-prefixed entries are removed: `packages/**`, `tooling/**` and
+ * Only application globs (`apps/**`, and `apps/**` under each product) are removed: `packages/**`, `tooling/**` and
  * `infra/**` are what the union is built from.
  */
+/**
+ * True for a workspace glob that lists applications: `apps/**` (legacy layout)
+ * or `products/<category>/<product>/apps/**` (product layout).
+ */
+const isApplicationGlob = (entry: string): boolean =>
+    /^(products\/[^/]+\/[^/]+\/)?apps(\/|$)/.test(entry) ||
+    /^products\/\*\/\*\/apps(\/|$)/.test(entry)
+
 export function stripApplications(root: string): StripResult {
     const manifestPath = join(root, 'package.json')
 
@@ -63,7 +71,7 @@ export function stripApplications(root: string): StripResult {
         return { status: 'unchanged', reason: 'no workspaces list' }
     }
 
-    const kept = list.filter((entry) => !entry.startsWith('apps'))
+    const kept = list.filter((entry) => !isApplicationGlob(entry))
     if (kept.length === list.length) {
         return { status: 'unchanged', reason: 'already stripped' }
     }
@@ -78,6 +86,6 @@ export function stripApplications(root: string): StripResult {
 
     return {
         status: 'stripped',
-        removed: list.filter((entry) => entry.startsWith('apps')),
+        removed: list.filter(isApplicationGlob),
     }
 }

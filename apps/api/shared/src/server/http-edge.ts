@@ -1,8 +1,8 @@
 import { ModulesContainer } from '@nestjs/core'
 import { toNodeHandler } from 'better-auth/node'
 
-import { AppError } from '@deployer/errors'
-import { logger } from '@deployer/logger'
+import { AppError } from '@n0safe-labs/errors'
+import { logger } from '@n0safe-labs/logger'
 
 import {
     MODULE_OPTIONS_TOKEN,

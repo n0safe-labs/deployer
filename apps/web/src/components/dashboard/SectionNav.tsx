@@ -2,7 +2,7 @@
 
 import { usePathname } from 'next/navigation'
 
-import { cn } from '@deployer/ui/lib/utils'
+import { cn } from '@n0safe-labs/ui/lib/utils'
 
 import type { ComponentType, ReactNode } from 'react'
 

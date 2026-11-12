@@ -2,7 +2,7 @@ import { Inject, Logger } from '@nestjs/common'
 import { Command, CommandRunner } from 'nest-commander'
 import zod from 'zod/v4'
 
-import { runSyncUnwrapped } from '@deployer/effect-core'
+import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 import { apiEnvSchema } from '@deployer/env'
 import type { EnvironmentShape } from '@deployer/environment'
 

@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 
 import z from 'zod/v4'
 
-import { AppError } from '@deployer/errors'
+import { AppError } from '@n0safe-labs/errors'
 // ─── Resolve path ──────────────────────────────────────────────────────────────
 // This file lives at: apps/api/shared/src/core/utils/deployer-version.ts
 // Target:          apps/api/shared/package.json

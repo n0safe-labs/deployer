@@ -3,7 +3,7 @@
 import { Network, Server, Waypoints } from 'lucide-react'
 import { Suspense, useState } from 'react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import {
     PageErrorState,

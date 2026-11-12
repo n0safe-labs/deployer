@@ -4,7 +4,7 @@ import { Context } from 'effect'
 import type { SwarmOverlayNetworkRequest } from '@deployer/contracts-entities'
 import type { DockerEngineShape } from '@deployer/docker'
 import { DockerConflict, platformOverlayForPrefix } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import { apiServiceName } from '@deployer/env'
 
 import { EnvService } from '@/config/env/env.module'

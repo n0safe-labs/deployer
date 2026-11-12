@@ -85,7 +85,7 @@ function orderKeys(block: Record<string, Json>): Record<string, Json> {
 
 function writeConfig(pkgDir: string, block: Record<string, Json>): void {
     const body = render(orderKeys(block), 0)
-    const file = `import { build } from '@deployer/pkg-build/config'\n\n/** Build configuration for \`${readName(pkgDir)}\`. */\nexport default build(${body})\n`
+    const file = `import { build } from '@n0safe-labs/pkg-build/config'\n\n/** Build configuration for \`${readName(pkgDir)}\`. */\nexport default build(${body})\n`
     fs.writeFileSync(path.join(pkgDir, CONFIG_FILE), file)
 }
 
@@ -99,7 +99,7 @@ function readName(pkgDir: string): string {
 /**
  * Does any script invoke the pkg-build CLI?
  *
- * Any script, not just `build`: `@deployer/config-eslint` is a hybrid — its JS build
+ * Any script, not just `build`: `@n0safe-labs/config-eslint` is a hybrid — its JS build
  * is a custom bundler (pinned TypeScript 6) but its declarations pass goes
  * through pkg-build, so it still needs a config file.
  */
@@ -124,12 +124,12 @@ function usesPkgBuild(pkgDir: string): boolean {
  * from the implicit defaults.
  */
 function scaffoldConfig(pkgDir: string): void {
-    const file = `import { build } from '@deployer/pkg-build/config'\n\n/** Build configuration for \`${readName(pkgDir)}\` — defaults apply. */\nexport default build({})\n`
+    const file = `import { build } from '@n0safe-labs/pkg-build/config'\n\n/** Build configuration for \`${readName(pkgDir)}\` — defaults apply. */\nexport default build({})\n`
     fs.writeFileSync(path.join(pkgDir, CONFIG_FILE), file)
 }
 
 function main(): void {
-    const manifests = new Glob('{apps,packages,tooling}/**/package.json').scanSync(
+    const manifests = new Glob('{apps,packages,packages,tooling}/**/package.json').scanSync(
         { cwd: ROOT, absolute: true }
     )
 

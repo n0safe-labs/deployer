@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { Logger, Inject } from '@nestjs/common'
 
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 /**
  * Setup Database CLI Command
  *

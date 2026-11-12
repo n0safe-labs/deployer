@@ -5,7 +5,7 @@ import type {
     SetupStateSnapshot,
     SetupBootstrapStrategy,
 } from '@deployer/contracts-entities'
-import { runSyncUnwrapped } from '@deployer/effect-core'
+import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
 import { NODE_CONFIG_READER, type NodeConfigReader } from './node-config.port'
 

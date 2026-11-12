@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import { useDockerContainerLogsStream } from '@/domains/docker/hooks'
 import { createContextFilterDebugLogger } from '@/lib/logging/context-filter-debug'

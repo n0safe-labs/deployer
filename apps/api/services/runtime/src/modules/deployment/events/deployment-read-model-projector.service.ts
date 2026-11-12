@@ -1,7 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import { coreDomainEventEnvelopeSchema } from '@deployer/contracts-entities'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import { attempt } from '../../../core/effects'
 

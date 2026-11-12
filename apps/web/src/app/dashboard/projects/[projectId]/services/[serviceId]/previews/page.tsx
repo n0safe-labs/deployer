@@ -6,15 +6,15 @@ import { useMemo } from 'react'
 import { toast } from 'sonner'
 
 import type { Deployment } from '@deployer/contracts-entities'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 import {
     Table,
     TableBody,
@@ -22,7 +22,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-} from '@deployer/ui/components/shadcn/table'
+} from '@n0safe-labs/ui/components/shadcn/table'
 
 import { EmptyState, StatusBadge } from '@/components/dashboard'
 import { PageSkeleton } from '@/components/dashboard/Skeletons'

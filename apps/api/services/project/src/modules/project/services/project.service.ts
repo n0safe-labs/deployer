@@ -5,7 +5,7 @@ import { environmentRulesSchema } from '@deployer/contracts-entities'
 import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
 import type { ProjectStreamQueryInput } from '@deployer/project-contracts/modules/project/stream'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { DatabasePort } from '@project/core/database/database.port'
 import type { CoreEventSync } from '@project/core/ports/core-event-sync.port'

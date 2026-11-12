@@ -44,7 +44,7 @@ const REPO = workspaces(
     '@deployer/web',
     '@deployer/setup',
     '@deployer/doc',
-    '@deployer/type-guards'
+    '@n0safe-labs/type-guards'
 )
 
 /** What the `api` and `services` profiles enable, sorted as the detector returns it. */

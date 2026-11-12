@@ -50,8 +50,8 @@ import {
     type InferSelectModel,
 } from 'drizzle-orm'
 
-import { AppError } from '@deployer/errors'
-import { isRecord } from '@deployer/type-guards'
+import { AppError } from '@n0safe-labs/errors'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { GlobalDatabase as Database } from '../modules/database/services/global-database.service'
 import type { PgTable } from 'drizzle-orm/pg-core'

@@ -2,8 +2,8 @@
 
 import { ArrowDown, ScrollText } from 'lucide-react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import { EmptyState } from '@/components/dashboard'
 

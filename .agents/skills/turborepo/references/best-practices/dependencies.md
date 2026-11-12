@@ -8,7 +8,7 @@ Dependencies belong in the package that uses them, not the root.
 
 ```bash
 # Good: Install in specific package
-pnpm add react --filter=@deployer/ui
+pnpm add react --filter=@n0safe-labs/ui
 pnpm add next --filter=web
 
 # Avoid: Installing in root
@@ -94,25 +94,25 @@ cd packages/utils && bun add lodash
 
 ```bash
 # pnpm
-pnpm add jest --save-dev --filter=web --filter=@deployer/ui
+pnpm add jest --save-dev --filter=web --filter=@n0safe-labs/ui
 
 # npm
-npm install jest --save-dev --workspace=web --workspace=@deployer/ui
+npm install jest --save-dev --workspace=web --workspace=@n0safe-labs/ui
 
 # yarn (v2+)
-yarn workspaces foreach -R --from '{web,@deployer/ui}' add jest --dev
+yarn workspaces foreach -R --from '{web,@n0safe-labs/ui}' add jest --dev
 ```
 
 ### Internal Packages
 
 ```bash
 # pnpm
-pnpm add @deployer/ui --filter=web
+pnpm add @n0safe-labs/ui --filter=web
 
 # This updates package.json:
 {
   "dependencies": {
-    "@deployer/ui": "workspace:*"
+    "@n0safe-labs/ui": "workspace:*"
   }
 }
 ```
@@ -172,10 +172,10 @@ catalog:
 
 ```json
 // pnpm/bun
-{ "@deployer/ui": "workspace:*" }
+{ "@n0safe-labs/ui": "workspace:*" }
 
 // npm/yarn
-{ "@deployer/ui": "*" }
+{ "@n0safe-labs/ui": "*" }
 ```
 
 Turborepo understands these relationships and orders builds accordingly.

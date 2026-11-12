@@ -10,7 +10,7 @@
 
 import React, { Component, ReactNode } from 'react'
 
-import { logger } from '@deployer/logger'
+import { logger } from '@n0safe-labs/logger'
 
 import { DefaultErrorFallback } from './DefaultErrorFallback'
 

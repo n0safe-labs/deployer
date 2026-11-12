@@ -43,15 +43,15 @@
         "build:types": "bun --bun pkg-build --types"
     },
     "dependencies": {
-        "@deployer/type-guards": "*",
+        "@n0safe-labs/type-guards": "^1.0.0",
         "zod": "catalog:utils"
     },
     "devDependencies": {
-        "@deployer/config-typescript": "*",
+        "@n0safe-labs/config-typescript": "^0.1.0",
         "vitest": "catalog:testing",
         "@vitest/coverage-v8": "catalog:testing",
         "typescript": "catalog:build",
-        "@deployer/pkg-build": "*"
+        "@n0safe-labs/pkg-build": "^1.0.0"
     },
     "module": "./dist/esm/index.mjs"
 }

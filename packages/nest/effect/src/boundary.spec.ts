@@ -8,7 +8,7 @@ import {
     clientAddressOf,
     domainError,
     headerOf,
-} from '@deployer/effect-core'
+} from '@n0safe-labs/effect-core'
 
 import { inBoundary, configureBoundary } from './boundary'
 

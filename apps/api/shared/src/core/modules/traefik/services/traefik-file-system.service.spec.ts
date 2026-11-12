@@ -1,7 +1,7 @@
 import { Context, Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { bindServices } from '@deployer/effect-core'
+import { bindServices } from '@n0safe-labs/effect-core'
 
 import { StorageFailure, DatabasePort } from '../../database/storage'
 import { TraefikFileNotFound } from '../errors'

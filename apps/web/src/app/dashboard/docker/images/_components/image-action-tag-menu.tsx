@@ -10,12 +10,12 @@ import {
     CommandInput,
     CommandItem,
     CommandList,
-} from '@deployer/ui/components/shadcn/command'
+} from '@n0safe-labs/ui/components/shadcn/command'
 import {
     Popover,
     PopoverContent,
     PopoverTrigger,
-} from '@deployer/ui/components/shadcn/popover'
+} from '@n0safe-labs/ui/components/shadcn/popover'
 
 import type { TagSelectionOption } from '../models'
 

@@ -1,6 +1,6 @@
 /// <reference types="vitest" />
 import { defineConfig } from 'vitest/config'
-import { createNodeConfig } from '@deployer/config-vitest/node'
+import { createNodeConfig } from '@n0safe-labs/config-vitest/node'
 
 export default defineConfig(
     createNodeConfig({

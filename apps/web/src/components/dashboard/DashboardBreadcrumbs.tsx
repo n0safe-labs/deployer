@@ -12,7 +12,7 @@ import {
     BreadcrumbList,
     BreadcrumbPage,
     BreadcrumbSeparator,
-} from '@deployer/ui/components/shadcn/breadcrumb'
+} from '@n0safe-labs/ui/components/shadcn/breadcrumb'
 
 import { useProjectList } from '@/domains/project/hooks'
 import { useServiceList } from '@/domains/service/hooks'

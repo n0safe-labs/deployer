@@ -1,7 +1,7 @@
 import { Context } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { HttpRequest } from '@deployer/effect-core'
+import { HttpRequest } from '@n0safe-labs/effect-core'
 
 import { createOrpcModule } from './orpc-host'
 

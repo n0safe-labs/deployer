@@ -9,18 +9,18 @@ import React from 'react'
 import {
     AlertCircle,
     Spinner,
-} from '@deployer/ui/components/atomics/atoms/Icon'
-import { Alert, AlertDescription } from '@deployer/ui/components/shadcn/alert'
-import { Button } from '@deployer/ui/components/shadcn/button'
+} from '@n0safe-labs/ui/components/atomics/atoms/Icon'
+import { Alert, AlertDescription } from '@n0safe-labs/ui/components/shadcn/alert'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
-import { Input } from '@deployer/ui/components/shadcn/input'
-import { Label } from '@deployer/ui/components/shadcn/label'
+} from '@n0safe-labs/ui/components/shadcn/card'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
 import redirect from '@/actions/redirect'
 import { useSetupState } from '@/domains/setup/hooks'

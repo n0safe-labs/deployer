@@ -2,7 +2,7 @@
 
 import { Cpu, Inbox, Server } from 'lucide-react'
 
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import {
     PageErrorState,

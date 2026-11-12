@@ -1,4 +1,4 @@
-import { ValidationError } from '@deployer/errors'
+import { ValidationError } from '@n0safe-labs/errors'
 
 import type { DeliveryReport } from './push.types'
 

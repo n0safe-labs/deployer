@@ -115,7 +115,7 @@ deployer-svc-bff       .bun 1343 MB   next ✓  eslint ✓  typescript ✓
 
 ### Why Next.js is in a NestJS image
 
-Not because anything imports it. `@deployer/ui` — a _shared_ package — lists
+Not because anything imports it. `@n0safe-labs/ui` — a _shared_ package — lists
 `next`, `react` and `tailwindcss` in its `devDependencies`, and this repo uses
 bun's **isolated** linker (`linker = "isolated"`), so installing a workspace
 dependency also installs that workspace's devDependencies. `svc-health` does not
@@ -157,11 +157,11 @@ smaller CVE-scan surface.
 
 **Why `bun ci --production` is not used at install time:** the `baked` build runs
 `turbo run build` over the internal packages, and those build scripts need
-`@deployer/pkg-build`, `typescript` and `tsup`. Installing production-only first
+`@n0safe-labs/pkg-build`, `typescript` and `tsup`. Installing production-only first
 fails the bake:
 
 ```text
-@deployer/pkg-build:build: error: script "build" exited with code 1
+@n0safe-labs/pkg-build:build: error: script "build" exited with code 1
 ERROR run failed: command exited (1)
 ```
 
@@ -179,7 +179,7 @@ The toolchain then never enters a layer, so the image is genuinely smaller
 (estimated 2.8 GB → under 800 MB given the ~575 MB of pure toolchain above).
 
 A cheaper intermediate step: move `next`, `react` and `tailwindcss` out of
-`@deployer/ui`'s `devDependencies` into `peerDependencies` only. They are already
+`@n0safe-labs/ui`'s `devDependencies` into `peerDependencies` only. They are already
 listed as peers, so consumers supply them; that alone removes ~300 MB from every
 service image without a Dockerfile change.
 

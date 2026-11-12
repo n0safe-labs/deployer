@@ -4,7 +4,7 @@ import * as path from 'path'
 import { Context, Effect } from 'effect'
 import * as yaml from 'yaml'
 
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import { ConfigFileWriteFailure, ConfigSyncFailure } from '../errors'
 import { TraefikRepository } from '../repositories/traefik.repository'

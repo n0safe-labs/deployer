@@ -18,7 +18,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { relative, resolve } from "node:path"
 
 const ROOT = resolve(import.meta.dir, "..")
-const SOURCES = ["apps", "packages"].map((dir) => resolve(ROOT, dir)).filter(existsSync)
+const SOURCES = ["apps", "packages"].map((dir) => resolve(ROOT, ".", dir)).filter(existsSync)
 
 function walk(dir: string, out: string[] = []): string[] {
 	if (!existsSync(dir)) return out

@@ -7,8 +7,8 @@ import type {
     DockerImageSecurityScanSummary,
     DockerVulnerabilityEntry,
 } from '@deployer/contracts-entities'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Input } from '@deployer/ui/components/shadcn/input'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { DockerCopyButton } from '../docker-copy-button'
 

@@ -30,18 +30,18 @@ import {
 import Image from 'next/image'
 import React from 'react'
 
-import { logger } from '@deployer/logger'
-import { Spinner } from '@deployer/ui/components/atomics/atoms/Icon'
-import { Alert, AlertDescription } from '@deployer/ui/components/shadcn/alert'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { logger } from '@n0safe-labs/logger'
+import { Spinner } from '@n0safe-labs/ui/components/atomics/atoms/Icon'
+import { Alert, AlertDescription } from '@n0safe-labs/ui/components/shadcn/alert'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 import {
     Dialog,
     DialogContent,
@@ -49,14 +49,14 @@ import {
     DialogFooter,
     DialogHeader,
     DialogTitle,
-} from '@deployer/ui/components/shadcn/dialog'
-import { Separator } from '@deployer/ui/components/shadcn/separator'
+} from '@n0safe-labs/ui/components/shadcn/dialog'
+import { Separator } from '@n0safe-labs/ui/components/shadcn/separator'
 import {
     Tabs,
     TabsContent,
     TabsList,
     TabsTrigger,
-} from '@deployer/ui/components/shadcn/tabs'
+} from '@n0safe-labs/ui/components/shadcn/tabs'
 
 import {
     AgentConnectionsCard,

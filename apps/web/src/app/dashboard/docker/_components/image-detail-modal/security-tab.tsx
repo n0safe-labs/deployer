@@ -3,8 +3,8 @@
 import { Loader2, RefreshCw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { isDefinedORPCError, getErrorMessage } from '@/lib/orpc/typed-errors'
 

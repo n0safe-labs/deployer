@@ -3,7 +3,7 @@
 import { Download, Loader2, ScrollText, Shield } from 'lucide-react'
 import { type ReactNode, useMemo } from 'react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import {
     DockerFlowTabGroup,

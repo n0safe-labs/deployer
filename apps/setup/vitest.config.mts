@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config'
-import { createNodeConfig } from '@deployer/config-vitest/node'
+import { createNodeConfig } from '@n0safe-labs/config-vitest/node'
 import swc from 'unplugin-swc'
 import * as path from 'path'
 
@@ -78,23 +78,27 @@ export default defineConfig(
                     __dirname,
                     '../../packages/config/env/src'
                 ),
-                '@deployer/errors': path.resolve(
+                '@n0safe-labs/errors': path.resolve(
                     __dirname,
-                    '../../packages/utils/errors/src'
+                    '../../vendor/packages/errors/src'
                 ),
-                '@deployer/logger': path.resolve(
+                '@n0safe-labs/logger': path.resolve(
                     __dirname,
-                    '../../packages/infrastructure/logger/src'
+                    '../../vendor/packages/logger/src'
                 ),
                 // The module-graph spec loads `WizardModule`, which imports the shared
-                // wizard UI. That drags the whole `@deployer/ui` tree (and its contracts)
+                // wizard UI. That drags the whole `@n0safe-labs/ui` tree (and its contracts)
                 // into the test graph, so those packages must resolve to `src` — from
                 // `dist` they would be a stale build, and `zod` would resolve from
                 // THEIR node_modules, where the `zod/v4` subpath is absent. That is the
                 // exact failure `dedupe` below prevents.
+                '@n0safe-labs/ui': path.resolve(
+                    __dirname,
+                    '../../vendor/packages/ui/src'
+                ),
                 '@deployer/ui': path.resolve(
                     __dirname,
-                    '../../packages/ui/base/src'
+                    '../../packages/ui/src'
                 ),
                 '@deployer/auth': path.resolve(
                     __dirname,

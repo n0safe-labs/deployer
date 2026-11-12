@@ -94,3 +94,6 @@ __pycache__/
 /test.txt
 /temp.txt
 /ts-output.txt
+
+# vendored copies of the org packages (created by scripts/product.ts), monorepo-only
+vendor/

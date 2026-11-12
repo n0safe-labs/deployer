@@ -1,16 +1,16 @@
 'use client'
 
 import { projectDeploymentStrategySchema } from '@deployer/contracts-common'
-import { Input } from '@deployer/ui/components/shadcn/input'
-import { Label } from '@deployer/ui/components/shadcn/label'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@deployer/ui/components/shadcn/select'
-import { Switch } from '@deployer/ui/components/shadcn/switch'
+} from '@n0safe-labs/ui/components/shadcn/select'
+import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
 
 import {
     useProjectDeploymentConfig,

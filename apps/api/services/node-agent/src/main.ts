@@ -5,7 +5,7 @@ import '@orpc/effect/extensions/effect'
 import '@deployer/shared/core/orpc/context'
 
 import { apiServicePort } from '@deployer/env'
-import { logger } from '@deployer/logger'
+import { logger } from '@n0safe-labs/logger'
 import { assertRequirementsMet } from '@deployer/nest-effect'
 import {
     DEPENDENCIES,

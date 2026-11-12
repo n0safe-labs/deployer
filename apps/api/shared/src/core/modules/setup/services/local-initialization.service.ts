@@ -34,7 +34,7 @@ import {
     platformNetworkName,
 } from '@deployer/docker'
 import { splitManagedEnv } from '@deployer/env'
-import { AppError, ConflictError } from '@deployer/errors'
+import { AppError, ConflictError } from '@n0safe-labs/errors'
 import { GLOBAL_MIGRATIONS_DIR } from '@deployer/nest-schema'
 import { catalogTables } from '@deployer/nest-schema/global/catalog'
 import { globalRelations } from '../../database/global/global-database.service'

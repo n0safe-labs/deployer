@@ -3,15 +3,15 @@
 import { Check, ChevronDown, ChevronRight, Download, Minus } from 'lucide-react'
 import { useMemo } from 'react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuTrigger,
-} from '@deployer/ui/components/shadcn/dropdown-menu'
-import { TableCell, TableRow } from '@deployer/ui/components/shadcn/table'
+} from '@n0safe-labs/ui/components/shadcn/dropdown-menu'
+import { TableCell, TableRow } from '@n0safe-labs/ui/components/shadcn/table'
 
 import type { ReactNode } from 'react'
 

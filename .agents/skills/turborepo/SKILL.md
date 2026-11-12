@@ -694,7 +694,7 @@ packages/
 import { Button } from "../../packages/ui/src/button";
 
 // CORRECT: Install and import properly
-import { Button } from "@deployer/ui/button";
+import { Button } from "@n0safe-labs/ui/button";
 ```
 
 ### Too Many Root Dependencies

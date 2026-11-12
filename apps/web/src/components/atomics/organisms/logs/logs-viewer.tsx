@@ -10,9 +10,9 @@ import {
     useState,
 } from 'react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Toggle } from '@deployer/ui/components/shadcn/toggle'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Toggle } from '@n0safe-labs/ui/components/shadcn/toggle'
 
 import { LogsSearchInput } from '@/components/atomics/atoms/logs/logs-search-input'
 

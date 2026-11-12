@@ -7,7 +7,7 @@
  * `name` moved with it. Imports in a handful of files did not, so they name a
  * package that no longer exists and fail at RUNTIME:
  *
- *   error: Cannot find module '@deployer/vite-assets' from
+ *   error: Cannot find module '@n0safe-labs/vite-assets' from
  *   '/app/apps/setup/src/app.config.ts'
  *
  * `bun check --no-script` misses these because a specifier is only a string; nothing

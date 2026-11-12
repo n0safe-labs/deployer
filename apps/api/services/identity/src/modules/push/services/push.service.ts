@@ -1,7 +1,7 @@
 import { Context, Effect } from 'effect'
 import { generateVAPIDKeys } from 'web-push'
 
-import { CurrentActor, type Ambient } from '@deployer/effect-core'
+import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 import { actorFromCurrent } from '@identity/core/utils/actor.utils'

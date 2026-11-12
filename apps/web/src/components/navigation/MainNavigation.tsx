@@ -4,7 +4,7 @@ import { Home as HomeIcon, Server, LayoutDashboard } from 'lucide-react'
 import { usePathname } from 'next/navigation'
 import React, { Suspense } from 'react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { useSession } from '@/lib/auth'
 import { Home, AuthSignin, AuthDashboard } from '@/routes'

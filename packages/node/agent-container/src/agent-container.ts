@@ -12,7 +12,7 @@ import { hostname, networkInterfaces, type NetworkInterfaceInfo } from 'node:os'
 import { Effect } from 'effect'
 
 import type { DockerEngineShape } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 /** Container name. One agent per host: it owns the host's `deployer-mesh` interface. */
 export const NODE_AGENT_CONTAINER_NAME = 'deployer-node-agent'

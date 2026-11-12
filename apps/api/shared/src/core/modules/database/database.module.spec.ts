@@ -2,7 +2,7 @@ import { Global, Module } from '@nestjs/common'
 import { Test, type TestingModule } from '@nestjs/testing'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
-import { AppLifecycle } from '@deployer/lifecycle'
+import { AppLifecycle } from '@n0safe-labs/lifecycle'
 import { EffectRuntime } from '@deployer/nest-effect'
 import { LocalDatabase, NodeConfigRepository } from '@deployer/node-state'
 

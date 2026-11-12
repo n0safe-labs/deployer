@@ -2,14 +2,14 @@
 
 import { ExternalLink, GitFork, Key, Wrench } from 'lucide-react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 
 import { cn } from '@/lib/utils'
 

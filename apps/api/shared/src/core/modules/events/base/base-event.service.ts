@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common'
 import { Effect, PubSub, Stream } from 'effect'
 
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import {
     makeEventJournal,
     type EventJournalShape,
@@ -14,7 +14,7 @@ import type {
     EventInput,
     EventOutput,
 } from '@deployer/events'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 export const BASE_EVENT_SERVICE_SYMBOL = Symbol.for('core.events.base-service')
 

@@ -15,7 +15,7 @@ const log = vi.hoisted(() => ({
     debug: vi.fn(),
     info: vi.fn(),
 }))
-vi.mock('@deployer/logger', () => ({ logger: { scope: () => log } }))
+vi.mock('@n0safe-labs/logger', () => ({ logger: { scope: () => log } }))
 vi.mock('node:os', () => ({ hostname: () => 'test-host' }))
 
 const request = (

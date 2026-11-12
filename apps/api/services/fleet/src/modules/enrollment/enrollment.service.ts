@@ -5,7 +5,7 @@ import type {
     MeshEnrollmentEnrollInput,
     MeshEnrollmentEnrollResult,
 } from '@deployer/contracts-entities'
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version'
 
 import {

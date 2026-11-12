@@ -11,9 +11,9 @@ import {
 } from 'lucide-react'
 
 import type { DockerContainer } from '@deployer/contracts-entities'
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Input } from '@deployer/ui/components/shadcn/input'
-import { Toggle } from '@deployer/ui/components/shadcn/toggle'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { Toggle } from '@n0safe-labs/ui/components/shadcn/toggle'
 
 import { DockerCopyButton } from '../../_components/docker-copy-button'
 

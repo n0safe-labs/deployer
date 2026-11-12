@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DockerNotFound } from '@deployer/docker'
 import { DockerEngine } from '@deployer/docker'
-import { TimeoutError } from '@deployer/errors'
+import { TimeoutError } from '@n0safe-labs/errors'
 import { SwarmCluster } from '@deployer/swarm'
 
 import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'

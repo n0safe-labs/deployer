@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ValidationError } from '@deployer/errors'
+import { ValidationError } from '@n0safe-labs/errors'
 
 import { pushRules } from './push.rules'
 

@@ -1,7 +1,7 @@
 import { Cause, Effect, Exit } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { provideTo } from '@deployer/effect-core'
+import { provideTo } from '@n0safe-labs/effect-core'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 

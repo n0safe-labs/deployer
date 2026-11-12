@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The caller may not do this. `reason` is a sentence written for the client. */
 export class ApprovalForbidden extends domainError(

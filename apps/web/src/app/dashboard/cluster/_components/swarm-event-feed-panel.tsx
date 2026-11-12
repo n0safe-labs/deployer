@@ -5,15 +5,15 @@ import { Radio } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import type { DockerRuntimeActivityEntity } from '@deployer/contracts-entities'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 import {
     Table,
     TableBody,
@@ -21,7 +21,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-} from '@deployer/ui/components/shadcn/table'
+} from '@n0safe-labs/ui/components/shadcn/table'
 
 import { StatusBadge } from '@/components/dashboard'
 import { dockerEndpoints } from '@/domains/docker/endpoints'

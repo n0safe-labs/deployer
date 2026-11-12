@@ -12,16 +12,16 @@ import {
     Radio,
 } from 'lucide-react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
-import { Field } from '@deployer/ui/components/shadcn/field'
+} from '@n0safe-labs/ui/components/shadcn/card'
+import { Field } from '@n0safe-labs/ui/components/shadcn/field'
 
 import { useDNSProviders } from '@/domains/dns-providers/hooks'
 import { AuthDashboardNetworkDomains } from '@/routes'

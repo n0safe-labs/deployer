@@ -33,7 +33,7 @@ import {
     type GlobalDatabase,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
 import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import { runtimeDbOver } from '../../../core/database/runtime-db'
 import { RuntimeConflict } from '../../../core/runtime.errors'

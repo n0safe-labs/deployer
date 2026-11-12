@@ -1,3 +1,3 @@
-import config from '@deployer/config-prettier/tailwind'
+import config from '@n0safe-labs/config-prettier/tailwind'
 
 export default config

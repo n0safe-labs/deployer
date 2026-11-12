@@ -133,7 +133,7 @@ Remaining failures are pre-existing WIP spec gaps (old input shapes, missing tes
 - `di-prefer-constructor-injection`: zero property injection (`@Inject` on
   fields) found. Class tokens used everywhere except documented exceptions
   (`APP_GUARD`-style built-ins, dynamic providers).
-- `error-*`: 3-tier pipeline (AppError hierarchy in `@deployer/errors` → ORPC error
+- `error-*`: 3-tier pipeline (AppError hierarchy in `@n0safe-labs/errors` → ORPC error
   contracts with `.errors(...)` → `InternalErrorExceptionFilter` with
   request-id correlation). Empty catches audited — all log or have a documented
   reason.

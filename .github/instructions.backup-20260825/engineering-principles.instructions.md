@@ -65,7 +65,7 @@ description: "Core engineering principles: mindset, DRY/KISS/YAGNI/SSOT/SoC, typ
 | Zod input/output schema for a contract | `packages/contracts/api/modules/<domain>/` | Re-import in the contract, never re-declare in handler |
 | ORPC error definition | `packages/transport/orpc` (`error()` builder) | Re-import, never redefine inline |
 | ORPC mesh error contracts | `meshDomainErrorContracts(error)` from `@deployer/utils-orpc` | Always spread into contract `.errors(...)` |
-| Shadcn component | `packages/ui/base/` | `ui-add { components: [...] }` to add, then re-import via `@deployer/ui` |
+| Shadcn component | `packages/ui/base/` | `ui-add { components: [...] }` to add, then re-import via `@n0safe-labs/ui` |
 | Custom hook | `apps/web/src/hooks/` (app-specific) or `packages/utils/` (shared) | Re-import |
 | Service / Repository | `apps/api/src/modules/<domain>/services/`, `repositories/` | Re-import via NestJS module exports |
 | Logger | `AppLogger` from `@deployer/utils-logger` | Re-import, never use `console.log` |

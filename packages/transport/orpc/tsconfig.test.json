@@ -1,5 +1,5 @@
 {
-    "extends": "@deployer/config-typescript/config/test.json",
+    "extends": "@n0safe-labs/config-typescript/config/test.json",
     "compilerOptions": {
         "baseUrl": ".",
         "paths": {

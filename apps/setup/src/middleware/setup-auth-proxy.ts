@@ -1,6 +1,6 @@
 import * as http from 'node:http'
 
-import { logger } from '@deployer/logger'
+import { logger } from '@n0safe-labs/logger'
 
 import type { Request, Response, NextFunction, RequestHandler } from 'express'
 
@@ -32,7 +32,7 @@ const log = logger.scope('SetupAuthProxy')
  * The response must be streamed byte-for-byte, headers included: Better Auth
  * sets `Set-Cookie` (possibly several), and re-serializing through `fetch` would
  * lose both the multi-value headers and the exact framing. This is the same
- * reasoning as `@deployer/vite-assets`.
+ * reasoning as `@n0safe-labs/vite-assets`.
  */
 export const SETUP_AUTH_PREFIX = '/api/auth'
 

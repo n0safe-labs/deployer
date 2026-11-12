@@ -31,16 +31,17 @@
         "build:types": "bun --bun pkg-build --types"
     },
     "dependencies": {
-        "@deployer/effect-core": "*",
+        "@n0safe-labs/effect-core": "^1.0.0",
         "effect": "catalog:effect"
     },
     "devDependencies": {
-        "@deployer/config-eslint": "*",
-        "@deployer/config-prettier": "*",
-        "@deployer/config-typescript": "*",
-        "@deployer/pkg-build": "*",
+        "@deployer/config-eslint": "^0.1.0",
         "@types/bun": "catalog:build",
         "@types/node": "catalog:build",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/pkg-build": "^1.0.0",
         "chokidar": "catalog:build",
         "eslint": "catalog:linting",
         "rimraf": "catalog:build",

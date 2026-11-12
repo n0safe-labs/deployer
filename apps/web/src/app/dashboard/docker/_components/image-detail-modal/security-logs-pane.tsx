@@ -6,7 +6,7 @@ import type {
     DockerImageSecurityScanEvent,
     DockerImageSecurityScanStage,
 } from '@deployer/contracts-entities'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import {
     LogsViewer,

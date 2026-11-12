@@ -1,4 +1,4 @@
-import { BadRequestError } from '@deployer/errors'
+import { BadRequestError } from '@n0safe-labs/errors'
 
 /**
  * Sanitising the two values every provider hands to `git`: the repository URL and the

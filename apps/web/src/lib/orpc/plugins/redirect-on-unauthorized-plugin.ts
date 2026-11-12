@@ -1,7 +1,7 @@
 import { StandardLinkOptions, StandardLinkPlugin } from '@orpc/client/standard'
 import { redirect, RedirectType, unstable_rethrow } from 'next/navigation'
 
-import { AppLogger } from '@deployer/logger'
+import { AppLogger } from '@n0safe-labs/logger'
 
 import clientRedirect from '@/actions/redirect'
 import { AuthSignin } from '@/routes/index'

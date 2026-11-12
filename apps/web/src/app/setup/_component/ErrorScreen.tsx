@@ -2,12 +2,12 @@
 
 import { useRouter } from 'next/navigation'
 
-import { Alert, AlertDescription } from '@deployer/ui/components/shadcn/alert'
+import { Alert, AlertDescription } from '@n0safe-labs/ui/components/shadcn/alert'
 import {
     Card,
     CardContent,
     CardHeader,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 
 import { Button } from '@/components/ui/button'
 

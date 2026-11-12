@@ -1,6 +1,6 @@
 import { StandardLinkOptions, StandardLinkPlugin } from '@orpc/client/standard'
 
-import { AppLogger } from '@deployer/logger'
+import { AppLogger } from '@n0safe-labs/logger'
 
 const cookieLogger = new AppLogger('web').scope('CookieHeadersPlugin')
 

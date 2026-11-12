@@ -2,7 +2,7 @@ import { INTERCEPTORS_METADATA } from '@nestjs/common/constants'
 import { ModulesContainer } from '@nestjs/core'
 import { ImplementInterceptor } from '@orpc/nest'
 
-import { logger } from '@deployer/logger'
+import { logger } from '@n0safe-labs/logger'
 import {
     assertAccessDeclared,
     auditRouter,

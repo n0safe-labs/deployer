@@ -391,7 +391,7 @@ Read the installed `.d.ts` before writing a new operator. These are confirmed:
   is unreachable — move the helper to module scope.
 - `EnvService` is a constructor-token abstract class Effect cannot `yield*`. The key for
   the **same instance** is `ApiEnvironment` (`apps/api/shared/.../env.service.ts`).
-- Typed refusals: `domainError(tag, kind)` from `@deployer/effect-core`. Kinds:
+- Typed refusals: `domainError(tag, kind)` from `@n0safe-labs/effect-core`. Kinds:
   `not_found | validation | conflict | unauthorized | forbidden | dependency_missing |
   bad_gateway`. The boundary maps by kind — never `throw new Error`.
 

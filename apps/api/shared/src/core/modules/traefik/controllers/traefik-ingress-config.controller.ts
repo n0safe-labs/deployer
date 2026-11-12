@@ -10,7 +10,7 @@ import { Controller, Get, Headers, Inject, Res } from '@nestjs/common'
 import { ApiOkResponse, ApiUnauthorizedResponse } from '@nestjs/swagger'
 import { Effect } from 'effect'
 
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
 
 import {

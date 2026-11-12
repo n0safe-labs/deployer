@@ -9,13 +9,13 @@ import {
     Collapsible,
     CollapsibleContent,
     CollapsibleTrigger,
-} from '@deployer/ui/components/shadcn/collapsible'
+} from '@n0safe-labs/ui/components/shadcn/collapsible'
 import {
     SidebarMenuItem,
     SidebarMenuSub,
     SidebarMenuSubButton,
     SidebarMenuSubItem,
-} from '@deployer/ui/components/shadcn/sidebar'
+} from '@n0safe-labs/ui/components/shadcn/sidebar'
 
 import { useProjectList } from '@/domains/project/hooks'
 import { useServiceList } from '@/domains/service/hooks'

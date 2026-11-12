@@ -1,6 +1,6 @@
 import { Cause, Effect } from 'effect'
 
-import { Actor } from '@deployer/effect-core'
+import { Actor } from '@n0safe-labs/effect-core'
 import {
     handle,
     provideRequest,

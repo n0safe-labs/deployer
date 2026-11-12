@@ -14,24 +14,24 @@ import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import type { RouteVisibility } from '@deployer/contracts-entities/entities/ingress/index'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
-import { Label } from '@deployer/ui/components/shadcn/label'
+} from '@n0safe-labs/ui/components/shadcn/card'
+import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@deployer/ui/components/shadcn/select'
-import { Switch } from '@deployer/ui/components/shadcn/switch'
+} from '@n0safe-labs/ui/components/shadcn/select'
+import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
 
 import { DnsRecordsCard } from '@/app/dashboard/projects/_components/service-network/DnsRecordsCard'
 import {

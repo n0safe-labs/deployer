@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /**
  * `dependency_missing` is the kind the wizard renders as "still waiting": the platform API legitimately does not

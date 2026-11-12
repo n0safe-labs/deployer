@@ -4,7 +4,7 @@
  */
 import { dockerContainerInspectDetailSchema } from '@deployer/contracts-entities'
 import type { ContainersShape } from '@deployer/docker'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import { toStringArray } from '../../images/engine/docker-image-reference'
 

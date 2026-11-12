@@ -1,4 +1,8 @@
 # syntax=docker/dockerfile:1-labs
+# TODO(split): this build still assumes the MONOREPO root as build context and a root `package.json` /
+# `turbo.json` / `bun.lock` / `patches` (they now live in `products/internal/deployer/`). Once the product is its
+# own repo the context is the product root and the org `@n0safe-labs/*` packages come from the registry via
+# `bun install`; until then build from a monorepo checkout and COPY those files from the product dir.
 # Production Dockerfile for Web App - RUNTIME COMPILATION
 # This version builds the Next.js app when the container starts
 # Useful for flexible deployments where you want fresh builds at startup
@@ -62,7 +66,7 @@ RUN --mount=type=bind,target=/src \
   --mount=type=cache,target=/root/.cache/turbo \
   cp /src/turbo.json . && \
   cp /src/bun.lock* . 2>/dev/null || true ; \
-  tar -C /src -cf - apps packages tooling 2>/dev/null | tar -xf - 2>/dev/null || true ; \
+  tar -C /src -cf - products/internal/deployer/apps products/internal/deployer/packages packages tooling 2>/dev/null | tar -xf - 2>/dev/null || true ; \
   turbo prune @deployer/web --docker && \
   # THE PRUNING TURBO IS NOT THE BUILDING TURBO — see AGENTS.md, "The pruning
   # turbo writes the turbo.json the build parses". `turbo prune` re-serialises
@@ -144,7 +148,7 @@ COPY --from=pruner-full /app/out/full/ .
 COPY --from=pruner-full /app/bun.lock ./bun.lock
 
 # Ensure routes directory exists and is writable for generate command
-RUN mkdir -p /app/apps/web/routes && chmod -R 755 /app/apps/web/routes
+RUN mkdir -p /app/products/internal/deployer/apps/web/routes && chmod -R 755 /app/products/internal/deployer/apps/web/routes
 
 # Copy node_modules from installer — single-tar pattern
 # (one tar -cf + one tar -xf, no find/subshell loops, excludes *.map/.cache/.turbo)
@@ -159,7 +163,7 @@ RUN --mount=type=bind,from=installer,source=/app,target=/mnt/installer \
     cd /mnt/installer && \
     # Depth-agnostic discovery — see AGENTS.md, "Discover node_modules with
     # find, never a glob list".
-    PATHS="node_modules $(find apps packages tooling -type d -name node_modules -prune -print | tr '\n' ' ')"; \
+    PATHS="node_modules $(find products/internal/deployer/apps products/internal/deployer/packages packages tooling -type d -name node_modules -prune -print | tr '\n' ' ')"; \
     # cp -a merges into existing dirs (nested workspaces may appear in several
     # PATHS entries); tar -xf would abort on such overlaps.
     for d in $PATHS; do \
@@ -186,7 +190,7 @@ RUN --mount=type=cache,id=deployer-turbo-cache,target=/turbo-cache,sharing=share
     if [ -d /tmp/turbo-restore/wt ]; then \
       cp -an /tmp/turbo-restore/wt/. /app/ 2>/dev/null || true; \
     fi; \
-    bunx turbo run build --cache-dir=/turbo-cache --filter=@deployer/cli-declarative-routing; \
+    bunx turbo run build --cache-dir=/turbo-cache --filter=@n0safe-labs/cli-declarative-routing; \
     rm -rf /tmp/turbo-restore/wt; \
     mkdir -p /tmp/turbo-restore/wt; \
     cd /app; \
@@ -241,8 +245,8 @@ COPY --from=builder --chown=nextjs:nodejs /app ./
 # volume must be writable by uid 1001. Docker seeds a new named volume with the
 # ownership of the image directory it shadows — hence the mkdir + chown.
 # Without this, the first `next build` on a new volume fails with EACCES.
-RUN mkdir -p /app/apps/web/.next/cache && \
-    chown -R nextjs:nodejs /app/apps/web/.next
+RUN mkdir -p /app/products/internal/deployer/apps/web/.next/cache && \
+    chown -R nextjs:nodejs /app/products/internal/deployer/apps/web/.next
 
 # Switch to nextjs user
 USER nextjs

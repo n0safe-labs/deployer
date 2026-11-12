@@ -5,7 +5,7 @@ import { ValidationError } from '@orpc/contract'
 import { onError, ORPCError } from '@orpc/server'
 import zod from 'zod/v4'
 
-import { AppError } from '@deployer/errors'
+import { AppError } from '@n0safe-labs/errors'
 
 import { MeshBaseDomainError } from '../../mesh/shared/domain/mesh-base-error'
 
@@ -42,7 +42,7 @@ export function transformMeshDomainErrorToORPCError(error: unknown): void {
 }
 
 /**
- * Transforms `@deployer/errors` AppError to ORPCError
+ * Transforms `@n0safe-labs/errors` AppError to ORPCError
  *
  * ── WHY THIS EXISTS ─────────────────────────────────────────────────────────
  * A domain object throws `NotFoundError`/`ForbiddenError`/`ConflictError` rather
@@ -81,7 +81,7 @@ function toOrpcErrorCode(code: string): ORPCErrorCode {
 }
 
 /**
- * ORPC interceptor that transforms MeshBaseDomainError and `@deployer/errors` AppError into ORPCError
+ * ORPC interceptor that transforms MeshBaseDomainError and `@n0safe-labs/errors` AppError into ORPCError
  * This ensures proper HTTP status codes are returned instead of generic 500 errors. (Nothing throws a NestJS
  * `HttpException` inside a procedure any more: failures are tagged domain errors, mapped by `domainErrorInterceptor`.)
  *

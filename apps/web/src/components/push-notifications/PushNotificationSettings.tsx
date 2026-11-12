@@ -4,15 +4,15 @@ import { Bell, BellOff, Send } from 'lucide-react'
 import { useState, useEffect, useCallback, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 
-import { logger } from '@deployer/logger'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { logger } from '@n0safe-labs/logger'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 
 import { usePushActions, usePushNotifications } from '@/domains/push/hooks'
 import { usePushNotificationSupport } from '@/domains/push/utils'

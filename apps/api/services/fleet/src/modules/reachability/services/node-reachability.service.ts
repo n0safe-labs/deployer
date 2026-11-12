@@ -1,6 +1,6 @@
 import { Context, Effect, Stream } from 'effect'
 
-import type { RequirementsOf } from '@deployer/effect-core'
+import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
 import type { NodeNetworkConfigData } from '@deployer/shared/core/modules/reachability/services/node-network-config.mapper'
 import {

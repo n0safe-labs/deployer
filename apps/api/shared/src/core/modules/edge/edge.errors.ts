@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** Two edge providers claimed the same id: a wiring mistake at boot. */
 export class EdgeProviderAlreadyRegistered extends domainError(

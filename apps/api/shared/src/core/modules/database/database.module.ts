@@ -11,7 +11,7 @@
  * - DatabaseFailureTracker: Observer that counts failures and transitions lifecycle to degraded
  */
 
-import { AppLifecycle, type AppLifecycleShape } from '@deployer/lifecycle'
+import { AppLifecycle, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
 import {
     createGlobalModule,
     effectHostProvider,

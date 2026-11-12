@@ -1,7 +1,7 @@
 import { Cause, Effect, Exit } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { provideTo } from '@deployer/effect-core'
+import { provideTo } from '@n0safe-labs/effect-core'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { verifySystemActorClaim } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
 

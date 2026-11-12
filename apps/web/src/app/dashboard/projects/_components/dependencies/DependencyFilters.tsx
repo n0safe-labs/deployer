@@ -3,15 +3,15 @@
 import { Boxes, GitBranch, Network, Search } from 'lucide-react'
 
 import { ENV_NAMES } from '@deployer/contracts-common'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Input } from '@deployer/ui/components/shadcn/input'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@deployer/ui/components/shadcn/select'
+} from '@n0safe-labs/ui/components/shadcn/select'
 
 import { cn } from '@/lib/utils'
 

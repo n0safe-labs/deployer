@@ -6,7 +6,7 @@ import {
     type DockerodeNetworkSummary,
     type SwarmOverlayNetworkRequest,
 } from '@deployer/contracts-entities'
-import { fromAbortable } from '@deployer/effect-core'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import { isNotFound } from '../../errors/classify'
 import {

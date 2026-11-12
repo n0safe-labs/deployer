@@ -1,4 +1,4 @@
-import { AppError } from '@deployer/errors'
+import { AppError } from '@n0safe-labs/errors'
 
 import type { Auth } from '../../../../auth'
 import type { SessionUserWithRole } from '../utils/auth-utils'

@@ -17,7 +17,7 @@ import {
     type ScannerPoolShape,
     type ScannerType,
 } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 import {
     VULNERABILITY_SCAN_TIMEOUT_MS,

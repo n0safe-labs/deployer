@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 import type { GlobalDatabase } from './global/global-database.service'
 

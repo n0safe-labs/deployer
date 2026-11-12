@@ -2,7 +2,7 @@ import { Logger, Module } from '@nestjs/common'
 import { ORPCModule, type ORPCModuleConfig } from '@orpc/nest'
 import { onError, ORPCError } from '@orpc/server'
 
-import { isDomainError } from '@deployer/effect-core'
+import { isDomainError } from '@n0safe-labs/effect-core'
 import { declareModule } from '@deployer/nest-effect'
 
 /**

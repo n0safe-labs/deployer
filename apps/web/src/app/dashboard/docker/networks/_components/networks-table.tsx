@@ -3,7 +3,7 @@
 import { Network as NetworkIcon } from 'lucide-react'
 
 import type { DockerNetwork } from '@deployer/contracts-entities'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import {
     Table,
     TableBody,
@@ -11,7 +11,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-} from '@deployer/ui/components/shadcn/table'
+} from '@n0safe-labs/ui/components/shadcn/table'
 
 import { EmptyState, FilteredEmptyState } from '@/components/dashboard'
 

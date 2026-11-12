@@ -1,8 +1,8 @@
 import { ChevronRight, Fingerprint, Tag } from 'lucide-react'
 
-import { DataTableColumnHeader } from '@deployer/ui/components/data-table/column-header'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { DataTableColumnHeader } from '@n0safe-labs/ui/components/data-table/column-header'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { cn } from '@/lib/utils'
 

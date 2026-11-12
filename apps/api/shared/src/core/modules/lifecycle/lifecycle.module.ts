@@ -1,6 +1,6 @@
 import { Global, Module } from '@nestjs/common'
 
-import { AppLifecycle, makeAppLifecycle } from '@deployer/lifecycle'
+import { AppLifecycle, makeAppLifecycle } from '@n0safe-labs/lifecycle'
 import { declareModule } from '@deployer/nest-effect'
 
 /**

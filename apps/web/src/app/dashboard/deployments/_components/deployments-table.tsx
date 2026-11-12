@@ -2,7 +2,7 @@
 
 import { RotateCw, ExternalLink } from 'lucide-react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Table,
     TableBody,
@@ -10,7 +10,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-} from '@deployer/ui/components/shadcn/table'
+} from '@n0safe-labs/ui/components/shadcn/table'
 
 import { StatusBadge, EnvironmentBadge } from '@/components/dashboard'
 import { formatDateTime } from '@/lib/format/date'

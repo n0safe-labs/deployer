@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 export class ServiceDomainMappingNotFoundError extends domainError(
     'ServiceDomainMappingNotFoundError',

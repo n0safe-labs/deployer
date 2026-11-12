@@ -2,8 +2,8 @@ import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { STEP_UP_WINDOW_SECONDS } from '@deployer/auth/authz'
-import { Actor, CurrentActor } from '@deployer/effect-core'
-import { ForbiddenError } from '@deployer/errors'
+import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
+import { ForbiddenError } from '@n0safe-labs/errors'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 

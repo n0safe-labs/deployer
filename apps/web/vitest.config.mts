@@ -2,7 +2,7 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import * as path from 'path'
-import { createNextJsConfig } from '@deployer/config-vitest'
+import { createNextJsConfig } from '@n0safe-labs/config-vitest'
 
 const shared = createNextJsConfig({
     plugins: [react()],
@@ -21,13 +21,13 @@ const shared = createNextJsConfig({
                 __dirname,
                 '../../packages/config/env/src'
             ),
-            '@deployer/logger': path.resolve(
+            '@n0safe-labs/logger': path.resolve(
                 __dirname,
-                '../../packages/infrastructure/logger/src'
+                '../../vendor/packages/logger/src'
             ),
-            '@deployer/type-guards': path.resolve(
+            '@n0safe-labs/type-guards': path.resolve(
                 __dirname,
-                '../../packages/utils/type-guards/src'
+                '../../vendor/packages/type-guards/src'
             ),
             '@deployer/bff-contracts': path.resolve(
                 __dirname,
@@ -77,9 +77,9 @@ const shared = createNextJsConfig({
                 __dirname,
                 '../../packages/utils/provider-schema/src'
             ),
-            '@deployer/errors': path.resolve(
+            '@n0safe-labs/errors': path.resolve(
                 __dirname,
-                '../../packages/utils/errors/src'
+                '../../vendor/packages/errors/src'
             ),
             '@deployer/nest-effect/events': path.resolve(
                 __dirname,
@@ -89,9 +89,13 @@ const shared = createNextJsConfig({
                 __dirname,
                 '../../packages/nest/effect/src/lifecycle'
             ),
+            '@n0safe-labs/ui': path.resolve(
+                __dirname,
+                '../../vendor/packages/ui/src'
+            ),
             '@deployer/ui': path.resolve(
                 __dirname,
-                '../../packages/ui/base/src'
+                '../../packages/ui/src'
             ),
         },
     },

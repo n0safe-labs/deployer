@@ -105,7 +105,7 @@ genuinely absent. Three consequences, each of which bit during the migration:
    them by glob, and the list must name each depth a workspace can sit at
    (`apps/*/*/node_modules` was missing, so `apps/api/services/health/node_modules` was
    never copied).
-3. **A package whose `bin` target is absent cannot be invoked.** `@deployer/pkg-build`'s bin
+3. **A package whose `bin` target is absent cannot be invoked.** `@n0safe-labs/pkg-build`'s bin
    is `./dist/cjs/main.js`, and `dist` is in `.dockerignore`, so its own build has to run
    before any consumer's — see the bootstrap note in
    `infra/docker/builder/dependency-builder/Dockerfile.dependency-builder.dev`.

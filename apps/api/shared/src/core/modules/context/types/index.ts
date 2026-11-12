@@ -1,5 +1,5 @@
 import type { EnvName } from '@deployer/contracts-common'
-import { AppError } from '@deployer/errors'
+import { AppError } from '@n0safe-labs/errors'
 /**
  * Service Context System
  *

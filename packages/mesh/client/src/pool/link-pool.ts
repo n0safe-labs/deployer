@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** A link could not be opened. */
 export class LinkOpenFailed extends domainError(

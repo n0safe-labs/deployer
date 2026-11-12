@@ -3,12 +3,12 @@
 import { useCallback, useState } from 'react'
 
 import type { DockerContainer } from '@deployer/contracts-entities'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Dialog,
     DialogContent,
     DialogFooter,
-} from '@deployer/ui/components/shadcn/dialog'
+} from '@n0safe-labs/ui/components/shadcn/dialog'
 
 import { useContainerActions } from '../../_hooks/use-container-actions'
 import { useContainerFiles } from '../../_hooks/use-container-files'

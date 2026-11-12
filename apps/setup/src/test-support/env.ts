@@ -1,4 +1,4 @@
-import { runSyncUnwrapped } from '@deployer/effect-core'
+import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 import { makeLenientEnvironment } from '@deployer/environment'
 
 import type { EnvService } from '@/config/env/env.module'

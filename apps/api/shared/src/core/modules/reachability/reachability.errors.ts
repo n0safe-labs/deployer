@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The node has no `node_config` row yet: the setup wizard has not run. */
 export class NodeNotConfigured extends domainError(

@@ -6,7 +6,7 @@ import {
     Alert,
     AlertDescription,
     AlertTitle,
-} from '@deployer/ui/components/shadcn/alert'
+} from '@n0safe-labs/ui/components/shadcn/alert'
 
 import { PageHeader, ScopeLabel } from '@/components/dashboard'
 import { NodeNetworkConfig } from '@/components/dashboard/system/NodeNetworkConfig'

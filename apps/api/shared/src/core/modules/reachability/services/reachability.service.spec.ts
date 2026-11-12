@@ -5,7 +5,7 @@ import {
     defaultIngressLanes,
     type IngressLanes,
 } from '@deployer/contracts-entities/entities/ingress/index'
-import { provideTo } from '@deployer/effect-core'
+import { provideTo } from '@n0safe-labs/effect-core'
 import { NodeConfigRepository } from '@deployer/node-state'
 
 import { EdgeProviderRegistry } from '../../edge/edge-provider.registry'

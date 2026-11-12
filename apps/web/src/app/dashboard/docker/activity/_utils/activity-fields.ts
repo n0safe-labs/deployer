@@ -1,5 +1,5 @@
 import type { DockerRuntimeActivityEntity } from '@deployer/contracts-entities'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 /** Best human name for the resource an event is about. */
 export function resolveResourceName(

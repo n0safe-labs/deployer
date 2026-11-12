@@ -1,8 +1,8 @@
 'use client'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import { Hint } from '../../_components/hint'
 

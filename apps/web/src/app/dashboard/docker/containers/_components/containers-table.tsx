@@ -3,7 +3,7 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
 
 import type { DockerContainer } from '@deployer/contracts-entities'
-import { Checkbox } from '@deployer/ui/components/shadcn/checkbox'
+import { Checkbox } from '@n0safe-labs/ui/components/shadcn/checkbox'
 import {
     Table,
     TableBody,
@@ -11,7 +11,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-} from '@deployer/ui/components/shadcn/table'
+} from '@n0safe-labs/ui/components/shadcn/table'
 
 import { EnvironmentBadge, FilteredEmptyState } from '@/components/dashboard'
 import { cn } from '@/lib/utils'

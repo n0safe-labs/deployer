@@ -74,16 +74,16 @@ describe('WorkspaceScanner', () => {
     it('finds a workspace in every conventional tree', () => {
         const root = repo({
             'apps/api': '@deployer/api',
-            'packages/utils/errors': '@deployer/errors',
-            'tooling/prettier': '@deployer/config-prettier',
+            'packages/utils/errors': '@n0safe-labs/errors',
+            'tooling/prettier': '@n0safe-labs/config-prettier',
         })
 
         const { workspaces } = new WorkspaceScanner().scan(root)
 
         expect([...workspaces.keys()].sort()).toEqual([
             '@deployer/api',
-            '@deployer/config-prettier',
-            '@deployer/errors',
+            '@n0safe-labs/config-prettier',
+            '@n0safe-labs/errors',
         ])
     })
 
@@ -94,7 +94,7 @@ describe('WorkspaceScanner', () => {
         const root = repo(
             {
                 'apps/api': '@deployer/api',
-                'packages/utils/errors': '@deployer/errors',
+                'packages/utils/errors': '@n0safe-labs/errors',
             },
             ['packages/**', 'tooling/**']
         )
@@ -102,7 +102,7 @@ describe('WorkspaceScanner', () => {
         const { workspaces } = new WorkspaceScanner().scan(root)
 
         expect(workspaces.has('@deployer/api')).toBe(true)
-        expect(workspaces.has('@deployer/errors')).toBe(true)
+        expect(workspaces.has('@n0safe-labs/errors')).toBe(true)
     })
 
     it('finds applications even when the manifest declares no globs at all', () => {
@@ -118,15 +118,15 @@ describe('WorkspaceScanner', () => {
         // (`tooling/eslint/plugins/progress`). Stopping at the first
         // `package.json` silently omits the nested one, for every application.
         const root = repo({
-            'tooling/eslint': '@deployer/config-eslint',
+            'tooling/eslint': '@n0safe-labs/config-eslint',
             'tooling/eslint/plugins/progress':
-                '@deployer/config-eslint-plugins-progress',
+                '@n0safe-labs/config-eslint-plugins-progress',
         })
 
         const { workspaces } = new WorkspaceScanner().scan(root)
 
-        expect(workspaces.has('@deployer/config-eslint')).toBe(true)
-        expect(workspaces.has('@deployer/config-eslint-plugins-progress')).toBe(
+        expect(workspaces.has('@n0safe-labs/config-eslint')).toBe(true)
+        expect(workspaces.has('@n0safe-labs/config-eslint-plugins-progress')).toBe(
             true
         )
     })
@@ -134,13 +134,13 @@ describe('WorkspaceScanner', () => {
     it('records internal dependency edges between discovered workspaces', () => {
         const root = repo({
             'apps/api': '@deployer/api',
-            'packages/utils/errors': '@deployer/errors',
+            'packages/utils/errors': '@n0safe-labs/errors',
         })
         writeFileSync(
             join(root, 'apps/api/package.json'),
             JSON.stringify({
                 name: '@deployer/api',
-                dependencies: { '@deployer/errors': '*', zod: '^4' },
+                dependencies: { '@n0safe-labs/errors': '*', zod: '^4' },
             })
         )
 
@@ -149,7 +149,7 @@ describe('WorkspaceScanner', () => {
         // `zod` is external and must not appear as an edge; the internal
         // workspace must, because the union is walked along these edges.
         expect(workspaces.get('@deployer/api')?.internalDeps).toEqual([
-            '@deployer/errors',
+            '@n0safe-labs/errors',
         ])
     })
 

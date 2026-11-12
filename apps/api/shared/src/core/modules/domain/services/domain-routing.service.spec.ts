@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { provideTo } from '@deployer/effect-core'
+import { provideTo } from '@n0safe-labs/effect-core'
 
 import { TraefikRepository } from '../../traefik/repositories/traefik.repository'
 import { TraefikVariableResolverService } from '../../traefik/services/traefik-variable-resolver.service'

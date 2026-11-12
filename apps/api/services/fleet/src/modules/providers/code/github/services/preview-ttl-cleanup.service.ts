@@ -13,7 +13,7 @@
 import { Context, Effect, Schedule } from 'effect'
 
 import type { EffectHostShape } from '@deployer/nest-effect'
-import type { RequirementsOf } from '@deployer/effect-core'
+import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { Logger } from '@nestjs/common'
 

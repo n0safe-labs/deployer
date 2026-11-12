@@ -3,7 +3,7 @@
 import { AlertCircle } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { AuthSignin } from '@/routes'
 

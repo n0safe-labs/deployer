@@ -38,7 +38,7 @@ import type {
     SchemaShape,
 } from '@deployer/orpc-utils/types/standard-schema-helpers'
 import type { AnySchema, UnionTuple } from '@deployer/orpc-utils/types/types'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { Schema } from '@orpc/contract'
 import type { AsyncIteratorClass } from '@orpc/shared'

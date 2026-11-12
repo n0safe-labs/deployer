@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** A service did not answer: the connection failed before any HTTP response came back. */
 export class ServiceUnreachable extends domainError(

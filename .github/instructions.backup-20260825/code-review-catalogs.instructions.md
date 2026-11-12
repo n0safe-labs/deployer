@@ -229,13 +229,13 @@ Every package and app has path aliases. **Use them, never use `../../../`**:
 | `apps/web` | `@/*` → `src/*` |
 | `apps/api` | `@/*` → `src/*` |
 | `apps/doc` | `@/*` → `src/*` |
-| `packages/ui` | `@deployer/ui` |
+| `packages/ui` | `@n0safe-labs/ui` |
 | `packages/contracts/entities` | `@deployer/contracts-entities` |
 | `packages/contracts/api` | `@deployer/contracts-api` |
 | `packages/transport/orpc` | `@deployer/utils-orpc` |
 | `packages/infrastructure/logger` | `@deployer/utils-logger` |
 | `packages/auth` | `@deployer/utils-auth` |
-| `packages/utils/use-safe-query-param-states-from-zod` | `@deployer/use-safe-query-param-states-from-zod` |
+| `packages/utils/use-safe-query-param-states-from-zod` | `@n0safe-labs/use-safe-query-param-states-from-zod` |
 | `packages/nest` | `@deployer/nest` |
 | `packages/types` | `@deployer/types` |
 

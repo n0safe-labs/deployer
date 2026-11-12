@@ -62,7 +62,7 @@ onto `deployments` was rejected: it duplicates a name that then has to be kept i
 - The two mixed files were split by owner (`deployment.ts`: three owners, 13 tables;
   `github-provider.ts`: two owners); single-owner files were moved unchanged.
 - Enforcement is a custom ESLint rule (`deployer-schema/boundary`, shipped by
-  `@deployer/config-eslint`) that reads `TABLE_OWNERSHIP` / `SHARED_TABLES` **at lint time** and
+  `@n0safe-labs/config-eslint`) that reads `TABLE_OWNERSHIP` / `SHARED_TABLES` **at lint time** and
   validates each imported symbol against them.
 
   Why not `no-restricted-imports`: one schema file can export tables with different owners

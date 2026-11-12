@@ -5,7 +5,7 @@ import {
     type Permission,
     type ScopeKind,
 } from '@deployer/auth/authz'
-import { CurrentActor } from '@deployer/effect-core'
+import { CurrentActor } from '@n0safe-labs/effect-core'
 
 import { Authorized, mint } from './authorized'
 import { type AccessArgs } from './context'

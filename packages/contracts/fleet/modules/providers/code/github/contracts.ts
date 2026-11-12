@@ -9,7 +9,7 @@ import type { InferInputSchema } from '@deployer/orpc-utils'
 
 import z from 'zod/v4'
 
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { WebhookEvent, WebhookEventMap } from '@octokit/webhooks-types'
 

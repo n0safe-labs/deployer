@@ -8,13 +8,13 @@ import type { DockerEngineShape } from '@deployer/docker'
 import { PubSub, Stream } from 'effect'
 
 import type { ExecShape } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import {
     dockerFileEntrySchema,
     type DockerFileEntry,
     type DockerTerminalProfile,
 } from '@deployer/contracts-entities'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import path from 'node:path'
 

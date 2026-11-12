@@ -10,7 +10,7 @@ import {
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 
 import { PageSkeleton } from '@/components/dashboard'
 import {

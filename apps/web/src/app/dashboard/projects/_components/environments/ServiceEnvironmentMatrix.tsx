@@ -2,8 +2,8 @@
 
 import { Layers } from 'lucide-react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Switch } from '@deployer/ui/components/shadcn/switch'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
 import {
     Table,
     TableBody,
@@ -11,7 +11,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-} from '@deployer/ui/components/shadcn/table'
+} from '@n0safe-labs/ui/components/shadcn/table'
 
 import { EmptyState } from '@/components/dashboard'
 

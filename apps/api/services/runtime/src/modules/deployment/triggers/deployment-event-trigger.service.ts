@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import { CurrentActor } from '@deployer/effect-core'
+import { CurrentActor } from '@n0safe-labs/effect-core'
 import type { DeploymentTriggerFromEventInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 import {

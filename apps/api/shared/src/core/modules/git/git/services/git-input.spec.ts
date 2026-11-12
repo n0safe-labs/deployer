@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Effect } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { BadRequestError } from '@deployer/errors'
+import { BadRequestError } from '@n0safe-labs/errors'
 
 import { GitInputInvalid } from '../errors'
 

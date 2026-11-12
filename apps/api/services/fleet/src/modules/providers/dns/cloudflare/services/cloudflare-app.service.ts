@@ -20,8 +20,8 @@ import { Cloudflare } from 'cloudflare'
 import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
-import type { RequirementsOf } from '@deployer/effect-core'
-import { AppError } from '@deployer/errors'
+import type { RequirementsOf } from '@n0safe-labs/effect-core'
+import { AppError } from '@n0safe-labs/errors'
 
 import { attempt, attemptSync } from '@/core/effects'
 import { FleetConflict, FleetInvalid, FleetNotFound } from '@/core/fleet.errors'

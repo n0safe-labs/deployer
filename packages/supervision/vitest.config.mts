@@ -5,8 +5,8 @@ export default defineConfig({
     resolve: {
         // Cross-package imports resolve to source so tests never depend on a prior `build:types`.
         alias: {
-            '@deployer/effect-core': fileURLToPath(
-                new URL('../effect/core/src/index.ts', import.meta.url)
+            '@n0safe-labs/effect-core': fileURLToPath(
+                new URL('../../vendor/packages/effect-core/src/index.ts', import.meta.url)
             ),
         },
     },

@@ -2,7 +2,7 @@
 
 import { Download, Loader2, Search, Shield } from 'lucide-react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import { cn } from '@/lib/utils'
 

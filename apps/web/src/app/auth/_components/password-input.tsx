@@ -3,7 +3,7 @@
 import { Eye, EyeOff } from 'lucide-react'
 import * as React from 'react'
 
-import { Input } from '@deployer/ui/components/shadcn/input'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 type PasswordInputProps = Omit<
     React.InputHTMLAttributes<HTMLInputElement>,

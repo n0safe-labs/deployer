@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { provideTo } from '@deployer/effect-core'
+import { provideTo } from '@n0safe-labs/effect-core'
 import { user } from '@deployer/nest-schema/global/identity/auth'
 import {
     GlobalDatabaseService,

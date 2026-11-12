@@ -2,7 +2,7 @@ import { Cause, Effect, Layer } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { MeshSwarmJoinGrant } from '@deployer/contracts-entities'
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import type { NodeDoorClient } from '@deployer/mesh-client'
 import { NodeConfigRepository } from '@deployer/node-state'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'

@@ -46,7 +46,7 @@ import {
     toDockerServiceSpec,
     type DockerError,
 } from '@deployer/docker'
-import { AppError } from '@deployer/errors'
+import { AppError } from '@n0safe-labs/errors'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 

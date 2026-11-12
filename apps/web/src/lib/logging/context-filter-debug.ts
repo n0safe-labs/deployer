@@ -1,4 +1,4 @@
-import { AppLogger, type LogData } from '@deployer/logger'
+import { AppLogger, type LogData } from '@n0safe-labs/logger'
 
 import { validateEnvPath } from '#/env'
 

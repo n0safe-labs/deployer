@@ -4,7 +4,7 @@ import { Webhooks } from '@octokit/webhooks'
 import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /**
  * Minimal `@octokit/core` client returned by `App.getInstallationOctokit()` —

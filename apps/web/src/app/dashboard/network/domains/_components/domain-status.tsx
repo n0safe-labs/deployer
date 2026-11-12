@@ -1,6 +1,6 @@
 import { CheckCircle2, Clock, Loader2, XCircle } from 'lucide-react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import type { ReachabilityState } from './domain-types'
 

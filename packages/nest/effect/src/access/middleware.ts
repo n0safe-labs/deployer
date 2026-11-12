@@ -1,6 +1,6 @@
 import { Effect, Option } from 'effect'
 
-import { CurrentActor } from '@deployer/effect-core'
+import { CurrentActor } from '@n0safe-labs/effect-core'
 
 import type { Decision, Permission, ScopeKind } from '@deployer/auth/authz'
 

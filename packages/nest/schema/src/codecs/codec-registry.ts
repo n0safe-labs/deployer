@@ -8,7 +8,7 @@ import {
 import { Logger } from '@nestjs/common'
 import { customType } from 'drizzle-orm/pg-core'
 
-import { AppError } from '@deployer/errors'
+import { AppError } from '@n0safe-labs/errors'
 
 const logger = new Logger('SchemaCodecs')
 

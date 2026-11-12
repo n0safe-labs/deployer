@@ -12,7 +12,7 @@ import {
     requireSystemActor,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { ForbiddenError } from '@deployer/errors'
+import { ForbiddenError } from '@n0safe-labs/errors'
 
 import { StepUpService } from '../step-up.service'
 

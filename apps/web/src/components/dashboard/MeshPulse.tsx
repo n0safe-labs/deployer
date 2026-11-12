@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useMemo } from 'react'
 
 import type { ClusterNodeInventoryRow } from '@deployer/fleet-contracts'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { useClusterNodes } from '@/domains/cluster/hooks'
 import { cn } from '@/lib/utils'

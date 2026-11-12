@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ForbiddenError, ValidationError } from '@deployer/errors'
+import { ForbiddenError, ValidationError } from '@n0safe-labs/errors'
 
 import { projectRules, type ProjectRole } from './project.entity'
 

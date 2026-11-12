@@ -6,14 +6,14 @@ import {
     Alert,
     AlertDescription,
     AlertTitle,
-} from '@deployer/ui/components/shadcn/alert'
+} from '@n0safe-labs/ui/components/shadcn/alert'
 import {
     Field,
     FieldLabel,
     FieldDescription,
-} from '@deployer/ui/components/shadcn/field'
-import { Input } from '@deployer/ui/components/shadcn/input'
-import { cn } from '@deployer/ui/lib/utils'
+} from '@n0safe-labs/ui/components/shadcn/field'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { cn } from '@n0safe-labs/ui/lib/utils'
 
 import { AutocompleteField } from './autocomplete-field'
 import { useRunnerDetection } from './runner-detection-context'

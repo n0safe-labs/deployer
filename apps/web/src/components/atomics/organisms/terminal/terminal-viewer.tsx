@@ -3,9 +3,9 @@
 import { Keyboard } from 'lucide-react'
 import { type CSSProperties, type ReactNode, Fragment, useMemo } from 'react'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Input } from '@deployer/ui/components/shadcn/input'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { LogsViewer } from '@/components/atomics/organisms/logs'
 

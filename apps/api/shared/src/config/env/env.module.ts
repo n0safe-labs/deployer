@@ -32,7 +32,7 @@ export class EnvModule extends createModuleContext({
             isGlobal: true,
             envFilePath: [
                 path.resolve(process.cwd(), '.env'),
-                path.resolve(process.cwd(), '..', '..', '.env'),
+                path.resolve(process.cwd(), '..', '..', '..', '..', '..', '.env'),
             ].filter((p) => fs.existsSync(p)),
             ignoreEnvFile: false,
             expandVariables: true,

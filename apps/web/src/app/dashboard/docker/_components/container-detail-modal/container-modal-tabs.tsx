@@ -11,7 +11,7 @@ import {
     TabsContent,
     TabsList,
     TabsTrigger,
-} from '@deployer/ui/components/shadcn/tabs'
+} from '@n0safe-labs/ui/components/shadcn/tabs'
 
 import {
     getErrorMessage,

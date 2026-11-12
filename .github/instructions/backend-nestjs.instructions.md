@@ -232,7 +232,7 @@ The filter is wired in `apps/api/src/main.ts` via `app.useGlobalFilters(...)`.
 The single logging primitive for the codebase (both backend and frontend):
 
 ```typescript
-import { AppLogger } from "@deployer/logger"
+import { AppLogger } from "@n0safe-labs/logger"
 
 const logger = new AppLogger("api").scope(MyService.name)
 const debugLogger = logger.createContextFilterLogger({

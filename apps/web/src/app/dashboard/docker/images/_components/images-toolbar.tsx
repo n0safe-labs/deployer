@@ -2,8 +2,8 @@
 
 import { Download, RefreshCw, Search } from 'lucide-react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Input } from '@deployer/ui/components/shadcn/input'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { DockerSavedViewSelect } from '../../_components/docker-operations-controls'
 import {

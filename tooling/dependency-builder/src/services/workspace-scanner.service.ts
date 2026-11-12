@@ -20,10 +20,9 @@ import type { Dirent } from 'node:fs'
  * for manifests that predate the globs or fixtures that omit them.
  */
 const DEFAULT_WORKSPACE_ROOTS = [
-    'apps',
     'packages',
+    'products',
     'tooling',
-    'infra',
 ] as const
 
 /** Directories never worth descending into when scanning for workspaces. */
@@ -37,8 +36,11 @@ const SKIP_DIRS = new Set([
     'out',
 ])
 
-/** How deep a workspace may nest under the repository root. */
-const MAX_DEPTH = 6
+/**
+ * How deep a workspace may nest under a scanned root. Products add three
+ * levels (`products/<category>/<product>`) before `apps/` or `packages/`.
+ */
+const MAX_DEPTH = 10
 
 /**
  * Scans the repository for npm workspaces and the dependency edges between them.
@@ -268,7 +270,8 @@ export class WorkspaceScanner {
             if (!parsed.success) return []
 
             return Object.keys(parsed.data.devDependencies ?? {}).filter(
-                (dep) => dep.startsWith('@deployer/')
+                (dep) =>
+                    dep.startsWith('@deployer/') || dep.startsWith('@n0safe-labs/')
             )
         } catch {
             return []

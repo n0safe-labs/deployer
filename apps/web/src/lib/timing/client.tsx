@@ -12,7 +12,7 @@
 import { usePathname } from 'next/navigation'
 import { Suspense, useEffect, useRef } from 'react'
 
-import { AppLogger } from '@deployer/logger'
+import { AppLogger } from '@n0safe-labs/logger'
 
 // ============================================================================
 // Types

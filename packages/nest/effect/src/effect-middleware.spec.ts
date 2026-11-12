@@ -6,7 +6,7 @@ import { Context, Effect } from 'effect'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import z from 'zod/v4'
 
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 import { effectMiddleware } from './effect-middleware'
 import { procedure, type RequiredBy } from './requirements'

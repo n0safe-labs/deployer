@@ -3,7 +3,7 @@
 import { Activity } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-import { useSafeQueryParamStatesFromZod } from '@deployer/use-safe-query-param-states-from-zod'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import { EmptyState, FilteredEmptyState } from '@/components/dashboard'
 

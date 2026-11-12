@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** Something the caller named does not exist. `reason` is a sentence written for the client. */
 export class RuntimeNotFound extends domainError(

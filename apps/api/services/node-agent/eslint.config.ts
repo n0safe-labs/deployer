@@ -1,5 +1,5 @@
 import libraryConfig from '@deployer/config-eslint/library'
-import { defineConfig } from '@deployer/config-eslint'
+import { defineConfig } from '@n0safe-labs/config-eslint'
 import nestjsConfig from '@deployer/config-eslint/nestjs'
 
 export default defineConfig([

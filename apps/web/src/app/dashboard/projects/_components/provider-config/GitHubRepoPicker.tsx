@@ -2,7 +2,7 @@
 
 import { ExternalLink } from 'lucide-react'
 
-import { Label } from '@deployer/ui/components/shadcn/label'
+import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
 import { AuthDashboardAdminProvidersCodeGithub } from '@/routes'
 

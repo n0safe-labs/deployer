@@ -1,4 +1,4 @@
-import { FieldError } from '@deployer/ui/components/shadcn/field'
+import { FieldError } from '@n0safe-labs/ui/components/shadcn/field'
 
 /** The message to show under a required text field, or `null` while it is fine or untouched. */
 export function requiredMessage(

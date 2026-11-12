@@ -1,5 +1,5 @@
 import type { DockerEngineShape } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 /** Runs `command` in the container; a non-zero exit is a failure carrying the output. */
 export function execInContainer(

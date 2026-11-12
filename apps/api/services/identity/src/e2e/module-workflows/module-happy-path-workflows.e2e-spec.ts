@@ -16,7 +16,7 @@ import {
     HttpRequest,
     systemRequest,
     type Ambient,
-} from '@deployer/effect-core'
+} from '@n0safe-labs/effect-core'
 import { user } from '@deployer/nest-schema/global/identity/auth'
 import {
     projects,

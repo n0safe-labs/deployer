@@ -10,12 +10,12 @@ import {
     type DockerImageInspectDetail,
     type DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
-import { AppLogger } from '@deployer/logger'
+import { AppLogger } from '@n0safe-labs/logger'
 import { type EffectHostShape } from '@deployer/nest-effect'
 import type { DockerContainerInspectStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 import type { DockerImageInspectStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/images/stream-inspect'
 import type { DockerRuntimeEventsStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/runtime/shared'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import { DockerContainerMetricsStreamService } from '../../domains/containers/events/docker-container-metrics-stream.service'
 import { DockerContainerResolution } from '../../domains/containers/orchestration/docker-container-resolution'

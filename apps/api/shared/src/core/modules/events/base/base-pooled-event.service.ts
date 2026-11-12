@@ -3,7 +3,7 @@ import {
     type EventInput,
     type EventOutput,
 } from '@deployer/events'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import { BaseEventService } from './base-event.service'
 

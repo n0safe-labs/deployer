@@ -1,8 +1,8 @@
 import { Cause, Effect, Exit } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { provideTo } from '@deployer/effect-core'
-import { ServiceUnavailableError } from '@deployer/errors'
+import { provideTo } from '@n0safe-labs/effect-core'
+import { ServiceUnavailableError } from '@n0safe-labs/errors'
 
 import {
     CloudflareAppService,

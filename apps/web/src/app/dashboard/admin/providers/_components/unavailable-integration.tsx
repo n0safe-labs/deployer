@@ -4,15 +4,15 @@ import {
     Alert,
     AlertDescription,
     AlertTitle,
-} from '@deployer/ui/components/shadcn/alert'
-import { buttonVariants } from '@deployer/ui/components/shadcn/button'
+} from '@n0safe-labs/ui/components/shadcn/alert'
+import { buttonVariants } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 
 import { PageHeader } from '@/components/dashboard'
 import { cn } from '@/lib/utils'

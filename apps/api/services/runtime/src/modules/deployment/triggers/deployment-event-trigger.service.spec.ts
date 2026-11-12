@@ -1,7 +1,7 @@
 import { Cause, Effect, Exit } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { Actor, CurrentActor } from '@deployer/effect-core'
+import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
 
 import { DeploymentEventTriggerService } from './deployment-event-trigger.service'
 import {

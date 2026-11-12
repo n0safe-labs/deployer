@@ -1,7 +1,7 @@
 import {
     createNodeConfig,
     workspaceSourceAliases,
-} from '@deployer/config-vitest'
+} from '@n0safe-labs/config-vitest'
 import * as path from 'path'
 
 const sharedSrc = path.resolve(import.meta.dirname, './src')

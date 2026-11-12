@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /**
  * Whether a dashboard is expected could not be read, so the verification cannot say what to probe. Guessing would either

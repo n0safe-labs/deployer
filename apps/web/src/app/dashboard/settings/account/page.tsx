@@ -4,8 +4,8 @@ import {
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
-import ModeToggle from '@deployer/ui/components/shadcn/mode-toggle'
+} from '@n0safe-labs/ui/components/shadcn/card'
+import ModeToggle from '@n0safe-labs/ui/components/shadcn/mode-toggle'
 
 import { ChangeEmailCard } from '@/components/account/change-email-card'
 import { DangerZoneCard } from '@/components/account/danger-zone-card'

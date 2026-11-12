@@ -8,7 +8,7 @@ import { orpcClient } from '@/lib/orpc'
 import { dockerEndpoints } from './endpoints'
 
 import type {} from '@deployer/contracts-entities'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 import type {
     DockerContainer,
     DockerImage,

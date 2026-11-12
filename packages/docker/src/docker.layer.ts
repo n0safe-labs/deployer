@@ -1,6 +1,6 @@
 import { Layer } from 'effect'
 
-import { defineEffectLayer } from '@deployer/effect-core'
+import { defineEffectLayer } from '@n0safe-labs/effect-core'
 
 import { DockerClient } from './client/docker-client'
 import { DockerEngine } from './engine/docker-engine'

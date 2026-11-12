@@ -2,14 +2,14 @@
 
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 import {
     ChartContainer,
     ChartLegend,
@@ -17,7 +17,7 @@ import {
     ChartTooltip,
     ChartTooltipContent,
     type ChartConfig,
-} from '@deployer/ui/components/shadcn/chart'
+} from '@n0safe-labs/ui/components/shadcn/chart'
 
 import { AuthDashboardProjects } from '@/routes'
 

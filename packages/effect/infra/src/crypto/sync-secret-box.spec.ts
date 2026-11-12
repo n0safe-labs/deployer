@@ -1,7 +1,7 @@
 import { Effect, Exit, Layer, Redacted } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { runSyncUnwrapped as sync } from '@deployer/effect-core'
+import { runSyncUnwrapped as sync } from '@n0safe-labs/effect-core'
 
 import { KeyRing } from './key-ring'
 import {

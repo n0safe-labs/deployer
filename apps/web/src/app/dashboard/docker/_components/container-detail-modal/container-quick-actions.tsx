@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 
 import type { DockerContainer } from '@deployer/contracts-entities'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import type { ContainerOp } from '../../_hooks/use-container-actions'
 import type { LucideIcon } from 'lucide-react'

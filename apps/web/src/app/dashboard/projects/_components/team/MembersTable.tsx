@@ -7,16 +7,16 @@ import {
     projectAssignableRoleSchema,
     projectRoleSchema,
 } from '@deployer/contracts-entities'
-import { Avatar, AvatarFallback } from '@deployer/ui/components/shadcn/avatar'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Avatar, AvatarFallback } from '@n0safe-labs/ui/components/shadcn/avatar'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@deployer/ui/components/shadcn/select'
+} from '@n0safe-labs/ui/components/shadcn/select'
 import {
     Table,
     TableBody,
@@ -24,7 +24,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-} from '@deployer/ui/components/shadcn/table'
+} from '@n0safe-labs/ui/components/shadcn/table'
 
 import { EmptyState } from '@/components/dashboard'
 

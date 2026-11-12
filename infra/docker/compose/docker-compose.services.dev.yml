@@ -445,8 +445,8 @@ services:
   build-svc-node-agent:
     profiles: ["all", "services", "api", "web", "setup"]
     build:
-      context: ../../..
-      dockerfile: ./infra/docker/builder/node-agent/Dockerfile.svc-node-agent
+      context: ../../../../../..
+      dockerfile: ./products/internal/deployer/infra/docker/builder/node-agent/Dockerfile.svc-node-agent
       args:
         - BUILDKIT_INLINE_CACHE=1
     image: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}

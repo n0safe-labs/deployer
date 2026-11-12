@@ -1,4 +1,4 @@
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 interface EnvironmentEntry {
     key: string

@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The registry could not produce a snapshot at all. */
 export class HealthCheckFailed extends domainError(

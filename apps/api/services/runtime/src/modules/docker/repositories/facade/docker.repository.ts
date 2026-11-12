@@ -18,7 +18,7 @@ import {
     type ScannerPoolShape,
 } from '@deployer/docker'
 import type { IContainerLinkResolver } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import type { DockerContainerListInput } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 import type { DockerImageListInput } from '@deployer/runtime-contracts/modules/docker/images/list'
 import type { DockerNetworkListInput } from '@deployer/runtime-contracts/modules/docker/networks/list'

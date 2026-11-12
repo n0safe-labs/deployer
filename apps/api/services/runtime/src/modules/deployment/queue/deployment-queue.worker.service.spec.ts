@@ -5,7 +5,7 @@ import { Cause, Context, Effect, Exit, Fiber, Queue, Stream } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DeploymentQueueJob } from '@deployer/contracts-entities'
-import { BadRequestError } from '@deployer/errors'
+import { BadRequestError } from '@n0safe-labs/errors'
 
 import { DeploymentArtifactBuilder } from '../builders/deployment-artifact-builder.service'
 

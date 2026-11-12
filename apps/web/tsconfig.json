@@ -1,5 +1,5 @@
 {
-    "extends": "@deployer/config-typescript/config/nextjs.json",
+    "extends": "@n0safe-labs/config-typescript/config/nextjs.json",
     "compilerOptions": {
         "useDefineForClassFields": true,
         "incremental": true,
@@ -43,12 +43,12 @@
         "*.config.mjs",
         "vitest.setup.unit.ts",
         "vitest.setup.e2e.ts",
-        // `@deployer/ui` now ships declarations (`dist/types`), but its ambient
+        // `@n0safe-labs/ui` now ships declarations (`dist/types`), but its ambient
         // `declare module` files are inputs that are never imported, so no
         // program sees them automatically. `include` above is scoped to this
         // app's own `src/`, so the module declarations must be listed —
         // otherwise `exceljs/dist/exceljs.min.js` has no declaration in this
         // program and type-check fails with TS7016.
-        "../../packages/ui/base/src/types/*.d.ts"
+        "../../vendor/packages/ui/src/types/*.d.ts"
     ]
 }

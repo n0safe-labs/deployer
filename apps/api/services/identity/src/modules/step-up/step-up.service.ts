@@ -5,8 +5,8 @@ import {
     isCriticalStepUp,
     type StepUpMethod,
 } from '@deployer/auth/authz'
-import { CurrentActor } from '@deployer/effect-core'
-import { ForbiddenError } from '@deployer/errors'
+import { CurrentActor } from '@n0safe-labs/effect-core'
+import { ForbiddenError } from '@n0safe-labs/errors'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 

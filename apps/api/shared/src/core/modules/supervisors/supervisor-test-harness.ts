@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 
-import { runPromiseUnwrapped, runSyncUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped, runSyncUnwrapped } from '@n0safe-labs/effect-core'
 import type { SupervisorOrchestratorShape } from '@deployer/supervision'
 
 import {

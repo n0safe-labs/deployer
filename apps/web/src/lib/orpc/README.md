@@ -98,8 +98,8 @@ abortController.abort()
 import { useState } from 'react'
 import { orpc } from '@/lib/orpc'
 import { withFileUploads, type FileUploadProgressEvent } from '@/lib/orpc/withFileUploads'
-import { Button } from '@deployer/ui/button'
-import { Progress } from '@deployer/ui/progress'
+import { Button } from '@n0safe-labs/ui/button'
+import { Progress } from '@n0safe-labs/ui/progress'
 
 export function FileUploadExample() {
   const orpcWithUploads = withFileUploads(orpc)

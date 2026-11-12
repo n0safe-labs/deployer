@@ -34,7 +34,7 @@
         "test:coverage": "bun --bun vitest run --coverage"
     },
     "dependencies": {
-        "@deployer/effect-core": "*",
+        "@n0safe-labs/effect-core": "^1.0.0",
         "@orpc/client": "catalog:orpc",
         "@orpc/effect": "catalog:orpc",
         "@orpc/contract": "catalog:orpc",
@@ -47,15 +47,16 @@
         "@orpc/contract": "catalog:orpc"
     },
     "devDependencies": {
-        "@deployer/config-eslint": "*",
-        "@deployer/config-prettier": "*",
-        "@deployer/config-typescript": "*",
-        "@deployer/pkg-build": "*",
+        "@deployer/config-eslint": "^0.1.0",
         "@types/node": "catalog:build",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/pkg-build": "^1.0.0",
         "chokidar": "catalog:build",
         "eslint": "catalog:linting",
         "rimraf": "catalog:build",
-        "zod": "catalog:utils",
-        "typescript": "catalog:build"
+        "typescript": "catalog:build",
+        "zod": "catalog:utils"
     }
 }

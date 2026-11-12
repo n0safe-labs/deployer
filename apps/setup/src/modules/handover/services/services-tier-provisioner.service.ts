@@ -14,7 +14,7 @@ const ADMIN_DOOR_APPS: ReadonlySet<string> = new Set(['fleet'])
 import { Logger } from '@nestjs/common'
 import { Context, Effect } from 'effect'
 
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import type { DockerEngineShape } from '@deployer/docker'
 import { nodeDoorFromEnv, type NodeDoorClient } from '@deployer/mesh-client'
 

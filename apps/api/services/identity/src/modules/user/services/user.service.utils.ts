@@ -4,14 +4,14 @@ import {
     BadRequestError,
     ForbiddenError,
     ValidationError,
-} from '@deployer/errors'
+} from '@n0safe-labs/errors'
 
 import { UserForbidden, UserInvalid } from '../domain/user.errors'
 
 /**
  * Lift a synchronous rule into the Effect error channel.
  *
- * The rules throw `@deployer/errors` classes; the known ones become the user domain's tagged
+ * The rules throw `@n0safe-labs/errors` classes; the known ones become the user domain's tagged
  * failures, anything else is a defect (a bug in a rule, not a refusal).
  */
 export function rule<T>(

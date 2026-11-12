@@ -24,7 +24,7 @@ import type { ServiceListInput } from '@deployer/project-contracts/modules/servi
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
 import { TraefikConfigBuilder } from '@deployer/shared/core/modules/traefik/config-builder/builders/index'
 import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import { ProjectConflict } from '@/modules/project/domain/project.errors'
 import { attempt } from '@/modules/project/project-effects'

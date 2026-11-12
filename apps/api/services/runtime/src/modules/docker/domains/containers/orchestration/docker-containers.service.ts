@@ -6,9 +6,9 @@ import {
     type DockerContainerLinkedList,
 } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
-import type { Over } from '@deployer/effect-core'
-import { AppError } from '@deployer/errors'
-import { AppLogger } from '@deployer/logger'
+import type { Over } from '@n0safe-labs/effect-core'
+import { AppError } from '@n0safe-labs/errors'
+import { AppLogger } from '@n0safe-labs/logger'
 import type {
     DockerContainerCreateDirectoryBodyInput,
     DockerContainerDeletePathBodyInput,

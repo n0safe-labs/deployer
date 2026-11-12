@@ -1,4 +1,4 @@
-import { AppError } from '@deployer/errors'
+import { AppError } from '@n0safe-labs/errors'
 type EnumLike<T extends string> = {
     options: readonly T[] | T[]
 }

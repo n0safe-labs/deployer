@@ -1,0 +1,10 @@
+{
+    "extends": "@n0safe-labs/config-typescript/config/nextjs.json",
+    "compilerOptions": {
+        "outDir": "dist",
+        "paths": {
+            "@deployer/ui/*": ["./src/*"]
+        }
+    },
+    "include": ["pkg-build.config.ts", "**/*.ts", "**/*.tsx"]
+}

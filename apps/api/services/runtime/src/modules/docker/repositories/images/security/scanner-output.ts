@@ -2,7 +2,7 @@
  * Reading what the image scanners print: Trivy and Grype vulnerability reports, Dive layer efficiency, and the
  * progress events built from them. Pure functions over scanner output, so the parsing is tested without a scanner.
  */
-import { nonEmptyString } from '@deployer/type-guards'
+import { nonEmptyString } from '@n0safe-labs/type-guards'
 import type {
     DockerImageLayerEfficiency,
     DockerImageSecurityScanEvent,

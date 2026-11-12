@@ -18,7 +18,7 @@ import { getSessionCookie } from 'better-auth/cookies'
 import { cookies } from 'next/headers'
 import { unstable_rethrow } from 'next/navigation'
 
-import { AppLogger } from '@deployer/logger'
+import { AppLogger } from '@n0safe-labs/logger'
 
 import type { Session } from '@/lib/auth'
 

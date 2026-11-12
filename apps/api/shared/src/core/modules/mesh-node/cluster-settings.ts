@@ -16,7 +16,7 @@
 
 import { Context, Effect } from 'effect'
 
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 import type { NodeDoorClient } from '@deployer/mesh-client'
 
 import type z from 'zod/v4'

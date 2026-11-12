@@ -11,7 +11,7 @@ import {
     BadRequestError,
     ForbiddenError,
     ValidationError,
-} from '@deployer/errors'
+} from '@n0safe-labs/errors'
 import {
     DomainAlreadyExistsError,
     ProjectDomainNotFoundError,

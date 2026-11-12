@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** Something the caller named does not exist: a project, webhook, API key, environment, template... */
 export class ResourceNotFound extends domainError(

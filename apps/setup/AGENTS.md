@@ -126,7 +126,7 @@ below follows from that:
 
 - **`completed` is not the end.** The API's `completed` arrives _before_ the swap.
   The client treats the stream as finished only when the run failed or the whole
-  pipeline is done (`isSetupRunFinished` in `@deployer/ui`), so a dropped connection
+  pipeline is done (`isSetupRunFinished` in `@n0safe-labs/ui`), so a dropped connection
   is retried instead of freezing the timeline.
 - **A reconnect is a re-sync.** `orchestratedStream` sends the step definitions,
   the _current_ snapshot, then the live tail — history is skipped. A terminal

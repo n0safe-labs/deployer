@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Normalize every package's `exports` to the `@deployer/ui` shape, idempotently.
+ * Normalize every package's `exports` to the `@n0safe-labs/ui` shape, idempotently.
  *
  * Target shape:
  *   ".":    { types: "./dist/types/index.d.ts",
@@ -43,7 +43,7 @@ const ROOT_ENTRY_PACKAGES = new Set(['packages/contracts/api']);
 const TOOL_PACKAGES = new Set(['tooling/bin-pkg-build']);
 
 /**
- * The CLI's bin name, as declared in `@deployer/pkg-build`'s `bin` map.
+ * The CLI's bin name, as declared in `@n0safe-labs/pkg-build`'s `bin` map.
  *
  * Invocations are rewritten to call it by name so the caller never encodes the
  * builder's internal `dist/` layout, and the path cannot rot when either package
@@ -55,7 +55,7 @@ const PKG_BUILD_BIN = 'pkg-build';
  * Rewrite any invocation of the pkg-build CLI to its bin name.
  *
  * Handles both the historical relative paths into the builder's own output
- * (`../../tooling/bin-pkg-build/dist/cjs/main.js`) and an invocation that
+ * (a relative path to `bin-pkg-build/dist/cjs/main.js`) and an invocation that
  * already uses the bin name — so a re-run is idempotent and still counts as
  * "this package builds with pkg-build".
  *
@@ -277,7 +277,7 @@ for (const rel of [
 
     // Every package that uses pkg-build gets an explicit workspace dependency on
     // the builder, and its `pkg-build.config.ts` joined to the TS program. The
-    // dependency is what lets turbo order `@deployer/pkg-build#build` before any
+    // dependency is what lets turbo order `@n0safe-labs/pkg-build#build` before any
     // consumer task — consumers execute the built CLI, because bun resolves
     // tsconfig from the CWD and running the CLI source under a consumer's
     // tsconfig silently drops its decorators.
@@ -311,8 +311,8 @@ for (const rel of [
         }
         manifest.scripts = scripts;
         const devDependencies = (manifest.devDependencies ?? {}) as Record<string, string>;
-        if (devDependencies['@deployer/pkg-build'] === undefined) {
-            devDependencies['@deployer/pkg-build'] = '*';
+        if (devDependencies['@n0safe-labs/pkg-build'] === undefined) {
+            devDependencies['@n0safe-labs/pkg-build'] = '*';
             manifest.devDependencies = devDependencies;
         }
         // `pkg-build.config.ts` must be part of the package's TS program, or the

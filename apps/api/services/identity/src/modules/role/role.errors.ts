@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The caller may not manage roles. */
 export class RoleForbidden extends domainError('RoleForbidden', 'forbidden')<{

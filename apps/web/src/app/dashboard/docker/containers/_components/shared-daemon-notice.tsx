@@ -7,7 +7,7 @@ import {
     Alert,
     AlertDescription,
     AlertTitle,
-} from '@deployer/ui/components/shadcn/alert'
+} from '@n0safe-labs/ui/components/shadcn/alert'
 
 import { useDockerContainerGroupedList } from '@/domains/docker/hooks'
 

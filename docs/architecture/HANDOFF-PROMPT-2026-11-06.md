@@ -50,7 +50,7 @@ operator's latest message disagree, the operator wins.
   Reference implementations: `apps/api/services/health`, `apps/api/services/node-agent` (`NodeState`, `FleetSecrets`),
   fleet `SecretInventory`, `Enrollment`, `MeshView`, `StepUpGateway`, `CloudflareTunnelEdge`.
 - Controllers: `@Implement(contract.x) x() { return procedure(contract.x).use(requireAuth()).use(accessRequired(…)).effect(function* ({ input }) { … }) }`. No constructor injection, no `.handler(async …)`.
-- Errors: `domainError('Tag', kind)` (kinds: not_found, validation, conflict, unauthorized, forbidden, dependency_missing), never a thrown Nest exception or `ORPCError` in a controller or service. `yield* new MyError({...})` works for `domainError` classes; plain `ForbiddenError` from `@deployer/errors` needs `yield* Effect.fail(new …)`.
+- Errors: `domainError('Tag', kind)` (kinds: not_found, validation, conflict, unauthorized, forbidden, dependency_missing), never a thrown Nest exception or `ORPCError` in a controller or service. `yield* new MyError({...})` works for `domainError` classes; plain `ForbiddenError` from `@n0safe-labs/errors` needs `yield* Effect.fail(new …)`.
 - Parse untyped data with one `zod/v4` schema + `safeParse` (root AGENTS.md §8), not chains of `typeof`.
 - No `any`. **No lint-rule disables** unless strictly necessary. Do not hide a problem: fix it or report it.
 - Streaming stays RxJS; Effect services *produce* the observables.
@@ -144,7 +144,7 @@ The operator asked to **start the BFF migration** next. The BFF (`apps/api/bff`)
 ## 6. How to work and report
 
 - Make a short task list at the start of a request; keep it current. Prefer reading a *migrated* file as the template (e.g. `health`, node-agent `NodeState`, fleet `SecretInventory`) over the nearest file, which may be legacy.
-- Test through the service's `live` class with fakes provided by `Effect.provideService`; assert on the typed failure, not on a thrown exception. Use `provideTo(new Service.live(), (e) => e.pipe(Effect.provideService(Tag, fake)))` (from `@deployer/effect-core`).
+- Test through the service's `live` class with fakes provided by `Effect.provideService`; assert on the typed failure, not on a thrown exception. Use `provideTo(new Service.live(), (e) => e.pipe(Effect.provideService(Tag, fake)))` (from `@n0safe-labs/effect-core`).
 - After each logical change: type-check + test + lint for the touched workspaces in **one** turbo run, then commit.
 - Report to the operator in plain, short prose: what changed, what you did **not** verify, what is open, and one question if a decision is theirs. No recaps of what they already know, no pasted code unless asked.
 
@@ -184,7 +184,7 @@ paste the new totals).
 ## 8. Reference notes that cost time to learn
 
 - **Effect version**: `effect@4.0.6` (v4 beta APIs). Used and working here: `Context.Service<I, Shape>()('key')`, `Effect.gen`, `Effect.fn('name')(function* …)`, `Effect.fn.Return<A, E>`, `Effect.catch`, `Effect.catchCause`, `Effect.mapError`, `Effect.exit` + `Exit.isSuccess/isFailure`, `Effect.clockWith((c) => … c.currentTimeMillisUnsafe())`, `Effect.provideContext(effect, context)`, `Effect.Services<T>`, `Effect.forever`, `Effect.sleep('5 seconds')`, `Effect.runPromiseExit`, `Cause.squash`, `Stream.fromIterable/filter/tap/groupedWithin/runForEach/debounce`. A `domainError` class is yieldable (`return yield* new MyError({…})`). `Effect.void` is a value, not a function.
-- **Test helpers**: `provideTo` and `serviceOver`-era helpers live in `@deployer/effect-core`; run a single spec from its workspace directory: `cd apps/api/services/fleet && bun x vitest run src/modules/<path>`. Specs run under the Bun runtime. A fake host for `EffectHostShape` needs `context: () => Promise.resolve(Context.make(…))`.
+- **Test helpers**: `provideTo` and `serviceOver`-era helpers live in `@n0safe-labs/effect-core`; run a single spec from its workspace directory: `cd apps/api/services/fleet && bun x vitest run src/modules/<path>`. Specs run under the Bun runtime. A fake host for `EffectHostShape` needs `context: () => Promise.resolve(Context.make(…))`.
 - **Nest + Effect wiring**: `createModuleContext(metadata, ...Tags)` declares what a module provides at the type level; `serviceLifecycle(Tag)` binds `onStart`/`run`/`onStop` to Nest's lifecycle; `EffectHost` (`run`, `runUnwrapped`, `fork`, `context`) is the bridge for non-request work; `EffectRuntime` is the one `@Injectable` that stays.
 - **oRPC**: `@orpc/server` + `@orpc/nest`; `middlewareGen` from `@orpc/effect` is what `effectMiddleware` wraps; a handler that returns an RxJS `Observable` is how streams are served (`toAsyncIteratorFromObservable`).
 - **Better Auth 1.7.7** supports versioned `secrets: [{ version, value }]` (first = current). **Drizzle** local DB is SQLite (`bun:sqlite`) for `node_config`, Postgres for the shared DB.

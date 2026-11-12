@@ -4,8 +4,8 @@ import {
     bindServices,
     type Bound,
     type RequirementsOf,
-} from '@deployer/effect-core'
-import { ServiceUnavailableError } from '@deployer/errors'
+} from '@n0safe-labs/effect-core'
+import { ServiceUnavailableError } from '@n0safe-labs/errors'
 import { type ManagedWebState } from '@deployer/fleet-contracts'
 import { PLATFORM_MANAGED_WEB_SUPERVISOR_ID } from '@deployer/platform-supervisors'
 import { platformTraefikContainerName } from '@deployer/shared/core/modules/platform-ingress/services/platform-names'

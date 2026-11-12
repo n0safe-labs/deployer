@@ -140,7 +140,7 @@ Same plugin everywhere (`orpc-host.ts:137`). Services need `AuthModule.forRootAs
 | Existing rule | Source | New code |
 |---|---|---|
 | One class per file; no multiple exported classes in one file | `apps/api-services/AGENTS.md` ("One class per file") | Key and impl in one file: `health.service.ts:11,27,36` (3 classes); `user.repository.ts:22,44,50`; sample README `:72-76` makes it the convention |
-| Domain errors extend `AppError` | `apps/api-services/AGENTS.md` per-domain tree; `ARCHITECTURE.md` | `Data.TaggedError`, plus `@deployer/errors` classes still used as `cause` (`user.rules.ts`, `user.errors.ts`/`domain/user.errors.ts`) |
+| Domain errors extend `AppError` | `apps/api-services/AGENTS.md` per-domain tree; `ARCHITECTURE.md` | `Data.TaggedError`, plus `@n0safe-labs/errors` classes still used as `cause` (`user.rules.ts`, `user.errors.ts`/`domain/user.errors.ts`) |
 | Service never touches Drizzle; repositories no business rules | `ARCHITECTURE.md` | respected (`user.repository.ts`), but the service yields `DatabasePort` in its `R` signature (`user.service.ts:218-230`) |
 | Controller specs mock `implement`/`Implement` from `@orpc/nest` | root `AGENTS.md` §7 | health spec instantiates the controller and calls `callProcedure` (`health.controller.spec.ts:21-42`) |
 | Service specs: mock repository with `vi.fn()` literals | root `AGENTS.md` §7 | `Effect.provideService(...)` with fakes (`health.service.spec.ts:20-26`); arguably better but a different pattern |
@@ -167,7 +167,7 @@ Three different styles in three places. No shared mapper `TaggedError -> ORPCErr
 
 ### 5.4 Request-scoped context (actor, correlation id, tenant)
 - The actor is derived from oRPC context in every handler: `actorOf(context)` (`user.controller.ts:44-47`) and threaded as the first argument of each service method. This works but is repetitive, easy to forget, and not enforced by types (a service that omits `actor` still compiles).
-- No correlation id exists on either path. `@deployer/logger` / Nest `Logger` are used in shared code (`orpc-host.ts:90`); Effect's logger is unused. `Effect.annotateLogs`/`FiberRef`-style per-request data have no home. `effect/wrap` (`effect.C3k3V95E.mjs:21-24`) is the right hook and is unused.
+- No correlation id exists on either path. `@n0safe-labs/logger` / Nest `Logger` are used in shared code (`orpc-host.ts:90`); Effect's logger is unused. `Effect.annotateLogs`/`FiberRef`-style per-request data have no home. `effect/wrap` (`effect.C3k3V95E.mjs:21-24`) is the right hook and is unused.
 - **Probable request-scope bubbling:** the shared host injects `REQUEST` into the ORPC config factory (`orpc-host.ts:69-72,144`). In Nest, a provider depending on `REQUEST` is request-scoped and scope propagates to dependents; `ImplementInterceptor` injects that config (`@orpc/nest` `index.mjs:258-260`). If this makes controllers request-scoped, then every request constructs controller instances and re-runs the factory (including `new InternalErrorInsightService()` at `orpc-host.ts:75`). This predates Effect, but it undermines "built once, cached context" claims in the sample README (`:135-139`). The sample avoids it by passing a context function (`app.module.ts:41`). Inference, needs a boot-time check (`Test.createTestingModule` plus scope inspection).
 
 ### 5.5 Transactions

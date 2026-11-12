@@ -3,15 +3,15 @@
 import { ArrowLeft } from 'lucide-react'
 import { useParams } from 'next/navigation'
 
-import { Badge } from '@deployer/ui/components/shadcn/badge'
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
     CardTitle,
-} from '@deployer/ui/components/shadcn/card'
+} from '@n0safe-labs/ui/components/shadcn/card'
 
 import { PageSkeleton, StatusBadge } from '@/components/dashboard'
 import { useProject, useProjectEnvironment } from '@/domains/project/hooks'

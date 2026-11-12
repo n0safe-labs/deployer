@@ -1,6 +1,6 @@
 import { onError } from '@orpc/server'
 
-import { isDomainError } from '@deployer/effect-core'
+import { isDomainError } from '@n0safe-labs/effect-core'
 
 import { mapDomainError } from './map-domain-error'
 

@@ -1,3 +1,7 @@
+# NOTE(split): this workflow lives in the Deployer product and is INACTIVE while the product sits inside the
+# monorepo (GitHub only reads the repo-root .github/). Paths are relative to the PRODUCT root. When the product is
+# its own repo, add a first step that makes the org packages available (registry install, or checking out the org
+# superproject with this repo mounted at products/internal/deployer) before `bun install`.
 name: "Copilot Setup Steps"
 
 # Automatically run the setup steps when they are changed to allow for easy validation, and

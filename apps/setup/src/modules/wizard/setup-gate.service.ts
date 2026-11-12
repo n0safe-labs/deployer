@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common'
 import { Context, Effect } from 'effect'
 
-import { runSyncUnwrapped } from '@deployer/effect-core'
+import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
 import type { EnvService } from '@/config/env/env.module'
 import type { ClusterEntryMode } from '@/modules/cluster/cluster.types'

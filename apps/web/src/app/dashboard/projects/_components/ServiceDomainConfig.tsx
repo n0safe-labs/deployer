@@ -8,8 +8,8 @@ import {
     Alert,
     AlertDescription,
     AlertTitle,
-} from '@deployer/ui/components/shadcn/alert'
-import { Skeleton } from '@deployer/ui/components/shadcn/skeleton'
+} from '@n0safe-labs/ui/components/shadcn/alert'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import {
     useAddServiceDomain,

@@ -4,8 +4,8 @@ import {
     Field,
     FieldLabel,
     FieldDescription,
-} from '@deployer/ui/components/shadcn/field'
-import { Input } from '@deployer/ui/components/shadcn/input'
+} from '@n0safe-labs/ui/components/shadcn/field'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { AutocompleteField } from '../autocomplete-field'
 import { RequiredError } from '../required-error'

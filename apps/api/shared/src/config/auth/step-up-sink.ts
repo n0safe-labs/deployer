@@ -3,7 +3,7 @@ import { and, eq, gte } from 'drizzle-orm'
 
 import { STEP_UP_WINDOW_SECONDS } from '@deployer/auth/authz'
 import type { StepUpSink } from '@deployer/auth/server'
-import { getErrorMessage } from '@deployer/errors'
+import { getErrorMessage } from '@n0safe-labs/errors'
 import { stepUpEvents } from '@deployer/nest-schema/global/identity/step-up'
 
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'

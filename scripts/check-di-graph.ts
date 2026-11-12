@@ -23,8 +23,10 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "
 import { dirname, relative, resolve } from "node:path"
 
 const ROOT = resolve(import.meta.dir, "..")
+// Deployer product root (apps/, packages/, infra/ live under it).
+const DEPLOYER = "."
 // The API tier: one source root per app. `shared` is the base; the rest are apps.
-const TIER = resolve(ROOT, "apps/api")
+const TIER = resolve(ROOT, DEPLOYER, "apps/api")
 const SHARED_SRC = resolve(TIER, "shared/src")
 const BFF_SRC = resolve(TIER, "bff/src")
 const SERVICES_DIR = resolve(TIER, "services")
@@ -54,7 +56,7 @@ function walkModuleFiles(dir: string, out: string[] = []): string[] {
 
 function packageMap(): Map<string, string> {
 	const m = new Map<string, string>()
-	const pkgs = resolve(ROOT, "packages")
+	const pkgs = resolve(ROOT, DEPLOYER, "packages")
 	if (!existsSync(pkgs)) return m
 	for (const top of readdirSync(pkgs)) {
 		const p = resolve(pkgs, top)
@@ -280,7 +282,7 @@ function resolveSpec(spec: string, fromFile: string, pkgMap: Map<string, string>
 	return null
 }
 const pkgMap = packageMap()
-const moduleFiles = [...TIER_SRCS.flatMap((d) => walkModuleFiles(d)), ...walkModuleFiles(resolve(ROOT, "packages"))].sort()
+const moduleFiles = [...TIER_SRCS.flatMap((d) => walkModuleFiles(d)), ...walkModuleFiles(resolve(ROOT, DEPLOYER, "packages"))].sort()
 const moduleSet = new Set(moduleFiles)
 
 type NodeInfo = { file: string; rel: string; classes: string[]; global: boolean; importsItems: string[]; declLine: number }
@@ -438,8 +440,8 @@ for (const e of diEdges) {
 // printed as `anchor-missing` rather than skipped.
 type RootDef = { anchorRel: string; cls: string; site: string }
 const ROOT_DEFS: RootDef[] = [
-	{ anchorRel: "apps/api/bff/src/bff.module.ts", cls: "BffModule", site: "NestFactory.create(BffModule)" },
-	{ anchorRel: "apps/api/bff/src/cli/cli.module.ts", cls: "CLIModule", site: "CommandFactory.run(CLIModule)" },
+	{ anchorRel: `${DEPLOYER}/apps/api/bff/src/bff.module.ts`, cls: "BffModule", site: "NestFactory.create(BffModule)" },
+	{ anchorRel: `${DEPLOYER}/apps/api/bff/src/cli/cli.module.ts`, cls: "CLIModule", site: "CommandFactory.run(CLIModule)" },
 	...SERVICE_SRCS.map((dir): RootDef => {
 		const anchor = resolve(dir, "app.module.ts")
 		// A service's root class is named after the service (`RuntimeServiceModule`); read it from

@@ -12,8 +12,8 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Toggle } from '@deployer/ui/components/shadcn/toggle'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Toggle } from '@n0safe-labs/ui/components/shadcn/toggle'
 
 import { EmptyState } from '@/components/dashboard'
 import { useDeploymentLogs } from '@/domains/deployment/hooks'

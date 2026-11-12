@@ -3,7 +3,7 @@ import { Effect, Option, Stream } from 'effect'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import {
     runtimeConfigurationContextSchema,
     meshRuntimeConfigSchema,

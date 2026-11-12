@@ -2,8 +2,8 @@
 
 import { Pause, Play, RefreshCw, Search } from 'lucide-react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
-import { Input } from '@deployer/ui/components/shadcn/input'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { StatusDot } from '@/components/dashboard'
 import { cn } from '@/lib/utils'

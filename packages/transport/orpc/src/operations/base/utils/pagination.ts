@@ -13,7 +13,7 @@ import {
     CONFIG_SYMBOL,
     withConfig,
 } from '@deployer/orpc-utils/operations/base/types'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 /**
  * Pagination configuration options

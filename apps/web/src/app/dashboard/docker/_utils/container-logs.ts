@@ -2,7 +2,7 @@ import {
     dockerContainerLogEntrySchema,
     type DockerContainerLogEntry,
 } from '@deployer/contracts-entities'
-import { isRecord } from '@deployer/type-guards'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 const DOCKER_TIMESTAMP_PREFIX_REGEX =
     /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s+(.*)$/u

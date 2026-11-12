@@ -7,7 +7,7 @@ import {
     type TraefikServiceShape,
 } from '@deployer/shared/core/modules/traefik/services/traefik.service'
 
-import type { RequirementsOf } from '@deployer/effect-core'
+import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { resolveContainerImage } from '../base/container-image.guard'

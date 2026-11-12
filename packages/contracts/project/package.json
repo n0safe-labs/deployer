@@ -41,7 +41,7 @@
         "@deployer/contracts-entities": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/provider-schema": "*",
-        "@deployer/type-guards": "*",
+        "@n0safe-labs/type-guards": "^1.0.0",
         "zod": "catalog:utils"
     },
     "peerDependencies": {
@@ -50,16 +50,17 @@
         "zod": "catalog:utils"
     },
     "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
         "@types/node": "catalog:build",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/config-vitest": "^1.0.0",
+        "@n0safe-labs/pkg-build": "^1.0.0",
         "chokidar": "catalog:build",
-        "@deployer/config-eslint": "*",
-        "@deployer/config-prettier": "*",
         "eslint": "catalog:linting",
-        "@deployer/config-typescript": "*",
-        "@deployer/config-vitest": "*",
-        "vitest": "catalog:testing",
         "typescript": "catalog:build",
-        "@deployer/pkg-build": "*"
+        "vitest": "catalog:testing"
     },
     "description": "Projects, services and domains."
 }

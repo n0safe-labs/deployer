@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** No core event stream definition has this id. */
 export class CoreEventStreamNotFound extends domainError(

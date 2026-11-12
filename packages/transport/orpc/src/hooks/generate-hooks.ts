@@ -28,7 +28,7 @@ import type {
     RouterHooks,
     RouterHooksOptions,
 } from '@deployer/orpc-utils/hooks/types/index'
-import { isObjectLike } from '@deployer/type-guards'
+import { isObjectLike } from '@n0safe-labs/type-guards'
 
 // Re-export runtime helpers/types for stable public API
 export {

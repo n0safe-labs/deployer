@@ -3,7 +3,7 @@ import { ExpressAdapter } from '@nestjs/platform-express'
 import express from 'express'
 
 import { assertRequirementsMet } from '@deployer/nest-effect'
-import { createViteAssetsMiddleware } from '@deployer/vite-assets'
+import { createViteAssetsMiddleware } from '@n0safe-labs/vite-assets'
 
 import { SetupAppModule } from './app.module'
 import { resolveApiBaseUrl } from './config/api-address'

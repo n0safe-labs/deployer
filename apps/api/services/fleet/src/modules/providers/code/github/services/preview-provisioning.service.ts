@@ -23,7 +23,7 @@ import { Context, Effect } from 'effect'
 
 import { isIP } from 'node:net'
 
-import type { RequirementsOf } from '@deployer/effect-core'
+import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { describeFailure, recover } from '@/core/effects'
 import {

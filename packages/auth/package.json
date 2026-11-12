@@ -243,7 +243,7 @@
         "@better-auth/api-key": "catalog:auth",
         "@better-auth/core": "catalog:auth",
         "@better-auth/passkey": "catalog:auth",
-        "@deployer/type-guards": "*",
+        "@n0safe-labs/type-guards": "^1.0.0",
         "@orpc/contract": "catalog:orpc",
         "@simplewebauthn/server": "^13.2.2",
         "better-auth": "catalog:auth",
@@ -256,15 +256,15 @@
     "devDependencies": {
         "@types/node": "catalog:build",
         "eslint": "catalog:linting",
-        "@deployer/config-eslint": "*",
-        "@deployer/config-prettier": "*",
-        "@deployer/config-typescript": "*",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
         "@types/react": "catalog:react",
         "vitest": "catalog:testing",
         "@vitest/coverage-v8": "catalog:testing",
         "server-only": "catalog:utils",
         "typescript": "catalog:build",
-        "@deployer/pkg-build": "*"
+        "@n0safe-labs/pkg-build": "^1.0.0"
     },
     "peerDependencies": {
         "drizzle-orm": "catalog:database",

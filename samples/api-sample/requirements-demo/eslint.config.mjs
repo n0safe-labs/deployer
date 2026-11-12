@@ -5,7 +5,7 @@
  */
 import tseslint from "typescript-eslint";
 
-import architecture from "../../../tooling/eslint/dist/architecture.mjs";
+import architecture from "../../../tooling/config-eslint/dist/architecture.mjs";
 
 const GATE = { root: import.meta.dirname, globs: ["src/**/*.module.ts", "gate-demo/**/*.module.ts"] };
 

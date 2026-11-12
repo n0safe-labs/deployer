@@ -65,7 +65,7 @@ description: "Core engineering principles, workflow/process, code-review catalog
 | Zod input/output schema for a contract | `packages/contracts/api/modules/<domain>/` | Re-import in the contract, never re-declare in handler |
 | ORPC error definition | `packages/transport/orpc` (`error()` builder) | Re-import, never redefine inline |
 | ORPC mesh error contracts | `meshDomainErrorContracts(error)` from `@deployer/utils-orpc` | Always spread into contract `.errors(...)` |
-| Shadcn component | `packages/ui/base/` | `ui-add { components: [...] }` to add, then re-import via `@deployer/ui` |
+| Shadcn component | `packages/ui/base/` | `ui-add { components: [...] }` to add, then re-import via `@n0safe-labs/ui` |
 | Custom hook | `apps/web/src/hooks/` (app-specific) or `packages/utils/` (shared) | Re-import |
 | Service / Repository | `apps/api/src/modules/<domain>/services/`, `repositories/` | Re-import via NestJS module exports |
 | Logger | `AppLogger` from `@deployer/utils-logger` | Re-import, never use `console.log` |
@@ -1033,7 +1033,7 @@ When an MCP action returns an error:
 | API | `auth-generate` | Regenerate auth schema/types after `src/auth.ts` change |
 | API | `api-db { action: "generate"\|"push"\|"migrate"\|"seed"\|"reset"\|"studio" }` | DB lifecycle |
 | Web | `run-script` for `dr:build`/`dr:build:watch` | Regenerate declarative routes |
-| UI | `ui-add { components: [...] }` | Add Shadcn components to `@deployer/ui` |
+| UI | `ui-add { components: [...] }` | Add Shadcn components to `@n0safe-labs/ui` |
 | Packages | `run-script`, `bump-version`, `list-internal-dependencies` | Impact analysis |
 
 ### Local vs Docker Execution
@@ -1096,7 +1096,7 @@ bun test
 | `create-package` | Create a new package |
 | `auth-generate` | Regenerate auth schema/types (api) |
 | `api-db { action: "generate"\|"push"\|"migrate"\|"seed"\|"reset"\|"studio" }` | DB lifecycle |
-| `ui-add { components: [...] }` | Add Shadcn components to `@deployer/ui` |
+| `ui-add { components: [...] }` | Add Shadcn components to `@n0safe-labs/ui` |
 | `docker-up { mode: "dev"\|"prod", target: "api"\|"web"\|"all" }` | Start dev stack |
 
 ---
@@ -1360,13 +1360,13 @@ Every package and app has path aliases. **Use them, never use `../../../`**:
 | `apps/web` | `@/*` → `src/*` |
 | `apps/api` | `@/*` → `src/*` |
 | `apps/doc` | `@/*` → `src/*` |
-| `packages/ui` | `@deployer/ui` |
+| `packages/ui` | `@n0safe-labs/ui` |
 | `packages/contracts/entities` | `@deployer/contracts-entities` |
 | `packages/contracts/api` | `@deployer/contracts-api` |
 | `packages/transport/orpc` | `@deployer/utils-orpc` |
 | `packages/infrastructure/logger` | `@deployer/utils-logger` |
 | `packages/auth` | `@deployer/utils-auth` |
-| `packages/utils/use-safe-query-param-states-from-zod` | `@deployer/use-safe-query-param-states-from-zod` |
+| `packages/utils/use-safe-query-param-states-from-zod` | `@n0safe-labs/use-safe-query-param-states-from-zod` |
 | `packages/nest` | `@deployer/nest` |
 | `packages/types` | `@deployer/types` |
 

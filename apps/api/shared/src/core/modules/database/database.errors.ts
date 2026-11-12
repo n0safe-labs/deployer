@@ -1,4 +1,4 @@
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The global database handle was read before anything initialised it (the pool is built, the URL may not be known yet). */
 export class DatabaseNotInitialized extends domainError(

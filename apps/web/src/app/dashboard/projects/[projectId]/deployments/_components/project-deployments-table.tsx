@@ -2,7 +2,7 @@
 
 import { Play, RotateCcw, ScrollText, Trash2, XCircle } from 'lucide-react'
 
-import { Button } from '@deployer/ui/components/shadcn/button'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Table,
     TableBody,
@@ -10,7 +10,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-} from '@deployer/ui/components/shadcn/table'
+} from '@n0safe-labs/ui/components/shadcn/table'
 
 import { EnvironmentBadge, StatusBadge } from '@/components/dashboard'
 import {

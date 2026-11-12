@@ -1,3 +1,3 @@
-import config from '@deployer/config-prettier/base'
+import config from '@n0safe-labs/config-prettier/base'
 
 export default config

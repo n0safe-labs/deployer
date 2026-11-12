@@ -1,7 +1,7 @@
 import { Effect, Fiber } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { provideTo } from '@deployer/effect-core'
+import { provideTo } from '@n0safe-labs/effect-core'
 import type { EffectHostShape } from '@deployer/nest-effect'
 
 import {

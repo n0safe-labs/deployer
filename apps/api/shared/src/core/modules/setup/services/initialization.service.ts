@@ -9,13 +9,13 @@ import type {
     SetupStreamEvent,
     SetupStateSnapshot,
 } from '@deployer/contracts-entities'
-import { runPromiseUnwrapped } from '@deployer/effect-core'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import {
     classifyAddress,
     isIpLiteral,
     stripBrackets,
 } from '@deployer/effect-infra'
-import type { AppLifecycleShape } from '@deployer/lifecycle'
+import type { AppLifecycleShape } from '@n0safe-labs/lifecycle'
 import type {
     EffectHostShape,
     ServiceLifecycleShape,

@@ -1,7 +1,7 @@
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts'
 
 import type { DockerContainerInspectDetail } from '@deployer/contracts-entities'
-import { Badge } from '@deployer/ui/components/shadcn/badge'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import {
     ChartContainer,
     ChartLegend,
@@ -9,7 +9,7 @@ import {
     ChartTooltip,
     ChartTooltipContent,
     type ChartConfig,
-} from '@deployer/ui/components/shadcn/chart'
+} from '@n0safe-labs/ui/components/shadcn/chart'
 
 const overviewChartConfig = {
     cpu: {

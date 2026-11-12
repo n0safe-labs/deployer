@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { runSyncUnwrapped } from '@deployer/effect-core'
+import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 import { makeConfigurationDefinitionService } from '@deployer/shared/core/modules/configuration/services/configuration-definition.service'
 import { makeConfigurationResolverService } from '@deployer/shared/core/modules/configuration/services/configuration-resolver.service'
 import { makeRuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'

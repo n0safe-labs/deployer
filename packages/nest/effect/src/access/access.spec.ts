@@ -8,7 +8,7 @@ import z from 'zod/v4'
 
 import type { Actor, CapabilitySet, Permission } from '@deployer/auth/authz'
 
-import { Actor as CoreActor, CurrentActor } from '@deployer/effect-core'
+import { Actor as CoreActor, CurrentActor } from '@n0safe-labs/effect-core'
 
 import {
     type AuthzOptions,

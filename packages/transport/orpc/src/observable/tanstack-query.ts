@@ -6,7 +6,7 @@ import {
 import { Observable as RxjsObservable } from 'rxjs'
 
 import { reconstructObservableFromEventIterator } from '@deployer/orpc-utils/observable/event-iterator'
-import { isObjectLike } from '@deployer/type-guards'
+import { isObjectLike } from '@n0safe-labs/type-guards'
 
 import type { Client, ClientContext, NestedClient } from '@orpc/client'
 import type {

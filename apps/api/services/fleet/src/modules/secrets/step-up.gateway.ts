@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import { CurrentActor, domainError } from '@deployer/effect-core'
+import { CurrentActor, domainError } from '@n0safe-labs/effect-core'
 import { stepUpContract } from '@deployer/identity-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { signSystemActorClaim } from '@deployer/shared/core/modules/auth/system-actor/system-actor'

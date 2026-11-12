@@ -1,6 +1,6 @@
 import { Layer } from 'effect'
 
-import { defineEffectLayer } from '@deployer/effect-core'
+import { defineEffectLayer } from '@n0safe-labs/effect-core'
 
 import { LocalDatabase } from './database/local-database'
 import { ClusterNodeInventoryRepository } from './nodes/cluster-node-inventory.repository'

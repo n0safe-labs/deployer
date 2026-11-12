@@ -1,6 +1,6 @@
 import { Context, Duration, Effect, Layer } from 'effect'
 
-import { domainError } from '@deployer/effect-core'
+import { domainError } from '@n0safe-labs/effect-core'
 import {
     publicEgressMessage,
     SafeHttp,

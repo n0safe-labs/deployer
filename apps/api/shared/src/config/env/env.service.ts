@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config'
 import { Context } from 'effect'
 
-import { runSyncUnwrapped } from '@deployer/effect-core'
+import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 import { apiEnvSchema, type ApiEnv } from '@deployer/env'
 import { makeEnvironment, type EnvironmentShape } from '@deployer/environment'
 

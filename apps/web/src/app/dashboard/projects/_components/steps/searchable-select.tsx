@@ -10,13 +10,13 @@ import {
     CommandInput,
     CommandItem,
     CommandList,
-} from '@deployer/ui/components/shadcn/command'
+} from '@n0safe-labs/ui/components/shadcn/command'
 import {
     Popover,
     PopoverContent,
     PopoverTrigger,
-} from '@deployer/ui/components/shadcn/popover'
-import { cn } from '@deployer/ui/lib/utils'
+} from '@n0safe-labs/ui/components/shadcn/popover'
+import { cn } from '@n0safe-labs/ui/lib/utils'
 
 export interface SearchableOption {
     value: string
