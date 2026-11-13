@@ -21,7 +21,12 @@
 // makes the target database obvious at every call site.
 export * from './codecs/codec-registry'
 export * from './codecs/reseal'
-export { GLOBAL_MIGRATIONS_DIR, LOCAL_MIGRATIONS_DIR } from './migrations'
+export {
+    GLOBAL_MIGRATIONS_DIR,
+    LOCAL_MIGRATIONS_DIR,
+    listGlobalMigrations,
+    type GlobalMigration,
+} from './migrations'
 
 export {
     TABLE_OWNERSHIP,

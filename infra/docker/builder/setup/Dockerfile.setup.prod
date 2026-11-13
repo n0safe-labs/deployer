@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1-labs
-# TODO(split): this build still assumes the MONOREPO root as build context and a root `package.json` /
-# `turbo.json` / `bun.lock` / `patches` (they now live in `products/internal/deployer/`). Once the product is its
-# own repo the context is the product root and the org `@n0safe-labs/*` packages come from the registry via
-# `bun install`; until then build from a monorepo checkout and COPY those files from the product dir.
+# The build context is the PRODUCT root (`products/internal/deployer`, set by compose), so the product's own
+# `package.json` / `turbo.json` / `bun.lock` / `patches` / catalogs are the install inputs. The org
+# `@n0safe-labs/*` tooling is vendored under `vendor/**`; splitting the product into its own repo would
+# change nothing here.
 # Production Dockerfile for the SETUP app.
 #
 # WHY A SEPARATE IMAGE AND NOT THE API'S WITH A DIFFERENT CMD
@@ -56,6 +56,9 @@ WORKDIR /app
 COPY turbo.json package.json ./
 COPY bun.lock* ./
 COPY --parents **/package.json ./
+# `turbo prune` reads `patchedDependencies` from the root manifest and dies with
+# `input patches/… : No such file` when the patch is outside the context.
+COPY patches ./patches
 
 # `@deployer/setup`, NOT `setup`: the scope is a WORKSPACE PACKAGE NAME, and
 # every application here is scoped. `turbo prune setup` fails with
@@ -75,7 +78,7 @@ RUN --mount=type=bind,target=/src \
   --mount=type=cache,target=/root/.cache/turbo \
   cp /src/turbo.json . && \
   cp /src/bun.lock* . 2>/dev/null || true ; \
-  tar -C /src -cf - products/internal/deployer/apps products/internal/deployer/packages packages tooling 2>/dev/null | tar -xf - 2>/dev/null || true ; \
+  tar -C /src -cf - apps packages infra tooling vendor 2>/dev/null | tar -xf - 2>/dev/null || true ; \
   turbo prune @deployer/setup --docker && \
   # THE PRUNING TURBO IS NOT THE BUILDING TURBO — see AGENTS.md, "The pruning
   # turbo writes the turbo.json the build parses". `turbo prune` re-serialises
@@ -124,17 +127,17 @@ COPY --from=pruner-full /app/bun.lock ./bun.lock
 COPY scripts ./scripts
 
 # ── `pkg-build`'s LAUNCHER, BECAUSE BUN ONLY LINKS BINS THAT EXIST ──────────
-# `out/json/` is manifests only, so `tooling/bin-pkg-build/bin/pkg-build.mjs` is
+# `out/json/` is manifests only, so `vendor/tooling/bin-pkg-build/bin/pkg-build.mjs` is
 # absent here and bun never creates `node_modules/.bin/pkg-build`. Every
 # `@deployer/config-*` package builds with `bun --bun pkg-build`, so the bake
 # would die with `Script not found "pkg-build"`.
-COPY tooling/bin-pkg-build/bin ./tooling/bin-pkg-build/bin
+COPY vendor/tooling/bin-pkg-build/bin ./vendor/tooling/bin-pkg-build/bin
 
 # `patchedDependencies` in the root package.json: bun refuses to install when
 # the patch file it names is not in the build context.
 COPY patches ./patches
 RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
-  bun ci
+  bun install --frozen-lockfile || bun install
 
 # ===================================
 # Stage 4: Builder
@@ -154,7 +157,7 @@ RUN --mount=type=bind,from=installer,source=/app,target=/mnt/installer \
     cd /mnt/installer && \
     # Depth-agnostic discovery — see AGENTS.md, "Discover node_modules with
     # find, never a glob list".
-    PATHS="node_modules $(find products/internal/deployer/apps products/internal/deployer/packages packages tooling -type d -name node_modules -prune -print | tr '\n' ' ')"; \
+    PATHS="node_modules $(find apps packages tooling vendor -type d -name node_modules -prune -print | tr '\n' ' ')"; \
     tar -cf - --exclude='*.map' --exclude='.cache' --exclude='.turbo' $PATHS | \
     tar -xf - -C /app --owner=root --group=root
 
@@ -219,11 +222,11 @@ RUN --mount=type=bind,from=builder,source=/app,target=/mnt/builder \
     cp /mnt/builder/package.json /mnt/builder/turbo.json /app/ && \
     # The setup app: entry points (dist/main.js, dist/compile.js) + the Vite SSR
     # bundles. No drizzle migrations, no uploads — setup touches neither.
-    mkdir -p /app/products/internal/deployer/apps/setup && \
-    cp -r /mnt/builder/products/internal/deployer/apps/setup/dist /app/products/internal/deployer/apps/setup/ && \
-    cp /mnt/builder/products/internal/deployer/apps/setup/package.json /app/products/internal/deployer/apps/setup/ && \
+    mkdir -p /app/apps/setup && \
+    cp -r /mnt/builder/apps/setup/dist /app/apps/setup/ && \
+    cp /mnt/builder/apps/setup/package.json /app/apps/setup/ && \
     # Packages: copy only the directories each package.json actually exports.
-    for pkgJson in /mnt/builder/packages/*/package.json /mnt/builder/packages/*/*/package.json /mnt/builder/products/internal/deployer/packages/*/package.json /mnt/builder/products/internal/deployer/packages/*/*/package.json /mnt/builder/products/internal/deployer/packages/*/*/*/package.json /mnt/builder/products/internal/deployer/packages/*/*/*/*/package.json; do \
+    for pkgJson in /mnt/builder/packages/*/package.json /mnt/builder/packages/*/*/package.json /mnt/builder/packages/*/package.json /mnt/builder/packages/*/*/package.json /mnt/builder/packages/*/*/*/package.json /mnt/builder/packages/*/*/*/*/package.json; do \
         if [ -f "$pkgJson" ]; then \
             pkgDir=$(dirname "$pkgJson"); \
             relPkgDir=$(echo "$pkgDir" | sed 's|/mnt/builder/||'); \
@@ -245,7 +248,7 @@ RUN --mount=type=bind,from=builder,source=/app,target=/mnt/builder \
     # node_modules: per-dir merge, not one tar. Nested workspaces can appear in
     # several PATHS entries and a plain tar extract aborts on such overlaps.
     cd /mnt/builder && \
-    PATHS="node_modules $(find products/internal/deployer/apps products/internal/deployer/packages packages tooling -type d -name node_modules -prune -print | tr '\n' ' ')"; \
+    PATHS="node_modules $(find apps packages tooling vendor -type d -name node_modules -prune -print | tr '\n' ' ')"; \
     for d in $PATHS; do \
         mkdir -p "/app/$d"; \
         cp -a "/mnt/builder/$d/." "/app/$d/" 2>/dev/null || { \
@@ -277,4 +280,4 @@ RUN mkdir -p /app/data /app/traefik-configs && chmod 777 /app/data /app/traefik-
 # here: `docker inspect` on a swarm task would report the API's health, and the
 # compose healthcheck is the one that carries the semantics.
 
-CMD ["bun", "--bun", "--cwd=products/internal/deployer/apps/setup", "run", "start:prod"]
+CMD ["bun", "--bun", "--cwd=apps/setup", "run", "start:prod"]

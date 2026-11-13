@@ -77,6 +77,16 @@ export interface AuthFactoryOptions {
      * message goes nowhere, so a caller must not tell the user "check your inbox".
      */
     readonly mail?: MailSink
+    /**
+     * The drizzle table map better-auth resolves its models from (`user`, `session`, …).
+     *
+     * REQUIRED by the drizzle adapter in better-auth 1.4: it no longer degrades to
+     * the database instance's own schema, it throws
+     * `Schema not found. Please provide a schema object in the adapter options object`.
+     * The tables live in the schema package, which this package must not import, so
+     * the owner of the database passes them in.
+     */
+    readonly schema?: Record<string, unknown>
 }
 
 /** Request-derived values the factory computes and the config builder consumes. */
@@ -84,6 +94,7 @@ interface AuthConfigContext {
     origins: string[]
     isHttps: boolean
     cookieDomain: string | undefined
+    schema: Record<string, unknown> | undefined
 }
 
 /**
@@ -133,7 +144,7 @@ export interface BetterAuthFactoryResult {
 function buildAuthConfig<TSchema extends AnyRelations>(
     database: NodePgDatabase<TSchema>,
     env: AuthFactoryEnv,
-    { origins, isHttps, cookieDomain }: AuthConfigContext,
+    { origins, isHttps, cookieDomain, schema }: AuthConfigContext,
     options: AuthFactoryOptions = {}
 ) {
     const {
@@ -202,7 +213,10 @@ function buildAuthConfig<TSchema extends AnyRelations>(
                 ...(cookieDomain ? { domain: cookieDomain } : {}),
             },
         },
-        database: drizzleAdapter(database, { provider: 'pg' }),
+        database: drizzleAdapter(database, {
+            provider: 'pg',
+            ...(schema === undefined ? {} : { schema }),
+        }),
         emailAndPassword: {
             // Sign-IN stays on; public sign-UP is closed. This platform has no
             // self-service registration: an account exists only because the
@@ -454,7 +468,7 @@ export const betterAuthFactory = <TSchema extends AnyRelations = AnyRelations>(
     const config = buildAuthConfig(
         database,
         env,
-        { origins, isHttps, cookieDomain },
+        { origins, isHttps, cookieDomain, schema: options.schema },
         options
     )
     const auth = betterAuth(config)

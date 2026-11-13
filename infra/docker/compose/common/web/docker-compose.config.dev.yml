@@ -8,8 +8,8 @@ services:
       - 8.8.8.8
       - 8.8.4.4
     build:
-      context: ../../../../../../../..
-      dockerfile: ./products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
+      context: ../../../../..
+      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       tags:
         - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-web-dev:latest"
       args:
@@ -78,7 +78,7 @@ services:
       #
       # Verified on Next 16.3.4: `next dev` reclaims a leftover lock file when
       # its recorded PID is gone, so the volume cannot wedge startup either.
-      - web_next_cache_dev:/app/products/internal/deployer/apps/web/.next/dev/cache
+      - web_next_cache_dev:/app/apps/web/.next/dev/cache
       # The shared internal-package output, written by `dependency-builder`.
       # READ-ONLY: a stray build here cannot corrupt the tree for other apps.
       - dep_output_dev:/app/dep-output:ro
@@ -90,36 +90,35 @@ services:
         # infra/docker/compose/web/ matches nothing, so editing the watch config
         # itself never took effect until the stack was restarted by hand.
         - action: restart
-          path: ../../../../../../../..
+          path: ../../../../..
           target: /app
           include:
-            - products/internal/deployer/infra/docker/compose/common/web/docker-compose.config.dev.yml
-            - products/internal/deployer/infra/docker/compose/docker-compose.services.dev.yml
+            - infra/docker/compose/common/web/docker-compose.config.dev.yml
+            - infra/docker/compose/docker-compose.services.dev.yml
         # Rebuild when critical dependency or config files change
         - action: rebuild
-          path: ../../../../../../../..
+          path: ../../../../..
           target: /app
           include:
             - package.json
             - bun.lock*
             - turbo.json
-            - products/internal/deployer/apps/web/package.json
-            - products/internal/deployer/apps/web/tsconfig.json
-            - products/internal/deployer/apps/web/tsconfig.*.json
-            - products/internal/deployer/apps/web/next.config.ts
-            - products/internal/deployer/apps/web/next.config.js
-            - products/internal/deployer/apps/web/next.config.mjs
-            - products/internal/deployer/apps/web/tailwind.config.*
-            - products/internal/deployer/apps/web/postcss.config.*
-            - products/internal/deployer/apps/web/declarative-routing.config.json
-            - products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
-            - products/internal/deployer/infra/docker/builder/app/entrypoint-app.sh
-            - products/internal/deployer/packages/**/package.json
+            - apps/web/package.json
+            - apps/web/tsconfig.json
+            - apps/web/tsconfig.*.json
+            - apps/web/next.config.ts
+            - apps/web/next.config.js
+            - apps/web/next.config.mjs
+            - apps/web/tailwind.config.*
+            - apps/web/postcss.config.*
+            - apps/web/declarative-routing.config.json
+            - infra/docker/builder/app/Dockerfile.app.dev
+            - infra/docker/builder/app/entrypoint-app.sh
             - packages/**/package.json
         # Sync source code excluding node_modules and build artifacts
         - action: sync
           initial_sync: true
-          path: ../../../../../../../..
+          path: ../../../../..
           target: /app
           ignore:
             - node_modules/

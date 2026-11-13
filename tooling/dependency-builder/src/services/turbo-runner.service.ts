@@ -253,10 +253,14 @@ export class TurboRunner {
                 join(published, 'package.json')
             )
 
-            // `node_modules` and `src` — relative links into the live package
+            // `node_modules`, `src` and `assets` — relative links into the live package
             // directory, so the application resolves its own dependencies and
-            // picks up source edits.
-            for (const name of ['node_modules', 'src'] as const) {
+            // picks up source edits. `assets` is what a CLI whose `dist/` moved
+            // still reads next to its own entry point (`cli-declarative-routing`
+            // resolves `<packageRoot>/assets/shared/*.template`, which is NOT
+            // inside `dist/`, so publishing dist alone threw
+            // `ENOENT …/assets/shared/index.ts.template`).
+            for (const name of ['node_modules', 'src', 'assets'] as const) {
                 const from = join(pkgPath, name)
                 if (!existsSync(from)) continue
 

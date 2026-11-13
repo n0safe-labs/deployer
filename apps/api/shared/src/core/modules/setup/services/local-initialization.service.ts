@@ -1083,37 +1083,46 @@ function runFlow(
                 'Connecting to the database and applying every Drizzle migration one statement at a time.'
             )
 
-            yield* runStep(
-                tracker,
-                emit,
-                'seed_initial_data',
-                'Initialize workspace data',
-                (stepLog) =>
-                    Effect.gen(function* () {
-                        yield* logLines(stepLog, [
-                            `▸ Creating super-admin user: ${input.email}`,
-                            `  name  = ${input.name}`,
-                            '  role  = super-admin',
-                            '▸ Hashing password (bcrypt, cost 12)…',
-                            '▸ Inserting user record…',
-                            '▸ Inserting credentials account…',
-                        ])
-                        const seedResult = yield* steps.seedInitialData(
-                            databaseUrl,
-                            input,
-                            stepLog
-                        )
-                        yield* logLines(stepLog, [
-                            `✅ User ${input.email} created with super-admin role`,
-                            `  user.id  = ${seedResult.userId}`,
-                        ])
-                    })
-            )
         } else {
             yield* Effect.logInfo(
-                '⏭️  Database already initialized — skipping migration and seed steps'
+                '⏭️  Database already initialized — migrations skipped'
             )
         }
+
+        // ── THE ADMIN IS NOT PART OF THE MIGRATION, SO IT IS NOT SKIPPED ─────
+        // This step used to sit inside the `existingTables.length === 0` branch,
+        // so a retry — or a first install against a database some earlier,
+        // failed attempt had already migrated — skipped it and left ZERO users:
+        // the wizard reported success and every login answered "Invalid email or
+        // password". `seedInitialData` is idempotent (an existing address is
+        // reused and never promoted), which is what makes running it
+        // unconditionally safe.
+        yield* runStep(
+            tracker,
+            emit,
+            'seed_initial_data',
+            'Initialize workspace data',
+            (stepLog) =>
+                Effect.gen(function* () {
+                    yield* logLines(stepLog, [
+                        `▸ Creating super-admin user: ${input.email}`,
+                        `  name  = ${input.name}`,
+                        '  role  = super-admin',
+                        '▸ Hashing password (bcrypt, cost 12)…',
+                        '▸ Inserting user record…',
+                        '▸ Inserting credentials account…',
+                    ])
+                    const seedResult = yield* steps.seedInitialData(
+                        databaseUrl,
+                        input,
+                        stepLog
+                    )
+                    yield* logLines(stepLog, [
+                        `✅ User ${input.email} created with super-admin role`,
+                        `  user.id  = ${seedResult.userId}`,
+                    ])
+                })
+        )
 
         yield* runStep(
             tracker,

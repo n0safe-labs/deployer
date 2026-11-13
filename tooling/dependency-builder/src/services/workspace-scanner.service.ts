@@ -20,6 +20,7 @@ import type { Dirent } from 'node:fs'
  * for manifests that predate the globs or fixtures that omit them.
  */
 const DEFAULT_WORKSPACE_ROOTS = [
+    'apps',
     'packages',
     'products',
     'tooling',

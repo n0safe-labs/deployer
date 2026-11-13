@@ -16,6 +16,8 @@ import 'server-only'
 
 import { getSessionCookie } from 'better-auth/cookies'
 import { cookies } from 'next/headers'
+
+import { getBaseApiUrl } from '../api-url'
 import { unstable_rethrow } from 'next/navigation'
 
 import { AppLogger } from '@n0safe-labs/logger'
@@ -77,8 +79,10 @@ export async function getSessionFromCookie(): Promise<Session | null> {
         const cookie = (await cookies()).toString()
         if (getSessionCookie(new Headers({ cookie })) === null) return null
 
+        // Server-side fetch: the public URL names the host's ingress and does not
+        // resolve in this container. `getBaseApiUrl()` answers `API_URL` here.
         const response = await fetch(
-            `${env.NEXT_PUBLIC_API_URL}/api/auth/get-session`,
+            `${getBaseApiUrl()}/api/auth/get-session`,
             { headers: { cookie }, cache: 'no-store' }
         )
         if (!response.ok) return null

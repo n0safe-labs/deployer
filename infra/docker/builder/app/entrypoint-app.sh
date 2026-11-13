@@ -119,6 +119,15 @@ fi
 # `packages/@n0safe-labs/cli-declarative-routing/dist` into the volume while
 # `/app/tooling/bin-declarative-routing/dist` stayed a real, image-owned directory.
 #
+# ── `vendor/` TOO: THE ORG PACKAGES ARE WORKSPACES IN THE PRODUCT ───────────
+# `@n0safe-labs/{logger,ui,type-guards,effect-core,errors,vite-assets}` are
+# vendored under `vendor/{packages,tooling}` (see `scripts/product.ts`), so they
+# are ordinary buildable workspaces the builder publishes — but they live outside
+# `packages/` and `tooling/`. Walking only those two left every app's runtime
+# import of `@n0safe-labs/logger` resolving to a `dist/` that never existed:
+#
+#   error: Cannot find module '@n0safe-labs/logger' from '/app/apps/setup/src/main.ts'
+#
 # The volume path uses each package's NPM NAME (`@n0safe-labs/logger`), not its
 # directory name (`logger`): the builder publishes by name, so a scoped package
 # lands at `packages/@n0safe-labs/logger/dist`. Using the directory name would point the
@@ -190,7 +199,7 @@ while IFS= read -r pkg_path; do
     fi
 
     linked=$((linked + 1))
-done < <(find "$APP_DIR/products/internal/deployer/packages" "$APP_DIR/packages" "$APP_DIR/tooling" \
+done < <(find "$APP_DIR/packages" "$APP_DIR/tooling" "$APP_DIR/vendor" \
     -name package.json -not -path '*/node_modules/*' 2>/dev/null |
     sed 's|/package.json$||' | sort -u)
 

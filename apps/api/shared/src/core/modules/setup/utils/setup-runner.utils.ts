@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { Cause, Effect } from 'effect'
@@ -129,26 +129,22 @@ export function redactUrl(url: string): string {
 }
 
 /**
- * Enumerate the migration files in a Drizzle migrations folder,
- * preferring the `_journal.json` order (which is the runtime order
- * Drizzle will apply them in) and falling back to a sorted
- * filesystem scan if the journal isn't found.
+ * Enumerate the migrations of a `drizzle-orm` ≥ 1.0 folder, in the order the
+ * migrator applies them: `<timestamp>_<tag>/migration.sql` directories, sorted
+ * by directory name. Loose `.sql` files are reported too, so a legacy folder
+ * still lists something instead of looking empty.
  */
 export function listMigrationNames(migrationsFolder: string): string[] {
     try {
-        const journalPath = join(migrationsFolder, 'meta', '_journal.json')
-        const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
-            entries?: { tag?: string }[]
-        }
-        if (Array.isArray(journal.entries)) {
-            return journal.entries
-                .map((e) => e.tag)
-                .filter((tag): tag is string => typeof tag === 'string')
-        }
-    } catch {
-        // fall through to filesystem scan
-    }
-    try {
+        const dirs = readdirSync(migrationsFolder, { withFileTypes: true })
+            .filter(
+                (entry) =>
+                    entry.isDirectory() &&
+                    existsSync(join(migrationsFolder, entry.name, 'migration.sql'))
+            )
+            .map((entry) => entry.name)
+            .sort()
+        if (dirs.length > 0) return dirs
         return readdirSync(migrationsFolder)
             .filter((f) => f.endsWith('.sql'))
             .sort()

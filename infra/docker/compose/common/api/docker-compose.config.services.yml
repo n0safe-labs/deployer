@@ -250,7 +250,7 @@ x-api-service-common: &api-service-common
       - action: sync
         initial_sync: true
         path: ../../../../../apps/api
-        target: /app/products/internal/deployer/apps/api
+        target: /app/apps/api
         ignore:
           - "**/node_modules/"
           - "**/dist/"
@@ -298,8 +298,8 @@ x-api-service-common: &api-service-common
 # image does not rebuild them. A swarm spec overrides it to `baked`, because a
 # scheduled task cannot be handed a compose volume.
 x-api-service-build: &api-service-build
-  context: ../../../../../../../..
-  dockerfile: ./products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
+  context: ../../../../..
+  dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
 
 services:
   # ─── The BFF: the ONLY public HTTP surface ──────────────────────────────

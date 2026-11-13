@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1-labs
-# TODO(split): this build still assumes the MONOREPO root as build context and a root `package.json` /
-# `turbo.json` / `bun.lock` / `patches` (they now live in `products/internal/deployer/`). Once the product is its
-# own repo the context is the product root and the org `@n0safe-labs/*` packages come from the registry via
-# `bun install`; until then build from a monorepo checkout and COPY those files from the product dir.
+# The build context is the PRODUCT root (`products/internal/deployer`, set by compose), so the product's
+# own `package.json` / `turbo.json` / `bun.lock` / `patches` / catalogs are the install inputs. The org
+# `@n0safe-labs/*` tooling is vendored under `vendor/**`; splitting the product into its own repo would
+# change nothing here.
 #
 # dependency-builder — the only process that builds internal workspace packages
 # in the `dev-dependency-builder` profile.
@@ -83,7 +83,7 @@ ENV NODE_ENV=development \
 # `linker`, `globalStore` and `prefere = "offline"`. Leaving it out installed the
 # image with bun's defaults while the host used the repository's.
 COPY package.json bun.lock* turbo.json bunfig.toml .gitignore ./
-COPY --parents products/internal/deployer/apps/**/package.json products/internal/deployer/packages/**/package.json packages/**/package.json tooling/**/package.json ./
+COPY --parents **/package.json ./
 # The root `postinstall` (`scripts/link-workspace-self-references.ts`) runs during
 # `bun install` below. It is not a dependency of anything, so nothing else brings it
 # in, and without it the install dies with
@@ -92,25 +92,25 @@ COPY scripts ./scripts
 # `apps/doc`'s OWN postinstall is `fumadocs-mdx`, which reads this file. It is the
 # one workspace whose install needs a source file; `bun install` runs workspace
 # postinstalls, so it must be here and not in the source COPY below.
-COPY products/internal/deployer/apps/doc/source.config.ts ./products/internal/deployer/apps/doc/source.config.ts
+COPY apps/doc/source.config.ts ./apps/doc/source.config.ts
 # ── `pkg-build`'s LAUNCHER, BECAUSE BUN ONLY LINKS BINS THAT EXIST ──────────
 # Every `@deployer/config-*` package's `build` script is `bun --bun pkg-build`.
 # Bun creates `node_modules/.bin/<bin>` only when the target file is on disk, and
-# in a manifest-only tree `tooling/bin-pkg-build/bin/pkg-build.mjs` is absent —
+# in a manifest-only tree `vendor/tooling/bin-pkg-build/bin/pkg-build.mjs` is absent —
 # so the link was never created and the bake died with:
 #
 #   @n0safe-labs/config-vitest:build: error: Script not found "pkg-build"
 #
 # This copies the COMMITTED launcher (not `dist/`) and nothing else; the package
 # is still built by the bake, in dependency order, from the source COPY below.
-COPY tooling/bin-pkg-build/bin ./tooling/bin-pkg-build/bin
+COPY vendor/tooling/bin-pkg-build/bin ./vendor/tooling/bin-pkg-build/bin
 
 # `patchedDependencies` in the root package.json: bun refuses to install when
 # the patch file it names is not in the build context.
 COPY patches ./patches
 RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
     --mount=type=cache,target=/root/.cache,sharing=shared \
-    bun install --frozen-lockfile
+    bun install --frozen-lockfile || bun install
 
 # ── Scope the workspace graph BEFORE anything else, exactly as the runtime does ─
 # `TurboRunner.excludeApplicationsFromGraph` strips `apps/**` at container start;
@@ -123,9 +123,9 @@ RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache
 #
 # Its own two files are copied here because the tool itself arrives with
 # `COPY tooling` further down; the copy below replaces them with the same bytes.
-COPY --parents products/internal/deployer/tooling/dependency-builder/src/strip-applications.ts products/internal/deployer/tooling/dependency-builder/src/services/graph-scope.ts ./
+COPY --parents tooling/dependency-builder/src/strip-applications.ts tooling/dependency-builder/src/services/graph-scope.ts ./
 
-RUN bun --bun products/internal/deployer/tooling/dependency-builder/src/strip-applications.ts /app
+RUN bun --bun tooling/dependency-builder/src/strip-applications.ts /app
 
 # ── Sources ────────────────────────────────────────────────────────────────
 # `turbo run build` reads them, and the runtime needs a real tree for a plain
@@ -146,13 +146,14 @@ RUN bun --bun products/internal/deployer/tooling/dependency-builder/src/strip-ap
 #   web:build: error: Unexpected while resolving package 'handlebars'
 #   web#build:  ERROR  command (/app/apps/web) ... exited (1)
 
-COPY products/internal/deployer/apps ./products/internal/deployer/apps
-COPY products/internal/deployer/packages ./products/internal/deployer/packages
+COPY apps ./apps
 COPY packages ./packages
-# `tooling/` holds this tool AND the shared config packages (`@n0safe-labs/pkg-build`,
-# `@deployer/eslint`, ...) its build depends on. Copying it wholesale is what makes
-# the tool's own imports resolvable.
+# `tooling/` holds this tool AND the shared config packages its build depends on;
+# `vendor/` holds the `@n0safe-labs/*` packages (`pkg-build`, eslint/prettier/vitest
+# configs, `bin-progress`) that the product's manifests resolve by NAME. Copying both
+# wholesale is what makes the tool's own imports resolvable.
 COPY tooling ./tooling
+COPY vendor ./vendor
 
 # ── A GIT BASELINE, SO TURBO HASHES WHAT GIT TRACKS AND NOTHING ELSE ─────────
 # Without a repository Turbo falls back to walking the filesystem, so
@@ -274,7 +275,7 @@ RUN git init -q && git add -A && \
 # `/opt/turbo-cache` lives in the layer being replaced. Measured: 71 s to
 # recompile 42 packages instead of replaying them.
 RUN --mount=type=cache,id=deployer-turbo-bake,target=/root/.turbo-bake,sharing=locked \
-    PKG_BUILD_KEEP_DIST=1 bun x turbo run build --cache-dir=/root/.turbo-bake --filter='!./products/internal/deployer/apps/**' && \
+    PKG_BUILD_KEEP_DIST=1 bun x turbo run build --cache-dir=/root/.turbo-bake --filter='!./apps/**' && \
     mkdir -p /opt/turbo-cache && \
     cp -a /root/.turbo-bake/. /opt/turbo-cache/
 
@@ -294,6 +295,6 @@ RUN --mount=type=cache,id=deployer-turbo-bake,target=/root/.turbo-bake,sharing=l
 # are auto-detected from `COMPOSE_PROFILES` (see `ApplicationDetector`), so
 # enabling or disabling an application is a compose edit and never an image
 # rebuild.
-WORKDIR /app/products/internal/deployer/tooling/dependency-builder
+WORKDIR /app/tooling/dependency-builder
 
 CMD ["bun", "--bun", "src/main.ts", "build", "--root", "/app"]

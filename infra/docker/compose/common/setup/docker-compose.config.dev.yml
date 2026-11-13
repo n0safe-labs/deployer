@@ -14,7 +14,7 @@ services:
       file: ./docker-compose.config.yml
       service: setup
     build:
-      context: ../../../../../../../..
+      context: ../../../../..
       # The SHARED dev Dockerfile, parameterised by `APP=setup`. The image is
       # built from a PRUNED workspace (`turbo prune setup`), and the prune target
       # is what makes this image distinct from the API's: reusing the API's image
@@ -22,7 +22,7 @@ services:
       # first import with
       #   Cannot find package 'reflect-metadata' from '/app/apps/setup/src/main.ts'
       # Setup reuses the API's TOOLCHAIN, not its PRUNE.
-      dockerfile: ./products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
+      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       tags:
         - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-setup-dev:latest"
       args:
@@ -93,25 +93,24 @@ services:
       watch:
         # Rebuild when dependency or config files change.
         - action: rebuild
-          path: ../../../../../../../..
+          path: ../../../../..
           target: /app
           include:
             - package.json
             - bun.lock*
             - turbo.json
-            - products/internal/deployer/apps/setup/package.json
-            - products/internal/deployer/apps/setup/tsconfig.json
-            - products/internal/deployer/apps/setup/nest-cli.json
-            - products/internal/deployer/apps/setup/vite.config.ts
-            - products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
-            - products/internal/deployer/infra/docker/builder/app/entrypoint-app.sh
-            - products/internal/deployer/infra/docker/compose/common/setup/**
-            - products/internal/deployer/packages/**/package.json
+            - apps/setup/package.json
+            - apps/setup/tsconfig.json
+            - apps/setup/nest-cli.json
+            - apps/setup/vite.config.ts
+            - infra/docker/builder/app/Dockerfile.app.dev
+            - infra/docker/builder/app/entrypoint-app.sh
+            - infra/docker/compose/common/setup/**
             - packages/**/package.json
         # Sync source code, excluding build artifacts and the usual noise.
         - action: sync
           initial_sync: true
-          path: ../../../../../../../..
+          path: ../../../../..
           target: /app
           ignore:
             - node_modules/

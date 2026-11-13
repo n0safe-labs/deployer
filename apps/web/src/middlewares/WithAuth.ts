@@ -4,6 +4,7 @@ import { NextFetchEvent, NextProxy, NextRequest } from 'next/server'
 
 import { isPlatformAdministrator } from '@deployer/auth/authz'
 
+import { getBaseApiUrl } from '@/lib/api-url'
 import { createContextFilterDebugLogger } from '@/lib/logging/context-filter-debug'
 import { AuthDashboard, AuthSignin } from '@/routes/index'
 
@@ -125,9 +126,17 @@ const withAuth: MiddlewareFactory = (next: NextProxy) => {
 
         const sessionCookie = getSessionCookie(request)
 
+        // ── THE INTERNAL URL, BECAUSE THIS FETCH RUNS ON THE SERVER ──────────
+        // `NEXT_PUBLIC_API_URL` is the address the BROWSER uses
+        // (`http://api.deployer.localhost`), which does not resolve inside this
+        // container: it names the host's Traefik, and resolving it here answered
+        // "connection refused", so every verification returned null and every
+        // signed-in visit bounced back to /auth/signin. `getBaseApiUrl()` returns
+        // `API_URL` (`http://bff:3005`) here and the public URL in the browser,
+        // which is exactly the split this call needs.
         const session =
             sessionCookie !== null && env.NEXT_PUBLIC_API_URL
-                ? await verifyWithApi(request, env.NEXT_PUBLIC_API_URL)
+                ? await verifyWithApi(request, getBaseApiUrl())
                 : null
 
         const decision = authGateDecision({

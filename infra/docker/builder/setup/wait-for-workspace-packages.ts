@@ -42,13 +42,13 @@
  * Exits non-zero on timeout rather than waiting forever, so a package that never
  * builds is a visible container failure instead of a silent hang.
  *
- * Usage: wait-for-workspace-packages <app-dir>   (default: /app/products/internal/deployer/apps/setup)
+ * Usage: wait-for-workspace-packages <app-dir>   (default: /app/apps/setup)
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-const appDir = process.argv[2] ?? "/app/products/internal/deployer/apps/setup";
+const appDir = process.argv[2] ?? "/app/apps/setup";
 const srcDir = path.join(appDir, "src");
 
 const PASSES_REQUIRED = 2;

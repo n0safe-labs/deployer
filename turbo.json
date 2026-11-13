@@ -173,6 +173,7 @@
         "!**/coverage/**",
         "!**/.turbo/**",
         "src/**",
+        "migrations/**",
         "public/**",
         "!public/sitemap.xml",
         "!public/sitemap-0.xml",

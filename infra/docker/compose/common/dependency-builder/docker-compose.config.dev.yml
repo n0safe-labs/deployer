@@ -85,8 +85,8 @@ x-watch-ignore: &watch-ignore
 services:
   dependency-builder:
     build:
-      context: ../../../../../../../..
-      dockerfile: ./products/internal/deployer/infra/docker/builder/dependency-builder/Dockerfile.dependency-builder.dev
+      context: ../../../../..
+      dockerfile: ./infra/docker/builder/dependency-builder/Dockerfile.dependency-builder.dev
       tags:
         - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-dependency-builder-dev:latest"
       args:
@@ -94,7 +94,7 @@ services:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-dependency-builder-dev
     # The tool resolves `tsconfig.json` from `$cwd`, and the decorator flags
     # nest-commander needs are read from there.
-    working_dir: /app/products/internal/deployer/tooling/dependency-builder
+    working_dir: /app/tooling/dependency-builder
     environment:
       NODE_ENV: development
       LOG_LEVEL: debug
@@ -171,39 +171,39 @@ services:
         - action: sync
           initial_sync: true
           path: ../../../../../packages
-          target: /app/products/internal/deployer/packages
-          ignore: *watch-ignore
-        - action: sync
-          initial_sync: true
-          path: ../../../../../../../../packages
           target: /app/packages
           ignore: *watch-ignore
         - action: sync
           initial_sync: true
-          path: ../../../../../../../../tooling
+          path: ../../../../../tooling
           target: /app/tooling
           ignore: *watch-ignore
         - action: sync
           initial_sync: true
+          path: ../../../../../vendor
+          target: /app/vendor
+          ignore: *watch-ignore
+        - action: sync
+          initial_sync: true
           path: ../../../../../infra
-          target: /app/products/internal/deployer/infra
+          target: /app/infra
           ignore: *watch-ignore
         # ── Recreate when a build input changes ─────────────────────────────
         # A lockfile or manifest change means the installed dependency tree is
         # stale, which a file sync cannot fix — the container has to be
         # recreated so the image's install runs again.
         - action: rebuild
-          path: ../../../../../../../..
+          path: ../../../../..
           include:
             - package.json
             - bun.lock*
             - turbo.json
             # Baked into the image's git baseline: an ignore-rule change must re-run it.
             - .gitignore
-            - products/internal/deployer/tooling/dependency-builder/package.json
-            - products/internal/deployer/tooling/dependency-builder/tsconfig.json
-            - products/internal/deployer/infra/docker/builder/dependency-builder/Dockerfile.dependency-builder.dev
-            - products/internal/deployer/infra/docker/compose/common/dependency-builder/**
+            - tooling/dependency-builder/package.json
+            - tooling/dependency-builder/tsconfig.json
+            - infra/docker/builder/dependency-builder/Dockerfile.dependency-builder.dev
+            - infra/docker/compose/common/dependency-builder/**
     healthcheck:
       # The stamp is written only after a successful initial build, so a
       # healthy builder means "the shared volume holds real artifacts" — which

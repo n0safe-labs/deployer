@@ -4,6 +4,7 @@ import { Logger } from '@nestjs/common'
 
 import type { AuthAuditEvent, AuthAuditSink } from '@deployer/auth/audit'
 import { betterAuthFactory } from '@deployer/auth/server'
+import * as authSchema from '@deployer/nest-schema/global/identity/auth'
 import { getErrorMessage } from '@n0safe-labs/errors'
 import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
 
@@ -135,6 +136,11 @@ export const createBetterAuth = <TSchema extends AnyRelations>(
               }
             : { ...envService, ...secretsFor(platformSecret) },
         {
+            // better-auth 1.4's drizzle adapter no longer falls back to the database
+            // instance's own schema: without this map it refuses to start with
+            // "Schema not found". The tables are this app's schema package, which is
+            // also what the migrations create.
+            schema: authSchema,
             audit: drizzleAuditSink(database),
             stepUp: drizzleStepUpSink(database),
             hasStepUp: makeHasStepUp(database),

@@ -55,6 +55,16 @@ flowchart TB
 
 > **Note**: The `source-copier` stage from the previous architecture was removed. The pruner already produces the exact pruned source in `out/full/`, so the runner/builder can copy directly from there (local image-to-image COPY, no build-context transfer).
 
+## The build context is the PRODUCT root
+
+Every compose `build:` in `infra/docker/compose/` sets `context:` to the product root (`products/internal/deployer`) — `../../..` from `compose/`, `../../../../..` from `compose/common/<service>/`. Three consequences, all load-bearing:
+
+1. **The install inputs are the product's own.** `package.json` (its `workspaces` + `catalogs`), `bun.lock`, `turbo.json` and `patches/` are the files at the context root. The superproject root is *not* a valid context: its manifest has no `catalogs`, does not list the product's workspaces, and installing there dies with `catalog "build" is not defined in the root package.json`.
+2. **The product's `.dockerignore` applies.** It lives at the context root, so the context is ~37 MB; a superproject-root context transferred 5.8 GB (`.claude/worktrees`, `node_modules`, `.git`).
+3. **`vendor/` is part of the context and of the workspaces.** The `@n0safe-labs/*` packages the product's manifests resolve by name are *copies* synced by `scripts/product.ts` (`bun run ws link on <product>`, or any `bun run product <product> …` on a linked product). A stale `vendor/` fails the build with `@n0safe-labs/… failed to resolve`, so sync before building.
+
+The product's committed `bun.lock` is the registry-mode one (`scripts/product.ts` installs with `--no-save`); with `vendor/` present it no longer describes the tree, so every installer runs `bun install --frozen-lockfile || bun install` and lets the second arm re-resolve inside the image.
+
 ## Shared base stages (`Dockerfile.base` + `sync-base.ts`)
 
 A Dockerfile cannot include another, and BuildKit keys a layer on the text of its instruction, so images share base layers only if that text is identical. `Dockerfile.base` is the single source of two stages, `shared-prod-base` (api, web, doc, setup, node-agent) and `shared-dev-base` (app, dependency-builder); each Dockerfile carries a verbatim copy between `# >>> shared-*-base` markers and then adds only its own on top (`FROM shared-prod-base AS base` + `NODE_ENV`, build args).

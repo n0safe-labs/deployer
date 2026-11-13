@@ -299,8 +299,8 @@ services:
   build-svc-bff:
     profiles: ["all", "services", "web"]
     build:
-      context: ../../../../../..
-      dockerfile: ./products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
+      context: ../../..
+      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       args:
         - APP=@deployer/bff
         - APP_SRC_DIR=api/bff
@@ -319,8 +319,8 @@ services:
   build-svc-health:
     profiles: ["all", "services", "web"]
     build:
-      context: ../../../../../..
-      dockerfile: ./products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
+      context: ../../..
+      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       args:
         - APP=@deployer/svc-health
         - APP_SRC_DIR=api/services/health
@@ -339,8 +339,8 @@ services:
   build-svc-identity:
     profiles: ["all", "services", "web"]
     build:
-      context: ../../../../../..
-      dockerfile: ./products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
+      context: ../../..
+      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       args:
         - APP=@deployer/svc-identity
         - APP_SRC_DIR=api/services/identity
@@ -359,8 +359,8 @@ services:
   build-svc-project:
     profiles: ["all", "services", "web"]
     build:
-      context: ../../../../../..
-      dockerfile: ./products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
+      context: ../../..
+      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       args:
         - APP=@deployer/svc-project
         - APP_SRC_DIR=api/services/project
@@ -379,8 +379,8 @@ services:
   build-svc-fleet:
     profiles: ["all", "services", "web"]
     build:
-      context: ../../../../../..
-      dockerfile: ./products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
+      context: ../../..
+      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       args:
         - APP=@deployer/svc-fleet
         - APP_SRC_DIR=api/services/fleet
@@ -399,8 +399,8 @@ services:
   build-svc-runtime:
     profiles: ["all", "services", "web"]
     build:
-      context: ../../../../../..
-      dockerfile: ./products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
+      context: ../../..
+      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       args:
         - APP=@deployer/svc-runtime
         - APP_SRC_DIR=api/services/runtime
@@ -426,8 +426,8 @@ services:
   build-svc-node-agent:
     profiles: ["all", "services", "web"]
     build:
-      context: ../../../../../..
-      dockerfile: ./products/internal/deployer/infra/docker/builder/node-agent/Dockerfile.svc-node-agent
+      context: ../../..
+      dockerfile: ./infra/docker/builder/node-agent/Dockerfile.svc-node-agent
       secrets:
         - turbo_token
         - turbo_team
@@ -445,8 +445,8 @@ services:
   build-web:
     profiles: ["all", "web"]
     build:
-      context: ../../../../../..
-      dockerfile: ./products/internal/deployer/infra/docker/builder/app/Dockerfile.app.dev
+      context: ../../..
+      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       args:
         - APP=@deployer/web
         # ── `APP_SRC_DIR` IS NOT OPTIONAL, EVEN WHEN IT LOOKS DERIVABLE ─────
