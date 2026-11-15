@@ -47,7 +47,10 @@ import {
     StatStrip,
     StatStripItem,
 } from '@/components/dashboard'
-import { useDeploymentList } from '@/domains/deployment/hooks'
+import {
+    useDeploymentList,
+    useServicePreviews,
+} from '@/domains/deployment/hooks'
 import { useProjectServiceEnvironmentLinks } from '@/domains/project/hooks'
 import { filterProjectTopLevelServices } from '@/domains/service/hierarchy'
 import { useServiceList, useDeleteService } from '@/domains/service/hooks'
@@ -58,6 +61,10 @@ import {
 } from '@/lib/orpc/typed-errors'
 import { AuthDashboardProjectsProjectIdServicesServiceId } from '@/routes'
 
+import {
+    useCreateServiceFlow,
+    type CreateServiceOptions,
+} from '../../_components/CreateService.flow'
 import { CreateServiceWizard } from '../../_components/CreateServiceWizard'
 import { ServiceDependencyGraphPanel } from '../../_components/ServiceDependencyGraphPanel'
 import { IdChip } from '../../_components/workload/CopyButton'
@@ -67,13 +74,12 @@ import {
     InlineError,
     SectionHeading,
 } from '../../_components/workload/WorkloadStates'
-import { latestBy } from '../../_utils/workload'
 import { enabledEnvironmentNamesByService } from '../../_utils/environment-link'
-
 import {
-    useCreateServiceFlow,
-    type CreateServiceOptions,
-} from '../../_components/CreateService.flow'
+    deleteConfirmationMatches,
+    teardownFacts,
+} from '../../_utils/teardown-preview'
+import { latestBy } from '../../_utils/workload'
 
 type ActivityFilter = 'all' | 'active' | 'inactive'
 
@@ -103,6 +109,9 @@ export default function DashboardProjectServicesPage() {
     const [searchQuery, setSearchQuery] = useState('')
     const [statusFilter, setStatusFilter] = useState<ActivityFilter>('all')
     const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
+    const [deleteConfirmText, setDeleteConfirmText] = useState('')
+    // Enabled only while the dialog is open for a real service id.
+    const deletePreviews = useServicePreviews(deleteConfirmId ?? '')
 
     const localServices = useMemo(
         () =>
@@ -166,6 +175,7 @@ export default function DashboardProjectServicesPage() {
             await deleteService.mutateAsync({ params: { id: deleteConfirmId } })
             toast.success('Service deleted')
             setDeleteConfirmId(null)
+            setDeleteConfirmText('')
         } catch (err) {
             toast.error('Failed to delete service', {
                 description: isDefinedORPCError(err)
@@ -177,6 +187,22 @@ export default function DashboardProjectServicesPage() {
 
     const deletingService =
         localServices.find((s) => s.id === deleteConfirmId) ?? null
+    const deleteFacts = useMemo(
+        () =>
+            teardownFacts({
+                domains: deletingService?.customDomains,
+                environments: deletingService
+                    ? serviceEnvironments[deletingService.id]
+                    : undefined,
+                previews: deletePreviews.data
+                    ? deletePreviews.data.previews.length
+                    : null,
+            }),
+        [deletingService, serviceEnvironments, deletePreviews.data]
+    )
+    const deleteConfirmed =
+        deletingService !== null &&
+        deleteConfirmationMatches(deleteConfirmText, deletingService.name)
     const filtered = searchQuery.trim() !== '' || statusFilter !== 'all'
     const clearFilters = () => {
         setSearchQuery('')
@@ -443,6 +469,9 @@ export default function DashboardProjectServicesPage() {
                                                                     title="Delete service"
                                                                     aria-label={`Delete ${service.name}`}
                                                                     onClick={() => {
+                                                                        setDeleteConfirmText(
+                                                                            ''
+                                                                        )
                                                                         setDeleteConfirmId(
                                                                             service.id
                                                                         )
@@ -484,7 +513,10 @@ export default function DashboardProjectServicesPage() {
             <Dialog
                 open={deletingService !== null}
                 onOpenChange={(o) => {
-                    if (!o) setDeleteConfirmId(null)
+                    if (!o) {
+                        setDeleteConfirmId(null)
+                        setDeleteConfirmText('')
+                    }
                 }}
             >
                 <DialogContent className="sm:max-w-md">
@@ -494,15 +526,65 @@ export default function DashboardProjectServicesPage() {
                         </DialogTitle>
                         <DialogDescription>
                             This permanently deletes the service, its
-                            sub-services and all their deployment records, and
-                            stops their containers. This cannot be undone.
+                            sub-services and their deployment records. This
+                            cannot be undone.
                         </DialogDescription>
                     </DialogHeader>
+
+                    <div className="space-y-2">
+                        <p className="text-sm font-medium">
+                            What will be removed
+                        </p>
+                        <dl className="border-border/60 divide-border/60 divide-y rounded-lg border text-xs">
+                            {deleteFacts.map((fact) => (
+                                <div
+                                    key={fact.key}
+                                    className="flex items-start justify-between gap-4 px-3 py-2"
+                                >
+                                    <dt className="text-muted-foreground">
+                                        {fact.label}
+                                    </dt>
+                                    <dd
+                                        className={
+                                            fact.reported
+                                                ? 'text-right'
+                                                : 'text-muted-foreground text-right'
+                                        }
+                                    >
+                                        {fact.value}
+                                    </dd>
+                                </div>
+                            ))}
+                        </dl>
+                    </div>
+
+                    <div className="space-y-1.5">
+                        <label
+                            htmlFor="delete-service-confirm"
+                            className="text-muted-foreground text-xs"
+                        >
+                            Type{' '}
+                            <strong className="text-foreground font-mono">
+                                {deletingService?.name ?? ''}
+                            </strong>{' '}
+                            to confirm
+                        </label>
+                        <Input
+                            id="delete-service-confirm"
+                            value={deleteConfirmText}
+                            autoComplete="off"
+                            onChange={(e) => {
+                                setDeleteConfirmText(e.target.value)
+                            }}
+                        />
+                    </div>
+
                     <DialogFooter>
                         <Button
                             variant="outline"
                             onClick={() => {
                                 setDeleteConfirmId(null)
+                                setDeleteConfirmText('')
                             }}
                         >
                             Cancel
@@ -510,7 +592,9 @@ export default function DashboardProjectServicesPage() {
                         <Button
                             variant="destructive"
                             onClick={() => void handleDeleteService()}
-                            disabled={deleteService.isPending}
+                            disabled={
+                                deleteService.isPending || !deleteConfirmed
+                            }
                         >
                             {deleteService.isPending
                                 ? 'Deleting…'

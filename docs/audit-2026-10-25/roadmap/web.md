@@ -290,11 +290,12 @@ Counts are in the final line of this file.
   - Do: edge editor with cycle feedback, DAG with waves, isolation policy, dry-run cascade.
   - Done when: dependencies are editable in UI.
   - Status: todo · Verified-in-code: yes · Source: ideas-deploy.md#4 item 15, parity.md#1.2
-- [ ] `WEB-050` **Teardown preview on delete ("Deleting this service will remove: N containers, M routes, DNS X, previews, volumes [keep|delete]")** · ENHANCE · P2 · S · Deps: none · See also: `PROJ-100`
+- [x] `WEB-050` **Teardown preview on delete ("Deleting this service will remove: N containers, M routes, DNS X, previews, volumes [keep|delete]")** · ENHANCE · P2 · S · Deps: none · See also: `PROJ-100`
+  - Done 2026-11-15 — the service delete dialog states the teardown impact (domains, environments, previews from real data; containers/tasks/volumes marked "Not reported by the API"), drops the false container-stop claim, and requires the typed service name. No keep-volumes option exists on the delete contract.
   - Why/Problem: deletes have no impact preview or typed confirmation.
   - Do: impact summary + typed confirmation (Danger tab pattern) for project/service/environment/node delete.
   - Done when: destructive deletes show an impact list.
-  - Status: todo · Verified-in-code: no · Source: ideas-deploy.md#4 item 18, bench-coolify.md#4 item 6
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: ideas-deploy.md#4 item 18, bench-coolify.md#4 item 6
 - [ ] `WEB-051` **Service page header: status, last deploy, URLs, replica health, env switcher** · ENHANCE · P1 · M · Deps: `WEB-003`,`WEB-009`
   - Why/Problem: no environment-switcher context although environments are first class; header shows only active toggle.
   - Do: header with honest status, last deploy (who/when/commit), public URLs, replica health, split action button, environment switcher context shared by tabs.
@@ -516,10 +517,11 @@ Counts are in the final line of this file.
   - Done when: policies editable with execution history.
   - Status: done 2026-11-15· Verified-in-code: yes · Source: web.md#6 item 10, parity.md#3 item 7, bench-coolify.md#1 (cleanup)
 - [ ] `WEB-092` **Patches, config sets and watch-path fields in service config** · NEW · P3 · S · Deps: none
+  - Blocked (2026-11-15) — no watch-path, config-set or patch/overlay field exists in any contract (`packages/contracts/{project,runtime,entities,bff,common}`); no page slot exists for a not-supported note without inventing UI. Revisit when those model fields land.
   - Why/Problem: Dokploy patches (file overlays), Dockhand config sets (reusable env/label bundles), Railway/Render watch paths have no UI.
   - Do: service config sections once backend supports them.
   - Done when: fields available and honest.
-  - Status: todo · Verified-in-code: no · Source: bench-dokploy-dockhand.md#1/#2, bench-market.md#1.A
+  - Status: blocked(no backend fields) · Verified-in-code: yes · Source: bench-dokploy-dockhand.md#1/#2, bench-market.md#1.A
 - [ ] `WEB-093` **Scheduled/auto-update UI (scan-gated container/service updates, pending updates list)** · NEW · P3 · M · Deps: none
   - Why/Problem: Dockhand auto-update with vulnerability gate; no pending-updates UI.
   - Do: pending updates list with severity gate setting and schedule.
