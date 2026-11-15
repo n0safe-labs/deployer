@@ -160,11 +160,12 @@ Counts are in the final line of this file.
   - Do: enrol (QR + verify), challenge step on sign-in, backup codes, "require 2FA for admins" setting UI, lockout/rate-limit copy; provider buttons when configured.
   - Done when: a user can enrol and sign in with 2FA from the UI.
   - Status: todo · Verified-in-code: unverified · Source: web.md#4 item 5, journeys.md#J6 W6.11, bench-coolify.md#1 (OAuth/SSO), bench-dokploy-dockhand.md#3 item 22
-- [ ] `WEB-026` **Move push notification settings from `/auth/me` into account settings** · ENHANCE · P3 · S · Deps: `WEB-076`
+- [x] `WEB-026` **Move push notification settings from `/auth/me` into account settings** · ENHANCE · P3 · S · Deps: `WEB-076`
+  - Done 2026-11-15 — push controls moved from `/auth/me` to Settings → Account; the old page keeps a link and no push UI.
   - Why/Problem: `PushNotificationSettings` mounted only on `/auth/me`; not in `/dashboard/settings/account`.
   - Do: relocate/duplicate into account settings next to notification channel preferences.
   - Done when: users find push settings in account settings.
-  - Status: todo · Verified-in-code: yes · Source: web.md#1 (settings/account, /auth/me)
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: web.md#1 (settings/account, /auth/me)
 - [x] `WEB-027` **Team page: show name/email/avatar, last active, pending invite state, resend, confirm role changes** · ENHANCE · P1 · S · Deps: `WEB-022` · See also: `PROJ-112`
   - Done 2026-11-15 — members show name/email/avatar (never a raw userId), pending invites get a badge and revoke, role changes confirm before→after, and the first-teammate empty state is in place. Last-active, invite expiry and resend are absent from the API and were not invented.
   - Why/Problem: remove dialog shows `userId` (`team/page.tsx:86`); invite has no pending state; "Invitation sent" has no accept page.
@@ -507,11 +508,12 @@ Counts are in the final line of this file.
   - Do: version/update channel, update with automatic rollback state, control-plane DB backup/restore, health of every internal component, support bundle download, changelog.
   - Done when: operator can see and update platform version from UI.
   - Status: todo · Verified-in-code: no · Source: web.md#6 item 14, bench-coolify.md#2 item 16, bench-dokploy-dockhand.md#2
-- [ ] `WEB-091` **Log retention/cleanup and docker disk-usage settings UI** · NEW · P3 · S · Deps: none
+- [x] `WEB-091` **Log retention/cleanup and docker disk-usage settings UI** · NEW · P3 · S · Deps: none
+  - Done 2026-11-15 — new Settings → Maintenance page shows real Docker disk totals/reclaimable from `docker.runtime.snapshot` and the retention fields that exist on project/service DTOs, each labelled "Not enforced yet" where no consumer exists. Log retention has no backend field and is not rendered; no prune procedure exists yet.
   - Why/Problem: retention settings inert; no cleanup/prune policy UI, no cleanup execution history.
   - Do: threshold-based cleanup settings with executions list; image retention/prune; build cache controls.
   - Done when: policies editable with execution history.
-  - Status: todo · Verified-in-code: no · Source: web.md#6 item 10, parity.md#3 item 7, bench-coolify.md#1 (cleanup)
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: web.md#6 item 10, parity.md#3 item 7, bench-coolify.md#1 (cleanup)
 - [ ] `WEB-092` **Patches, config sets and watch-path fields in service config** · NEW · P3 · S · Deps: none
   - Why/Problem: Dokploy patches (file overlays), Dockhand config sets (reusable env/label bundles), Railway/Render watch paths have no UI.
   - Do: service config sections once backend supports them.

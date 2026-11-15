@@ -463,4 +463,51 @@ export const settingsFixtures: FixtureMap = {
             clearBackupCodes: () => undefined,
         }),
     },
+    // Account settings renders the push controls; the browser-support hook is real
+    // and jsdom has no PushManager, so the card shows its unsupported state.
+    usePushNotifications: {
+        empty: undefined,
+        raw: () => ({
+            publicKey: { publicKey: 'test-vapid-key' },
+            subscriptions: { subscriptions: [] },
+            stats: {
+                activeSubscriptions: 0,
+                totalSubscriptions: 0,
+                devices: [],
+            },
+            isLoading: {
+                publicKey: false,
+                subscriptions: false,
+                stats: false,
+                subscribe: false,
+                unsubscribe: false,
+                sendTest: false,
+            },
+            errors: {
+                publicKey: null,
+                subscriptions: null,
+                stats: null,
+                subscribe: null,
+                unsubscribe: null,
+                sendTest: null,
+            },
+        }),
+    },
+    usePushActions: {
+        empty: undefined,
+        raw: () => ({
+            subscribe: {
+                isPending: false,
+                mutateAsync: () => Promise.resolve({}),
+            },
+            unsubscribe: {
+                isPending: false,
+                mutateAsync: () => Promise.resolve({}),
+            },
+            sendTest: {
+                isPending: false,
+                mutateAsync: () => Promise.resolve({}),
+            },
+        }),
+    },
 }

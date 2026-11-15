@@ -9,6 +9,7 @@ import {
     Server,
     User,
     Users,
+    Wrench,
 } from 'lucide-react'
 
 import { PageHeader } from '@/components/dashboard'
@@ -19,6 +20,7 @@ import {
     AuthDashboardNodesCapacity,
     AuthDashboardProjects,
     AuthDashboardSettingsAccount,
+    AuthDashboardSettingsMaintenance,
     AuthDashboardSettingsNode,
     AuthDashboardSettingsUsers,
 } from '@/routes'
@@ -97,6 +99,14 @@ export default function SettingsPage() {
                             icon={Server}
                             route={AuthDashboardSettingsNode}
                             description="This server's identity, address, region, database and persisted configuration. Most changes apply after a restart."
+                        />
+                    ) : null}
+                    {isAdmin ? (
+                        <SettingsCard
+                            title="Maintenance"
+                            icon={Wrench}
+                            route={AuthDashboardSettingsMaintenance}
+                            description="Docker disk usage on this node, and the deployment retention that is stored but not enforced yet."
                         />
                     ) : null}
                 </div>

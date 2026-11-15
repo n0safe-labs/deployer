@@ -18,21 +18,22 @@ import {
     LogOut,
     Eye,
     EyeOff,
-    Bell,
     UserCircle,
     Mail,
     ShieldAlert,
     Activity,
     Link2,
     Timer,
-    TrendingUp,
 } from 'lucide-react'
 import Image from 'next/image'
 import React from 'react'
 
 import { logger } from '@n0safe-labs/logger'
 import { Spinner } from '@n0safe-labs/ui/components/atomics/atoms/Icon'
-import { Alert, AlertDescription } from '@n0safe-labs/ui/components/shadcn/alert'
+import {
+    Alert,
+    AlertDescription,
+} from '@n0safe-labs/ui/components/shadcn/alert'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -65,9 +66,8 @@ import {
     PasskeysCard,
     SecurityPostureCard,
 } from '@/components/account/security-cards'
-import { PushNotificationSettings } from '@/components/push-notifications/PushNotificationSettings'
-import { usePushStats } from '@/domains/push/hooks'
 import { authClient, useSession } from '@/lib/auth'
+import { AuthDashboardSettingsAccount } from '@/routes'
 
 import { AccountsSection } from './_components/accounts-section'
 
@@ -84,8 +84,6 @@ const ProfilePage: React.FC = () => {
     const [showSessionTokens, setShowSessionTokens] = React.useState<
         Record<string, boolean>
     >({})
-    // Get push notification stats
-    const { data: pushStats } = usePushStats()
     // Global state
     const [error, setError] = React.useState<string>('')
     const [success, setSuccess] = React.useState<string>('')
@@ -256,7 +254,11 @@ const ProfilePage: React.FC = () => {
                     </h1>
                     <p className="text-muted-foreground">
                         Manage your account information, security settings, and
-                        active sessions
+                        active sessions. Push notifications now live in{' '}
+                        <AuthDashboardSettingsAccount.Link className="font-medium underline">
+                            Account settings
+                        </AuthDashboardSettingsAccount.Link>
+                        .
                     </p>
                 </div>
 
@@ -277,7 +279,7 @@ const ProfilePage: React.FC = () => {
 
                 {/* Tabbed Interface */}
                 <Tabs defaultValue="profile" className="space-y-6">
-                    <TabsList className="grid w-full grid-cols-2 sm:grid-cols-6">
+                    <TabsList className="grid w-full grid-cols-2 sm:grid-cols-5">
                         <TabsTrigger
                             value="profile"
                             className="flex items-center gap-2"
@@ -312,13 +314,6 @@ const ProfilePage: React.FC = () => {
                         >
                             <Link2 className="h-4 w-4" />
                             Connections
-                        </TabsTrigger>
-                        <TabsTrigger
-                            value="notifications"
-                            className="flex items-center gap-2"
-                        >
-                            <Bell className="h-4 w-4" />
-                            Notifications
                         </TabsTrigger>
                     </TabsList>
 
@@ -465,7 +460,7 @@ const ProfilePage: React.FC = () => {
                                         <Activity className="h-4 w-4" />
                                         Account Activity
                                     </h3>
-                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                         <div className="bg-card rounded-lg border p-4">
                                             <div className="mb-2 flex items-center gap-2">
                                                 <Users className="text-muted-foreground h-4 w-4" />
@@ -475,18 +470,6 @@ const ProfilePage: React.FC = () => {
                                             </div>
                                             <p className="text-2xl font-bold">
                                                 {sessions.length}
-                                            </p>
-                                        </div>
-                                        <div className="bg-card rounded-lg border p-4">
-                                            <div className="mb-2 flex items-center gap-2">
-                                                <Bell className="text-muted-foreground h-4 w-4" />
-                                                <p className="text-muted-foreground text-xs">
-                                                    Push Subscriptions
-                                                </p>
-                                            </div>
-                                            <p className="text-2xl font-bold">
-                                                {pushStats?.activeSubscriptions ??
-                                                    0}
                                             </p>
                                         </div>
                                         <div className="bg-card rounded-lg border p-4">
@@ -508,18 +491,6 @@ const ProfilePage: React.FC = () => {
                                                 <span className="ml-1 text-sm font-normal">
                                                     days
                                                 </span>
-                                            </p>
-                                        </div>
-                                        <div className="bg-card rounded-lg border p-4">
-                                            <div className="mb-2 flex items-center gap-2">
-                                                <TrendingUp className="text-muted-foreground h-4 w-4" />
-                                                <p className="text-muted-foreground text-xs">
-                                                    Notifications Sent
-                                                </p>
-                                            </div>
-                                            <p className="text-2xl font-bold">
-                                                {pushStats?.totalSubscriptions ??
-                                                    0}
                                             </p>
                                         </div>
                                     </div>
@@ -848,11 +819,6 @@ const ProfilePage: React.FC = () => {
                 the AI agents authorised to act as the user. */}
                         <ConnectedAccountsCard />
                         <AgentConnectionsCard />
-                    </TabsContent>
-
-                    {/* Notifications Tab */}
-                    <TabsContent value="notifications" className="space-y-6">
-                        <PushNotificationSettings key={session.user.id} />
                     </TabsContent>
                 </Tabs>
             </div>

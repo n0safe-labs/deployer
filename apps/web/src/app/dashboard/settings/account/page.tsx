@@ -19,6 +19,7 @@ import {
 } from '@/components/account/security-cards'
 import { StepUpCard } from '@/components/account/step-up-card'
 import { PageHeader } from '@/components/dashboard'
+import { PushNotificationSettings } from '@/components/push-notifications/PushNotificationSettings'
 import { PageTimingLogger } from '@/lib/timing'
 import { AuthDashboardSettingsAccount } from '@/routes'
 
@@ -77,6 +78,9 @@ export default AuthDashboardSettingsAccount.SessionRoute(({ session }) => {
                     <ModeToggle />
                 </CardContent>
             </Card>
+
+            {/* Per-device push controls live here, next to the rest of the account's preferences. */}
+            <PushNotificationSettings />
 
             {/* Security posture at a glance, before the detail cards */}
             <SecurityPostureCard enabled={twoFactorEnabled} />

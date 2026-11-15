@@ -1,6 +1,14 @@
 'use client'
 
-import { KeyRound, LayoutGrid, Plug, Server, User, Users } from 'lucide-react'
+import {
+    KeyRound,
+    LayoutGrid,
+    Plug,
+    Server,
+    User,
+    Users,
+    Wrench,
+} from 'lucide-react'
 
 import { SectionNav, type SectionNavItem } from '@/components/dashboard'
 import { useCan } from '@/lib/access/permissions'
@@ -8,6 +16,7 @@ import {
     AuthDashboardAdminProviders,
     AuthDashboardSettings,
     AuthDashboardSettingsAccount,
+    AuthDashboardSettingsMaintenance,
     AuthDashboardSettingsNode,
     AuthDashboardSettingsSecrets,
     AuthDashboardSettingsUsers,
@@ -46,6 +55,12 @@ export function SettingsNav() {
             title: 'This node',
             route: AuthDashboardSettingsNode,
             icon: Server,
+            visible: canManageSettings,
+        },
+        {
+            title: 'Maintenance',
+            route: AuthDashboardSettingsMaintenance,
+            icon: Wrench,
             visible: canManageSettings,
         },
         {
