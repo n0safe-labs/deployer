@@ -41,7 +41,7 @@ describe('instant navigation — static shell contracts', () => {
         expect(status).toBe(200)
 
         // Shell content (LCP + static sections) must be IN the prerendered HTML.
-        expect(html).toContain('Deploy to your own servers')
+        expect(html).toContain('A private deploy console')
         expect(html).toContain('What you get')
 
         // Streamed content (session-dependent nav) must NOT be in the shell:
