@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
-import { Controller, Get, Res } from '@nestjs/common'
+import { Controller, Inject, Get, Res } from '@nestjs/common'
 import { Render as SsrRender } from '@nestjs-ssr/react'
 
 import type { ManagedWebState } from '@deployer/fleet-contracts'
@@ -37,7 +37,7 @@ export class PlatformConsoleController {
         private readonly env: EnvService,
         // The client is a `Context.Service` now, so an SSR render — which is not an Effect program —
         // takes the runtime and yields the tag for the one call it makes.
-        private readonly host: EffectHostShape
+        @Inject(EffectHost) private readonly host: EffectHostShape
     ) {}
 
     /** The managed web app's state, read through the runtime. */

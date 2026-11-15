@@ -1,4 +1,4 @@
-import { Controller, Get, Logger } from '@nestjs/common'
+import { Controller, Inject, Get, Logger } from '@nestjs/common'
 import { Cause, Effect } from 'effect'
 import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
 import { Render as SsrRender } from '@nestjs-ssr/react'
@@ -29,7 +29,7 @@ export class SetupDoneController {
 
     constructor(
         // The client is a `Context.Service`; an SSR render yields it through the runtime.
-        private readonly host: EffectHostShape,
+        @Inject(EffectHost) private readonly host: EffectHostShape,
         private readonly hostnames: HostnameService
     ) {}
 
@@ -60,9 +60,7 @@ export class SetupDoneController {
                 Effect.catchCause((cause) => {
                     const error = Cause.squash(cause)
                     const reason =
-                        error instanceof Error
-                            ? error.message
-                            : String(error)
+                        error instanceof Error ? error.message : String(error)
                     this.logger.warn(
                         `Could not read the managed web app's state — falling back to the console link. Cause: ${reason}`
                     )
