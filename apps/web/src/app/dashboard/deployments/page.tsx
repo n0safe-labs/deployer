@@ -1,8 +1,8 @@
 'use client'
 
-import { RefreshCw, Rocket, Search } from 'lucide-react'
+import { Columns3, RefreshCw, Rocket, Search, Star } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -13,6 +13,14 @@ import {
     CardHeader,
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
+import {
+    DropdownMenu,
+    DropdownMenuCheckboxItem,
+    DropdownMenuContent,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@n0safe-labs/ui/components/shadcn/dropdown-menu'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import {
     Select,
@@ -31,6 +39,7 @@ import {
     StatStrip,
     StatStripItem,
 } from '@/components/dashboard'
+import { usePersistedViewState } from '@/components/dashboard/persisted-state'
 import { PageSkeleton } from '@/components/dashboard/Skeletons'
 import { useNow } from '@/components/dashboard/use-now'
 import {
@@ -39,6 +48,7 @@ import {
 } from '@/domains/deployment/hooks'
 import { useNodeScope } from '@/domains/node/node-context'
 import { useServiceList } from '@/domains/service/hooks'
+import { useSession } from '@/lib/auth'
 import { AuthDashboardProjects } from '@/routes'
 
 import {
@@ -50,8 +60,6 @@ import {
     filterDeployments,
     hasActiveFilters,
     sortDeployments,
-    type DeploymentSort,
-    type StatusFilter,
 } from '../projects/_utils/deployment-list'
 import { summarizeDeployments } from '../projects/_utils/workload'
 
@@ -59,6 +67,15 @@ import {
     DeploymentsTable,
     type ServiceRef,
 } from './_components/deployments-table'
+import {
+    DEPLOYMENT_COLUMNS,
+    DEPLOYMENT_COLUMN_LABELS,
+    DEPLOYMENT_VIEW_DEFAULTS,
+    deploymentViewFilters,
+    isDeploymentViewCustomized,
+    visibleDeploymentColumns,
+    type DeploymentColumn,
+} from './_models/deployment-view-state'
 
 const WINDOW = 100
 
@@ -66,10 +83,46 @@ export default function DashboardDeploymentsPage() {
     const router = useRouter()
     const { nodeId, isNodeSelected } = useNodeScope()
     const now = useNow(30_000)
-    const [search, setSearch] = useState('')
-    const [status, setStatus] = useState<StatusFilter>('all')
-    const [environment, setEnvironment] = useState('all')
-    const [sort, setSort] = useState<DeploymentSort>('newest')
+    const { data: session } = useSession()
+
+    // Filters, visible columns and starred runs survive a reload, per user.
+    const { view, setView, resetView } = usePersistedViewState({
+        scope: 'deployments',
+        userId: session?.user?.id,
+        defaults: DEPLOYMENT_VIEW_DEFAULTS,
+    })
+    const { search, status, environment, sort, favouritesOnly } = useMemo(
+        () => deploymentViewFilters(view),
+        [view]
+    )
+    const visibleColumns = useMemo(() => visibleDeploymentColumns(view), [view])
+    const favourites = useMemo(
+        () => new Set(view.favourites),
+        [view.favourites]
+    )
+    const setFilter = (patch: Record<string, string>) => {
+        setView({ filters: { ...view.filters, ...patch } })
+    }
+    const toggleFavourite = (id: string) => {
+        setView({
+            favourites: favourites.has(id)
+                ? view.favourites.filter((fav) => fav !== id)
+                : [...view.favourites, id],
+        })
+    }
+    const toggleColumn = (column: DeploymentColumn) => {
+        const isVisible = visibleColumns.includes(column)
+        if (isVisible && visibleColumns.length === 1) return
+        const next = isVisible
+            ? visibleColumns.filter((c) => c !== column)
+            : DEPLOYMENT_COLUMNS.filter(
+                  (c) => visibleColumns.includes(c) || c === column
+              )
+        // An all-column selection is stored as "defaults", not as a custom view.
+        setView({
+            columns: next.length === DEPLOYMENT_COLUMNS.length ? [] : [...next],
+        })
+    }
 
     const deploymentInput = useMemo(
         () => ({
@@ -115,16 +168,26 @@ export default function DashboardDeploymentsPage() {
     )
 
     const filters = { search, status, environment }
-    const rows = useMemo(
-        () =>
-            sortDeployments(
-                filterDeployments(deployments, filters, serviceName),
-                sort,
-                serviceName
-            ),
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- `filters` is rebuilt each render from the three primitives below
-        [deployments, search, status, environment, sort, serviceName]
-    )
+    const rows = useMemo(() => {
+        const matched = filterDeployments(
+            deployments,
+            { search, status, environment },
+            serviceName
+        )
+        const starred = favouritesOnly
+            ? matched.filter((row) => favourites.has(row.id))
+            : matched
+        return sortDeployments(starred, sort, serviceName)
+    }, [
+        deployments,
+        search,
+        status,
+        environment,
+        sort,
+        favouritesOnly,
+        favourites,
+        serviceName,
+    ])
     const summary = useMemo(
         () => summarizeDeployments(deployments),
         [deployments]
@@ -171,11 +234,9 @@ export default function DashboardDeploymentsPage() {
     }
 
     const clearFilters = () => {
-        setSearch('')
-        setStatus('all')
-        setEnvironment('all')
+        setView({ filters: DEPLOYMENT_VIEW_DEFAULTS.filters })
     }
-    const filtered = hasActiveFilters(filters)
+    const filtered = hasActiveFilters(filters) || favouritesOnly
     const scopeText = isNodeSelected ? 'on this node' : 'across the mesh'
     const windowFull = deployments.length >= WINDOW
 
@@ -296,7 +357,9 @@ export default function DashboardDeploymentsPage() {
                                     <Input
                                         value={search}
                                         onChange={(event) => {
-                                            setSearch(event.target.value)
+                                            setFilter({
+                                                search: event.target.value,
+                                            })
                                         }}
                                         placeholder="Search service, initiator or id"
                                         className="pl-9"
@@ -306,7 +369,7 @@ export default function DashboardDeploymentsPage() {
                                 <Select
                                     value={status}
                                     onValueChange={(v) => {
-                                        setStatus(v as StatusFilter)
+                                        setFilter({ status: v })
                                     }}
                                 >
                                     <SelectTrigger
@@ -335,7 +398,9 @@ export default function DashboardDeploymentsPage() {
                                 </Select>
                                 <Select
                                     value={environment}
-                                    onValueChange={setEnvironment}
+                                    onValueChange={(v) => {
+                                        setFilter({ environment: v })
+                                    }}
                                 >
                                     <SelectTrigger
                                         className="w-44"
@@ -364,7 +429,7 @@ export default function DashboardDeploymentsPage() {
                                 <Select
                                     value={sort}
                                     onValueChange={(v) => {
-                                        setSort(v as DeploymentSort)
+                                        setFilter({ sort: v })
                                     }}
                                 >
                                     <SelectTrigger
@@ -400,6 +465,69 @@ export default function DashboardDeploymentsPage() {
                                         Clear filters
                                     </Button>
                                 ) : null}
+                                <Button
+                                    type="button"
+                                    variant={
+                                        favouritesOnly ? 'secondary' : 'ghost'
+                                    }
+                                    size="sm"
+                                    aria-pressed={favouritesOnly}
+                                    onClick={() => {
+                                        setFilter({
+                                            favouritesOnly: favouritesOnly
+                                                ? 'false'
+                                                : 'true',
+                                        })
+                                    }}
+                                >
+                                    <Star
+                                        className={`mr-1.5 size-3.5 ${favouritesOnly ? 'fill-current' : ''}`}
+                                    />
+                                    Starred
+                                </Button>
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button variant="ghost" size="sm">
+                                            <Columns3 className="mr-1.5 size-4" />
+                                            Columns
+                                        </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end">
+                                        <DropdownMenuLabel>
+                                            Visible columns
+                                        </DropdownMenuLabel>
+                                        <DropdownMenuSeparator />
+                                        {DEPLOYMENT_COLUMNS.map((column) => (
+                                            <DropdownMenuCheckboxItem
+                                                key={column}
+                                                checked={visibleColumns.includes(
+                                                    column
+                                                )}
+                                                onSelect={(event) => {
+                                                    event.preventDefault()
+                                                }}
+                                                onCheckedChange={() => {
+                                                    toggleColumn(column)
+                                                }}
+                                            >
+                                                {
+                                                    DEPLOYMENT_COLUMN_LABELS[
+                                                        column
+                                                    ]
+                                                }
+                                            </DropdownMenuCheckboxItem>
+                                        ))}
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                                {isDeploymentViewCustomized(view) ? (
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={resetView}
+                                    >
+                                        Reset view
+                                    </Button>
+                                ) : null}
                             </div>
 
                             {rows.length === 0 ? (
@@ -412,6 +540,9 @@ export default function DashboardDeploymentsPage() {
                                     rows={rows}
                                     services={services}
                                     now={now}
+                                    visibleColumns={visibleColumns}
+                                    favourites={favourites}
+                                    onToggleFavourite={toggleFavourite}
                                     retryPending={retryDeployment.isPending}
                                     onRetry={(id) => void handleRetry(id)}
                                 />

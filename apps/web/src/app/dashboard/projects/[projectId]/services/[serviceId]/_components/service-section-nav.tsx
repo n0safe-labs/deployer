@@ -23,14 +23,7 @@ import {
     ScopedSectionNav,
     type ScopedNavItem,
 } from '../../../../_components/workload/ScopedSectionNav'
-
-type ServiceSection =
-    | 'overview'
-    | 'configuration'
-    | 'deployments'
-    | 'logs'
-    | 'previews'
-    | 'monitoring'
+import type { ServiceSection } from '../_utils/service-section'
 
 interface ServiceSectionNavProps {
     projectId: string

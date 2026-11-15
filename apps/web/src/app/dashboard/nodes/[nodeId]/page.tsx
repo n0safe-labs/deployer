@@ -2,8 +2,9 @@
 
 import { ArrowLeft } from 'lucide-react'
 import { useParams } from 'next/navigation'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 import {
     Tabs,
@@ -33,6 +34,7 @@ import { CopyableMono } from '../../network/_components/copy-button'
 import { PresenceBadge } from '../_components/presence-badge'
 import { nodeEngineState } from '../_utils/node-engine-state'
 import { liveNodeIds, nodePresence } from '../_utils/node-presence'
+import { isNodeTab, nodeTabSchema, type NodeTab } from './_models/node-tab'
 import { useNow } from '../_utils/use-now'
 
 import { NodeConfigTab } from './_components/node-config-tab'
@@ -46,16 +48,20 @@ import {
     type NodeDetail,
 } from './_components/node-overview-tab'
 
-type Tab = 'overview' | 'deployments' | 'fleet' | 'configuration'
-
 /**
  * Node workspace — everything scoped to a single node. Presence comes from
  * `nodePresence` (live mesh + last seen), not from the registry's status.
+ *
+ * The active tab is `?tab=` (see `./_models/node-tab.ts`) so the view is
+ * linkable and back/forward move between tabs.
  */
 export default function DashboardNodeDetailPage() {
     const params = useParams<{ nodeId: string }>()
     const nodeId = params.nodeId
-    const [tab, setTab] = useState<Tab>('overview')
+    const [query, setQuery] = useSafeQueryParamStatesFromZod(nodeTabSchema, {
+        history: 'push',
+    })
+    const tab: NodeTab = query.tab
     const now = useNow()
 
     const {
@@ -196,7 +202,7 @@ export default function DashboardNodeDetailPage() {
             <Tabs
                 value={tab}
                 onValueChange={(value) => {
-                    setTab(value as Tab)
+                    if (isNodeTab(value)) setQuery({ tab: value })
                 }}
             >
                 <div className="overflow-x-auto">

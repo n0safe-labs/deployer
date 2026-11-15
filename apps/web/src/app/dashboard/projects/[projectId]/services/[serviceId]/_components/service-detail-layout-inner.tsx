@@ -29,18 +29,11 @@ import {
 
 import { statusBadgeVariant } from '../../../_utils/helpers'
 
+import { serviceSectionFromSegment } from '../_utils/service-section'
 import { ServiceDetailSkeleton } from './service-detail-skeleton'
 import { ServiceSectionNav } from './service-section-nav'
 
 import type { ReactNode } from 'react'
-
-type ServiceSection =
-    | 'overview'
-    | 'configuration'
-    | 'deployments'
-    | 'logs'
-    | 'previews'
-    | 'monitoring'
 
 /**
  * ServiceDetailLayoutInner — client shell for the service "namespace".
@@ -81,14 +74,9 @@ export function ServiceDetailLayoutInner({
     )?.parentId
     const { data: parentData } = useService(parentId ?? '')
 
-    // Active section: 'configuration' wins for all configuration sub-segments
-    // (general/provider/network/environment).
-    const active: ServiceSection =
-        segment === null || segment === ''
-            ? 'overview'
-            : segment === 'configuration'
-              ? 'configuration'
-              : (segment as ServiceSection)
+    // Active section comes from the URL segment; 'configuration' covers every
+    // configuration sub-page. See `_utils/service-section.ts`.
+    const active = serviceSectionFromSegment(segment)
 
     const isLoading = projectLoading || serviceLoading
 

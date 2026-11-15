@@ -1,6 +1,6 @@
 'use client'
 
-import { RotateCw, ExternalLink } from 'lucide-react'
+import { RotateCw, ExternalLink, Star } from 'lucide-react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -26,6 +26,7 @@ import {
     deploymentStartedAt,
     formatDuration,
 } from '../../projects/_utils/workload'
+import type { DeploymentColumn } from '../_models/deployment-view-state'
 
 export interface DeploymentTableRow {
     id: string
@@ -50,27 +51,53 @@ export function DeploymentsTable({
     rows,
     services,
     now,
+    visibleColumns,
+    favourites,
+    onToggleFavourite,
     retryPending,
     onRetry,
 }: {
     rows: readonly DeploymentTableRow[]
     services: ReadonlyMap<string, ServiceRef>
     now: number
+    visibleColumns: readonly DeploymentColumn[]
+    favourites: ReadonlySet<string>
+    onToggleFavourite: (id: string) => void
     retryPending: boolean
     onRetry: (id: string) => void
 }) {
+    const shows = (column: DeploymentColumn) => visibleColumns.includes(column)
+
     return (
         <div className="overflow-x-auto rounded-lg border">
             <Table>
                 <TableHeader className="bg-card sticky top-0">
                     <TableRow>
-                        <TableHead>Service</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Environment</TableHead>
-                        <TableHead>Started</TableHead>
-                        <TableHead className="text-right">Duration</TableHead>
-                        <TableHead>Initiated by</TableHead>
-                        <TableHead>Deployment</TableHead>
+                        <TableHead className="w-8">
+                            <span className="sr-only">Starred</span>
+                        </TableHead>
+                        <TableHead hidden={!shows('service')}>
+                            Service
+                        </TableHead>
+                        <TableHead hidden={!shows('status')}>Status</TableHead>
+                        <TableHead hidden={!shows('environment')}>
+                            Environment
+                        </TableHead>
+                        <TableHead hidden={!shows('started')}>
+                            Started
+                        </TableHead>
+                        <TableHead
+                            className="text-right"
+                            hidden={!shows('duration')}
+                        >
+                            Duration
+                        </TableHead>
+                        <TableHead hidden={!shows('initiatedBy')}>
+                            Initiated by
+                        </TableHead>
+                        <TableHead hidden={!shows('deployment')}>
+                            Deployment
+                        </TableHead>
                         <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                 </TableHeader>
@@ -82,9 +109,33 @@ export function DeploymentsTable({
                             d.status,
                             now
                         )
+                        const starred = favourites.has(d.id)
                         return (
                             <TableRow key={d.id} className="hover:bg-muted/40">
-                                <TableCell className="font-medium">
+                                <TableCell className="w-8">
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-pressed={starred}
+                                        aria-label={
+                                            starred
+                                                ? 'Remove from starred'
+                                                : 'Star this deployment'
+                                        }
+                                        onClick={() => {
+                                            onToggleFavourite(d.id)
+                                        }}
+                                    >
+                                        <Star
+                                            className={`size-3.5 ${starred ? 'fill-current text-amber-500' : 'text-muted-foreground'}`}
+                                        />
+                                    </Button>
+                                </TableCell>
+                                <TableCell
+                                    className="font-medium"
+                                    hidden={!shows('service')}
+                                >
                                     {svc ? (
                                         <AuthDashboardProjectsProjectIdServicesServiceId.Link
                                             projectId={svc.projectId}
@@ -124,15 +175,15 @@ export function DeploymentsTable({
                                         </a>
                                     ) : null}
                                 </TableCell>
-                                <TableCell>
+                                <TableCell hidden={!shows('status')}>
                                     <StatusBadge status={d.status} />
                                 </TableCell>
-                                <TableCell>
+                                <TableCell hidden={!shows('environment')}>
                                     <EnvironmentBadge
                                         environment={d.environment}
                                     />
                                 </TableCell>
-                                <TableCell>
+                                <TableCell hidden={!shows('started')}>
                                     <RelativeTime
                                         value={deploymentStartedAt(d)}
                                         className="text-muted-foreground text-sm"
@@ -141,17 +192,23 @@ export function DeploymentsTable({
                                         {formatDateTime(deploymentStartedAt(d))}
                                     </span>
                                 </TableCell>
-                                <TableCell className="text-right text-sm tabular-nums">
+                                <TableCell
+                                    className="text-right text-sm tabular-nums"
+                                    hidden={!shows('duration')}
+                                >
                                     {formatDuration(durationMs)}
                                 </TableCell>
-                                <TableCell className="text-sm">
+                                <TableCell
+                                    className="text-sm"
+                                    hidden={!shows('initiatedBy')}
+                                >
                                     {d.triggeredBy ?? (
                                         <span className="text-muted-foreground">
                                             —
                                         </span>
                                     )}
                                 </TableCell>
-                                <TableCell>
+                                <TableCell hidden={!shows('deployment')}>
                                     <IdChip
                                         id={d.id}
                                         label="Copy deployment id"

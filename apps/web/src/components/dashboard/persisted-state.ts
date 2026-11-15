@@ -107,3 +107,136 @@ export function useStoredStringList(
 export function toggleInList(list: readonly string[], id: string): string[] {
     return list.includes(id) ? list.filter((x) => x !== id) : [...list, id]
 }
+
+// ─── persisted view state (filters, columns, favourites) ────────────────────
+
+/**
+ * Version of the stored `ViewState` shape. Bump it when the shape changes: the
+ * key changes with it, so old payloads are ignored and every list starts from
+ * its defaults instead of rendering a half-migrated view.
+ */
+export const VIEW_STATE_VERSION = 1
+
+/** Per-user, per-list view preferences. */
+export interface ViewState {
+    /** Filter/sort values, e.g. `{ status: 'failed', sort: 'oldest' }`. */
+    filters: Record<string, string>
+    /** Visible column keys; empty means "every column". */
+    columns: string[]
+    /** Starred row ids. */
+    favourites: string[]
+}
+
+function isStringRecord(value: unknown): value is Record<string, string> {
+    return (
+        typeof value === 'object' &&
+        value !== null &&
+        !Array.isArray(value) &&
+        Object.values(value).every((entry) => typeof entry === 'string')
+    )
+}
+
+export function isViewState(value: unknown): value is ViewState {
+    if (typeof value !== 'object' || value === null) return false
+    const record = value as Record<string, unknown>
+    return (
+        isStringRecord(record.filters) &&
+        isStringArray(record.columns) &&
+        isStringArray(record.favourites)
+    )
+}
+
+/**
+ * `scope` names the list (`deployments`, `services`, …) and `userId` keys the
+ * value per user: two accounts on one browser must not share filters.
+ */
+export function viewStorageKey(
+    scope: string,
+    userId?: string | null,
+    version: number = VIEW_STATE_VERSION
+): string {
+    return `deployer.view.v${String(version)}.${scope}.${userId ?? 'anonymous'}`
+}
+
+/** Corrupt JSON, a non-object, or a stale shape all return `defaults`. */
+export function parseViewState(
+    raw: string | null,
+    defaults: ViewState
+): ViewState {
+    if (raw === null) return defaults
+    try {
+        const parsed: unknown = JSON.parse(raw)
+        return isViewState(parsed) ? parsed : defaults
+    } catch {
+        return defaults
+    }
+}
+
+const viewCache = new Map<string, { raw: string | null; value: ViewState }>()
+
+function readViewSnapshot(key: string, defaults: ViewState): ViewState {
+    let raw: string | null
+    try {
+        raw = window.localStorage.getItem(key)
+    } catch {
+        // Storage blocked: serve what this tab last wrote, if anything.
+        return viewCache.get(key)?.value ?? defaults
+    }
+    const cached = viewCache.get(key)
+    if (cached?.raw === raw) return cached.value
+    const value = parseViewState(raw, defaults)
+    viewCache.set(key, { raw, value })
+    return value
+}
+
+function notifyListeners(): void {
+    listeners.forEach((listener) => {
+        listener()
+    })
+}
+
+/**
+ * localStorage-backed view state for one list, keyed by `scope` + `userId`.
+ *
+ * `defaults` MUST be a module-level constant: it is the server snapshot
+ * `useSyncExternalStore` compares by identity during hydration.
+ */
+export function usePersistedViewState({
+    scope,
+    userId,
+    defaults,
+}: {
+    scope: string
+    userId?: string | null
+    defaults: ViewState
+}): {
+    view: ViewState
+    setView: (patch: Partial<ViewState>) => void
+    resetView: () => void
+} {
+    const key = viewStorageKey(scope, userId)
+    const view = useSyncExternalStore(
+        subscribe,
+        () => readViewSnapshot(key, defaults),
+        () => defaults
+    )
+    const setView = useCallback(
+        (patch: Partial<ViewState>) => {
+            const next = { ...readViewSnapshot(key, defaults), ...patch }
+            writeStoredJson(key, next)
+            viewCache.set(key, { raw: JSON.stringify(next), value: next })
+            notifyListeners()
+        },
+        [key, defaults]
+    )
+    const resetView = useCallback(() => {
+        try {
+            window.localStorage.removeItem(key)
+        } catch {
+            // Blocked storage has nothing stored to clear.
+        }
+        viewCache.delete(key)
+        notifyListeners()
+    }, [key])
+    return { view, setView, resetView }
+}

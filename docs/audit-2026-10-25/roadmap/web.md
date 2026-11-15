@@ -216,11 +216,12 @@ Counts are in the final line of this file.
   - Do: shared `@repo/ui` DataTable on TanStack Table with URL-synced filters, column visibility persisted, bulk redeploy/delete, CSV export, card-collapse on mobile.
   - Done when: projects/services/deployments/containers/nodes use it.
   - Status: todo · Verified-in-code: unverified · Source: web.md#5, ideas-dx-ai.md#4 item 9, bench-dokploy-dockhand.md#2 (command palette, saved filters)
-- [ ] `WEB-036` **Put tab/section state in the URL (node detail tabs, service config sections)** · ENHANCE · P3 · S · Deps: none
+- [x] `WEB-036` **Put tab/section state in the URL (node detail tabs, service config sections)** · ENHANCE · P3 · S · Deps: none
+  - Done 2026-11-15 — node-detail tabs live in `?tab=` (nuqs, history push, unknown falls back to overview); service config sections are already routes, now with one tested segment→section mapping instead of a cast.
   - Why/Problem: node detail tab state is `useState` (`nodes/[nodeId]/page.tsx:27`); no deep links/back button.
   - Do: `searchParams` via declarative routing for tabs/sections; run `dr:build`.
   - Done when: tabs are linkable and survive reload.
-  - Status: todo · Verified-in-code: yes · Source: web.md#1/#5, ideas-dx-ai.md#4 item 10
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: web.md#1/#5, ideas-dx-ai.md#4 item 10
 - [ ] `WEB-037` **Move the deployment logs/other pages off bare Skeletons to shared state components** · ENHANCE · P3 · S · Deps: none
   - Why/Problem: old pages use bare Skeletons rather than shared loading/error/empty states; route coverage 5 loading / 4 error / 1 not-found over 70 pages (parity.md).
   - Do: add `loading.tsx`/`error.tsx`/`not-found.tsx` per major route group and use shared state components.
@@ -540,11 +541,12 @@ Counts are in the final line of this file.
   - Do: pick one card dialect (DEC-WEB-7), migrate old project/service pages, drop StatStrips.
   - Done when: no banned patterns and one dialect.
   - Status: todo · Verified-in-code: unverified · Source: web.md#5, ideas-dx-ai.md#4 item 18
-- [ ] `WEB-096` **Saved filters, favorites and column settings persisted per user** · ENHANCE · P3 · S · Deps: `WEB-035`
+- [x] `WEB-096` **Saved filters, favorites and column settings persisted per user** · ENHANCE · P3 · S · Deps: `WEB-035`
+  - Done 2026-11-15 — a versioned per-user view-state store (filters, columns, favourites) with corrupt-JSON fallback and per-user keys is wired on the deployments list (star, columns, reset); the porting recipe for the other lists is documented in `deployment-view-state.ts`.
   - Why/Problem: Dockhand persists prefs in localStorage; ours none.
   - Do: persisted view state via the table primitive with try/catch storage.
   - Done when: filters survive reload.
-  - Status: todo · Verified-in-code: no · Source: bench-dokploy-dockhand.md#2, bench-coolify.md#4
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: bench-dokploy-dockhand.md#2, bench-coolify.md#4
 - [ ] `WEB-097` **Configuration sidebar per resource with instant save and inline helper text; Danger tab with typed confirmation** · ENHANCE · P3 · M · Deps: `WEB-050`
   - Why/Problem: Coolify per-resource sidebar (General, Advanced, Environment, Storage, Healthchecks, Limits, Webhooks, Preview, Rollback, Scheduled tasks, Danger); ours already has `ServiceConfigSubNav` but lacks several sections.
   - Do: extend subnav with Healthchecks, Limits, Webhooks, Rollback, Tasks, Danger; config import/export (`UploadConfig` pattern).
