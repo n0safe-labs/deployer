@@ -223,17 +223,18 @@ Counts are in the final line of this file.
   - Do: add `loading.tsx`/`error.tsx`/`not-found.tsx` per major route group and use shared state components.
   - Done when: every dashboard route group has loading/error boundaries.
   - Status: todo · Verified-in-code: partial · Source: web.md#1, parity.md#2.2
-- [ ] `WEB-038` **Per-page freshness indicator ("updated 12 s ago") and SSE reconnect state** · ENHANCE · P2 · S · Deps: `WEB-031`
-  - Progress (2026-11-15) — shared `Freshness` chip + `StreamReconnectBanner` added and wired on deployment detail (poll freshness) and the service logs page (mesh SSE reconnect). Remaining live pages still use the global chip; adopt the component there.
+- [x] `WEB-038` **Per-page freshness indicator ("updated 12 s ago") and SSE reconnect state** · ENHANCE · P2 · S · Deps: `WEB-031`
+  - Done 2026-11-15 — the `Freshness` chip is on cluster, nodes list/detail, project overview and the project services list, sourced from the REST `dataUpdatedAt` (cluster hooks now fold in the SSE refresh); nodes pages also show the mesh reconnect banner. The cluster page keeps its status panel-local (no second SSE subscription).
   - Why/Problem: one global chip is the only liveness signal; no reconnect indication on streams.
   - Do: shared `<Freshness>` component with auto-refresh toggle; reconnect banner ("reconnecting... last line 12:04:11") on stream views.
   - Done when: each live page shows freshness and stream state.
-  - Status: in progress · Verified-in-code: yes · Source: web.md#5, journeys.md#J4 UX details, ideas-dx-ai.md#4 item 7
-- [ ] `WEB-039` **Move Leaflet CSS out of the root layout** · ENHANCE · P3 · S · Deps: none
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: web.md#5, journeys.md#J4 UX details, ideas-dx-ai.md#4 item 7
+- [x] `WEB-039` **Move Leaflet CSS out of the root layout** · ENHANCE · P3 · S · Deps: none
+  - Done 2026-11-15 — no Leaflet dependency remains in the app; the only map stylesheet is `maplibre-gl` imported inside `components/ui/map.tsx`, and the root layout carries only the global stylesheet. No code change was needed beyond verifying the import chain.
   - Why/Problem: 4 Leaflet CSS files imported globally (`app/layout.tsx:3-6`), shipped on login/landing.
   - Do: import only in the topology/map components.
   - Done when: landing/login bundles no longer include Leaflet CSS.
-  - Status: todo · Verified-in-code: unverified · Source: web.md#3 item 14
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: web.md#3 item 14
 
 ### Deployment, release and environment UI
 - [ ] `WEB-040` **Deployment detail as a stage timeline with diff vs previous** · ENHANCE · P1 · L · Deps: `IDEA-002`,`WEB-032` · See also: `DEPLOY-114`

@@ -16,11 +16,13 @@ import {
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import {
+    Freshness,
     PageHeader,
     PageErrorState,
     ScopeLabel,
     StatStrip,
     StatStripItem,
+    StreamReconnectBanner,
 } from '@/components/dashboard'
 import { useClusterNodes } from '@/domains/cluster/hooks'
 import { useFleetServers, useFleetAllocations } from '@/domains/fleet/hooks'
@@ -71,7 +73,13 @@ function PageSkeleton() {
  */
 export default function DashboardNodesPage() {
     const router = useRouter()
-    const { data: serversData, isLoading, error, refetch } = useFleetServers()
+    const {
+        data: serversData,
+        isLoading,
+        error,
+        dataUpdatedAt,
+        refetch,
+    } = useFleetServers()
     const { data: allocationsData } = useFleetAllocations()
     const { data: clusterNodes } = useClusterNodes({ includeDown: true })
     const { data: localNode } = useMeshLocalNode()
@@ -138,7 +146,10 @@ export default function DashboardNodesPage() {
                 title="Node fleet"
                 description="Every node registered in the mesh and whether it is actually connected right now. Open a node to see its deployments, network identity and configuration."
                 badge={<ScopeLabel scope="mesh" />}
+                actions={<Freshness dataUpdatedAt={dataUpdatedAt} />}
             />
+
+            <StreamReconnectBanner status={streamStatus} />
 
             <StatStrip>
                 <StatStripItem

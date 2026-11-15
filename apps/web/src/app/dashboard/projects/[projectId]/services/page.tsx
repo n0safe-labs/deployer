@@ -43,6 +43,7 @@ import {
     StatusBadge,
     EmptyState,
     FilteredEmptyState,
+    Freshness,
     StatStrip,
     StatStripItem,
 } from '@/components/dashboard'
@@ -249,7 +250,14 @@ export default function DashboardProjectServicesPage() {
             <SectionHeading
                 title="Services"
                 description="The services of this project. Sub-services are managed inside their parent service."
-                actions={localServices.length > 0 ? createButton : undefined}
+                actions={
+                    <div className="flex items-center gap-3">
+                        <Freshness
+                            dataUpdatedAt={servicesQuery.dataUpdatedAt}
+                        />
+                        {localServices.length > 0 ? createButton : null}
+                    </div>
+                }
             />
 
             {servicesQuery.isError ? (

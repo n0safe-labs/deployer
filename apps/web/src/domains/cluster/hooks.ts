@@ -46,6 +46,13 @@ export function useClusterSnapshot(options?: { enabled?: boolean }) {
     return {
         ...queryResult,
         data,
+        // The stream refreshes the data without touching the REST query's
+        // timestamp, so a freshness chip read from `dataUpdatedAt` alone would
+        // go stale while the live data keeps arriving.
+        dataUpdatedAt: Math.max(
+            queryResult.dataUpdatedAt,
+            streamResult.dataUpdatedAt
+        ),
         isPending: queryResult.isPending && !streamData,
         isError: queryResult.isError && !streamData,
     }
@@ -79,6 +86,10 @@ export function useClusterNodes(
     return {
         ...queryResult,
         data,
+        dataUpdatedAt: Math.max(
+            queryResult.dataUpdatedAt,
+            streamResult.dataUpdatedAt
+        ),
         isPending: queryResult.isPending && !streamData,
         isError: queryResult.isError && !streamData,
     }

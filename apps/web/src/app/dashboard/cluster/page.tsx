@@ -3,6 +3,7 @@
 import { Crown, Globe, Network, Server, ShieldCheck } from 'lucide-react'
 
 import {
+    Freshness,
     PageHeader,
     PageLoadingState,
     PageErrorState,
@@ -34,6 +35,7 @@ export default function DashboardClusterPage() {
         data: snapshot,
         isLoading: snapshotLoading,
         error: snapshotError,
+        dataUpdatedAt: snapshotUpdatedAt,
         refetch,
     } = useClusterSnapshot()
     const {
@@ -66,6 +68,7 @@ export default function DashboardClusterPage() {
             <PageHeader
                 title="Cluster"
                 description="The Swarm command surface — live fleet spine, controlling master, and node inventory."
+                actions={<Freshness dataUpdatedAt={snapshotUpdatedAt} />}
             />
 
             {/* Signature: the live mesh pulse */}

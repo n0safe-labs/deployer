@@ -12,7 +12,13 @@ import {
     TabsTrigger,
 } from '@n0safe-labs/ui/components/shadcn/tabs'
 
-import { PageHeader, PageErrorState, ScopeLabel } from '@/components/dashboard'
+import {
+    Freshness,
+    PageHeader,
+    PageErrorState,
+    ScopeLabel,
+    StreamReconnectBanner,
+} from '@/components/dashboard'
 import { useClusterNodes } from '@/domains/cluster/hooks'
 import { useDeploymentList } from '@/domains/deployment/hooks'
 import { useFleetServers, useFleetAllocations } from '@/domains/fleet/hooks'
@@ -52,7 +58,13 @@ export default function DashboardNodeDetailPage() {
     const [tab, setTab] = useState<Tab>('overview')
     const now = useNow()
 
-    const { data: serversData, isLoading, error, refetch } = useFleetServers()
+    const {
+        data: serversData,
+        isLoading,
+        error,
+        dataUpdatedAt,
+        refetch,
+    } = useFleetServers()
     const { data: allocationsData } = useFleetAllocations({
         serverNodeId: nodeId,
     })
@@ -60,7 +72,7 @@ export default function DashboardNodeDetailPage() {
     const { data: localNode } = useMeshLocalNode()
     const isLocal = localNode?.nodeId === nodeId
     const { data: localNodeConfig } = useMeshNodeConfig({ enabled: isLocal })
-    const { state: meshEvent } = useMeshSseState()
+    const { state: meshEvent, status: streamStatus } = useMeshSseState()
 
     const node = useMemo<NodeDetail | null>(() => {
         // Match by nodeId (UUID) or swarmNodeId (Docker Swarm short id).
@@ -176,7 +188,10 @@ export default function DashboardNodeDetailPage() {
                         <PresenceBadge presence={presence} />
                     </>
                 }
+                actions={<Freshness dataUpdatedAt={dataUpdatedAt} />}
             />
+
+            <StreamReconnectBanner status={streamStatus} />
 
             <Tabs
                 value={tab}

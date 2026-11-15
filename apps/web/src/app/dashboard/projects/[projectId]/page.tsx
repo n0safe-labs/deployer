@@ -16,6 +16,7 @@ import {
 import {
     EmptyState,
     EnvironmentBadge,
+    Freshness,
     StatStrip,
     StatStripItem,
     StatusBadge,
@@ -137,13 +138,18 @@ export default function DashboardProjectOverviewPage() {
 
             <StatStrip
                 trailing={
-                    <AuthDashboardProjectsProjectIdDependencies.Link
-                        projectId={projectId}
-                        className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
-                    >
-                        Dependency graph
-                        <ArrowUpRight className="size-3.5" aria-hidden />
-                    </AuthDashboardProjectsProjectIdDependencies.Link>
+                    <div className="flex items-center gap-4">
+                        <Freshness
+                            dataUpdatedAt={deploymentsQuery.dataUpdatedAt}
+                        />
+                        <AuthDashboardProjectsProjectIdDependencies.Link
+                            projectId={projectId}
+                            className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
+                        >
+                            Dependency graph
+                            <ArrowUpRight className="size-3.5" aria-hidden />
+                        </AuthDashboardProjectsProjectIdDependencies.Link>
+                    </div>
                 }
             >
                 <StatStripItem
