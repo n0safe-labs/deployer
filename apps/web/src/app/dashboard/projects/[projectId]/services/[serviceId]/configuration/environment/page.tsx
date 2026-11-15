@@ -432,7 +432,9 @@ function EnvironmentForm({
                             Variable templates
                         </CardTitle>
                         <CardDescription className="text-xs">
-                            Apply project templates to this service.
+                            Apply a variable template to this service. These
+                            templates are global: they are shared by every
+                            project until the API stores an owner.
                         </CardDescription>
                     </CardHeader>
                     <CardContent>

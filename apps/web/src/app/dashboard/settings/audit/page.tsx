@@ -1,6 +1,6 @@
 'use client'
 
-import { Download, RefreshCw, ShieldAlert } from 'lucide-react'
+import { Download, Info, RefreshCw, ShieldAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -41,6 +41,9 @@ import { PageErrorState, PageHeader } from '@/components/dashboard'
 import { useAuditEvents, useAuditExport } from '@/domains/audit/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
+
+import { AuditActorCell } from './_components/audit-actor-cell'
+import { auditActor } from './_utils/audit-actor'
 
 const LIMITS = [50, 100, 200] as const
 
@@ -122,6 +125,20 @@ export default function SettingsAuditPage() {
                     </Badge>
                 }
             />
+
+            <Alert>
+                <Info className="size-4" />
+                <AlertTitle>Roster events are not exposed here</AlertTitle>
+                <AlertDescription>
+                    This view lists the authentication and administration events
+                    the audit API returns (read-only). It has no signed-roster
+                    or membership stream, and a row carries no actor kind, so
+                    actors are labelled from the id conventions: UUID = user,{' '}
+                    <code>node-*</code> = mesh member, otherwise a named system
+                    component. Roster changes will appear only once the API
+                    records them.
+                </AlertDescription>
+            </Alert>
 
             <Card>
                 <CardHeader>
@@ -273,8 +290,10 @@ export default function SettingsAuditPage() {
                                             <TableCell className="font-mono text-xs">
                                                 {row.action}
                                             </TableCell>
-                                            <TableCell className="font-mono text-xs">
-                                                {row.actorId ?? '—'}
+                                            <TableCell>
+                                                <AuditActorCell
+                                                    actor={auditActor(row)}
+                                                />
                                             </TableCell>
                                             <TableCell className="font-mono text-xs">
                                                 {row.targetId ?? '—'}

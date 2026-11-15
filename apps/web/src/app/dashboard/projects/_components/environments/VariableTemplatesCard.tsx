@@ -4,6 +4,7 @@ import { Pencil, Plus, Trash2, FileText } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
@@ -43,6 +44,11 @@ import {
     UNKNOWN_ORPC_ERROR_MESSAGE,
 } from '@/lib/orpc/typed-errors'
 
+import {
+    variableTemplateParams,
+    variableTemplateScope,
+    variableTemplateScopeLabel,
+} from '../../_utils/variable-template-scope'
 import { ConfirmDialog } from '../ConfirmDialog'
 
 import type { VariableTemplate } from './types'
@@ -161,7 +167,9 @@ export function VariableTemplatesCard({
                     <CardTitle>Variable templates</CardTitle>
                     <CardDescription>
                         Reusable sets of variables you can apply to any service
-                        (Service → Configuration → Variables).
+                        (Service → Configuration → Variables). Scope is shown
+                        per template: the API currently returns one shared list,
+                        so templates are global unless a row names this project.
                     </CardDescription>
                 </div>
                 <Button
@@ -195,56 +203,81 @@ export function VariableTemplatesCard({
                                 <TableRow>
                                     <TableHead>Name</TableHead>
                                     <TableHead>Description</TableHead>
+                                    <TableHead>Scope</TableHead>
                                     <TableHead className="w-24 text-right">
                                         Actions
                                     </TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {templates.map((tpl) => (
-                                    <TableRow key={tpl.id}>
-                                        <TableCell className="font-medium">
-                                            {tpl.name}
-                                        </TableCell>
-                                        <TableCell className="text-muted-foreground">
-                                            {tpl.description ?? '—'}
-                                        </TableCell>
-                                        <TableCell>
-                                            <div className="flex justify-end gap-1">
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    className="size-8"
-                                                    aria-label={`Edit template ${tpl.name}`}
-                                                    title="Edit"
-                                                    onClick={() => {
-                                                        setDialog({
-                                                            kind: 'edit',
-                                                            template: tpl,
-                                                        })
-                                                    }}
+                                {templates.map((tpl) => {
+                                    const scope = variableTemplateScope(
+                                        tpl,
+                                        projectId
+                                    )
+                                    return (
+                                        <TableRow key={tpl.id}>
+                                            <TableCell className="font-medium">
+                                                {tpl.name}
+                                            </TableCell>
+                                            <TableCell className="text-muted-foreground">
+                                                {tpl.description ?? '—'}
+                                            </TableCell>
+                                            <TableCell>
+                                                <Badge
+                                                    variant={
+                                                        scope.kind === 'project'
+                                                            ? 'secondary'
+                                                            : 'outline'
+                                                    }
+                                                    title={
+                                                        scope.kind === 'project'
+                                                            ? `Owned by project ${scope.projectId}`
+                                                            : scope.reason
+                                                    }
                                                 >
-                                                    <Pencil className="size-4" />
-                                                </Button>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    className="size-8"
-                                                    aria-label={`Delete template ${tpl.name}`}
-                                                    title="Delete"
-                                                    onClick={() => {
-                                                        setDialog({
-                                                            kind: 'delete',
-                                                            template: tpl,
-                                                        })
-                                                    }}
-                                                >
-                                                    <Trash2 className="size-4" />
-                                                </Button>
-                                            </div>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
+                                                    {variableTemplateScopeLabel(
+                                                        scope
+                                                    )}
+                                                </Badge>
+                                            </TableCell>
+                                            <TableCell>
+                                                <div className="flex justify-end gap-1">
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="size-8"
+                                                        aria-label={`Edit template ${tpl.name}`}
+                                                        title="Edit"
+                                                        onClick={() => {
+                                                            setDialog({
+                                                                kind: 'edit',
+                                                                template: tpl,
+                                                            })
+                                                        }}
+                                                    >
+                                                        <Pencil className="size-4" />
+                                                    </Button>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="size-8"
+                                                        aria-label={`Delete template ${tpl.name}`}
+                                                        title="Delete"
+                                                        onClick={() => {
+                                                            setDialog({
+                                                                kind: 'delete',
+                                                                template: tpl,
+                                                            })
+                                                        }}
+                                                    >
+                                                        <Trash2 className="size-4" />
+                                                    </Button>
+                                                </div>
+                                            </TableCell>
+                                        </TableRow>
+                                    )
+                                })}
                             </TableBody>
                         </Table>
                     </div>
@@ -254,7 +287,7 @@ export function VariableTemplatesCard({
             {dialog?.kind === 'create' ? (
                 <TemplateFormDialog
                     title="Create variable template"
-                    description="Define a reusable set of environment variables."
+                    description="Define a reusable set of environment variables. Templates are shared by every project until the API stores a project owner."
                     initialName=""
                     initialDescription=""
                     submitLabel="Create template"
@@ -263,7 +296,7 @@ export function VariableTemplatesCard({
                     onSubmit={(name, description) => {
                         void createTemplate
                             .mutateAsync({
-                                params: { id: projectId },
+                                params: variableTemplateParams(projectId),
                                 body: {
                                     name,
                                     description: description || undefined,
@@ -294,10 +327,10 @@ export function VariableTemplatesCard({
                     onSubmit={(name, description) => {
                         void updateTemplate
                             .mutateAsync({
-                                params: {
-                                    id: projectId,
-                                    templateId: dialog.template.id,
-                                },
+                                params: variableTemplateParams(
+                                    projectId,
+                                    dialog.template.id
+                                ),
                                 body: {
                                     name,
                                     description: description || undefined,
@@ -319,17 +352,17 @@ export function VariableTemplatesCard({
                 <ConfirmDialog
                     title="Delete variable template"
                     objectName={dialog.template.name}
-                    consequence="the template is removed from this project. Services that already copied its variables keep them."
+                    consequence="the template is removed for every project. Services that already copied its variables keep them."
                     confirmLabel="Delete template"
                     pending={deleteTemplate.isPending}
                     onClose={close}
                     onConfirm={() => {
                         void deleteTemplate
                             .mutateAsync({
-                                params: {
-                                    id: projectId,
-                                    templateId: dialog.template.id,
-                                },
+                                params: variableTemplateParams(
+                                    projectId,
+                                    dialog.template.id
+                                ),
                             })
                             .then(() => {
                                 toast.success('Variable template deleted')

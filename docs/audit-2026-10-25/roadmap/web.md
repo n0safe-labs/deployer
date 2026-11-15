@@ -319,10 +319,11 @@ Counts are in the final line of this file.
   - Done when: services select secrets by reference and never see plaintext.
   - Status: todo · Verified-in-code: yes · Source: web.md#1/#6 item 2, ideas-deploy.md#4 item 19
 - [ ] `WEB-055` **Scope variable templates to a project in the UI** · ENHANCE · P3 · S · Deps: none
+  - Blocked (2026-11-15) — the UI sends the project id and labels rows Global/This project, but the contract has no `variableTemplate.projectId` and `findTemplatesByProject` ignores its argument, so every template stays global. Revisit when the entity carries the project id.
   - Why/Problem: templates are global; any admin edits any template.
   - Do: project-scoped template list/editor (backend PROJ).
   - Done when: templates are listed per project.
-  - Status: todo · Verified-in-code: unverified · Source: ideas-deploy.md#4 item 20
+  - Status: blocked(backend variableTemplate.projectId) · Verified-in-code: unverified · Source: ideas-deploy.md#4 item 20
 
 ### Domains, network and certificates UI
 - [ ] `WEB-056` **Unify domain add/verify UX: show returned verification instructions, Verify button, record stepper** · FIX · P1 · M · Deps: none · See also: `NET-019`
@@ -674,11 +675,12 @@ Counts are in the final line of this file.
   - Do: build each UI after its backend lands (tracked in IDEA/DEPLOY).
   - Done when: each backend feature has a UI entry.
   - Status: todo · Verified-in-code: no · Source: ideas-deploy.md#1 ideas 5,6,8,9,14,15
-- [ ] `WEB-119` **Audit trail "mesh member" actor display and signed-roster audit stream view** · NEW · P3 · S · Deps: `WEB-079`,`IDEA-004`
+- [x] `WEB-119` **Audit trail "mesh member" actor display and signed-roster audit stream view** · NEW · P3 · S · Deps: `WEB-079`,`IDEA-004`
+  - Done 2026-11-15 — audit rows classify user / mesh member / system (with node link) from the ids and optional detail fields, instead of showing a raw id; the page states that no signed-roster/stream view is exposed by the audit contract.
   - Why/Problem: tie actors to mesh member ids and expose roster membership changes as audit stream.
   - Do: actor chips linking to node/member and a roster events filter.
   - Done when: audit rows show member identity.
-  - Status: todo · Verified-in-code: no · Source: bench-market.md#5, ideas-dx-ai.md#1 idea 14
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: bench-market.md#5, ideas-dx-ai.md#1 idea 14
 - [ ] `WEB-120` **Agent/API token and OpenAPI/CLI/MCP settings page (scoped tokens, approvals, device-flow clients)** · NEW · P2 · M · Deps: `IDEA-001` · See also: `FEAT-080`
   - Why/Problem: account API keys exist only at user level; no scoped/expiring token UI; no device-flow client management; CLI login approval page `/device` exists.
   - Do: tokens page with scope grammar, expiry warnings, IP allowlist, agent grants list, copy-CLI-login hint.
