@@ -437,6 +437,7 @@ export const githubListReposContract = repoOps
     .path('/github/repos')
     .input((b) => b.query(listReposQuerySchema))
     .output(repoListOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 /** Query for the detectRunner endpoint. */
@@ -458,6 +459,7 @@ export const githubDetectRunnerContract = standard
             .query(detectRunnerQuerySchema)
     )
     .output(detectRunnerOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 /**
@@ -479,6 +481,7 @@ export const githubListBranchesContract = repoOps
             .query(listBranchesQuerySchema)
     )
     .output(branchListOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 // ─── Webhook Contract ─────────────────────────────────────────────────────

@@ -24,7 +24,11 @@ import {
     meshNodeConfigTestDbInputSchema,
     meshNodeConfigTestDbResultSchema,
 } from '@deployer/contracts-entities'
-import { standard, type ComputeInputSchema } from '@deployer/orpc-utils'
+import {
+    meshDomainErrorContracts,
+    standard,
+    type ComputeInputSchema,
+} from '@deployer/orpc-utils'
 
 const meshEventStreamOps = standard.zod(
     coreEventStreamDefinitionSchema,
@@ -88,6 +92,7 @@ export const meshGetLocalNodeContract = nodeAgentNodeOps
     .path('/node/local')
     .input(z.object({}))
     .output(() => nodeAgentNodeSchema)
+    .errors((e) => meshDomainErrorContracts(e))
     .build()
 
 /**
@@ -106,6 +111,7 @@ export const meshPingContract = meshPingOps
     .input(z.object({}))
     .output(meshPingResultSchema)
     .meta(access({ permission: 'mesh:read' }))
+    .errors((e) => meshDomainErrorContracts(e))
     .build()
 
 export const meshGetNodeMetricsContract = meshSystemMetricsOps
@@ -114,6 +120,7 @@ export const meshGetNodeMetricsContract = meshSystemMetricsOps
     .input(z.object({}))
     .output(systemMetricsSnapshotSchema)
     .meta(access({ permission: 'mesh:read' }))
+    .errors((e) => meshDomainErrorContracts(e))
     .build()
 
 export const meshListPeersContract = nodeAgentNodesOps
@@ -121,11 +128,13 @@ export const meshListPeersContract = nodeAgentNodesOps
     .path('/peers')
     .input(z.object({}))
     .output(nodeAgentNodesResultSchema)
+    .errors((e) => meshDomainErrorContracts(e))
     .build()
 
 export const meshListEventStreamsContract = meshEventStreamOps
     .list(meshEventStreamListConfigSchemas)
     .meta(access({ permission: 'mesh:read' }))
+    .errors((e) => meshDomainErrorContracts(e))
     .build()
 
 export const meshFindEventStreamByIdContract = meshEventStreamByIdOps
@@ -133,6 +142,7 @@ export const meshFindEventStreamByIdContract = meshEventStreamByIdOps
     .input((b) => b.params((p) => p`/streams/${p('id', z.uuid())}`))
     .output(coreEventStreamDefinitionSchema)
     .meta(access({ permission: 'mesh:read' }))
+    .errors((e) => meshDomainErrorContracts(e))
     .build()
 
 export const meshStreamSubscribeContract = meshStreamSubscribeOps
@@ -144,6 +154,7 @@ export const meshStreamSubscribeContract = meshStreamSubscribeOps
     )
     .output((b) => b.observable(coreSyncedEventEnvelopeSchema))
     .meta(access({ permission: 'mesh:read' }))
+    .errors((e) => meshDomainErrorContracts(e))
     .build()
 
 export const meshMembershipSnapshotContract = nodeAgentSnapshotOps
@@ -151,6 +162,7 @@ export const meshMembershipSnapshotContract = nodeAgentSnapshotOps
     .path('/membership/snapshot')
     .input(z.object({}))
     .output(nodeAgentSnapshotSchema)
+    .errors((e) => meshDomainErrorContracts(e))
     .build()
 
 /** The swarm as the agents report it, sent again whenever it changes. */
@@ -159,6 +171,7 @@ export const meshTopologyStreamContract = nodeAgentSnapshotOps
     .path('/topology/stream')
     .input(z.object({}))
     .output((b) => b.observable(nodeAgentSnapshotSchema))
+    .errors((e) => meshDomainErrorContracts(e))
     .build()
 
 export const meshLookupResourceContract = nodeAgentLookupOps
@@ -166,6 +179,7 @@ export const meshLookupResourceContract = nodeAgentLookupOps
     .path('/lookup')
     .input((b) => b.body(nodeAgentLookupInputSchema))
     .output(nodeAgentLookupResultSchema)
+    .errors((e) => meshDomainErrorContracts(e))
     .build()
 
 /**
@@ -177,6 +191,7 @@ export const meshIssueJoinTokenContract = nodeAgentJoinTokenOps
     .path('/enrollment/tokens/issue')
     .input((b) => b.body(nodeAgentJoinTokenInputSchema))
     .output(nodeAgentJoinTokenResultSchema)
+    .errors((e) => meshDomainErrorContracts(e))
     .build()
 
 export const meshGetNodeConfigContract = meshNodeConfigOps
@@ -185,6 +200,7 @@ export const meshGetNodeConfigContract = meshNodeConfigOps
     .input((b) => b.body(z.object({}).optional()))
     .output(meshNodeConfigSchema)
     .meta(access({ permission: 'mesh:read' }))
+    .errors((e) => meshDomainErrorContracts(e))
     .build()
 
 export const meshUpdateNodeConfigContract = meshNodeConfigUpdateOps
@@ -193,6 +209,7 @@ export const meshUpdateNodeConfigContract = meshNodeConfigUpdateOps
     .input((b) => b.body(meshNodeConfigUpdateInputSchema))
     .output(meshNodeConfigUpdateResultSchema)
     .meta(access({ permission: 'mesh:operate' }))
+    .errors((e) => meshDomainErrorContracts(e))
     .build()
 
 export const meshTestNodeConfigDbContract = meshNodeConfigTestDbOps
@@ -201,6 +218,7 @@ export const meshTestNodeConfigDbContract = meshNodeConfigTestDbOps
     .input((b) => b.body(meshNodeConfigTestDbInputSchema))
     .output(meshNodeConfigTestDbResultSchema)
     .meta(access({ permission: 'mesh:operate' }))
+    .errors((e) => meshDomainErrorContracts(e))
     .build()
 
 export const meshContract = oc

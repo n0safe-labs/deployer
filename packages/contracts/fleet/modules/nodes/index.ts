@@ -172,6 +172,7 @@ export const fleetListServersContract = fleetServerSummaryOps
         b.body(z.object({ items: z.array(fleetServerSummarySchema) }))
     )
     .meta(access({ permission: 'node:read' }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const fleetListAllocationsContract = fleetServerAllocationOps
@@ -182,6 +183,7 @@ export const fleetListAllocationsContract = fleetServerAllocationOps
         b.body(z.object({ items: z.array(fleetServerAllocationSchema) }))
     )
     .meta(access({ permission: 'node:read' }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const fleetListMyAllocationsContract = fleetServerAllocationOps
@@ -197,6 +199,7 @@ export const fleetListMyAllocationsContract = fleetServerAllocationOps
             reason: "a node owner reads and files their own admission, never someone else's",
         })
     )
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const fleetUpsertAllocationContract = fleetServerAllocationOps
@@ -234,6 +237,7 @@ export const fleetCheckMyAdmissionContract = fleetAdmissionCheckOps
             reason: "a node owner reads and files their own admission, never someone else's",
         })
     )
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const fleetCreateMyAdmissionRequestContract = fleetAdmissionRequestOps
@@ -247,6 +251,7 @@ export const fleetCreateMyAdmissionRequestContract = fleetAdmissionRequestOps
             reason: "a node owner reads and files their own admission, never someone else's",
         })
     )
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const fleetListMyAdmissionRequestsContract = fleetAdmissionRequestOps
@@ -266,6 +271,7 @@ export const fleetListMyAdmissionRequestsContract = fleetAdmissionRequestOps
             reason: "a node owner reads and files their own admission, never someone else's",
         })
     )
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const fleetListAdmissionRequestsContract = fleetAdmissionRequestOps
@@ -276,6 +282,7 @@ export const fleetListAdmissionRequestsContract = fleetAdmissionRequestOps
         b.body(z.object({ items: z.array(fleetAdmissionRequestSchema) }))
     )
     .meta(access({ permission: 'node:read' }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const fleetResolveAdmissionRequestContract = fleetAdmissionRequestOps
@@ -284,6 +291,7 @@ export const fleetResolveAdmissionRequestContract = fleetAdmissionRequestOps
     .input((b) => b.body(resolveFleetAdmissionRequestInputSchema))
     .output((b) => b.body(fleetAdmissionRequestSchema))
     .meta(access({ permission: 'node:operate' }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const fleetSetServerCapacityContract = fleetServerSummaryOps
@@ -300,6 +308,7 @@ export const fleetSetServerCapacityContract = fleetServerSummaryOps
     )
     .output((b) => b.body(fleetServerSummarySchema))
     .meta(access({ permission: 'node:operate' }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const nodesContract = oc

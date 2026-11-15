@@ -40,6 +40,7 @@ export const gitlabAppListContract = gitlabAppOps
     .path('/gitlab/apps')
     .input(z.object({}))
     .output(gitlabAppListOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const gitlabAppCreateContract = gitlabAppOps

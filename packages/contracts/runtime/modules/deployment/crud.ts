@@ -267,6 +267,7 @@ export const deploymentUploadBundleContract = deploymentUploadBundleOps
         )
     )
     .output(deploymentUploadBundleOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 // ─── cancel ──────────────────────────────────────────────────────────────────

@@ -177,6 +177,7 @@ export const clusterStreamSnapshotContract = snapshotOps
     .input(z.object({}))
     .output((b) => b.observable(clusterSnapshotContractOutput))
     .meta(access({ permission: 'cluster:read' }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const clusterStreamNodeResourcesContract = nodeResourcesOps
@@ -191,6 +192,7 @@ export const clusterStreamNodeResourcesContract = nodeResourcesOps
     // "one wire format, two host shapes": the shape is chosen per contract, not per caller.
     .output((b) => b.observable(swarmNodeResourcesSchema))
     .meta(access({ permission: 'cluster:read' }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 export const clusterStreamNodesContract = inventoryOps
     .list()
@@ -198,6 +200,7 @@ export const clusterStreamNodesContract = inventoryOps
     .input(z.object({ includeDown: z.boolean().optional().default(false) }))
     .output((b) => b.observable(z.array(clusterNodeInventoryRowSchema)))
     .meta(access({ permission: 'cluster:read' }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const clusterStreamMasterContract = masterOps
@@ -206,6 +209,7 @@ export const clusterStreamMasterContract = masterOps
     .input(z.object({}))
     .output((b) => b.observable(clusterMasterViewSchema))
     .meta(access({ permission: 'cluster:read' }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const clusterStreamServicesContract = servicesOps
@@ -214,6 +218,7 @@ export const clusterStreamServicesContract = servicesOps
     .input(z.object({}))
     .output((b) => b.observable(z.array(swarmServiceRuntimeSchema)))
     .meta(access({ permission: 'cluster:read' }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const clusterStreamTasksContract = tasksOps
@@ -222,6 +227,7 @@ export const clusterStreamTasksContract = tasksOps
     .input((b) => b.query(clusterListTasksQuerySchema))
     .output((b) => b.observable(z.array(swarmTaskRuntimeSchema)))
     .meta(access({ permission: 'cluster:read' }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const clusterGetSwarmConfigContract = standard

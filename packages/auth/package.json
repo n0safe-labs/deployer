@@ -219,8 +219,18 @@
         },
         "./mail": {
             "types": "./dist/types/mail/index.d.ts",
-            "import": "./dist/esm/mail/index.mjs",
-            "require": "./dist/cjs/mail/index.js"
+            "development": {
+                "import": "./dist/development/esm/mail/index.mjs",
+                "require": "./dist/development/cjs/mail/index.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/mail/index.mjs",
+                "require": "./dist/production/cjs/mail/index.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/mail/index.mjs",
+                "require": "./dist/production/cjs/mail/index.js"
+            }
         }
     },
     "scripts": {

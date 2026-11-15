@@ -20,6 +20,13 @@ jobs:
     with:
       scripts: |
         check:self-contained
+        check:di-graph
+        check:di-imports
+        check:global-modules
+        check:module-claims
+        check:package-subpath-imports
+        check:contract-errors
+        check:service-surface-parity
         type-check
     secrets: inherit
 

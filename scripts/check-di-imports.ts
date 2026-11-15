@@ -21,7 +21,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 
 const DEPLOYER = "."
-const SCAN = [`${DEPLOYER}/apps/api-services`, `${DEPLOYER}/apps/setup/src`]
+const SCAN = [`${DEPLOYER}/apps/api`, `${DEPLOYER}/apps/setup/src`]
 const SKIP = new Set(["node_modules", "dist", ".turbo", ".next"])
 
 function walk(dir: string, out: string[] = []): string[] {

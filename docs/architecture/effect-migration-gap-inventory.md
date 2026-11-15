@@ -61,6 +61,12 @@ second authorization surface, and C1/C3/C5/C9/C10 are gated per app (see §12).
 
 ### 2.1 The delegation module: 284 verbatim pass-through handlers
 
+**DONE 2026-11-15** — `scripts/gen-bff-delegation.py` now emits
+`procedure(<contract>).effect(...)` yielding a `ServiceClients` tag, and the regenerated
+layer has 323 procedures in 22 files with no `implement().handler()` left. The table below
+is the historical measurement that motivated the change; `generated-delegation.spec.ts`
+now fails if the generator regresses to `.handler()`.
+
 `apps/api/bff/src/modules/delegation/generated/**` — 21 files. Every method is literally
 `implement(<contract>.<op>).handler(({ input }) => this.client.<op>(input))`.
 The target architecture calls this a design smell by name: "The BFF is not a proxy."
@@ -611,8 +617,11 @@ Three naming conventions coexist for the same concept (`test`, `fake`, `script`)
 
 ---
 
-## 11. Contracts — 35 of 423 procedures miss `.errors()`
+## 11. Contracts — every procedure declares `.errors()`
 
+**DONE 2026-11-15** — all 393 procedures declare an error map; `scripts/check-contract-errors.ts`
+(`check:contract-errors`) now fails CI when one does not. Mesh contracts spread
+`meshDomainErrorContracts(e)`, HTTP contracts `standardDomainErrorContracts(e)`.
 The prior audit's claim ("only 3 `.errors()` sites, all in `mesh/`") is **stale**: 388 sites exist.
 
 | Package | procedures | `.errors()` | missing |
@@ -622,17 +631,8 @@ The prior audit's claim ("only 3 `.errors()` sites, all in `mesh/`") is **stale*
 | `project` | 69 | 69 | 0 |
 | `health` | 2 | 2 | 0 |
 | `node-agent` | 22 | 22 | 0 |
-| `runtime` | 104 | 103 | **1** |
-| `fleet` | 113 | 79 | **34** |
-
-Exact missing sites:
-
-- `packages/contracts/fleet/modules/mesh/index.ts` — **15/15**: `:71,89,97,105,108,115,126,134,143,151,163,171,179,187,195`.
-- `packages/contracts/fleet/modules/nodes/index.ts` — **9/11**: `:155,163,171,183,195,203,211,219,227`.
-- `packages/contracts/fleet/modules/cluster/index.ts` — **6/16** stream contracts: `:159,167,174,182,190,198`.
-- `packages/contracts/fleet/modules/providers/code/github/contracts.ts` — `:414,432,450`.
-- `packages/contracts/fleet/modules/providers/code/gitlab/contracts.ts` — `:43`.
-- `packages/contracts/runtime/modules/deployment/crud.ts:232` — `deploymentUploadBundleContract`.
+| `runtime` | 104 | 104 | 0 |
+| `fleet` | 113 | 113 | 0 |
 
 `.errors(meshDomainErrorContracts(e))` is used in only 2 places: `fleet/modules/mesh/enrollment.ts:21,29`.
 
@@ -643,41 +643,41 @@ Drift remains in three divergent router compositions with no gate keeping them a
 
 ---
 
-## 12. Gates — 7 of the 12 rubric checks have no automated enforcement
+## 12. Gates — what is enforced now
 
 | Rubric check | Enforced? | Where |
 |---|---|---|
 | C1 no `@Injectable` domain service | ✅ in 4 apps | `effectConventions()` — bans the `Injectable`/`Scope` import in `**/services/**` and `**/repositories/**` (health, identity, project, fleet; runtime still has 9) |
 | C2 no `EffectRuntime` injection outside its module | ❌ | prose only (`effect-host.md:81-85`) |
-| C3 `procedure().effect()`, no `implement()` | ⚠️ partial | `effectConventions()` (which includes `controllersUseProcedure()`) is on in health/identity/project/fleet/runtime/BFF/shared/setup. `*.delegation.ts` still escapes by filename — that is the 284-handler item |
-| C4 `assertRequirementsMet` at every root | ⚠️ | 7/7 apps call it; fleet now resolves `contextFor(controller)` instead of the flat `host.context()` (2026-11-04). No automated check |
+| C3 `procedure().effect()`, no `implement()` | ✅ | `effectConventions()` on in health/identity/project/fleet/runtime/BFF/shared/setup; the generated `*.delegation.ts` files now emit `procedure().effect()` too |
+| C4 `assertRequirementsMet` at every root | ⚠️ | 7/7 apps call it; fleet resolves `contextFor(controller)` instead of the flat `host.context()` (2026-11-04). No automated check |
 | C5 no `throw new Error` | ✅ in 4 apps | `effectConventions()` bans it in `**/services/**` (repositories are exempt: their throw is the `Effect.tryPromise` boundary that becomes `RepositoryFailure`) |
 | C6 `AbortSignal` in `tryPromise` | ❌ | prose only (`from-abortable.ts:11-22`) |
 | C7 no global augmentation / singletons | ❌ | nothing |
 | C8 feature-first shape | ❌ | nothing |
 | C9 no `console.*` | ✅ in 4 apps | `effectConventions()` — `no-console` for `src/**`, exempting `main.ts` (boot) and tests |
 | C10 no type assertions | ⚠️ partial | `effectConventions()` bans `@ts-ignore`/`@ts-expect-error`; `as unknown as` stays manual on purpose (the rest are typed ports — a better port, not a suppression) |
-| C11 `.errors()` on every contract | ❌ | 35/423 missing; no script reads `packages/contracts/**` |
+| C11 `.errors()` on every contract | ✅ | `check-contract-errors.ts` — all 393 procedures |
 | C12 `Test` layer per Effect package | ❌ | nothing |
 | Contracts use `route()` not `oc.route()` | ✅ | `no-restricted-syntax` in 7 contract `eslint.config.ts:10-17` |
 | Service owns only its Drizzle tables | ✅ | `serviceSchemaBoundary({owner})` in 5 services |
-| No DI cycles | ✅ | `check-di-graph.ts` via `ci.yml:227` (`DI_GATE=cycles`) |
-| `@Global()` ⇒ `declareModule(global:true)` | ✅ | `check-global-modules.ts` via `ci.yml:237` |
-| Injected classes are value imports | ⚠️ **broken** | `check-di-imports.ts:23` `SCAN = ["apps/api-services", "apps/setup/src"]` — `apps/api-services` does not exist, so the whole API tier is unchecked and the gate passes |
-| `shared` must not import an app; no app→peer-app import | ⚠️ advisory | `check-di-graph.ts:540-588` SC7, not gating (`DI_GATE=cycles`) |
-| `declareModule` claims non-empty | ❌ unwired | `check-module-claims.ts`; `package.json:315`; not in CI/husky/turbo |
-| Package subpath imports resolve | ❌ unwired | `check-package-subpath-imports.ts`; no `package.json` entry at all |
-| BFF ↔ web service-surface parity | ❌ unwired | `check-service-surface-parity.py`; referenced only in comments |
+| No DI cycles | ✅ | `check-di-graph.ts` in the CI `checks` job |
+| `@Global()` ⇒ `declareModule(global:true)` | ✅ | `check-global-modules.ts` in the CI `checks` job |
+| Injected classes are value imports | ✅ | `check-di-imports.ts` scans `apps/api` (the old `apps/api-services` path was silently empty) |
+| `shared` must not import an app; no app→peer-app import | ⚠️ advisory | `check-di-graph.ts` SC7, gating only under `DI_GATE=all` (CI runs the default) |
+| `declareModule` claims non-empty | ✅ | `check-module-claims.ts` in the CI `checks` job |
+| Package subpath imports resolve | ✅ | `check-package-subpath-imports.ts`; fixed the undeclared `@deployer/auth/mail` export |
+| BFF ↔ web service-surface parity | ✅ | `check-service-surface-parity.py` in the CI `checks` job |
 | Swarm paths never shell out | ❌ broken | `check-swarm-cli-lock.sh` paths `packages/nest/swarm/src`, `apps/api/shared/src/core/modules/swarm` both gone |
 | — | ❌ dead | `check-contract.ts` imports deleted `packages/contracts/api/src` |
 
 Wiring facts:
 
-- `turbo.json` has **no task** for any `check:*`; they are not in `compile`/`lint`/`test`/`type-check`.
+- `turbo.json` has **no task** for any `check:*`; they run as repo-level scripts, not per package.
 - `.husky/pre-commit` = type-check + test + staged lint. No architecture gate.
 - `.husky/pre-push` = `bun run check -- --affected` (compile/lint/test/type-check). No architecture gate.
-- `ci.yml` runs exactly three: `check:di-graph` (`:227`), `check:di-imports` (`:232`, broken), `check:global-modules` (`:237`).
-- `ci.yml:456` e2e job is `continue-on-error: true` — non-blocking.
+- `ci.yml` `checks` job runs `check:di-graph`, `check:di-imports`, `check:global-modules`, `check:module-claims`, `check:package-subpath-imports`, `check:contract-errors`, `check:service-surface-parity`, then `type-check`.
+- `ci.yml` e2e job is `continue-on-error: true` — non-blocking.
 
 ---
 

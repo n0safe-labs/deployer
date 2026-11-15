@@ -19,7 +19,7 @@
  * import any app (bff or a service); and a service must not import another service's internals
  * (the coupling the split exists to remove; peers are reached by CONTRACT through ServiceClient).
  */
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { dirname, relative, resolve } from "node:path"
 
 const ROOT = resolve(import.meta.dir, "..")
@@ -687,6 +687,7 @@ const artifact = {
 	sc7Transitive: transitiveFiles.map((f) => relative(ROOT, f)),
 	sc8,
 }
+mkdirSync(dirname(OUT_JSON), { recursive: true })
 writeFileSync(OUT_JSON, `${JSON.stringify(artifact, null, 2)}\n`)
 console.log(`\nartifact: ${relative(ROOT, OUT_JSON)}`)
 
