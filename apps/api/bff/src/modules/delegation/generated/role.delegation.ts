@@ -17,57 +17,67 @@
  * so the service decides with the real session in hand.
  *
  * ── WHY THE CLIENT BINDS THE NAMESPACE CONTRACT ─────────────────────────────
- * `clients.for(service, <namespaceContract>)` — not the service's combined contract. The
+ * `clients.effectFor(service, <namespaceContract>)` — not the service's combined contract. The
  * combined one puts `list`/`findById`/`create`/`update`/`delete` on two namespaces at once
  * (project and service both declare them), so its client omits those from the root type and
- * `this.client.list(...)` would not compile. Binding the namespace keeps every call
+ * `clients.crud.list(...)` would not compile. Binding the namespace keeps every call
  * unambiguous by construction, with no aliasing rules to remember.
+ *
+ * ── WHY THE HANDLER YIELDS THE CLIENTS ──────────────────────────────────────
+ * Every endpoint here is `procedure(contract).effect(...)`, the one handler form the
+ * requirement audit understands. The registry is an Effect service (`ServiceClients`), so a
+ * missing provider is a build error rather than a boot-time `undefined`.
  *
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
-import { implement } from '@orpc/server'
 
 import { roleContract } from '@deployer/identity-contracts'
+import { procedure } from '@deployer/nest-effect'
 
-import { ServiceClientRegistry } from '../../../clients/service-registry'
+import { ServiceClients } from '../../../clients/service-clients'
 
 @Controller()
 export class RoleDelegationController {
-    constructor(private readonly clients: ServiceClientRegistry) {}
-
-    /** The typed client for the NAMESPACE this controller serves. */
-    private get client() {
-        return this.clients.for('identity', roleContract)
-    }
-
     @Implement(roleContract.list)
     list() {
-        return implement(roleContract.list).handler(({ input }) =>
-            this.client.list(input)
-        )
+        return procedure(roleContract.list).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', roleContract)
+                .list(input)
+        })
     }
 
     @Implement(roleContract.create)
     create() {
-        return implement(roleContract.create).handler(({ input }) =>
-            this.client.create(input)
-        )
+        return procedure(roleContract.create).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', roleContract)
+                .create(input)
+        })
     }
 
     @Implement(roleContract.update)
     update() {
-        return implement(roleContract.update).handler(({ input }) =>
-            this.client.update(input)
-        )
+        return procedure(roleContract.update).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', roleContract)
+                .update(input)
+        })
     }
 
     @Implement(roleContract.delete)
     delete() {
-        return implement(roleContract.delete).handler(({ input }) =>
-            this.client.delete(input)
-        )
+        return procedure(roleContract.delete).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', roleContract)
+                .delete(input)
+        })
     }
 }

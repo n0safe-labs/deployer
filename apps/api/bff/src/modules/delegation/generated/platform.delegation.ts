@@ -17,99 +17,147 @@
  * so the service decides with the real session in hand.
  *
  * ── WHY THE CLIENT BINDS THE NAMESPACE CONTRACT ─────────────────────────────
- * `clients.for(service, <namespaceContract>)` — not the service's combined contract. The
+ * `clients.effectFor(service, <namespaceContract>)` — not the service's combined contract. The
  * combined one puts `list`/`findById`/`create`/`update`/`delete` on two namespaces at once
  * (project and service both declare them), so its client omits those from the root type and
- * `this.client.list(...)` would not compile. Binding the namespace keeps every call
+ * `clients.crud.list(...)` would not compile. Binding the namespace keeps every call
  * unambiguous by construction, with no aliasing rules to remember.
+ *
+ * ── WHY THE HANDLER YIELDS THE CLIENTS ──────────────────────────────────────
+ * Every endpoint here is `procedure(contract).effect(...)`, the one handler form the
+ * requirement audit understands. The registry is an Effect service (`ServiceClients`), so a
+ * missing provider is a build error rather than a boot-time `undefined`.
  *
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
-import { implement } from '@orpc/server'
 
 import { platformContract } from '@deployer/fleet-contracts'
+import { procedure } from '@deployer/nest-effect'
 
-import { ServiceClientRegistry } from '../../../clients/service-registry'
+import { ServiceClients } from '../../../clients/service-clients'
 
 @Controller()
 export class PlatformDelegationController {
-    constructor(private readonly clients: ServiceClientRegistry) {}
-
-    /** The typed client for the NAMESPACE this controller serves. */
-    private get client() {
-        return this.clients.for('fleet', platformContract)
-    }
-
     @Implement(platformContract.registerAppInstance)
     registerAppInstance() {
-        return implement(platformContract.registerAppInstance).handler(
-            ({ input }) => this.client.registerAppInstance(input)
+        return procedure(platformContract.registerAppInstance).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', platformContract)
+                    .registerAppInstance(input)
+            }
         )
     }
 
     @Implement(platformContract.heartbeatAppInstance)
     heartbeatAppInstance() {
-        return implement(platformContract.heartbeatAppInstance).handler(
-            ({ input }) => this.client.heartbeatAppInstance(input)
+        return procedure(platformContract.heartbeatAppInstance).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', platformContract)
+                    .heartbeatAppInstance(input)
+            }
         )
     }
 
     @Implement(platformContract.listAppInstances)
     listAppInstances() {
-        return implement(platformContract.listAppInstances).handler(
-            ({ input }) => this.client.listAppInstances(input)
-        )
+        return procedure(platformContract.listAppInstances).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', platformContract)
+                .listAppInstances(input)
+        })
     }
 
     @Implement(platformContract.revokeAppInstance)
     revokeAppInstance() {
-        return implement(platformContract.revokeAppInstance).handler(
-            ({ input }) => this.client.revokeAppInstance(input)
-        )
+        return procedure(platformContract.revokeAppInstance).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', platformContract)
+                .revokeAppInstance(input)
+        })
     }
 
     @Implement(platformContract.getManagedWebState)
     getManagedWebState() {
-        return implement(platformContract.getManagedWebState).handler(
-            ({ input }) => this.client.getManagedWebState(input)
+        return procedure(platformContract.getManagedWebState).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', platformContract)
+                    .getManagedWebState(input)
+            }
         )
     }
 
     @Implement(platformContract.toggleManagedWeb)
     toggleManagedWeb() {
-        return implement(platformContract.toggleManagedWeb).handler(
-            ({ input }) => this.client.toggleManagedWeb(input)
-        )
+        return procedure(platformContract.toggleManagedWeb).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', platformContract)
+                .toggleManagedWeb(input)
+        })
     }
 
     @Implement(platformContract.restartManagedWeb)
     restartManagedWeb() {
-        return implement(platformContract.restartManagedWeb).handler(
-            ({ input }) => this.client.restartManagedWeb(input)
-        )
+        return procedure(platformContract.restartManagedWeb).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', platformContract)
+                .restartManagedWeb(input)
+        })
     }
 
     @Implement(platformContract.setManagedWebOrigin)
     setManagedWebOrigin() {
-        return implement(platformContract.setManagedWebOrigin).handler(
-            ({ input }) => this.client.setManagedWebOrigin(input)
+        return procedure(platformContract.setManagedWebOrigin).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', platformContract)
+                    .setManagedWebOrigin(input)
+            }
         )
     }
 
     @Implement(platformContract.enableManagedWebTunnel)
     enableManagedWebTunnel() {
-        return implement(platformContract.enableManagedWebTunnel).handler(
-            ({ input }) => this.client.enableManagedWebTunnel(input)
+        return procedure(platformContract.enableManagedWebTunnel).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', platformContract)
+                    .enableManagedWebTunnel(input)
+            }
         )
     }
 
     @Implement(platformContract.disableManagedWebTunnel)
     disableManagedWebTunnel() {
-        return implement(platformContract.disableManagedWebTunnel).handler(
-            ({ input }) => this.client.disableManagedWebTunnel(input)
+        return procedure(platformContract.disableManagedWebTunnel).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', platformContract)
+                    .disableManagedWebTunnel(input)
+            }
         )
     }
 }

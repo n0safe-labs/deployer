@@ -108,7 +108,8 @@ def resolve_alias(files: dict[str, Path], const: str) -> str:
         if path is None:
             return current
         m = re.search(
-            rf"export const {current}\s*=\s*([\w.]+)\s*;", path.read_text(errors="replace")
+            rf"export const {current}\s*=\s*([\w.]+)\s*;?[ \t]*(?:\r?\n|$)",
+            path.read_text(errors="replace"),
         )
         if m is None:
             return current
@@ -158,6 +159,7 @@ def pairs(path: Path, const: str, opener: str) -> list[tuple[str, str]]:
         return []
 
     out: list[tuple[str, str]] = []
+    pending: str | None = None
     for line in brace_body(text, brace).splitlines():
         s = line.strip()
         if not s or s.startswith(("//", "/*", "*", "}")):
@@ -165,6 +167,21 @@ def pairs(path: Path, const: str, opener: str) -> list[tuple[str, str]]:
         km = re.match(r"^(\w+)\s*:\s*([\w.]+)\s*,?\s*$", s)
         if km:
             out.append((km.group(1), km.group(2)))
+            pending = None
+            continue
+        # A long entry is wrapped by the formatter: the key ends the line and the
+        # constant is on the next one. Reading only single-line pairs silently dropped
+        # five deployment procedures (and one project one) on 2026-11-15.
+        if pending is None:
+            key_only = re.match(r"^(\w+)\s*:\s*$", s)
+            if key_only:
+                pending = key_only.group(1)
+                continue
+        if pending is not None:
+            value_only = re.match(r"^([\w.]+)\s*,?\s*$", s)
+            if value_only:
+                out.append((pending, value_only.group(1)))
+            pending = None
     return out
 
 
@@ -271,31 +288,30 @@ HEADER = '''/**
  * so the service decides with the real session in hand.
  *
  * ── WHY THE CLIENT BINDS THE NAMESPACE CONTRACT ─────────────────────────────
- * `clients.for(service, <namespaceContract>)` — not the service's combined contract. The
+ * `clients.effectFor(service, <namespaceContract>)` — not the service's combined contract. The
  * combined one puts `list`/`findById`/`create`/`update`/`delete` on two namespaces at once
  * (project and service both declare them), so its client omits those from the root type and
- * `this.client.list(...)` would not compile. Binding the namespace keeps every call
+ * `clients.crud.list(...)` would not compile. Binding the namespace keeps every call
  * unambiguous by construction, with no aliasing rules to remember.
+ *
+ * ── WHY THE HANDLER YIELDS THE CLIENTS ──────────────────────────────────────
+ * Every endpoint here is `procedure(contract).effect(...)`, the one handler form the
+ * requirement audit understands. The registry is an Effect service (`ServiceClients`), so a
+ * missing provider is a build error rather than a boot-time `undefined`.
  *
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
 import {{ Controller }} from "@nestjs/common";
 import {{ Implement }} from "@orpc/nest";
-import {{ implement }} from "@orpc/server";
 
+import {{ procedure }} from "@deployer/nest-effect";
 import {{ {const} }} from "{import_pkg}";
 
-import {{ ServiceClientRegistry }} from "../../../clients/service-registry";
+import {{ ServiceClients }} from "../../../clients/service-clients";
 
 @Controller()
 export class {klass} {{
-\tconstructor(private readonly clients: ServiceClientRegistry) {{}}
-
-\t/** The typed client for the NAMESPACE this controller serves. */
-\tprivate get client() {{
-\t\treturn this.clients.for("{service}", {const});
-\t}}
 '''
 
 
@@ -322,16 +338,28 @@ def main() -> None:
             klass=ns[0].upper() + ns[1:] + "DelegationController",
         )
 
+        # Import/order is alphabetical inside the `@deployer` group: a contract package
+        # that sorts before `nest-effect` (fleet, health, identity) must come first, or
+        # every generated file carries a warning. Decided here rather than by hand.
+        nest_effect = "@deployer/nest-effect"
+        if import_pkg < nest_effect:
+            body = body.replace(
+                f'import {{ procedure }} from "{nest_effect}";\n'
+                f'import {{ {const} }} from "{import_pkg}";',
+                f'import {{ {const} }} from "{import_pkg}";\n'
+                f'import {{ procedure }} from "{nest_effect}";',
+            )
+
         seen_methods: set[str] = set()
         for dotted, expr in procs:
             method = dotted.replace(".", "_")
             if method in seen_methods:
                 continue
             seen_methods.add(method)
-            # ── WHY THE CALL IS NOT ALWAYS `this.client.<dotted>` ────────────────
+            # ── WHY THE CALL IS NOT ALWAYS `clients.<dotted>` ────────────────────
             # When the contract IS the procedure (`meshBaseResourceContract` is a
             # single `.build()`, not a router), the bound client has NO key for it:
-            # the client itself is the procedure. Emitting `this.client.meshBaseResource`
+            # the client itself is the procedure. Emitting `clients.meshBaseResource`
             # then names a property that does not exist. `kind()` is what distinguishes
             # the two, and it is the same test the walk already uses.
             # ── WHAT DECIDES THE CALL SHAPE ──────────────────────────────────
@@ -340,14 +368,17 @@ def main() -> None:
             # a nested constant. Only when the NAMESPACE ITSELF is a single procedure
             # (`meshBaseResourceContract` is one `.build()`) is the client the procedure.
             # Asking about the expression's own constant instead made every procedure of
-            # a namespace-backed controller emit `this.client(input)` — one call shape for
+            # a namespace-backed controller emit `clients(input)` — one call shape for
             # fifteen different procedures.
             namespaced = kind(files.get(const), const) != "single"
-            callee = f"this.client.{dotted}" if namespaced else "this.client"
+            callee = f".{dotted}" if namespaced else ""
             body += (
                 f"\n\t@Implement({expr})\n"
                 f"\t{method}() {{\n"
-                f"\t\treturn implement({expr}).handler(({{ input }}) => {callee}(input));\n"
+                f"\t\treturn procedure({expr}).effect(function* ({{ input }}) {{\n"
+                f"\t\t\tconst clients = yield* ServiceClients;\n"
+                f'\t\t\treturn yield* clients.effectFor("{service}", {const}){callee}(input);\n'
+                f"\t\t}});\n"
                 f"\t}}\n"
             )
 

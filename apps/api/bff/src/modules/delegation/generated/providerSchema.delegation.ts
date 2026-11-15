@@ -17,85 +17,123 @@
  * so the service decides with the real session in hand.
  *
  * ── WHY THE CLIENT BINDS THE NAMESPACE CONTRACT ─────────────────────────────
- * `clients.for(service, <namespaceContract>)` — not the service's combined contract. The
+ * `clients.effectFor(service, <namespaceContract>)` — not the service's combined contract. The
  * combined one puts `list`/`findById`/`create`/`update`/`delete` on two namespaces at once
  * (project and service both declare them), so its client omits those from the root type and
- * `this.client.list(...)` would not compile. Binding the namespace keeps every call
+ * `clients.crud.list(...)` would not compile. Binding the namespace keeps every call
  * unambiguous by construction, with no aliasing rules to remember.
+ *
+ * ── WHY THE HANDLER YIELDS THE CLIENTS ──────────────────────────────────────
+ * Every endpoint here is `procedure(contract).effect(...)`, the one handler form the
+ * requirement audit understands. The registry is an Effect service (`ServiceClients`), so a
+ * missing provider is a build error rather than a boot-time `undefined`.
  *
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
-import { implement } from '@orpc/server'
 
 import { providerSchemaContract } from '@deployer/fleet-contracts'
+import { procedure } from '@deployer/nest-effect'
 
-import { ServiceClientRegistry } from '../../../clients/service-registry'
+import { ServiceClients } from '../../../clients/service-clients'
 
 @Controller()
 export class ProviderSchemaDelegationController {
-    constructor(private readonly clients: ServiceClientRegistry) {}
-
-    /** The typed client for the NAMESPACE this controller serves. */
-    private get client() {
-        return this.clients.for('fleet', providerSchemaContract)
-    }
-
     @Implement(providerSchemaContract.getAllProviders)
     getAllProviders() {
-        return implement(providerSchemaContract.getAllProviders).handler(
-            ({ input }) => this.client.getAllProviders(input)
+        return procedure(providerSchemaContract.getAllProviders).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', providerSchemaContract)
+                    .getAllProviders(input)
+            }
         )
     }
 
     @Implement(providerSchemaContract.getProviderSchema)
     getProviderSchema() {
-        return implement(providerSchemaContract.getProviderSchema).handler(
-            ({ input }) => this.client.getProviderSchema(input)
+        return procedure(providerSchemaContract.getProviderSchema).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', providerSchemaContract)
+                    .getProviderSchema(input)
+            }
         )
     }
 
     @Implement(providerSchemaContract.getCompatibleBuilders)
     getCompatibleBuilders() {
-        return implement(providerSchemaContract.getCompatibleBuilders).handler(
-            ({ input }) => this.client.getCompatibleBuilders(input)
+        return procedure(providerSchemaContract.getCompatibleBuilders).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', providerSchemaContract)
+                    .getCompatibleBuilders(input)
+            }
         )
     }
 
     @Implement(providerSchemaContract.getAllBuilders)
     getAllBuilders() {
-        return implement(providerSchemaContract.getAllBuilders).handler(
-            ({ input }) => this.client.getAllBuilders(input)
+        return procedure(providerSchemaContract.getAllBuilders).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', providerSchemaContract)
+                    .getAllBuilders(input)
+            }
         )
     }
 
     @Implement(providerSchemaContract.getBuilderSchema)
     getBuilderSchema() {
-        return implement(providerSchemaContract.getBuilderSchema).handler(
-            ({ input }) => this.client.getBuilderSchema(input)
+        return procedure(providerSchemaContract.getBuilderSchema).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', providerSchemaContract)
+                    .getBuilderSchema(input)
+            }
         )
     }
 
     @Implement(providerSchemaContract.getCompatibleProviders)
     getCompatibleProviders() {
-        return implement(providerSchemaContract.getCompatibleProviders).handler(
-            ({ input }) => this.client.getCompatibleProviders(input)
+        return procedure(providerSchemaContract.getCompatibleProviders).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', providerSchemaContract)
+                    .getCompatibleProviders(input)
+            }
         )
     }
 
     @Implement(providerSchemaContract.validateProviderConfig)
     validateProviderConfig() {
-        return implement(providerSchemaContract.validateProviderConfig).handler(
-            ({ input }) => this.client.validateProviderConfig(input)
+        return procedure(providerSchemaContract.validateProviderConfig).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', providerSchemaContract)
+                    .validateProviderConfig(input)
+            }
         )
     }
 
     @Implement(providerSchemaContract.validateBuilderConfig)
     validateBuilderConfig() {
-        return implement(providerSchemaContract.validateBuilderConfig).handler(
-            ({ input }) => this.client.validateBuilderConfig(input)
+        return procedure(providerSchemaContract.validateBuilderConfig).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', providerSchemaContract)
+                    .validateBuilderConfig(input)
+            }
         )
     }
 }

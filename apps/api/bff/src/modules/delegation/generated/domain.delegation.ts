@@ -17,120 +17,183 @@
  * so the service decides with the real session in hand.
  *
  * ── WHY THE CLIENT BINDS THE NAMESPACE CONTRACT ─────────────────────────────
- * `clients.for(service, <namespaceContract>)` — not the service's combined contract. The
+ * `clients.effectFor(service, <namespaceContract>)` — not the service's combined contract. The
  * combined one puts `list`/`findById`/`create`/`update`/`delete` on two namespaces at once
  * (project and service both declare them), so its client omits those from the root type and
- * `this.client.list(...)` would not compile. Binding the namespace keeps every call
+ * `clients.crud.list(...)` would not compile. Binding the namespace keeps every call
  * unambiguous by construction, with no aliasing rules to remember.
+ *
+ * ── WHY THE HANDLER YIELDS THE CLIENTS ──────────────────────────────────────
+ * Every endpoint here is `procedure(contract).effect(...)`, the one handler form the
+ * requirement audit understands. The registry is an Effect service (`ServiceClients`), so a
+ * missing provider is a build error rather than a boot-time `undefined`.
  *
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
-import { implement } from '@orpc/server'
 
+import { procedure } from '@deployer/nest-effect'
 import { domainContract } from '@deployer/project-contracts'
 
-import { ServiceClientRegistry } from '../../../clients/service-registry'
+import { ServiceClients } from '../../../clients/service-clients'
 
 @Controller()
 export class DomainDelegationController {
-    constructor(private readonly clients: ServiceClientRegistry) {}
-
-    /** The typed client for the NAMESPACE this controller serves. */
-    private get client() {
-        return this.clients.for('project', domainContract)
-    }
-
     @Implement(domainContract.listProjectDomains)
     listProjectDomains() {
-        return implement(domainContract.listProjectDomains).handler(
-            ({ input }) => this.client.listProjectDomains(input)
-        )
+        return procedure(domainContract.listProjectDomains).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('project', domainContract)
+                .listProjectDomains(input)
+        })
     }
 
     @Implement(domainContract.getAvailableDomains)
     getAvailableDomains() {
-        return implement(domainContract.getAvailableDomains).handler(
-            ({ input }) => this.client.getAvailableDomains(input)
-        )
+        return procedure(domainContract.getAvailableDomains).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('project', domainContract)
+                .getAvailableDomains(input)
+        })
     }
 
     @Implement(domainContract.getAvailableDomainsForService)
     getAvailableDomainsForService() {
-        return implement(domainContract.getAvailableDomainsForService).handler(
-            ({ input }) => this.client.getAvailableDomainsForService(input)
+        return procedure(domainContract.getAvailableDomainsForService).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', domainContract)
+                    .getAvailableDomainsForService(input)
+            }
         )
     }
 
     @Implement(domainContract.addProjectDomain)
     addProjectDomain() {
-        return implement(domainContract.addProjectDomain).handler(({ input }) =>
-            this.client.addProjectDomain(input)
-        )
+        return procedure(domainContract.addProjectDomain).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('project', domainContract)
+                .addProjectDomain(input)
+        })
     }
 
     @Implement(domainContract.updateProjectDomain)
     updateProjectDomain() {
-        return implement(domainContract.updateProjectDomain).handler(
-            ({ input }) => this.client.updateProjectDomain(input)
-        )
+        return procedure(domainContract.updateProjectDomain).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('project', domainContract)
+                .updateProjectDomain(input)
+        })
     }
 
     @Implement(domainContract.removeProjectDomain)
     removeProjectDomain() {
-        return implement(domainContract.removeProjectDomain).handler(
-            ({ input }) => this.client.removeProjectDomain(input)
-        )
+        return procedure(domainContract.removeProjectDomain).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('project', domainContract)
+                .removeProjectDomain(input)
+        })
     }
 
     @Implement(domainContract.verifyProjectDomain)
     verifyProjectDomain() {
-        return implement(domainContract.verifyProjectDomain).handler(
-            ({ input }) => this.client.verifyProjectDomain(input)
-        )
+        return procedure(domainContract.verifyProjectDomain).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('project', domainContract)
+                .verifyProjectDomain(input)
+        })
     }
 
     @Implement(domainContract.checkSubdomainAvailability)
     checkSubdomainAvailability() {
-        return implement(domainContract.checkSubdomainAvailability).handler(
-            ({ input }) => this.client.checkSubdomainAvailability(input)
+        return procedure(domainContract.checkSubdomainAvailability).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', domainContract)
+                    .checkSubdomainAvailability(input)
+            }
         )
     }
 
     @Implement(domainContract.listServiceDomains)
     listServiceDomains() {
-        return implement(domainContract.listServiceDomains).handler(
-            ({ input }) => this.client.listServiceDomains(input)
-        )
+        return procedure(domainContract.listServiceDomains).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('project', domainContract)
+                .listServiceDomains(input)
+        })
     }
 
     @Implement(domainContract.addServiceDomain)
     addServiceDomain() {
-        return implement(domainContract.addServiceDomain).handler(({ input }) =>
-            this.client.addServiceDomain(input)
-        )
+        return procedure(domainContract.addServiceDomain).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('project', domainContract)
+                .addServiceDomain(input)
+        })
     }
 
     @Implement(domainContract.updateServiceDomain)
     updateServiceDomain() {
-        return implement(domainContract.updateServiceDomain).handler(
-            ({ input }) => this.client.updateServiceDomain(input)
-        )
+        return procedure(domainContract.updateServiceDomain).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('project', domainContract)
+                .updateServiceDomain(input)
+        })
     }
 
     @Implement(domainContract.setPrimaryServiceDomain)
     setPrimaryServiceDomain() {
-        return implement(domainContract.setPrimaryServiceDomain).handler(
-            ({ input }) => this.client.setPrimaryServiceDomain(input)
+        return procedure(domainContract.setPrimaryServiceDomain).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', domainContract)
+                    .setPrimaryServiceDomain(input)
+            }
         )
     }
 
     @Implement(domainContract.removeServiceDomain)
     removeServiceDomain() {
-        return implement(domainContract.removeServiceDomain).handler(
-            ({ input }) => this.client.removeServiceDomain(input)
-        )
+        return procedure(domainContract.removeServiceDomain).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('project', domainContract)
+                .removeServiceDomain(input)
+        })
     }
 }

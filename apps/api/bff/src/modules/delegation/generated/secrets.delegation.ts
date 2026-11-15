@@ -17,57 +17,69 @@
  * so the service decides with the real session in hand.
  *
  * ── WHY THE CLIENT BINDS THE NAMESPACE CONTRACT ─────────────────────────────
- * `clients.for(service, <namespaceContract>)` — not the service's combined contract. The
+ * `clients.effectFor(service, <namespaceContract>)` — not the service's combined contract. The
  * combined one puts `list`/`findById`/`create`/`update`/`delete` on two namespaces at once
  * (project and service both declare them), so its client omits those from the root type and
- * `this.client.list(...)` would not compile. Binding the namespace keeps every call
+ * `clients.crud.list(...)` would not compile. Binding the namespace keeps every call
  * unambiguous by construction, with no aliasing rules to remember.
+ *
+ * ── WHY THE HANDLER YIELDS THE CLIENTS ──────────────────────────────────────
+ * Every endpoint here is `procedure(contract).effect(...)`, the one handler form the
+ * requirement audit understands. The registry is an Effect service (`ServiceClients`), so a
+ * missing provider is a build error rather than a boot-time `undefined`.
  *
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
-import { implement } from '@orpc/server'
 
 import { secretContract } from '@deployer/fleet-contracts'
+import { procedure } from '@deployer/nest-effect'
 
-import { ServiceClientRegistry } from '../../../clients/service-registry'
+import { ServiceClients } from '../../../clients/service-clients'
 
 @Controller()
 export class SecretsDelegationController {
-    constructor(private readonly clients: ServiceClientRegistry) {}
-
-    /** The typed client for the NAMESPACE this controller serves. */
-    private get client() {
-        return this.clients.for('fleet', secretContract)
-    }
-
     @Implement(secretContract.inventory)
     inventory() {
-        return implement(secretContract.inventory).handler(({ input }) =>
-            this.client.inventory(input)
-        )
+        return procedure(secretContract.inventory).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', secretContract)
+                .inventory(input)
+        })
     }
 
     @Implement(secretContract.retire)
     retire() {
-        return implement(secretContract.retire).handler(({ input }) =>
-            this.client.retire(input)
-        )
+        return procedure(secretContract.retire).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', secretContract)
+                .retire(input)
+        })
     }
 
     @Implement(secretContract.rotate)
     rotate() {
-        return implement(secretContract.rotate).handler(({ input }) =>
-            this.client.rotate(input)
-        )
+        return procedure(secretContract.rotate).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', secretContract)
+                .rotate(input)
+        })
     }
 
     @Implement(secretContract.stored)
     stored() {
-        return implement(secretContract.stored).handler(({ input }) =>
-            this.client.stored(input)
-        )
+        return procedure(secretContract.stored).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', secretContract)
+                .stored(input)
+        })
     }
 }

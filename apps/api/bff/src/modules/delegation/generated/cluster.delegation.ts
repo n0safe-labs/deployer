@@ -17,141 +17,219 @@
  * so the service decides with the real session in hand.
  *
  * ── WHY THE CLIENT BINDS THE NAMESPACE CONTRACT ─────────────────────────────
- * `clients.for(service, <namespaceContract>)` — not the service's combined contract. The
+ * `clients.effectFor(service, <namespaceContract>)` — not the service's combined contract. The
  * combined one puts `list`/`findById`/`create`/`update`/`delete` on two namespaces at once
  * (project and service both declare them), so its client omits those from the root type and
- * `this.client.list(...)` would not compile. Binding the namespace keeps every call
+ * `clients.crud.list(...)` would not compile. Binding the namespace keeps every call
  * unambiguous by construction, with no aliasing rules to remember.
+ *
+ * ── WHY THE HANDLER YIELDS THE CLIENTS ──────────────────────────────────────
+ * Every endpoint here is `procedure(contract).effect(...)`, the one handler form the
+ * requirement audit understands. The registry is an Effect service (`ServiceClients`), so a
+ * missing provider is a build error rather than a boot-time `undefined`.
  *
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
-import { implement } from '@orpc/server'
 
 import { clusterContract } from '@deployer/fleet-contracts'
+import { procedure } from '@deployer/nest-effect'
 
-import { ServiceClientRegistry } from '../../../clients/service-registry'
+import { ServiceClients } from '../../../clients/service-clients'
 
 @Controller()
 export class ClusterDelegationController {
-    constructor(private readonly clients: ServiceClientRegistry) {}
-
-    /** The typed client for the NAMESPACE this controller serves. */
-    private get client() {
-        return this.clients.for('fleet', clusterContract)
-    }
-
     @Implement(clusterContract.getSnapshot)
     getSnapshot() {
-        return implement(clusterContract.getSnapshot).handler(({ input }) =>
-            this.client.getSnapshot(input)
-        )
+        return procedure(clusterContract.getSnapshot).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .getSnapshot(input)
+        })
     }
 
     @Implement(clusterContract.streamSnapshot)
     streamSnapshot() {
-        return implement(clusterContract.streamSnapshot).handler(({ input }) =>
-            this.client.streamSnapshot(input)
-        )
+        return procedure(clusterContract.streamSnapshot).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .streamSnapshot(input)
+        })
     }
 
     @Implement(clusterContract.listNodes)
     listNodes() {
-        return implement(clusterContract.listNodes).handler(({ input }) =>
-            this.client.listNodes(input)
-        )
+        return procedure(clusterContract.listNodes).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .listNodes(input)
+        })
     }
 
     @Implement(clusterContract.streamNodes)
     streamNodes() {
-        return implement(clusterContract.streamNodes).handler(({ input }) =>
-            this.client.streamNodes(input)
-        )
+        return procedure(clusterContract.streamNodes).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .streamNodes(input)
+        })
     }
 
     @Implement(clusterContract.getMaster)
     getMaster() {
-        return implement(clusterContract.getMaster).handler(({ input }) =>
-            this.client.getMaster(input)
-        )
+        return procedure(clusterContract.getMaster).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .getMaster(input)
+        })
     }
 
     @Implement(clusterContract.streamMaster)
     streamMaster() {
-        return implement(clusterContract.streamMaster).handler(({ input }) =>
-            this.client.streamMaster(input)
-        )
+        return procedure(clusterContract.streamMaster).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .streamMaster(input)
+        })
     }
 
     @Implement(clusterContract.updateNode)
     updateNode() {
-        return implement(clusterContract.updateNode).handler(({ input }) =>
-            this.client.updateNode(input)
-        )
+        return procedure(clusterContract.updateNode).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .updateNode(input)
+        })
     }
 
     @Implement(clusterContract.listServices)
     listServices() {
-        return implement(clusterContract.listServices).handler(({ input }) =>
-            this.client.listServices(input)
-        )
+        return procedure(clusterContract.listServices).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .listServices(input)
+        })
     }
 
     @Implement(clusterContract.streamServices)
     streamServices() {
-        return implement(clusterContract.streamServices).handler(({ input }) =>
-            this.client.streamServices(input)
-        )
+        return procedure(clusterContract.streamServices).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .streamServices(input)
+        })
     }
 
     @Implement(clusterContract.listTasks)
     listTasks() {
-        return implement(clusterContract.listTasks).handler(({ input }) =>
-            this.client.listTasks(input)
-        )
+        return procedure(clusterContract.listTasks).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .listTasks(input)
+        })
     }
 
     @Implement(clusterContract.streamTasks)
     streamTasks() {
-        return implement(clusterContract.streamTasks).handler(({ input }) =>
-            this.client.streamTasks(input)
-        )
+        return procedure(clusterContract.streamTasks).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .streamTasks(input)
+        })
     }
 
     @Implement(clusterContract.getNodeResources)
     getNodeResources() {
-        return implement(clusterContract.getNodeResources).handler(
-            ({ input }) => this.client.getNodeResources(input)
-        )
+        return procedure(clusterContract.getNodeResources).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .getNodeResources(input)
+        })
     }
 
     @Implement(clusterContract.streamNodeResources)
     streamNodeResources() {
-        return implement(clusterContract.streamNodeResources).handler(
-            ({ input }) => this.client.streamNodeResources(input)
+        return procedure(clusterContract.streamNodeResources).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', clusterContract)
+                    .streamNodeResources(input)
+            }
         )
     }
 
     @Implement(clusterContract.getSwarmConfig)
     getSwarmConfig() {
-        return implement(clusterContract.getSwarmConfig).handler(({ input }) =>
-            this.client.getSwarmConfig(input)
-        )
+        return procedure(clusterContract.getSwarmConfig).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .getSwarmConfig(input)
+        })
     }
 
     @Implement(clusterContract.streamSwarmConfig)
     streamSwarmConfig() {
-        return implement(clusterContract.streamSwarmConfig).handler(
-            ({ input }) => this.client.streamSwarmConfig(input)
-        )
+        return procedure(clusterContract.streamSwarmConfig).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .streamSwarmConfig(input)
+        })
     }
 
     @Implement(clusterContract.setSwarmConfig)
     setSwarmConfig() {
-        return implement(clusterContract.setSwarmConfig).handler(({ input }) =>
-            this.client.setSwarmConfig(input)
-        )
+        return procedure(clusterContract.setSwarmConfig).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .setSwarmConfig(input)
+        })
     }
 }

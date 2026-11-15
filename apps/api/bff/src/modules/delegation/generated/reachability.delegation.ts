@@ -17,18 +17,22 @@
  * so the service decides with the real session in hand.
  *
  * ── WHY THE CLIENT BINDS THE NAMESPACE CONTRACT ─────────────────────────────
- * `clients.for(service, <namespaceContract>)` — not the service's combined contract. The
+ * `clients.effectFor(service, <namespaceContract>)` — not the service's combined contract. The
  * combined one puts `list`/`findById`/`create`/`update`/`delete` on two namespaces at once
  * (project and service both declare them), so its client omits those from the root type and
- * `this.client.list(...)` would not compile. Binding the namespace keeps every call
+ * `clients.crud.list(...)` would not compile. Binding the namespace keeps every call
  * unambiguous by construction, with no aliasing rules to remember.
+ *
+ * ── WHY THE HANDLER YIELDS THE CLIENTS ──────────────────────────────────────
+ * Every endpoint here is `procedure(contract).effect(...)`, the one handler form the
+ * requirement audit understands. The registry is an Effect service (`ServiceClients`), so a
+ * missing provider is a build error rather than a boot-time `undefined`.
  *
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
-import { implement } from '@orpc/server'
 
 import { reachabilityContract } from '@deployer/fleet-contracts'
 import { checkDomainGateContract } from '@deployer/fleet-contracts'
@@ -46,120 +50,181 @@ import { updateIngressContract } from '@deployer/fleet-contracts'
 import { updateNodeNetworkConfigContract } from '@deployer/fleet-contracts'
 import { updateReachabilityConfigContract } from '@deployer/fleet-contracts'
 import { watchPublicAccessPointContract } from '@deployer/fleet-contracts'
+import { procedure } from '@deployer/nest-effect'
 
-import { ServiceClientRegistry } from '../../../clients/service-registry'
+import { ServiceClients } from '../../../clients/service-clients'
 
 @Controller()
 export class ReachabilityDelegationController {
-    constructor(private readonly clients: ServiceClientRegistry) {}
-
-    /** The typed client for the NAMESPACE this controller serves. */
-    private get client() {
-        return this.clients.for('fleet', reachabilityContract)
-    }
-
     @Implement(checkReachabilityContract)
     check() {
-        return implement(checkReachabilityContract).handler(({ input }) =>
-            this.client.check(input)
-        )
+        return procedure(checkReachabilityContract).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .check(input)
+        })
     }
 
     @Implement(getReachabilityConfigContract)
     getConfig() {
-        return implement(getReachabilityConfigContract).handler(({ input }) =>
-            this.client.getConfig(input)
-        )
+        return procedure(getReachabilityConfigContract).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .getConfig(input)
+        })
     }
 
     @Implement(updateReachabilityConfigContract)
     updateConfig() {
-        return implement(updateReachabilityConfigContract).handler(
-            ({ input }) => this.client.updateConfig(input)
-        )
+        return procedure(updateReachabilityConfigContract).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .updateConfig(input)
+        })
     }
 
     @Implement(checkDomainReachabilityContract)
     checkDomain() {
-        return implement(checkDomainReachabilityContract).handler(({ input }) =>
-            this.client.checkDomain(input)
-        )
+        return procedure(checkDomainReachabilityContract).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .checkDomain(input)
+        })
     }
 
     @Implement(getPublicIpContract)
     getPublicIp() {
-        return implement(getPublicIpContract).handler(({ input }) =>
-            this.client.getPublicIp(input)
-        )
+        return procedure(getPublicIpContract).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .getPublicIp(input)
+        })
     }
 
     @Implement(getNodeNetworkConfigContract)
     getNodeNetworkConfig() {
-        return implement(getNodeNetworkConfigContract).handler(({ input }) =>
-            this.client.getNodeNetworkConfig(input)
-        )
+        return procedure(getNodeNetworkConfigContract).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .getNodeNetworkConfig(input)
+        })
     }
 
     @Implement(updateNodeNetworkConfigContract)
     updateNodeNetworkConfig() {
-        return implement(updateNodeNetworkConfigContract).handler(({ input }) =>
-            this.client.updateNodeNetworkConfig(input)
-        )
+        return procedure(updateNodeNetworkConfigContract).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .updateNodeNetworkConfig(input)
+        })
     }
 
     @Implement(listNodeNetworkConfigsContract)
     listNodeNetworkConfigs() {
-        return implement(listNodeNetworkConfigsContract).handler(({ input }) =>
-            this.client.listNodeNetworkConfigs(input)
-        )
+        return procedure(listNodeNetworkConfigsContract).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .listNodeNetworkConfigs(input)
+        })
     }
 
     @Implement(checkDomainGateContract)
     checkDomainGate() {
-        return implement(checkDomainGateContract).handler(({ input }) =>
-            this.client.checkDomainGate(input)
-        )
+        return procedure(checkDomainGateContract).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .checkDomainGate(input)
+        })
     }
 
     @Implement(getPublicAccessPointContract)
     getPublicAccessPoint() {
-        return implement(getPublicAccessPointContract).handler(({ input }) =>
-            this.client.getPublicAccessPoint(input)
-        )
+        return procedure(getPublicAccessPointContract).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .getPublicAccessPoint(input)
+        })
     }
 
     @Implement(watchPublicAccessPointContract)
     watchPublicAccessPoint() {
-        return implement(watchPublicAccessPointContract).handler(({ input }) =>
-            this.client.watchPublicAccessPoint(input)
-        )
+        return procedure(watchPublicAccessPointContract).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .watchPublicAccessPoint(input)
+        })
     }
 
     @Implement(getIngressContract)
     getIngress() {
-        return implement(getIngressContract).handler(({ input }) =>
-            this.client.getIngress(input)
-        )
+        return procedure(getIngressContract).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .getIngress(input)
+        })
     }
 
     @Implement(updateIngressContract)
     updateIngress() {
-        return implement(updateIngressContract).handler(({ input }) =>
-            this.client.updateIngress(input)
-        )
+        return procedure(updateIngressContract).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .updateIngress(input)
+        })
     }
 
     @Implement(teardownPublicEdgeContract)
     teardownPublicEdge() {
-        return implement(teardownPublicEdgeContract).handler(({ input }) =>
-            this.client.teardownPublicEdge(input)
-        )
+        return procedure(teardownPublicEdgeContract).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .teardownPublicEdge(input)
+        })
     }
 
     @Implement(revokeMeshMemberContract)
     revokeMeshMember() {
-        return implement(revokeMeshMemberContract).handler(({ input }) =>
-            this.client.revokeMeshMember(input)
-        )
+        return procedure(revokeMeshMemberContract).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', reachabilityContract)
+                .revokeMeshMember(input)
+        })
     }
 }

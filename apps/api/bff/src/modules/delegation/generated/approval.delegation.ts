@@ -17,57 +17,83 @@
  * so the service decides with the real session in hand.
  *
  * ── WHY THE CLIENT BINDS THE NAMESPACE CONTRACT ─────────────────────────────
- * `clients.for(service, <namespaceContract>)` — not the service's combined contract. The
+ * `clients.effectFor(service, <namespaceContract>)` — not the service's combined contract. The
  * combined one puts `list`/`findById`/`create`/`update`/`delete` on two namespaces at once
  * (project and service both declare them), so its client omits those from the root type and
- * `this.client.list(...)` would not compile. Binding the namespace keeps every call
+ * `clients.crud.list(...)` would not compile. Binding the namespace keeps every call
  * unambiguous by construction, with no aliasing rules to remember.
+ *
+ * ── WHY THE HANDLER YIELDS THE CLIENTS ──────────────────────────────────────
+ * Every endpoint here is `procedure(contract).effect(...)`, the one handler form the
+ * requirement audit understands. The registry is an Effect service (`ServiceClients`), so a
+ * missing provider is a build error rather than a boot-time `undefined`.
  *
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
-import { implement } from '@orpc/server'
 
 import { approvalContract } from '@deployer/identity-contracts'
+import { procedure } from '@deployer/nest-effect'
 
-import { ServiceClientRegistry } from '../../../clients/service-registry'
+import { ServiceClients } from '../../../clients/service-clients'
 
 @Controller()
 export class ApprovalDelegationController {
-    constructor(private readonly clients: ServiceClientRegistry) {}
-
-    /** The typed client for the NAMESPACE this controller serves. */
-    private get client() {
-        return this.clients.for('identity', approvalContract)
-    }
-
     @Implement(approvalContract.request)
     request() {
-        return implement(approvalContract.request).handler(({ input }) =>
-            this.client.request(input)
-        )
+        return procedure(approvalContract.request).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', approvalContract)
+                .request(input)
+        })
     }
 
     @Implement(approvalContract.list)
     list() {
-        return implement(approvalContract.list).handler(({ input }) =>
-            this.client.list(input)
-        )
+        return procedure(approvalContract.list).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', approvalContract)
+                .list(input)
+        })
     }
 
     @Implement(approvalContract.decide)
     decide() {
-        return implement(approvalContract.decide).handler(({ input }) =>
-            this.client.decide(input)
-        )
+        return procedure(approvalContract.decide).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', approvalContract)
+                .decide(input)
+        })
     }
 
     @Implement(approvalContract.consume)
     consume() {
-        return implement(approvalContract.consume).handler(({ input }) =>
-            this.client.consume(input)
-        )
+        return procedure(approvalContract.consume).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', approvalContract)
+                .consume(input)
+        })
+    }
+
+    @Implement(approvalContract.require)
+    require() {
+        return procedure(approvalContract.require).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', approvalContract)
+                .require(input)
+        })
     }
 }

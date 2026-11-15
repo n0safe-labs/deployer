@@ -17,134 +17,185 @@
  * so the service decides with the real session in hand.
  *
  * ── WHY THE CLIENT BINDS THE NAMESPACE CONTRACT ─────────────────────────────
- * `clients.for(service, <namespaceContract>)` — not the service's combined contract. The
+ * `clients.effectFor(service, <namespaceContract>)` — not the service's combined contract. The
  * combined one puts `list`/`findById`/`create`/`update`/`delete` on two namespaces at once
  * (project and service both declare them), so its client omits those from the root type and
- * `this.client.list(...)` would not compile. Binding the namespace keeps every call
+ * `clients.crud.list(...)` would not compile. Binding the namespace keeps every call
  * unambiguous by construction, with no aliasing rules to remember.
+ *
+ * ── WHY THE HANDLER YIELDS THE CLIENTS ──────────────────────────────────────
+ * Every endpoint here is `procedure(contract).effect(...)`, the one handler form the
+ * requirement audit understands. The registry is an Effect service (`ServiceClients`), so a
+ * missing provider is a build error rather than a boot-time `undefined`.
  *
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
-import { implement } from '@orpc/server'
 
 import { userContract } from '@deployer/identity-contracts'
+import { procedure } from '@deployer/nest-effect'
 
-import { ServiceClientRegistry } from '../../../clients/service-registry'
+import { ServiceClients } from '../../../clients/service-clients'
 
 @Controller()
 export class UserDelegationController {
-    constructor(private readonly clients: ServiceClientRegistry) {}
-
-    /** The typed client for the NAMESPACE this controller serves. */
-    private get client() {
-        return this.clients.for('identity', userContract)
-    }
-
     @Implement(userContract.list)
     list() {
-        return implement(userContract.list).handler(({ input }) =>
-            this.client.list(input)
-        )
+        return procedure(userContract.list).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .list(input)
+        })
     }
 
     @Implement(userContract.findById)
     findById() {
-        return implement(userContract.findById).handler(({ input }) =>
-            this.client.findById(input)
-        )
+        return procedure(userContract.findById).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .findById(input)
+        })
     }
 
     @Implement(userContract.create)
     create() {
-        return implement(userContract.create).handler(({ input }) =>
-            this.client.create(input)
-        )
+        return procedure(userContract.create).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .create(input)
+        })
     }
 
     @Implement(userContract.update)
     update() {
-        return implement(userContract.update).handler(({ input }) =>
-            this.client.update(input)
-        )
+        return procedure(userContract.update).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .update(input)
+        })
     }
 
     @Implement(userContract.delete)
     delete() {
-        return implement(userContract.delete).handler(({ input }) =>
-            this.client.delete(input)
-        )
+        return procedure(userContract.delete).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .delete(input)
+        })
     }
 
     @Implement(userContract.checkEmail)
     checkEmail() {
-        return implement(userContract.checkEmail).handler(({ input }) =>
-            this.client.checkEmail(input)
-        )
+        return procedure(userContract.checkEmail).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .checkEmail(input)
+        })
     }
 
     @Implement(userContract.count)
     count() {
-        return implement(userContract.count).handler(({ input }) =>
-            this.client.count(input)
-        )
+        return procedure(userContract.count).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .count(input)
+        })
     }
 
     @Implement(userContract.setRole)
     setRole() {
-        return implement(userContract.setRole).handler(({ input }) =>
-            this.client.setRole(input)
-        )
+        return procedure(userContract.setRole).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .setRole(input)
+        })
     }
 
     @Implement(userContract.setBanned)
     setBanned() {
-        return implement(userContract.setBanned).handler(({ input }) =>
-            this.client.setBanned(input)
-        )
+        return procedure(userContract.setBanned).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .setBanned(input)
+        })
     }
 
     @Implement(userContract.revokeSessions)
     revokeSessions() {
-        return implement(userContract.revokeSessions).handler(({ input }) =>
-            this.client.revokeSessions(input)
-        )
+        return procedure(userContract.revokeSessions).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .revokeSessions(input)
+        })
     }
 
     @Implement(userContract.setPassword)
     setPassword() {
-        return implement(userContract.setPassword).handler(({ input }) =>
-            this.client.setPassword(input)
-        )
+        return procedure(userContract.setPassword).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .setPassword(input)
+        })
     }
 
     @Implement(userContract.listSessions)
     listSessions() {
-        return implement(userContract.listSessions).handler(({ input }) =>
-            this.client.listSessions(input)
-        )
+        return procedure(userContract.listSessions).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .listSessions(input)
+        })
     }
 
     @Implement(userContract.revokeSession)
     revokeSession() {
-        return implement(userContract.revokeSession).handler(({ input }) =>
-            this.client.revokeSession(input)
-        )
+        return procedure(userContract.revokeSession).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .revokeSession(input)
+        })
     }
 
     @Implement(userContract.exportSelf)
     exportSelf() {
-        return implement(userContract.exportSelf).handler(({ input }) =>
-            this.client.exportSelf(input)
-        )
+        return procedure(userContract.exportSelf).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .exportSelf(input)
+        })
     }
 
     @Implement(userContract.deleteSelf)
     deleteSelf() {
-        return implement(userContract.deleteSelf).handler(({ input }) =>
-            this.client.deleteSelf(input)
-        )
+        return procedure(userContract.deleteSelf).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', userContract)
+                .deleteSelf(input)
+        })
     }
 }
