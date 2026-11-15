@@ -1,0 +1,36 @@
+import { StatusBadge } from '@/components/dashboard'
+
+import type { NodeEngineState } from '../_utils/node-engine-state'
+
+const LABEL: Record<NodeEngineState, string> = {
+    active: 'Active',
+    drained: 'Drained',
+    down: 'Down',
+    unknown: 'Unknown',
+}
+
+const HINT: Record<NodeEngineState, string> = {
+    active: 'The Docker engine reports this node as active.',
+    drained:
+        'The Docker engine has drained this node: no new tasks are scheduled here.',
+    down: 'The Docker engine reports this node as down.',
+    unknown:
+        'No engine state has been reported for this node (it may not have joined the swarm yet).',
+}
+
+/** Engine state as colour + text. Never reuse the registry `status` for health. */
+export function EngineBadge({ state }: { state: NodeEngineState }) {
+    const status =
+        state === 'active'
+            ? 'active'
+            : state === 'drained'
+              ? 'degraded'
+              : state === 'down'
+                ? 'down'
+                : 'unknown'
+    return (
+        <span title={HINT[state]}>
+            <StatusBadge status={status}>{LABEL[state]}</StatusBadge>
+        </span>
+    )
+}

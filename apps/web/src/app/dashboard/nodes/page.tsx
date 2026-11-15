@@ -22,12 +22,14 @@ import {
     StatStrip,
     StatStripItem,
 } from '@/components/dashboard'
+import { useClusterNodes } from '@/domains/cluster/hooks'
 import { useFleetServers, useFleetAllocations } from '@/domains/fleet/hooks'
 import { useMeshLocalNode, useMeshSseState } from '@/domains/mesh/hooks'
 import { AuthDashboardNodesNodeId } from '@/routes'
 
 import { FleetTopologyPanel } from './_components/fleet-topology-panel'
 import { NodesTable, type NodeRow } from './_components/nodes-table'
+import { nodeEngineState } from './_utils/node-engine-state'
 import {
     comparePresence,
     isPresent,
@@ -63,12 +65,15 @@ function PageSkeleton() {
  *
  * Presence (online / stale / offline) is derived from live mesh membership and
  * `lastSeenAt` by `nodePresence`, never from the registry's `status`/`healthy`,
- * which only describe the registry row and stay "active" for dead nodes.
+ * which only describe the registry row and stay "active" for dead nodes. Engine
+ * state comes from the Swarm inventory (`nodeEngineState`), so a stopped node
+ * reads Down instead of "registered".
  */
 export default function DashboardNodesPage() {
     const router = useRouter()
     const { data: serversData, isLoading, error, refetch } = useFleetServers()
     const { data: allocationsData } = useFleetAllocations()
+    const { data: clusterNodes } = useClusterNodes({ includeDown: true })
     const { data: localNode } = useMeshLocalNode()
     const { state: meshEvent, status: streamStatus } = useMeshSseState()
     const now = useNow()
@@ -80,6 +85,9 @@ export default function DashboardNodesPage() {
             localNode?.nodeId ??
             meshEvent?.nodes.find((n) => n.local)?.nodeId ??
             null
+        const engineBySwarmId = new Map(
+            (clusterNodes ?? []).map((node) => [node.nodeId, node])
+        )
         return (serversData?.items ?? [])
             .map((item) => ({
                 node: item,
@@ -89,16 +97,16 @@ export default function DashboardNodesPage() {
             .map(({ node, presence }) => ({
                 nodeId: node.nodeId,
                 displayName: node.displayName,
-                serverUrl: node.serverUrl,
                 status: node.status,
                 lastSeenAt: node.lastSeenAt,
-                maxCpuMillicores: node.maxCpuMillicores,
-                maxMemoryMb: node.maxMemoryMb,
-                cpuUsage: node.metrics?.cpuUsage ?? null,
-                memoryUsage: node.metrics?.memoryUsage ?? null,
                 presence,
+                engineState: nodeEngineState(
+                    node.swarmNodeId
+                        ? engineBySwarmId.get(node.swarmNodeId)
+                        : null
+                ),
             }))
-    }, [serversData, meshEvent, localNode, now])
+    }, [serversData, clusterNodes, meshEvent, localNode, now])
 
     if (isLoading) return <PageSkeleton />
 
@@ -202,9 +210,10 @@ export default function DashboardNodesPage() {
                         <div className="space-y-1.5">
                             <CardTitle>Registered nodes</CardTitle>
                             <CardDescription>
-                                Online first. “Registry” is the node’s record,
-                                not its health: it stays “registered” for a dead
-                                node.
+                                Online first. Presence is live mesh evidence,
+                                Engine is the Docker engine’s own state, and
+                                “Registry” is the node’s record — it stays
+                                “registered” for a dead node.
                             </CardDescription>
                         </div>
                         <div

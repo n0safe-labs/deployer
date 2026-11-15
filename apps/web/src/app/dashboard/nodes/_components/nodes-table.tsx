@@ -20,21 +20,19 @@ import { AuthDashboardNetworkMesh, AuthDashboardNodesNodeId } from '@/routes'
 import { CopyButton } from '../../network/_components/copy-button'
 import { Age } from '../../network/_components/network-copy'
 
+import { EngineBadge } from './engine-badge'
 import { PresenceBadge } from './presence-badge'
 
+import type { NodeEngineState } from '../_utils/node-engine-state'
 import type { NodePresence } from '../_utils/node-presence'
 
 export interface NodeRow {
     nodeId: string
     displayName: string | null
-    serverUrl: string
     status: string
     lastSeenAt: string | null
-    maxCpuMillicores: number | null
-    maxMemoryMb: number | null
-    cpuUsage: number | null
-    memoryUsage: number | null
     presence: NodePresence
+    engineState: NodeEngineState
 }
 
 export function nodeLabel(row: {
@@ -44,15 +42,6 @@ export function nodeLabel(row: {
     return row.displayName === null || row.displayName === ''
         ? row.nodeId.slice(0, 8)
         : row.displayName
-}
-
-function formatMemory(mb: number | null): string {
-    if (mb == null) return 'no limit'
-    return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${String(mb)} MB`
-}
-
-function pct(value: number | null): string {
-    return value == null ? '—' : `${String(Math.round(value * 100))}%`
 }
 
 /** Registry status other than `active` is worth saying; `active` only means "not revoked". */
@@ -105,17 +94,14 @@ export function NodesTable({
                 <TableRow>
                     <TableHead>Node</TableHead>
                     <TableHead>Presence</TableHead>
+                    <TableHead>Engine</TableHead>
                     <TableHead>Registry</TableHead>
-                    <TableHead className="text-right">CPU</TableHead>
-                    <TableHead className="text-right">Memory</TableHead>
                     <TableHead>Last seen</TableHead>
                     <TableHead className="text-right">Open</TableHead>
                 </TableRow>
             </TableHeader>
             <TableBody>
                 {rows.map((row) => {
-                    const dim =
-                        row.presence === 'offline' || row.presence === 'stale'
                     return (
                         <TableRow
                             key={row.nodeId}
@@ -144,33 +130,10 @@ export function NodesTable({
                                 <PresenceBadge presence={row.presence} />
                             </TableCell>
                             <TableCell>
+                                <EngineBadge state={row.engineState} />
+                            </TableCell>
+                            <TableCell>
                                 <RegistryStatus status={row.status} />
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums">
-                                {dim ? (
-                                    <span className="text-muted-foreground">
-                                        —
-                                    </span>
-                                ) : (
-                                    pct(row.cpuUsage)
-                                )}
-                                <span className="text-muted-foreground block text-xs">
-                                    {row.maxCpuMillicores != null
-                                        ? `${(row.maxCpuMillicores / 1000).toFixed(1)} vCPU`
-                                        : 'no limit'}
-                                </span>
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums">
-                                {dim ? (
-                                    <span className="text-muted-foreground">
-                                        —
-                                    </span>
-                                ) : (
-                                    pct(row.memoryUsage)
-                                )}
-                                <span className="text-muted-foreground block text-xs">
-                                    {formatMemory(row.maxMemoryMb)}
-                                </span>
                             </TableCell>
                             <TableCell className="text-muted-foreground text-sm">
                                 {row.presence === 'this-node' ? (

@@ -377,11 +377,12 @@ Counts are in the final line of this file.
   - Do: step checklist with per-step status; old node kept until new is ready.
   - Done when: replace completes as a guided checklist.
   - Status: todo · Verified-in-code: no · Source: journeys.md#J5 W5.10
-- [ ] `WEB-067` **Truthful node health in UI (Down/Drained/Active from engine, real CPU/memory)** · FIX · P2 · S · Deps: none
+- [x] `WEB-067` **Truthful node health in UI (Down/Drained/Active from engine, real CPU/memory)** · FIX · P2 · S · Deps: none
+  - Done 2026-11-15 — engine state (down > drained > active) from the Swarm inventory renders as an Engine badge on the node list and detail over the SSE-backed inventory; the fake CPU/memory columns are removed and capacity is relabelled reserved. Mapping tested.
   - Why/Problem: backend forces `active`; node capacity/metrics are mislabelled link metrics; UI shows them.
   - Do: render engine state/availability; hide mislabelled metrics until fixed; Down within 60 s.
   - Done when: a stopped node shows Down.
-  - Status: todo · Verified-in-code: unverified · Source: journeys.md#J5 W5.9, ideas-deploy.md#1 idea 11
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: journeys.md#J5 W5.9, ideas-deploy.md#1 idea 11
 - [ ] `WEB-068` **Node security audit page and node policy panel (disk warning, timezone, update/prune schedules, labels)** · NEW · P3 · M · Deps: none
   - Why/Problem: Dokploy server-audit (ufw/ssh/fail2ban) and Dockhand environment policies have no counterpart.
   - Do: per-node checks panel and policy settings (data from CLUSTER/OBS).
@@ -638,11 +639,12 @@ Counts are in the final line of this file.
   - Do: implement undo toasts writing inverse change and audit entry.
   - Done when: each listed action has an undo.
   - Status: todo · Verified-in-code: no · Source: journeys.md#J6 UX/#J5 UX/#J4 UX
-- [ ] `WEB-115` **No-access state for non-member project URLs and "request access" empty states** · NEW · P2 · S · Deps: `WEB-016`
+- [x] `WEB-115` **No-access state for non-member project URLs and "request access" empty states** · NEW · P2 · S · Deps: `WEB-016`
+  - Done 2026-11-15 — shared `NoAccess` renders identically for FORBIDDEN and NOT_FOUND on project routes, so existence is not leaked. Service-route adoption remains with the service layout.
   - Why/Problem: non-member URL should show "You don't have access. Ask an owner", not leak existence.
   - Do: shared no-access page used by project/service routes.
   - Done when: non-member direct URL shows the state.
-  - Status: todo · Verified-in-code: no · Source: journeys.md#J6 UX details
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: journeys.md#J6 UX details
 
 ### Cross-area surfaces owned by IDEA/OBS but needing a web home
 - [ ] `WEB-116` **"Explain this failed deploy" button + suggested-patch diff view (opt-in, BYO model)** · NEW · P3 · M · Deps: `WEB-040`
@@ -678,10 +680,11 @@ Counts are in the final line of this file.
   - Done when: matrix test fails if a destructive control renders for a viewer.
   - Status: todo · Verified-in-code: no · Source: journeys.md#J2/J6 acceptance
 - [ ] `WEB-122` **Regression tests for the five known bugs (env link, rollback body, cluster confirm, service status, logs tab)** · NEW · P1 · S · Deps: `WEB-001`,`WEB-002`,`WEB-003`,`WEB-004`,`WEB-005`
+  - Progress (2026-11-15) — four of the five bugs have a regression test: env Config link (states + helper), rollback body (states), cluster confirm/blocked last manager (states + guard), service status (states + helper). The logs-tab test remains.
   - Why/Problem: bugs shipped with 61 web tests present.
   - Do: one `*.states.test.tsx` per fix.
   - Done when: reverting any fix fails a test.
-  - Status: todo · Verified-in-code: no · Source: web.md#3
+  - Status: in progress · Verified-in-code: yes · Source: web.md#3
 - [ ] `WEB-123` **Playwright UI specs per journey (UI halves of J1-J6) on the shared harness** · NEW · P1 · L · Deps: none
   - Why/Problem: no browser e2e exists; harness is OPS (F8); selectors via role/label (451 `aria-*` already).
   - Do: write first-run, deploy-and-ship, custom-domain, debug-failing-service, node-lifecycle, team-collaboration UI steps from journeys.md outlines.

@@ -1,6 +1,6 @@
 import { ERROR_MESSAGE, refetchSpy, type Scenario } from '../scenario'
 
-import { daysAgo, minutesAgo, type FixtureMap } from './types'
+import { daysAgo, listOf, minutesAgo, type FixtureMap } from './types'
 
 const adminUser = (over: Record<string, unknown> = {}) => ({
     id: 'user-1',
@@ -110,6 +110,18 @@ export const settingsFixtures: FixtureMap = {
         },
     },
     useAdminActions: { empty: undefined, raw: adminActions },
+    useUserList: {
+        empty: listOf([]),
+        populated: listOf([
+            adminUser(),
+            adminUser({
+                id: 'user-2',
+                name: 'Pat Teammate',
+                email: 'pat@example.test',
+                role: 'member',
+            }),
+        ]),
+    },
     useGitHubApps: { empty: { apps: [] }, populated: { apps: [] } },
     useGitlabApps: { empty: { apps: [] }, populated: { apps: [] } },
     useDNSProviders: {

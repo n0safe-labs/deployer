@@ -12,8 +12,13 @@ import {
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { PageHeader } from '@/components/dashboard'
+import { NoAccess, isNoAccessCode } from '@/components/error'
 import { useProject } from '@/domains/project/hooks'
-import { isDefinedORPCError, getErrorMessage } from '@/lib/orpc/typed-errors'
+import {
+    isDefinedORPCError,
+    getErrorType,
+    getErrorMessage,
+} from '@/lib/orpc/typed-errors'
 import {
     AuthDashboardProjects,
     AuthDashboardProjectsProjectIdConfiguration,
@@ -80,7 +85,12 @@ export function ProjectDetailLayoutInner({
         return <ProjectDetailSkeleton />
     }
 
-    // Error state
+    // Error state — a forbidden/non-member URL and a missing one share one
+    // surface, so the response cannot confirm that a project exists.
+    if (error && isNoAccessCode(getErrorType(error))) {
+        return <NoAccess />
+    }
+
     if (error) {
         return (
             <div className="flex items-center justify-center p-12">
@@ -105,25 +115,9 @@ export function ProjectDetailLayoutInner({
         )
     }
 
-    // Not-found state
+    // Not-found state — same copy as forbidden, by design.
     if (!projectData) {
-        return (
-            <div className="flex items-center justify-center p-12">
-                <Alert variant="destructive" className="max-w-md">
-                    <Siren className="size-4" />
-                    <AlertTitle>Project not found</AlertTitle>
-                    <AlertDescription>
-                        The project you are looking for does not exist or has
-                        been deleted.
-                    </AlertDescription>
-                    <AuthDashboardProjects.Link>
-                        <Button variant="outline" size="sm" className="mt-4">
-                            Back to projects
-                        </Button>
-                    </AuthDashboardProjects.Link>
-                </Alert>
-            </div>
-        )
+        return <NoAccess />
     }
 
     const projectName = projectData.name

@@ -13,6 +13,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/tabs'
 
 import { PageHeader, PageErrorState, ScopeLabel } from '@/components/dashboard'
+import { useClusterNodes } from '@/domains/cluster/hooks'
 import { useDeploymentList } from '@/domains/deployment/hooks'
 import { useFleetServers, useFleetAllocations } from '@/domains/fleet/hooks'
 import {
@@ -24,6 +25,7 @@ import { AuthDashboardNodes } from '@/routes'
 
 import { CopyableMono } from '../../network/_components/copy-button'
 import { PresenceBadge } from '../_components/presence-badge'
+import { nodeEngineState } from '../_utils/node-engine-state'
 import { liveNodeIds, nodePresence } from '../_utils/node-presence'
 import { useNow } from '../_utils/use-now'
 
@@ -54,6 +56,7 @@ export default function DashboardNodeDetailPage() {
     const { data: allocationsData } = useFleetAllocations({
         serverNodeId: nodeId,
     })
+    const { data: clusterNodes } = useClusterNodes({ includeDown: true })
     const { data: localNode } = useMeshLocalNode()
     const isLocal = localNode?.nodeId === nodeId
     const { data: localNodeConfig } = useMeshNodeConfig({ enabled: isLocal })
@@ -65,6 +68,9 @@ export default function DashboardNodeDetailPage() {
             (i) => i.nodeId === nodeId || i.swarmNodeId === nodeId
         )
         if (!item) return null
+        const engineNode = item.swarmNodeId
+            ? (clusterNodes ?? []).find((n) => n.nodeId === item.swarmNodeId)
+            : undefined
         return {
             nodeId: item.nodeId,
             swarmNodeId: item.swarmNodeId ?? null,
@@ -72,12 +78,9 @@ export default function DashboardNodeDetailPage() {
             displayName: item.displayName,
             status: item.status,
             lastSeenAt: item.lastSeenAt,
-            maxCpuMillicores: item.maxCpuMillicores,
-            maxMemoryMb: item.maxMemoryMb,
-            cpuUsage: item.metrics?.cpuUsage ?? null,
-            memoryUsage: item.metrics?.memoryUsage ?? null,
+            engineState: nodeEngineState(engineNode),
         }
-    }, [serversData, nodeId])
+    }, [serversData, clusterNodes, nodeId])
 
     const deploymentQuery = useMemo(
         () => ({

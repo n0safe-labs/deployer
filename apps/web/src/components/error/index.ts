@@ -13,6 +13,8 @@ export { FeatureErrorBoundary } from './FeatureErrorBoundary'
 export { DefaultErrorFallback } from './DefaultErrorFallback'
 export { QueryErrorFallback } from './QueryErrorFallback'
 export { FeatureErrorFallback } from './FeatureErrorFallback'
+export { NoAccess } from './NoAccess'
+export { hasNoAccess, isNoAccessCode } from './no-access-state'
 // Shared sub-components of the fallbacks
 export { ErrorDetails } from './ErrorDetails'
 

@@ -232,14 +232,14 @@ function NodeCapacityCard({
             <CardContent className="space-y-3">
                 <div className="grid grid-cols-2 gap-4">
                     <UsageMeter
-                        label="CPU"
+                        label="CPU reserved"
                         used={usedCpu}
                         max={server.maxCpuMillicores}
                         unit="m"
                         pct={utilisationPct(usedCpu, server.maxCpuMillicores)}
                     />
                     <UsageMeter
-                        label="Memory"
+                        label="Memory reserved"
                         used={usedMem}
                         max={server.maxMemoryMb}
                         unit=" MB"

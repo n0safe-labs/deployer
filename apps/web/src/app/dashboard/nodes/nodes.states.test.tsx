@@ -1,5 +1,13 @@
 import '@/test-support/mocks'
-import { describePageStates } from '@/test-support'
+import { cleanup, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+
+import {
+    describePageStates,
+    renderPage,
+    resetScenario,
+    scenario,
+} from '@/test-support'
 import { NODE_A } from '@/test-support/fixtures/fleet'
 
 import DashboardNodeDetailPage from './[nodeId]/page'
@@ -29,4 +37,39 @@ describePageStates('Node detail', {
     page: () => <DashboardNodeDetailPage />,
     params: { nodeId: NODE_A },
     empty: { action: /all nodes/i },
+})
+
+describe('Node engine state', () => {
+    afterEach(() => {
+        cleanup()
+        resetScenario()
+    })
+
+    it('renders engine Down and Drained, not the registry status', () => {
+        resetScenario()
+        scenario.state = 'populated'
+        scenario.data = {
+            useClusterNodes: [
+                {
+                    nodeId: 'swarm-b',
+                    hostname: 'bravo',
+                    swarmRole: 'worker',
+                    availability: 'drain',
+                    state: 'active',
+                },
+                {
+                    nodeId: 'swarm-c',
+                    hostname: 'charlie',
+                    swarmRole: 'worker',
+                    availability: 'active',
+                    state: 'down',
+                },
+            ],
+        }
+
+        renderPage(<DashboardNodesPage />)
+
+        expect(screen.getByText('Drained')).toBeTruthy()
+        expect(screen.getByText('Down')).toBeTruthy()
+    })
 })

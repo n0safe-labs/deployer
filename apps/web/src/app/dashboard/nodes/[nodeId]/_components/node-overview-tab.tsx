@@ -1,6 +1,6 @@
 'use client'
 
-import { Cpu, HardDrive, Info, Server } from 'lucide-react'
+import { Cpu, Info, Server } from 'lucide-react'
 
 import {
     Card,
@@ -28,8 +28,10 @@ import {
 import { CopyableMono } from '../../../network/_components/copy-button'
 import { Age } from '../../../network/_components/network-copy'
 import { NodeNetworkCard } from '../../../network/_components/node-network-card'
+import { EngineBadge } from '../../_components/engine-badge'
 import { PresenceBadge } from '../../_components/presence-badge'
 
+import type { NodeEngineState } from '../../_utils/node-engine-state'
 import type { NodePresence } from '../../_utils/node-presence'
 
 export interface NodeDetail {
@@ -40,10 +42,7 @@ export interface NodeDetail {
     displayName: string | null
     status: string
     lastSeenAt: string | null
-    maxCpuMillicores: number | null
-    maxMemoryMb: number | null
-    cpuUsage: number | null
-    memoryUsage: number | null
+    engineState: NodeEngineState
 }
 
 export interface AllocationRow {
@@ -60,10 +59,6 @@ export function formatMemory(mb: number | null | undefined): string {
     return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${String(mb)} MB`
 }
 
-function pct(value: number | null): string {
-    return value == null ? '—' : `${String(Math.round(value * 100))}%`
-}
-
 export function NodeOverviewTab({
     node,
     presence,
@@ -76,7 +71,6 @@ export function NodeOverviewTab({
     replicaCount: number | null
     allocations: readonly AllocationRow[]
 }) {
-    const live = presence === 'online' || presence === 'this-node'
     return (
         <div className="space-y-5">
             <StatStrip>
@@ -86,24 +80,10 @@ export function NodeOverviewTab({
                     value={<PresenceBadge presence={presence} />}
                 />
                 <StatStripItem
-                    icon={Cpu}
-                    label="CPU"
-                    value={live ? pct(node.cpuUsage) : '—'}
-                    hint={
-                        node.maxCpuMillicores != null
-                            ? `${(node.maxCpuMillicores / 1000).toFixed(1)} vCPU limit`
-                            : 'no limit'
-                    }
-                />
-                <StatStripItem
-                    icon={HardDrive}
-                    label="Memory"
-                    value={live ? pct(node.memoryUsage) : '—'}
-                    hint={
-                        node.maxMemoryMb != null
-                            ? `${formatMemory(node.maxMemoryMb)} limit`
-                            : 'no limit'
-                    }
+                    icon={Info}
+                    label="Engine"
+                    value={<EngineBadge state={node.engineState} />}
+                    hint="Reported by the Docker engine, not the registry row"
                 />
                 <StatStripItem
                     icon={Info}
@@ -117,17 +97,6 @@ export function NodeOverviewTab({
                     }
                 />
             </StatStrip>
-
-            {live ? null : (
-                <p
-                    role="note"
-                    className="border-border/60 bg-muted/30 text-muted-foreground rounded-lg border px-4 py-3 text-sm"
-                >
-                    This node is not connected to the mesh right now, so CPU and
-                    memory are not shown — the last values it reported would
-                    read as current.
-                </p>
-            )}
 
             <NodeNetworkCard nodeId={node.nodeId} />
 
@@ -156,6 +125,9 @@ export function NodeOverviewTab({
                         <span title="The registry record only: “active” means not revoked, not that the machine is up.">
                             {node.status}
                         </span>
+                    </Row>
+                    <Row label="Engine state">
+                        <EngineBadge state={node.engineState} />
                     </Row>
                     <Row label="In the mesh">
                         {replicaCount === null
