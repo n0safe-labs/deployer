@@ -650,7 +650,7 @@ Drift remains in three divergent router compositions with no gate keeping them a
 | Rubric check | Enforced? | Where |
 |---|---|---|
 | C1 no `@Injectable` domain service | ✅ in 4 apps | `effectConventions()` — bans the `Injectable`/`Scope` import in `**/services/**` and `**/repositories/**` (health, identity, project, fleet; runtime still has 9) |
-| C2 no `EffectRuntime` injection outside its module | ⚠️ | `check:effect-runtime` reports 4 violations (2 BFF controllers); one printed exemption for `svc-health/src/main.ts` |
+| C2 no `EffectRuntime` injection outside its module | ✅ | `check:effect-runtime` in CI; the two BFF controllers take `EffectHost`; one printed exemption for `svc-health/src/main.ts` |
 | C3 `procedure().effect()`, no `implement()` | ✅ | `effectConventions()` on in health/identity/project/fleet/runtime/BFF/shared/setup; the generated `*.delegation.ts` files now emit `procedure().effect()` too |
 | C4 `assertRequirementsMet` at every root | ⚠️ | 7/7 apps call it; fleet resolves `contextFor(controller)` instead of the flat `host.context()` (2026-11-04). No automated check |
 | C5 no `throw new Error` | ✅ in 4 apps | `effectConventions()` bans it in `**/services/**` (repositories are exempt: their throw is the `Effect.tryPromise` boundary that becomes `RepositoryFailure`) |
@@ -678,7 +678,7 @@ Wiring facts:
 - `turbo.json` has **no task** for any `check:*`; they run as repo-level scripts, not per package.
 - `.husky/pre-commit` = type-check + test + staged lint. No architecture gate.
 - `.husky/pre-push` = `bun run check -- --affected` (compile/lint/test/type-check). No architecture gate.
-- `ci.yml` `checks` job runs `check:di-graph`, `check:di-imports`, `check:global-modules`, `check:module-claims`, `check:package-subpath-imports`, `check:contract-errors`, `check:service-surface-parity`, `check:swarm:cli-lock`, then `type-check`.
+- `ci.yml` `checks` job runs `check:di-graph`, `check:di-imports`, `check:global-modules`, `check:module-claims`, `check:package-subpath-imports`, `check:contract-errors`, `check:service-surface-parity`, `check:swarm:cli-lock`, `check:effect-runtime`, then `type-check`.
 - `ci.yml` e2e job is `continue-on-error: true` — non-blocking.
 
 ---

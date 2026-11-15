@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { EffectRuntime } from '@deployer/nest-effect'
+import { EffectHost } from '@deployer/nest-effect'
 import { Controller, Get, Res } from '@nestjs/common'
 import { Render as SsrRender } from '@nestjs-ssr/react'
 
@@ -37,12 +37,12 @@ export class PlatformConsoleController {
         private readonly env: EnvService,
         // The client is a `Context.Service` now, so an SSR render — which is not an Effect program —
         // takes the runtime and yields the tag for the one call it makes.
-        private readonly runtime: EffectRuntime
+        private readonly host: EffectHost
     ) {}
 
     /** The managed web app's state, read through the runtime. */
     private managedWebState() {
-        return this.runtime.runPromise(
+        return this.host.run(
             Effect.flatMap(ManagedWebClient, (managedWeb) => managedWeb.state())
         )
     }

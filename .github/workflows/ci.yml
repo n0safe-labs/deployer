@@ -28,6 +28,7 @@ jobs:
         check:contract-errors
         check:service-surface-parity
         check:swarm:cli-lock
+        check:effect-runtime
         type-check
     secrets: inherit
 

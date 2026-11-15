@@ -1,6 +1,6 @@
 import { Controller, Get, Logger } from '@nestjs/common'
 import { Cause, Effect } from 'effect'
-import { EffectRuntime } from '@deployer/nest-effect'
+import { EffectHost } from '@deployer/nest-effect'
 import { Render as SsrRender } from '@nestjs-ssr/react'
 
 import { HostnameService } from '@/core/modules/platform-ingress/services/hostname.service'
@@ -29,7 +29,7 @@ export class SetupDoneController {
 
     constructor(
         // The client is a `Context.Service`; an SSR render yields it through the runtime.
-        private readonly runtime: EffectRuntime,
+        private readonly host: EffectHost,
         private readonly hostnames: HostnameService
     ) {}
 
@@ -53,7 +53,7 @@ export class SetupDoneController {
         // on the ONE page whose entire job is to tell the operator where to go next.
         // A verdict it could not compute is not a reason to fail the page: the console
         // is always reachable, so it is the correct fallback rather than an error.
-        const state = await this.runtime.runPromise(
+        const state = await this.host.run(
             Effect.flatMap(ManagedWebClient, (managedWeb) =>
                 managedWeb.state()
             ).pipe(
