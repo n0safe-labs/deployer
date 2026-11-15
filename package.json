@@ -321,6 +321,8 @@
         "check:module-claims": "bun --bun scripts/check-module-claims.ts",
         "check:di-graph": "bun --bun scripts/check-di-graph.ts",
         "check:di-imports": "bun --bun scripts/check-di-imports.ts",
+        "check:effect-runtime": "bun --bun scripts/check-effect-runtime.ts",
+        "check:abort-signal": "bun --bun scripts/check-abort-signal.ts",
         "check:package-subpath-imports": "bun --bun scripts/check-package-subpath-imports.ts",
         "check:contract-errors": "bun --bun scripts/check-contract-errors.ts",
         "check:service-surface-parity": "bun --bun scripts/check-service-surface-parity.ts",
