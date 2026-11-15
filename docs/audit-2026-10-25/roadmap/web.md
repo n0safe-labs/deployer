@@ -123,11 +123,12 @@ Counts are in the final line of this file.
   - Do: remove join-token rendering from the panel after backend removes them; replace with an admin-only "Add node" flow (WEB-064); gate capacity/admission/DNS/tunnel mutation buttons.
   - Done when: no token field is read by the UI; non-admins see read-only fleet/network pages.
   - Status: done 2026-11-15 · Verified-in-code: yes · Source: journeys.md#J5 step 12/W5.1/W5.2, J3 step 13
-- [ ] `WEB-020` **Show a permission matrix and role descriptions in the UI** · NEW · P2 · S · Deps: `WEB-016`
+- [x] `WEB-020` **Show a permission matrix and role descriptions in the UI** · NEW · P2 · S · Deps: `WEB-016`
+  - Done 2026-11-15 — shared `RoleMatrix`/`RoleDescription` built from the server role catalogue, used by the invite dialog and the role-change confirm; pure row shaping is tested.
   - Why/Problem: invite/team dialogs have no explanation of roles; J6 requires "what each role can do" and a live "this person will be able to..." sentence.
   - Do: shared role-matrix component used by Members invite dialog, Team page and role-change confirm.
   - Done when: every role picker links to or embeds the matrix.
-  - Status: todo · Verified-in-code: unverified · Source: journeys.md#J6 UX details
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: journeys.md#J6 UX details
 
 ### Auth, account and onboarding pages
 - [ ] `WEB-021` **Add forgot-password, reset-password and email-verification pages** · NEW · P1 · M · Deps: none
@@ -161,11 +162,12 @@ Counts are in the final line of this file.
   - Do: relocate/duplicate into account settings next to notification channel preferences.
   - Done when: users find push settings in account settings.
   - Status: todo · Verified-in-code: yes · Source: web.md#1 (settings/account, /auth/me)
-- [ ] `WEB-027` **Team page: show name/email/avatar, last active, pending invite state, resend, confirm role changes** · ENHANCE · P1 · S · Deps: `WEB-022` · See also: `PROJ-112`
+- [x] `WEB-027` **Team page: show name/email/avatar, last active, pending invite state, resend, confirm role changes** · ENHANCE · P1 · S · Deps: `WEB-022` · See also: `PROJ-112`
+  - Done 2026-11-15 — members show name/email/avatar (never a raw userId), pending invites get a badge and revoke, role changes confirm before→after, and the first-teammate empty state is in place. Last-active, invite expiry and resend are absent from the API and were not invented.
   - Why/Problem: remove dialog shows `userId` (`team/page.tsx:86`); invite has no pending state; "Invitation sent" has no accept page.
   - Do: name/email/avatar, last active, role descriptions, pending badge with resend/revoke/expiry, before/after role confirm with 10 s undo, "Invite your first teammate" empty state, non-user invite messaging.
   - Done when: no raw `userId` is displayed and pending invites are visible.
-  - Status: todo · Verified-in-code: yes · Source: web.md#1/#5, journeys.md#J6 W6.10/quick win 20, ideas-dx-ai.md#4 item 14
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: web.md#1/#5, journeys.md#J6 W6.10/quick win 20, ideas-dx-ai.md#4 item 14
 - [ ] `WEB-028` **Onboarding checklist on the command center** · NEW · P1 · M · Deps: none · See also: `SETUP-022`
   - Why/Problem: no onboarding; `listPostSetupHints` is a constant that ignores dismissal; `PostSetupHints` is mounted twice (root `app/layout.tsx:133` and `dashboard/layout.tsx:85`).
   - Do: persistent checklist (connect Git host -> create project -> add domain -> first deploy) computed from queries `/dashboard` already makes; persistent dismissal; remove duplicate mount; empty-state copy for no Git provider ("Paste a public repo or connect GitHub/GitLab - needs a public address, set one in Network"; keep PAT visible).

@@ -7,7 +7,11 @@ import {
     projectAssignableRoleSchema,
     projectRoleSchema,
 } from '@deployer/contracts-entities'
-import { Avatar, AvatarFallback } from '@n0safe-labs/ui/components/shadcn/avatar'
+import {
+    Avatar,
+    AvatarFallback,
+    AvatarImage,
+} from '@n0safe-labs/ui/components/shadcn/avatar'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -28,8 +32,13 @@ import {
 
 import { EmptyState } from '@/components/dashboard'
 
-import { memberState, isSoleOwner } from '../../[projectId]/_utils/team'
-import { CopyButton } from '../workload/CopyButton'
+import {
+    memberInitials,
+    memberIdentity,
+    memberState,
+    isSoleOwner,
+    type MemberIdentity,
+} from '../../[projectId]/_utils/team'
 import { RelativeTime } from '../workload/RelativeTime'
 
 import type { ProjectRole } from './InviteMemberDialog'
@@ -46,6 +55,7 @@ export interface Member {
 /** Members list. Scrolls inside its card at narrow widths; pending is badge text + icon, not colour. */
 export function MembersTable({
     members,
+    profiles,
     ownerCount,
     updatingUserId,
     onChangeRole,
@@ -53,6 +63,8 @@ export function MembersTable({
     onInvite,
 }: {
     members: readonly Member[]
+    /** userId → name/email/avatar, resolved from the user list when the caller may read it. */
+    profiles: ReadonlyMap<string, MemberIdentity>
     ownerCount: number
     updatingUserId: string | null
     onChangeRole: (member: Member, role: ProjectRole) => void
@@ -63,8 +75,8 @@ export function MembersTable({
         return (
             <EmptyState
                 icon={Users}
-                title="No collaborators yet"
-                description="Only organization admins can reach this project until you invite someone. Invite a teammate and pick the role that fits what they need to do."
+                title="Invite your first teammate"
+                description="Only organization admins can reach this project until you invite someone. Pick the role that fits what they need to do — the invite dialog shows what each role can do."
                 action={{ label: 'Invite member', onClick: onInvite }}
             />
         )
@@ -74,10 +86,10 @@ export function MembersTable({
             <Table>
                 <TableHeader>
                     <TableRow>
-                        <TableHead>Member</TableHead>
-                        <TableHead>Role</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead className="w-20 text-right">
+                        <TableHead scope="col">Member</TableHead>
+                        <TableHead scope="col">Role</TableHead>
+                        <TableHead scope="col">Status</TableHead>
+                        <TableHead scope="col" className="w-20 text-right">
                             Actions
                         </TableHead>
                     </TableRow>
@@ -86,28 +98,38 @@ export function MembersTable({
                     {members.map((m) => {
                         const sole = isSoleOwner(m, ownerCount)
                         const pending = memberState(m) === 'pending'
+                        const identity = memberIdentity(m.userId, profiles)
                         return (
                             <TableRow key={m.id}>
                                 <TableCell>
                                     <div className="flex items-center gap-3">
                                         <Avatar className="size-8">
+                                            {identity.image ? (
+                                                <AvatarImage
+                                                    src={identity.image}
+                                                    alt=""
+                                                />
+                                            ) : null}
                                             <AvatarFallback>
-                                                {m.userId
-                                                    .charAt(0)
-                                                    .toUpperCase()}
+                                                {memberInitials(identity.name)}
                                             </AvatarFallback>
                                         </Avatar>
-                                        <div className="flex items-center gap-1 font-mono text-sm">
-                                            <span
-                                                className="max-w-48 truncate"
-                                                title={m.userId}
+                                        <div className="min-w-0">
+                                            <p
+                                                className="max-w-48 truncate text-sm font-medium"
+                                                title={identity.name}
                                             >
-                                                {m.userId}
-                                            </span>
-                                            <CopyButton
-                                                value={m.userId}
-                                                label="Copy user ID"
-                                            />
+                                                {identity.name}
+                                            </p>
+                                            {identity.email &&
+                                            identity.email !== identity.name ? (
+                                                <p
+                                                    className="text-muted-foreground max-w-48 truncate text-xs"
+                                                    title={identity.email}
+                                                >
+                                                    {identity.email}
+                                                </p>
+                                            ) : null}
                                         </div>
                                     </div>
                                 </TableCell>
@@ -130,7 +152,7 @@ export function MembersTable({
                                     >
                                         <SelectTrigger
                                             className="h-8 w-32"
-                                            aria-label={`Role of ${m.userId}`}
+                                            aria-label={`Role of ${identity.name}`}
                                             title={
                                                 m.role === 'owner'
                                                     ? 'Ownership is transferred, never reassigned as a role'
@@ -203,9 +225,15 @@ export function MembersTable({
                                             title={
                                                 sole
                                                     ? 'The last owner cannot be removed'
-                                                    : 'Remove from project'
+                                                    : pending
+                                                      ? 'Revoke invitation'
+                                                      : 'Remove from project'
                                             }
-                                            aria-label={`Remove ${m.userId} from project`}
+                                            aria-label={
+                                                pending
+                                                    ? `Revoke invitation to ${identity.name}`
+                                                    : `Remove ${identity.name} from project`
+                                            }
                                             disabled={sole}
                                         >
                                             <Trash2 className="size-4" />

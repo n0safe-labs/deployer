@@ -19,6 +19,8 @@ import {
     useRemoveProjectCollaborator,
     useUpdateProjectCollaborator,
 } from '@/domains/project/hooks'
+import { useUserList } from '@/domains/user/hooks'
+import { useCan } from '@/lib/access/permissions'
 import {
     getErrorMessage,
     isDefinedORPCError,
@@ -26,6 +28,7 @@ import {
 } from '@/lib/orpc/typed-errors'
 
 import { ConfirmDialog } from '../../_components/ConfirmDialog'
+import { ChangeRoleDialog } from '../../_components/team/ChangeRoleDialog'
 import {
     InviteMemberDialog,
     type ProjectRole,
@@ -36,7 +39,13 @@ import {
     type Member,
 } from '../../_components/team/MembersTable'
 import { InlineError } from '../../_components/workload/WorkloadStates'
-import { countOwners, memberSummary } from '../_utils/team'
+import {
+    countOwners,
+    memberIdentities,
+    memberIdentity,
+    memberState,
+    memberSummary,
+} from '../_utils/team'
 
 const errDescription = (err: unknown): string =>
     isDefinedORPCError(err) ? getErrorMessage(err) : UNKNOWN_ORPC_ERROR_MESSAGE
@@ -50,12 +59,29 @@ export default function ProjectTeamPage() {
 
     const [inviteOpen, setInviteOpen] = useState(false)
     const [removing, setRemoving] = useState<Member | null>(null)
+    const [changing, setChanging] = useState<{
+        member: Member
+        role: ProjectRole
+    } | null>(null)
 
     const members = useMemo<readonly Member[]>(
         () => query.data?.collaborators ?? [],
         [query.data]
     )
     const ownerCount = useMemo(() => countOwners(members), [members])
+
+    // A collaborator row names only `userId`. Resolve names/emails/avatars from
+    // the user list when the caller holds `user:list`; otherwise the table shows
+    // a neutral label, never the raw id.
+    const canReadUsers = useCan('user:list')
+    const users = useUserList(
+        { query: { limit: 100, offset: 0 } },
+        { enabled: canReadUsers && members.length > 0 }
+    )
+    const profiles = useMemo(
+        () => memberIdentities(users.data?.data ?? []),
+        [users.data]
+    )
 
     if (query.isLoading)
         return (
@@ -93,6 +119,7 @@ export default function ProjectTeamPage() {
                 <CardContent>
                     <MembersTable
                         members={members}
+                        profiles={profiles}
                         ownerCount={ownerCount}
                         updatingUserId={
                             update.isPending
@@ -100,22 +127,7 @@ export default function ProjectTeamPage() {
                                 : null
                         }
                         onChangeRole={(member, role) => {
-                            void update
-                                .mutateAsync({
-                                    params: {
-                                        id: projectId,
-                                        userId: member.userId,
-                                    },
-                                    body: { role },
-                                })
-                                .then(() => {
-                                    toast.success('Role updated')
-                                })
-                                .catch((err: unknown) => {
-                                    toast.error('Failed to update role', {
-                                        description: errDescription(err),
-                                    })
-                                })
+                            setChanging({ member, role })
                         }}
                         onRemove={setRemoving}
                         onInvite={() => {
@@ -147,17 +159,64 @@ export default function ProjectTeamPage() {
                     }}
                 />
             ) : null}
+            {changing ? (
+                <ChangeRoleDialog
+                    memberName={
+                        memberIdentity(changing.member.userId, profiles).name
+                    }
+                    from={changing.member.role}
+                    to={changing.role}
+                    pending={update.isPending}
+                    onClose={() => {
+                        setChanging(null)
+                    }}
+                    onConfirm={() => {
+                        void update
+                            .mutateAsync({
+                                params: {
+                                    id: projectId,
+                                    userId: changing.member.userId,
+                                },
+                                body: { role: changing.role },
+                            })
+                            .then(() => {
+                                toast.success('Role updated')
+                                setChanging(null)
+                            })
+                            .catch((err: unknown) => {
+                                toast.error('Failed to update role', {
+                                    description: errDescription(err),
+                                })
+                            })
+                    }}
+                />
+            ) : null}
             {removing ? (
                 <ConfirmDialog
-                    title="Remove member"
-                    objectName={removing.userId}
-                    consequence="loses access to this project immediately. They can be invited again later."
-                    confirmLabel="Remove member"
+                    title={
+                        memberState(removing) === 'pending'
+                            ? 'Revoke invitation'
+                            : 'Remove member'
+                    }
+                    objectName={
+                        memberIdentity(removing.userId, profiles).name
+                    }
+                    consequence={
+                        memberState(removing) === 'pending'
+                            ? 'the pending invitation is withdrawn and they are removed from this list. They can be invited again later.'
+                            : 'loses access to this project immediately. They can be invited again later.'
+                    }
+                    confirmLabel={
+                        memberState(removing) === 'pending'
+                            ? 'Revoke invitation'
+                            : 'Remove member'
+                    }
                     pending={remove.isPending}
                     onClose={() => {
                         setRemoving(null)
                     }}
                     onConfirm={() => {
+                        const pending = memberState(removing) === 'pending'
                         void remove
                             .mutateAsync({
                                 params: {
@@ -166,13 +225,20 @@ export default function ProjectTeamPage() {
                                 },
                             })
                             .then(() => {
-                                toast.success('Member removed')
+                                toast.success(
+                                    pending
+                                        ? 'Invitation revoked'
+                                        : 'Member removed'
+                                )
                                 setRemoving(null)
                             })
                             .catch((err: unknown) => {
-                                toast.error('Failed to remove member', {
-                                    description: errDescription(err),
-                                })
+                                toast.error(
+                                    pending
+                                        ? 'Failed to revoke invitation'
+                                        : 'Failed to remove member',
+                                    { description: errDescription(err) }
+                                )
                             })
                     }}
                 />

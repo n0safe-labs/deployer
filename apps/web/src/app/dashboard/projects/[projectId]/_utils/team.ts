@@ -1,12 +1,5 @@
 /** Pure helpers for the project team page. */
 
-export const ROLE_DESCRIPTIONS: Record<string, string> = {
-    owner: 'Full control — manage settings, members, and deployments.',
-    maintainer: 'Manage services, environments, and deployments.',
-    deployer: 'Trigger and manage deployments.',
-    viewer: 'Read-only access.',
-}
-
 interface MemberLike {
     role: string
     acceptedAt: string | null
@@ -42,4 +35,65 @@ export function memberSummary(
     return pending > 0
         ? `${base} (${String(pending)} pending ${pending === 1 ? 'invite' : 'invites'})`
         : base
+}
+
+/**
+ * A collaborator row carries `userId` only, so the team page resolves names from
+ * the user list WHEN the caller may read it (`user:list`). The fallback is a
+ * label, never the raw id: an id is not an identity, and showing one leaks an
+ * internal handle where a person's name belongs.
+ */
+export const FALLBACK_MEMBER_NAME = 'Teammate'
+
+export interface MemberProfileLike {
+    id: string
+    name?: string | null
+    email?: string | null
+    image?: string | null
+}
+
+export interface MemberIdentity {
+    name: string
+    email: string | null
+    image: string | null
+}
+
+export function memberIdentities(
+    users: readonly MemberProfileLike[]
+): ReadonlyMap<string, MemberIdentity> {
+    const index = new Map<string, MemberIdentity>()
+    for (const user of users) {
+        const email = user.email?.trim() ?? null
+        const name = user.name?.trim()
+        index.set(user.id, {
+            name:
+                name !== undefined && name !== ''
+                    ? name
+                    : (email ?? FALLBACK_MEMBER_NAME),
+            email: email === '' ? null : email,
+            image: user.image ?? null,
+        })
+    }
+    return index
+}
+
+export function memberIdentity(
+    userId: string,
+    index: ReadonlyMap<string, MemberIdentity>
+): MemberIdentity {
+    return (
+        index.get(userId) ?? {
+            name: FALLBACK_MEMBER_NAME,
+            email: null,
+            image: null,
+        }
+    )
+}
+
+/** "Ada Lovelace" → "AL"; a single word or an empty label still yields one character. */
+export function memberInitials(name: string): string {
+    const [first, ...rest] = name.trim().split(/\s+/).filter(Boolean)
+    if (!first) return '?'
+    const last = rest.at(-1) ?? ''
+    return `${first[0] ?? ''}${last[0] ?? ''}`.toUpperCase()
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useForm } from '@tanstack/react-form'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import z from 'zod/v4'
 
@@ -24,7 +25,10 @@ import {
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
 
-import { ROLE_DESCRIPTIONS } from '../../[projectId]/_utils/team'
+import {
+    RoleDescription,
+    RoleMatrix,
+} from '@/components/auth/role-matrix'
 
 /** What a member may be invited AS — `owner` is transferred, not invited. */
 export type ProjectRole = z.infer<typeof projectAssignableRoleSchema>
@@ -44,8 +48,9 @@ export function InviteMemberDialog({
     onInvite: (email: string, role: ProjectRole) => Promise<void>
     onClose: () => void
 }) {
+    const [showMatrix, setShowMatrix] = useState(false)
     const form = useForm({
-        defaultValues: { email: '', role: 'viewer' as ProjectRole },
+        defaultValues: { email: '', role: 'member' as ProjectRole },
         onSubmit: async ({ value }) => {
             const parsed = inviteSchema.safeParse(value)
             if (!parsed.success) {
@@ -112,9 +117,27 @@ export function InviteMemberDialog({
                                         )}
                                     </SelectContent>
                                 </Select>
-                                <p className="text-muted-foreground text-sm">
-                                    {ROLE_DESCRIPTIONS[field.state.value]}
-                                </p>
+                                <RoleDescription role={field.state.value} />
+                                <Button
+                                    type="button"
+                                    variant="link"
+                                    size="sm"
+                                    className="h-auto justify-start p-0 text-xs"
+                                    aria-expanded={showMatrix}
+                                    onClick={() => {
+                                        setShowMatrix((open) => !open)
+                                    }}
+                                >
+                                    {showMatrix
+                                        ? 'Hide what each role can do'
+                                        : 'What can each role do?'}
+                                </Button>
+                                {showMatrix ? (
+                                    <RoleMatrix
+                                        highlight={field.state.value}
+                                        className="max-h-64 overflow-y-auto"
+                                    />
+                                ) : null}
                             </div>
                         )}
                     </form.Field>

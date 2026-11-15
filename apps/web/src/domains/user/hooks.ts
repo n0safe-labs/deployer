@@ -34,9 +34,15 @@ function isIdUsable(id: string | undefined | null): id is string {
  * List users with filters
  */
 export function useUserList(
-    input: Parameters<typeof userEndpoints.list.call>[0]
+    input: Parameters<typeof userEndpoints.list.call>[0],
+    options?: { enabled?: boolean }
 ) {
-    return useQuery(userEndpoints.list.queryOptions({ input: input }))
+    return useQuery(
+        userEndpoints.list.queryOptions({
+            input,
+            enabled: options?.enabled ?? true,
+        })
+    )
 }
 
 /**
