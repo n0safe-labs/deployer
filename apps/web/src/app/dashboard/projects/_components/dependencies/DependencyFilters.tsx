@@ -2,7 +2,6 @@
 
 import { Boxes, GitBranch, Network, Search } from 'lucide-react'
 
-import { ENV_NAMES } from '@deployer/contracts-common'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import {
@@ -17,8 +16,6 @@ import { cn } from '@/lib/utils'
 
 export type DependencyMode = 'expected' | 'real'
 export type StatusFilter = 'all' | 'active' | 'inactive'
-
-const ENV_OPTIONS = ['all', ...ENV_NAMES] as const
 
 function isStatusFilter(value: string): value is StatusFilter {
     return value === 'all' || value === 'active' || value === 'inactive'
@@ -75,6 +72,7 @@ export function DependencyFilters({
     onSearch,
     environment,
     onEnvironment,
+    environments,
     status,
     onStatus,
     visibleCount,
@@ -85,6 +83,8 @@ export function DependencyFilters({
     onSearch: (value: string) => void
     environment: string
     onEnvironment: (value: string) => void
+    /** The project's real environment names (free-form), in project order. */
+    environments: string[]
     status: StatusFilter
     onStatus: (value: StatusFilter) => void
     visibleCount: number
@@ -117,12 +117,9 @@ export function DependencyFilters({
                     <SelectValue placeholder="Environment" />
                 </SelectTrigger>
                 <SelectContent>
-                    {ENV_OPTIONS.map((env) => (
-                        <SelectItem
-                            key={env}
-                            value={env}
-                            className="capitalize"
-                        >
+                    <SelectItem value="all">All environments</SelectItem>
+                    {environments.map((env) => (
+                        <SelectItem key={env} value={env}>
                             {env}
                         </SelectItem>
                     ))}

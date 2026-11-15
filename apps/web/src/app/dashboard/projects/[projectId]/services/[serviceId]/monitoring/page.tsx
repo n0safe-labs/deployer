@@ -4,7 +4,6 @@ import { Activity } from 'lucide-react'
 import { useParams } from 'next/navigation'
 import { useMemo } from 'react'
 
-import { ENV_NAMES } from '@deployer/contracts-common'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import {
     Card,
@@ -30,7 +29,7 @@ import {
 } from '@/components/dashboard'
 import { PageSkeleton } from '@/components/dashboard/Skeletons'
 import { useDockerContainerList } from '@/domains/docker/hooks'
-import { useProject } from '@/domains/project/hooks'
+import { useProject, useProjectEnvironments } from '@/domains/project/hooks'
 import { useService, useServiceDependencies } from '@/domains/service/hooks'
 
 import {
@@ -55,6 +54,12 @@ export default function DashboardServiceMonitoringPage() {
     const serviceQuery = useService(serviceId)
     const depsQuery = useServiceDependencies(serviceId)
     const containersQuery = useDockerContainerList(LIST_INPUT)
+    const environmentsQuery = useProjectEnvironments(projectId)
+
+    const environments = useMemo(
+        () => environmentsQuery.data?.environments ?? [],
+        [environmentsQuery.data]
+    )
 
     const replicas = useMemo(
         () =>
@@ -68,10 +73,15 @@ export default function DashboardServiceMonitoringPage() {
         [depsQuery.data]
     )
 
-    if (projectQuery.isLoading || serviceQuery.isLoading) {
+    if (
+        projectQuery.isLoading ||
+        serviceQuery.isLoading ||
+        environmentsQuery.isLoading
+    ) {
         return <PageSkeleton label="Loading monitoring" blocks={2} />
     }
-    const loadError = projectQuery.error ?? serviceQuery.error
+    const loadError =
+        projectQuery.error ?? serviceQuery.error ?? environmentsQuery.error
     if (loadError) {
         return (
             <InlineError
@@ -80,6 +90,7 @@ export default function DashboardServiceMonitoringPage() {
                 onRetry={() => {
                     void projectQuery.refetch()
                     void serviceQuery.refetch()
+                    void environmentsQuery.refetch()
                 }}
             />
         )
@@ -106,19 +117,33 @@ export default function DashboardServiceMonitoringPage() {
                     error={containersQuery.error}
                     onRetry={() => void containersQuery.refetch()}
                 />
+            ) : environments.length === 0 ? (
+                <p role="status" className="text-muted-foreground text-sm">
+                    This project has no environments yet. Create one under
+                    Configuration → Environments to see per-environment health.
+                </p>
             ) : (
                 <StatStrip>
-                    {ENV_NAMES.map((env) => {
+                    {environments.map((environment) => {
+                        // Container rows carry the legacy environment enum, so
+                        // match the free-form name, its slug, and that legacy
+                        // type. A custom env with no matching container shows an
+                        // explicit empty cell instead of being hidden.
                         const inEnv = replicas.filter(
-                            (r) => r.environment === env
+                            (r) =>
+                                r.environment === environment.name ||
+                                r.environment === environment.slug ||
+                                (environment.type !== null &&
+                                    environment.type !== undefined &&
+                                    r.environment === environment.type)
                         )
                         const healthy = inEnv.filter(
                             (r) => r.health === 'healthy'
                         ).length
                         return (
                             <StatStripItem
-                                key={env}
-                                label={env}
+                                key={environment.id}
+                                label={environment.name}
                                 value={
                                     containersQuery.isLoading ||
                                     inEnv.length === 0
@@ -129,7 +154,7 @@ export default function DashboardServiceMonitoringPage() {
                                     containersQuery.isLoading
                                         ? 'loading'
                                         : inEnv.length === 0
-                                          ? 'no containers'
+                                          ? 'no data in this environment'
                                           : `${String(healthy)}/${String(inEnv.length)} healthy`
                                 }
                                 tone={
@@ -197,8 +222,8 @@ export default function DashboardServiceMonitoringPage() {
                                             <TableCell className="font-mono text-xs">
                                                 {r.name}
                                             </TableCell>
-                                            <TableCell className="capitalize">
-                                                {r.environment}
+                                            <TableCell>
+                                                {r.environment ?? '—'}
                                             </TableCell>
                                             <TableCell>
                                                 <StatusBadge

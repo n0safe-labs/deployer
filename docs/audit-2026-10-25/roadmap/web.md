@@ -78,11 +78,12 @@ Counts are in the final line of this file.
   - Do: compute `<service>-<project>.<lane domain>` from lane config (or read from backend) and show it in service header, deployment row and `deployment-detail.tsx:60`; Open button.
   - Done when: after a successful deploy the URL shows and opens the app.
   - Status: todo · Verified-in-code: partial · Source: journeys.md#J1 step 20/W1.12/quick win 19
-- [ ] `WEB-012` **Stop faking "every service in every env" in the dependencies graph and fix fixed ENV_NAMES in monitoring** · FIX · P2 · S · Deps: none
+- [x] `WEB-012` **Stop faking "every service in every env" in the dependencies graph and fix fixed ENV_NAMES in monitoring** · FIX · P2 · S · Deps: none
+  - Done 2026-11-15 — dependency lanes and env filters come from the real service-environment links and the project's free-form environments; a service with no link is absent instead of faked; the local-engine graph is labelled as local, and monitoring columns are the project environments with an explicit empty cell. 14 tests.
   - Why/Problem: `dependencies/page.tsx:72-77` `graphServiceEnvironments` fakes all env combinations; "real state" graph derived from shared docker network of the LOCAL engine only; monitoring page env columns come from fixed `ENV_NAMES` though environments are free-form.
   - Do: use real service-environment links; label local-engine scope; drive monitoring columns from the project's environments.
   - Done when: graph and monitoring match actual links/environments.
-  - Status: todo · Verified-in-code: unverified · Source: web.md#1 (dependencies, monitoring)
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: web.md#1 (dependencies, monitoring)
 - [x] `WEB-013` **Remove the `service.customDomains` free-text bypass from the wizard Domains step** · FIX · P1 · S · Deps: none · See also: `NET-014`
   - Done 2026-11-15 — `DomainPicker` only enables `verified` project domains, disables pending/failed ones with their state, and prunes unverified selections before the create payload; `StepDomains` copy points to Project → Domains (3 tests).
   - Why/Problem: `StepDomains.tsx:145` free-text domains are published as public hosts without verification (backend `platform-routes-source.service.ts:233`).

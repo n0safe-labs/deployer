@@ -4,12 +4,12 @@ import { TriangleAlert } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useCallback, useMemo, useState } from 'react'
 
-import { ENV_NAMES } from '@deployer/contracts-common'
 import {
     Alert,
     AlertDescription,
     AlertTitle,
 } from '@n0safe-labs/ui/components/shadcn/alert'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import {
     Card,
     CardContent,
@@ -19,6 +19,10 @@ import {
 
 import { PageSkeleton } from '@/components/dashboard'
 import { useDockerContainerList } from '@/domains/docker/hooks'
+import {
+    useProjectEnvironments,
+    useProjectServiceEnvironmentLinks,
+} from '@/domains/project/hooks'
 import { AuthDashboardProjectsProjectIdServicesServiceId } from '@/routes'
 
 import {
@@ -30,6 +34,7 @@ import {
 import { ServiceDependencyGraphPanel } from '../../_components/ServiceDependencyGraphPanel'
 import { InlineError } from '../../_components/workload/WorkloadStates'
 import { useProjectDetail } from '../_hooks/use-project-detail'
+import { enabledEnvironmentNamesByService } from '../../_utils/environment-link'
 import {
     deriveRealDependencies,
     filterGraphServices,
@@ -41,9 +46,11 @@ import type { ServiceGraphNode } from '../../_components/dependency-graph/graph-
 
 /**
  * Dependencies tab — two views of the service topology:
- * - **Expected**: the declared `serviceDependencies` graph (config).
- * - **Real state**: derived from this project's Docker containers; two
- *   services are "connected" when a container of each shares a Docker network.
+ * - **Expected**: the declared `serviceDependencies` graph (config), one lane
+ *   per environment the service is actually linked to.
+ * - **Real state**: derived from this project's Docker containers on the local
+ *   engine; two services are "connected" when a container of each shares a
+ *   Docker network. Scope is this host only, not the fleet.
  * Both share the same filters (environment, service search, status).
  */
 export default function ProjectDependenciesPage() {
@@ -59,6 +66,8 @@ export default function ProjectDependenciesPage() {
     const containersQuery = useDockerContainerList({
         query: { limit: 500, offset: 0 },
     })
+    const environmentsQuery = useProjectEnvironments(projectId)
+    const environmentLinksQuery = useProjectServiceEnvironmentLinks(projectId)
     const router = useRouter()
 
     const handleServiceClick = useCallback(
@@ -107,12 +116,21 @@ export default function ProjectDependenciesPage() {
         [localServices, subServiceNodes, projectId]
     )
 
-    // Per-service environment lists are not persisted: every service is shown in every environment.
-    const graphServiceEnvironments = useMemo(() => {
-        const map: Record<string, string[]> = {}
-        for (const service of graphServices) map[service.id] = [...ENV_NAMES]
-        return map
-    }, [graphServices])
+    // Membership comes from the real `service_environments` links: a service
+    // with no link for an environment is simply absent from that lane. Building
+    // the services × ENV_NAMES cross-product here was the fake this replaces.
+    const graphServiceEnvironments = useMemo(
+        () =>
+            enabledEnvironmentNamesByService(environmentLinksQuery.data?.links),
+        [environmentLinksQuery.data]
+    )
+
+    // Lane order is the project's own (free-form) environment list.
+    const environmentOrder = useMemo(
+        () =>
+            (environmentsQuery.data?.environments ?? []).map((env) => env.name),
+        [environmentsQuery.data]
+    )
 
     const expectedDependencies = dependencies
 
@@ -159,7 +177,11 @@ export default function ProjectDependenciesPage() {
         )
     }, [mode, expectedDependencies, realDependencies, filteredServices])
 
-    if (isLoading)
+    if (
+        isLoading ||
+        environmentLinksQuery.isLoading ||
+        environmentsQuery.isLoading
+    )
         return (
             <PageSkeleton
                 blocks={1}
@@ -167,13 +189,17 @@ export default function ProjectDependenciesPage() {
                 label="Loading dependencies"
             />
         )
-    if (error)
+    const loadError =
+        error ?? environmentLinksQuery.error ?? environmentsQuery.error
+    if (loadError)
         return (
             <InlineError
                 title="Could not load dependencies"
-                error={error}
+                error={loadError}
                 onRetry={() => {
                     void refetch()
+                    void environmentLinksQuery.refetch()
+                    void environmentsQuery.refetch()
                 }}
             />
         )
@@ -190,7 +216,17 @@ export default function ProjectDependenciesPage() {
                         it depends on, and cascade deploys follow these links.
                     </p>
                 </div>
-                <ModeToggle mode={mode} onChange={setMode} />
+                <div className="flex flex-wrap items-center gap-2">
+                    {mode === 'real' ? (
+                        <Badge
+                            variant="outline"
+                            title="Derived from the Docker engine on this host: two services are connected when their containers share a Docker network. Cross-node (fleet-wide) topology is not available yet."
+                        >
+                            Local engine network
+                        </Badge>
+                    ) : null}
+                    <ModeToggle mode={mode} onChange={setMode} />
+                </div>
             </CardHeader>
 
             <CardContent className="space-y-3">
@@ -201,6 +237,7 @@ export default function ProjectDependenciesPage() {
                     onEnvironment={setEnvironment}
                     status={status}
                     onStatus={setStatus}
+                    environments={environmentOrder}
                     visibleCount={filteredServices.length}
                     totalCount={graphServices.length}
                     containerSummary={
@@ -248,8 +285,8 @@ export default function ProjectDependenciesPage() {
                 !containersQuery.error ? (
                     <p role="status" className="text-muted-foreground text-sm">
                         No shared-network connections detected between running
-                        services in this project. Deploy and start services on a
-                        common network to see them here.
+                        services on this host’s Docker engine. Deploy and start
+                        services on a common network to see them here.
                     </p>
                 ) : null}
 
@@ -257,6 +294,7 @@ export default function ProjectDependenciesPage() {
                     services={filteredServices}
                     dependencies={filteredDependencies}
                     serviceEnvironments={graphServiceEnvironments}
+                    environmentOrder={environmentOrder}
                     selectedEnvironment={environment}
                     onServiceClick={handleServiceClick}
                     title={
@@ -266,8 +304,8 @@ export default function ProjectDependenciesPage() {
                     }
                     description={
                         mode === 'expected'
-                            ? 'Declared dependency links (deploy order + readiness gating). Sub-services nest inside their parent.'
-                            : 'Derived from containers sharing Docker networks.'
+                            ? 'Declared dependency links, lane by linked environment (deploy order + readiness gating). Sub-services nest inside their parent.'
+                            : 'Containers sharing a Docker network on the local engine (this host only) — not fleet-wide.'
                     }
                 />
             </CardContent>

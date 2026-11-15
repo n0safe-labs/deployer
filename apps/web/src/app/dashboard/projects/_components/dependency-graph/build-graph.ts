@@ -1,7 +1,5 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react'
 
-import { ENV_NAMES } from '@deployer/contracts-common'
-
 import {
     EDGE_ACTIVE_OPACITY,
     EDGE_DIMMED_OPACITY,
@@ -53,17 +51,24 @@ export function buildGraph({
     )
 
     const environments: string[] = []
+    // A non-empty `environmentOrder` is the project's real environment list: it
+    // is both the lane order and an allowlist, so a stale link pointing at a
+    // renamed/deleted environment cannot resurrect a lane.
+    const knownEnvironments = new Set(environmentOrder)
     const pushEnvironment = (environment: string | undefined) => {
         if (!environment) return
+        if (
+            knownEnvironments.size > 0 &&
+            !knownEnvironments.has(environment)
+        ) {
+            return
+        }
         if (!environments.includes(environment)) {
             environments.push(environment)
         }
     }
 
     for (const environment of environmentOrder) {
-        pushEnvironment(environment)
-    }
-    for (const environment of ENV_NAMES) {
         pushEnvironment(environment)
     }
     for (const serviceScopeList of Object.values(serviceEnvironments)) {
@@ -136,10 +141,8 @@ export function buildGraph({
     )
     const parentIdSet = new Set(parentServices.map((p) => p.id))
 
-    const environmentsOf = (serviceId: string): string[] => {
-        const own = serviceEnvironments[serviceId]
-        return own && own.length > 0 ? own : [...ENV_NAMES]
-    }
+    const environmentsOf = (serviceId: string): string[] =>
+        serviceEnvironments[serviceId] ?? []
 
     for (const environment of activeEnvironments) {
         const laneServices = sortedServices
@@ -206,11 +209,15 @@ export function buildGraph({
                       )
                     : undefined)
 
-            const resolvedTargetEnvironment = resolveTargetEnvironment(
-                sourceEnvironment,
-                targetEnvironments,
-                explicitTargetEnvironment
-            )
+            const resolvedTargetEnvironment = explicitTargetEnvironment
+                ? resolveTargetEnvironment(
+                      sourceEnvironment,
+                      targetEnvironments,
+                      explicitTargetEnvironment
+                  )
+                : targetEnvironments.includes(sourceEnvironment)
+                  ? sourceEnvironment
+                  : null
             if (!resolvedTargetEnvironment) {
                 continue
             }

@@ -48,6 +48,7 @@ import {
 } from '@/components/dashboard'
 import { useDeploymentList } from '@/domains/deployment/hooks'
 import { useAddServiceDomain } from '@/domains/domain/hooks'
+import { useProjectServiceEnvironmentLinks } from '@/domains/project/hooks'
 import { filterProjectTopLevelServices } from '@/domains/service/hierarchy'
 import {
     useServiceList,
@@ -74,6 +75,7 @@ import {
     buildCreateServiceInput,
     type CreateWizardPayload,
 } from '../../_utils/build-create-service-input'
+import { enabledEnvironmentNamesByService } from '../../_utils/environment-link'
 import { latestBy } from '../../_utils/workload'
 
 type ActivityFilter = 'all' | 'active' | 'inactive'
@@ -144,6 +146,13 @@ export default function DashboardProjectServicesPage() {
                 isActive: s.isActive,
             })),
         [localServices, projectId]
+    )
+
+    const environmentLinksQuery = useProjectServiceEnvironmentLinks(projectId)
+    const serviceEnvironments = useMemo(
+        () =>
+            enabledEnvironmentNamesByService(environmentLinksQuery.data?.links),
+        [environmentLinksQuery.data]
     )
 
     const handleCreateService = async (formData: unknown) => {
@@ -497,7 +506,7 @@ export default function DashboardProjectServicesPage() {
 
                     <ServiceDependencyGraphPanel
                         services={graphServices}
-                        serviceEnvironments={{}}
+                        serviceEnvironments={serviceEnvironments}
                         title="Service dependency graph"
                         description="Declared dependency links between services in this project."
                     />
