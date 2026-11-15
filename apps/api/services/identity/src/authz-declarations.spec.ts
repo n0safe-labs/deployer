@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest'
 
 import { accessOf } from '@deployer/auth/authz/meta'
 import { identityContract } from '@deployer/identity-contracts'
-import { auditController } from '@deployer/nest-effect'
+import { auditController, type AccessAudit } from '@deployer/nest-effect'
 
+import { AnalyticsController } from './modules/analytics/controllers/analytics.controller'
+import { ApprovalController } from './modules/approval/controllers/approval.controller'
+import { AuditController } from './modules/audit/controllers/audit.controller'
+import { PushController } from './modules/push/controllers/push.controller'
+import { RoleController } from './modules/role/controllers/role.controller'
 import { UserController } from './modules/user/controllers/user.controller'
 
 /**
@@ -46,7 +51,19 @@ const UNDECLARED = new Map<string, string>([
  * declaration. The audit calls each controller method and reads the middleware chain the host would mount. This list only
  * grows until it covers every controller (`AUTHZ-012`); then this whole file is replaced by the boot audit.
  */
-const converted = auditController(new UserController(), 'user')
+const userAudit = auditController(new UserController(), 'user')
+const converted: AccessAudit[] = [
+    userAudit,
+    auditController(new AuditController(), 'audit'),
+    auditController(new ApprovalController(), 'approval'),
+    auditController(new RoleController(), 'role'),
+    auditController(new AnalyticsController(), 'analytics'),
+    auditController(new PushController(), 'push'),
+]
+const declaredInController = new Set(
+    converted.flatMap((audit) => audit.declared)
+)
+const undeclaredInController = converted.flatMap((audit) => audit.undeclared)
 
 /** A mounted route: a procedure contract, not a router. */
 function isProcedure(
@@ -85,7 +102,7 @@ describe('identity authz declarations', () => {
     it('declares access on every procedure, except the named exceptions', () => {
         const undeclared = paths
             .filter((path) => !UNDECLARED.has(path))
-            .filter((path) => !converted.declared.includes(path))
+            .filter((path) => !declaredInController.has(path))
             .filter(
                 (path) =>
                     declared(identityContract, path.split('.')) === undefined
@@ -94,15 +111,24 @@ describe('identity authz declarations', () => {
         expect(undeclared).toEqual([])
     })
 
+    it('has every converted controller method declared or named as an exception', () => {
+        const undeclared = undeclaredInController.filter(
+            (path) =>
+                !UNDECLARED.has(path) &&
+                declared(identityContract, path.split('.')) === undefined
+        )
+        expect(undeclared).toEqual([])
+    })
+
     it('has every user procedure declared in its controller, with the public surface named', () => {
-        expect(converted.undeclared).toEqual([])
-        expect(converted.declared.length).toBeGreaterThanOrEqual(14)
-        expect(converted.publicSurface.map((entry) => entry.path)).toEqual([
+        expect(userAudit.undeclared).toEqual([])
+        expect(userAudit.declared.length).toBeGreaterThanOrEqual(14)
+        expect(userAudit.publicSurface.map((entry) => entry.path)).toEqual([
             'user.checkEmail',
         ])
         // every converted path is a real contract procedure: a rename must not strand a declaration
         expect(
-            converted.declared.filter((path) => !paths.includes(path))
+            userAudit.declared.filter((path) => !paths.includes(path))
         ).toEqual([])
     })
 

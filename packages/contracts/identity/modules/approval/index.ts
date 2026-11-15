@@ -84,7 +84,6 @@ export const approvalListContract = approvalOps
     .output(z.object({ data: z.array(accessRequestSchema) }))
     .tags('Approvals')
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'approval:read' }))
     .build()
 
 /**
@@ -104,7 +103,6 @@ export const approvalDecideContract = approvalOps
     .output(accessRequestSchema)
     .tags('Approvals')
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'approval:approve' }))
     .build()
 
 /**

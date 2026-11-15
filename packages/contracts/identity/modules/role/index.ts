@@ -1,7 +1,6 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
-import { access } from '@deployer/auth/authz/meta'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import {
@@ -26,7 +25,6 @@ export const roleListContract = roleOps
     .output(z.object({ data: z.array(roleSchema) }))
     .tags('Roles')
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'role:read' }))
     .build()
 
 /** The role namespace the BFF delegates to `identity`. */

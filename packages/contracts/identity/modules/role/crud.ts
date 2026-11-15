@@ -1,6 +1,5 @@
 import z from 'zod/v4'
 
-import { access } from '@deployer/auth/authz/meta'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import { roleSchema } from './schema'
@@ -43,7 +42,6 @@ export const roleCreateContract = roleOps
     .output(roleSchema)
     .tags('Roles')
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'role:write' }))
     .build()
 
 /**
@@ -63,7 +61,6 @@ export const roleUpdateContract = roleOps
     .output(roleSchema)
     .tags('Roles')
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'role:write' }))
     .build()
 
 /**
@@ -79,5 +76,4 @@ export const roleDeleteContract = roleOps
     .output(z.object({ deleted: z.literal(true) }))
     .tags('Roles')
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'role:write' }))
     .build()

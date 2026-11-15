@@ -5,9 +5,10 @@ import {
     auditExportContract,
     auditListContract,
 } from '@deployer/identity-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessRequired, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
+import { Audit } from '../access/audit.resource'
 import { AuditService } from '../audit.service'
 
 /**
@@ -22,6 +23,7 @@ export class AuditController {
     list() {
         return procedure(auditListContract)
             .use(requireAuth())
+            .use(accessRequired(Audit.can('read')))
             .effect(function* ({ input }) {
                 const audit = yield* AuditService
                 return yield* audit.list(input.query)
@@ -32,6 +34,7 @@ export class AuditController {
     export() {
         return procedure(auditExportContract)
             .use(requireAuth())
+            .use(accessRequired(Audit.can('export')))
             .effect(function* ({ input }) {
                 const audit = yield* AuditService
                 return yield* audit.export(input.query)

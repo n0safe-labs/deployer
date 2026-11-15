@@ -10,12 +10,13 @@ import {
     approvalRequestContract,
     approvalRequireContract,
 } from '@deployer/identity-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessRequired, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requireSystemActor,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
+import { Approval } from '../access/approval.resource'
 import { ApprovalService } from '../approval.service'
 
 /**
@@ -39,6 +40,7 @@ export class ApprovalController {
     list() {
         return procedure(approvalListContract)
             .use(requireAuth())
+            .use(accessRequired(Approval.can('read')))
             .effect(function* ({ input }) {
                 const approvals = yield* ApprovalService
                 const data = yield* approvals.list(input.query)
@@ -50,6 +52,7 @@ export class ApprovalController {
     decide() {
         return procedure(approvalDecideContract)
             .use(requireAuth())
+            .use(accessRequired(Approval.can('approve')))
             .effect(function* ({ input }) {
                 const approvals = yield* ApprovalService
                 return yield* approvals.decide(
@@ -66,7 +69,7 @@ export class ApprovalController {
      * `subject` must be the requester the body names, so a claim minted for one requester cannot ask about another.
      */
     @Implement(approvalRequireContract)
-    requireApproval() {
+    require() {
         return procedure(approvalRequireContract)
             .use(requireSystemActor('identity'))
             .effect(function* ({ input, context }) {

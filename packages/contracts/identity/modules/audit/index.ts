@@ -1,7 +1,6 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
-import { access } from '@deployer/auth/authz/meta'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /** One recorded auth audit event, as the admin viewer reads it. */
@@ -53,7 +52,6 @@ export const auditListContract = auditOps
     .output(auditPageSchema)
     .tags('Audit')
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'audit:read' }))
     .build()
 
 /** The same rows as CSV, bounded at 5000 with a `truncated` flag so a capped export never looks complete. */
@@ -76,7 +74,6 @@ export const auditExportContract = auditOps
     )
     .tags('Audit')
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'audit:export' }))
     .build()
 
 /** The audit namespace the BFF delegates to `identity`. */

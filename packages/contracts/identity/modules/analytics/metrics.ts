@@ -1,6 +1,5 @@
 import z from 'zod/v4'
 
-import { access } from '@deployer/auth/authz/meta'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import {
@@ -112,7 +111,6 @@ export const analyticsGetResourceMetricsContract = analyticsResourceMetricsOps
     .input((input) => input.query(getMetricsInputSchema.optional()))
     .output(analyticsResourceMetricsOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'analytics:read' }))
     .build()
 
 export const analyticsGetApplicationMetricsContract =
@@ -122,7 +120,6 @@ export const analyticsGetApplicationMetricsContract =
         .input((input) => input.query(getMetricsInputSchema.optional()))
         .output(analyticsApplicationMetricsOutputSchema)
         .errors((e) => [...standardDomainErrorContracts(e)])
-        .meta(access({ permission: 'analytics:read' }))
         .build()
 
 export const analyticsGetDatabaseMetricsContract = analyticsDatabaseMetricsOps
@@ -131,7 +128,6 @@ export const analyticsGetDatabaseMetricsContract = analyticsDatabaseMetricsOps
     .input((input) => input.query(getMetricsInputSchema.optional()))
     .output(analyticsDatabaseMetricsOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'analytics:read' }))
     .build()
 
 export const analyticsGetDeploymentMetricsContract =
@@ -141,7 +137,6 @@ export const analyticsGetDeploymentMetricsContract =
         .input((input) => input.query(getMetricsInputSchema.optional()))
         .output(analyticsDeploymentMetricsOutputSchema)
         .errors((e) => [...standardDomainErrorContracts(e)])
-        .meta(access({ permission: 'analytics:read' }))
         .build()
 
 export const analyticsGetServiceHealthContract = analyticsServiceHealthOps
@@ -150,7 +145,6 @@ export const analyticsGetServiceHealthContract = analyticsServiceHealthOps
     .input((input) => input.query(analyticsServiceHealthQuerySchema))
     .output(analyticsServiceHealthOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'analytics:read' }))
     .build()
 
 export const analyticsGetRealTimeMetricsContract = analyticsRealtimeMetricsOps
@@ -159,7 +153,6 @@ export const analyticsGetRealTimeMetricsContract = analyticsRealtimeMetricsOps
     .input((input) => input.query(analyticsServiceHealthQuerySchema))
     .output(analyticsRealtimeMetricsOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'analytics:read' }))
     .build()
 
 /**
@@ -178,7 +171,6 @@ export const analyticsStreamResourceMetricsContract =
             output.observable(analyticsResourceMetricsOutputSchema)
         )
         .errors((e) => [...standardDomainErrorContracts(e)])
-        .meta(access({ permission: 'analytics:read' }))
         .build()
 
 export const analyticsStreamDeploymentMetricsContract =
@@ -190,7 +182,6 @@ export const analyticsStreamDeploymentMetricsContract =
             output.observable(analyticsDeploymentMetricsOutputSchema)
         )
         .errors((e) => [...standardDomainErrorContracts(e)])
-        .meta(access({ permission: 'analytics:read' }))
         .build()
 
 export const analyticsStreamServiceHealthContract = analyticsServiceHealthOps
@@ -199,7 +190,6 @@ export const analyticsStreamServiceHealthContract = analyticsServiceHealthOps
     .input((input) => input.query(analyticsServiceHealthQuerySchema))
     .output((output) => output.observable(analyticsServiceHealthOutputSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'analytics:read' }))
     .build()
 
 export const analyticsStreamRealTimeMetricsContract =
@@ -211,5 +201,4 @@ export const analyticsStreamRealTimeMetricsContract =
             output.observable(analyticsRealtimeMetricsOutputSchema)
         )
         .errors((e) => [...standardDomainErrorContracts(e)])
-        .meta(access({ permission: 'analytics:read' }))
         .build()

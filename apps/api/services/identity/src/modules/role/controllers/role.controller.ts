@@ -7,9 +7,10 @@ import {
     roleListContract,
     roleUpdateContract,
 } from '@deployer/identity-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessRequired, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
+import { Role } from '../access/role.resource'
 import { RoleService } from '../role.service'
 
 /** The role catalogue's read surface; `role:read` is enforced in the service. */
@@ -19,6 +20,7 @@ export class RoleController {
     list() {
         return procedure(roleListContract)
             .use(requireAuth())
+            .use(accessRequired(Role.can('read')))
             .effect(function* ({ input }) {
                 const roles = yield* RoleService
                 const data = yield* roles.list(input.query?.scope)
@@ -30,6 +32,7 @@ export class RoleController {
     create() {
         return procedure(roleCreateContract)
             .use(requireAuth())
+            .use(accessRequired(Role.can('write')))
             .effect(function* ({ input }) {
                 const roles = yield* RoleService
                 return yield* roles.create(input)
@@ -40,6 +43,7 @@ export class RoleController {
     update() {
         return procedure(roleUpdateContract)
             .use(requireAuth())
+            .use(accessRequired(Role.can('write')))
             .effect(function* ({ input }) {
                 const roles = yield* RoleService
                 return yield* roles.update(input.params.id, input.body ?? {})
@@ -47,9 +51,10 @@ export class RoleController {
     }
 
     @Implement(roleDeleteContract)
-    remove() {
+    delete() {
         return procedure(roleDeleteContract)
             .use(requireAuth())
+            .use(accessRequired(Role.can('write')))
             .effect(function* ({ input }) {
                 const roles = yield* RoleService
                 yield* roles.remove(input.params.id)

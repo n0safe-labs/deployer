@@ -2,11 +2,18 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { pushContract } from '@deployer/identity-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessRequired, accessSelf, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
+import { Push } from '../access/push.resource'
 import { pushRules } from '../domain/push.rules'
 import { PushService } from '../services/push.service'
+
+/**
+ * Why the caller-scoped procedures need no permission: each one acts on the session's own
+ * subscription and cannot name another account (the service does not take a `userId`).
+ */
+const SELF_REASON = 'the caller manages their own push subscription'
 
 /**
  * The push domain's oRPC surface.
@@ -32,6 +39,9 @@ export class PushController {
     getPublicKey() {
         return procedure(pushContract.getPublicKey)
             .use(requireAuth())
+            .use(
+                accessSelf(SELF_REASON, ({ context }) => context.auth.user.id)
+            )
             .effect(function* () {
                 const push = yield* PushService
                 return yield* push.publicKey()
@@ -49,6 +59,9 @@ export class PushController {
     subscribe() {
         return procedure(pushContract.subscribe)
             .use(requireAuth())
+            .use(
+                accessSelf(SELF_REASON, ({ context }) => context.auth.user.id)
+            )
             .effect(function* ({ input }) {
                 const push = yield* PushService
                 return yield* push.subscribe(input)
@@ -60,6 +73,9 @@ export class PushController {
     unsubscribe() {
         return procedure(pushContract.unsubscribe)
             .use(requireAuth())
+            .use(
+                accessSelf(SELF_REASON, ({ context }) => context.auth.user.id)
+            )
             .effect(function* ({ input }) {
                 const push = yield* PushService
                 return yield* push.unsubscribe(input.endpoint)
@@ -71,6 +87,9 @@ export class PushController {
     getSubscriptions() {
         return procedure(pushContract.getSubscriptions)
             .use(requireAuth())
+            .use(
+                accessSelf(SELF_REASON, ({ context }) => context.auth.user.id)
+            )
             .effect(function* () {
                 const push = yield* PushService
                 const subscriptions = yield* push.list()
@@ -88,6 +107,7 @@ export class PushController {
     getStats() {
         return procedure(pushContract.getStats)
             .use(requireAuth())
+            .use(accessRequired(Push.can('stats')))
             .effect(function* () {
                 const push = yield* PushService
                 return yield* push.stats()
@@ -108,6 +128,9 @@ export class PushController {
     sendTestNotification() {
         return procedure(pushContract.sendTestNotification)
             .use(requireAuth())
+            .use(
+                accessSelf(SELF_REASON, ({ context }) => context.auth.user.id)
+            )
             .effect(function* () {
                 const push = yield* PushService
 

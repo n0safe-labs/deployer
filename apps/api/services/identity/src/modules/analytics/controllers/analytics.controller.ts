@@ -4,7 +4,7 @@ import { Context, Effect } from 'effect'
 
 import type { RequestContextInput } from '@deployer/effect-orpc'
 import { analyticsContract } from '@deployer/identity-contracts'
-import { inBoundary, procedure } from '@deployer/nest-effect'
+import { accessRequired, inBoundary, procedure } from '@deployer/nest-effect'
 import { roleNamesWithPermission } from '@deployer/shared/core/authz/role-catalog'
 import {
     requireAuth,
@@ -12,6 +12,7 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
 
+import { Analytics } from '../access/analytics.resource'
 import { AnalyticsFieldRequired } from '../domain/analytics.errors'
 import {
     AnalyticsService,
@@ -102,6 +103,7 @@ export class AnalyticsController {
     getResourceMetrics() {
         return procedure(analyticsContract.getResourceMetrics)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 return yield* analytics.resourceMetrics(readMetricsQuery(input))
@@ -112,6 +114,7 @@ export class AnalyticsController {
     getResourceMetricsStream() {
         return procedure(analyticsContract.getResourceMetricsStream)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input, context }) {
                 const analytics = yield* AnalyticsService
                 // The module's context is captured HERE, while the request fiber is alive; the
@@ -133,6 +136,7 @@ export class AnalyticsController {
     getApplicationMetrics() {
         return procedure(analyticsContract.getApplicationMetrics)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 return yield* analytics.applicationMetrics(
@@ -145,6 +149,7 @@ export class AnalyticsController {
     getDatabaseMetrics() {
         return procedure(analyticsContract.getDatabaseMetrics)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 return yield* analytics.databaseMetrics(readMetricsQuery(input))
@@ -155,6 +160,7 @@ export class AnalyticsController {
     getDeploymentMetrics() {
         return procedure(analyticsContract.getDeploymentMetrics)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 return yield* analytics.deploymentMetrics(
@@ -167,6 +173,7 @@ export class AnalyticsController {
     getDeploymentMetricsStream() {
         return procedure(analyticsContract.getDeploymentMetricsStream)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input, context }) {
                 const analytics = yield* AnalyticsService
                 const ports = yield* Effect.context<AnalyticsServicePorts>()
@@ -186,6 +193,7 @@ export class AnalyticsController {
     getServiceHealth() {
         return procedure(analyticsContract.getServiceHealth)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 return yield* analytics.serviceHealth(readServices(input))
@@ -196,6 +204,7 @@ export class AnalyticsController {
     getServiceHealthStream() {
         return procedure(analyticsContract.getServiceHealthStream)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input, context }) {
                 const analytics = yield* AnalyticsService
                 const ports = yield* Effect.context<AnalyticsServicePorts>()
@@ -215,6 +224,7 @@ export class AnalyticsController {
     getRealTimeMetrics() {
         return procedure(analyticsContract.getRealTimeMetrics)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 return yield* analytics.realtimeMetrics(readServices(input))
@@ -225,6 +235,7 @@ export class AnalyticsController {
     getRealTimeMetricsStream() {
         return procedure(analyticsContract.getRealTimeMetricsStream)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input, context }) {
                 const analytics = yield* AnalyticsService
                 const ports = yield* Effect.context<AnalyticsServicePorts>()
@@ -246,6 +257,7 @@ export class AnalyticsController {
     getResourceUsage() {
         return procedure(analyticsContract.getResourceUsage)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 return yield* analytics.resourceUsage({
@@ -260,6 +272,7 @@ export class AnalyticsController {
     getResourceUsageStream() {
         return procedure(analyticsContract.getResourceUsageStream)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input, context }) {
                 const analytics = yield* AnalyticsService
                 const ports = yield* Effect.context<AnalyticsServicePorts>()
@@ -289,6 +302,7 @@ export class AnalyticsController {
     getUserActivity() {
         return procedure(analyticsContract.getUserActivity)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 return yield* analytics.userActivity({
@@ -306,6 +320,7 @@ export class AnalyticsController {
     getActivitySummary() {
         return procedure(analyticsContract.getActivitySummary)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 const query = readQuery(input)
@@ -327,6 +342,7 @@ export class AnalyticsController {
     getApiUsage() {
         return procedure(analyticsContract.getApiUsage)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 return yield* analytics.apiUsage({
@@ -341,6 +357,7 @@ export class AnalyticsController {
     getDeploymentUsage() {
         return procedure(analyticsContract.getDeploymentUsage)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 return yield* analytics.deploymentUsage({
@@ -355,6 +372,7 @@ export class AnalyticsController {
     getDeploymentUsageStream() {
         return procedure(analyticsContract.getDeploymentUsageStream)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input, context }) {
                 const analytics = yield* AnalyticsService
                 const ports = yield* Effect.context<AnalyticsServicePorts>()
@@ -380,6 +398,7 @@ export class AnalyticsController {
     getStorageUsage() {
         return procedure(analyticsContract.getStorageUsage)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 return yield* analytics.storageUsage({
