@@ -26,6 +26,7 @@ jobs:
         check:module-claims
         check:package-subpath-imports
         check:contract-errors
+        check:repo-scope
         check:service-surface-parity
         check:swarm:cli-lock
         check:effect-runtime

@@ -528,10 +528,11 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Status: done 2026-11-16 · Verified-in-code: yes · Source: effect-health-identity.md#4.4, #6 N-6, #7.7
   - Design-impact (2026-10-26): moot by rewrite: push is rewritten as Layers in step 3 (`EFF-200`); add `@Injectable()` only if push must ship before then.
 - [ ] `EFF-085` **DI smoke test per service root module: boot and resolve every provider (catches the `PushService` class of bugs)** · NEW · P1 · S · Deps: `EFF-033` · See also: `ARCH-104`, `OBS-080`
+  - Progress (2026-11-16) — `assertEveryProviderResolves(module)` added to `@deployer/nest-effect/testing`; it catches undecorated providers and never-instantiated providers, with five tests. Root-module boot cases remain for the seven apps (start: setup and identity).
   - Why/Problem: OBS-NEW-F: classic Nest DI mistakes are invisible to hand-constructed unit tests.
   - Do: reusable harness resolving all providers for health/identity/project...
   - Done when: it fails when `@Injectable()` is removed from any provider.
-  - Status: todo · Verified-in-code: no · Source: effect-health-identity.md#5 OBS-NEW-F, #7.7
+  - Status: in progress · Verified-in-code: no · Source: effect-health-identity.md#5 OBS-NEW-F, #7.7
   - Design-impact (2026-10-26): TRANSITIONAL. Nest DI smoke tests only for services still on the shell; Layer services use the wiring spec (`EFF-186`).
 - [ ] `EFF-086` **Push port step 1-2: VAPID identity decision implemented (server-wide keypair vs encrypted per-user keys, real subject instead of `mailto:user-<id>@notifications.local`)** · FIX · P1 · M · Deps: `DEC-OBS-1`, `EFF-084` · See also: `OBS-007`, `OBS-009`
   - Why/Problem: per-user keypair stored plaintext (`push.service.ts` `publicKey()`, `push.repository.ts:260`), fake subject; DEC gates the real work.
@@ -948,11 +949,12 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Done when: a deliberately unannotated procedure fails the suite.
   - Status: todo · Verified-in-code: no · Source: effect-ecosystem-research.md#6.2
   - Design-impact (2026-10-26): re-scoped. Generated through `ContractHarness` (`EFF-260`) from contract `meta.authz`.
-- [ ] `EFF-155` **Exhaustive error-mapping tests: every domain `_tag` maps to a declared contract error; unmapped tag is a type or test failure; defect body/log asserted** · NEW · P1 · S · Deps: `EFF-012`, `EFF-013`
+- [x] `EFF-155` **Exhaustive error-mapping tests: every domain `_tag` maps to a declared contract error; unmapped tag is a type or test failure; defect body/log asserted** · NEW · P1 · S · Deps: `EFF-012`, `EFF-013`
+  - Done 2026-11-16 — the spec scans every literal `domainError` (154 tags), builds and maps each, and asserts the oRPC code plus contract payload against a locally pinned table; a non-literal call or new kind fails.
   - Why/Problem: today a new error becomes 500 silently.
   - Do: table-driven test plus type test.
   - Done when: adding a tag without a mapping fails.
-  - Status: todo · Verified-in-code: no · Source: effect-architecture.md#5.3
+  - Status: done 2026-11-16 · Verified-in-code: no · Source: effect-architecture.md#5.3
   - Design-impact (2026-10-26): re-scoped. Exhaustive by kind (`EFF-182`).
 - [ ] `EFF-156` **Transaction primitive tests: commit, rollback on failure, interrupt mid-transaction, nested use, driver-error mapping** · NEW · P1 · M · Deps: `EFF-018`, `EFF-020`
   - Why/Problem: unit of work correctness for project/runtime.
@@ -1121,11 +1123,12 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Do: document and enforce by `EFF-168`; handler files stay thin (`yield*` service, return, no rules, no mapping).
   - Done when: health and identity follow the layout; the generator emits it.
   - Status: todo · Verified-in-code: n/a · Source: effect-target-architecture.md#5.1-5.3
-- [ ] `EFF-185` **Type tests for Ambient R: `AssertNoLeak<Shape>` per Tag, handler `E` closed union of `DomainError`, handler `R` within `RequestR | AppServices`, every `DomainError` subclass declares a `kind`, `Ambient = CurrentActor | Correlation` is the only allowed `R` leak** · NEW · P1 · S · Deps: `EFF-160`, `EFF-163` · See also: `EFF-034`, `EFF-158`, `EFF-010`
+- [x] `EFF-185` **Type tests for Ambient R: `AssertNoLeak<Shape>` per Tag, handler `E` closed union of `DomainError`, handler `R` within `RequestR | AppServices`, every `DomainError` subclass declares a `kind`, `Ambient = CurrentActor | Correlation` is the only allowed `R` leak** · NEW · P1 · S · Deps: `EFF-160`, `EFF-163` · See also: `EFF-034`, `EFF-158`, `EFF-010`
+  - Done 2026-11-16 — `AssertNoLeak` names leaking members, Ambient is pinned closed, every scope tag and resolver error is asserted, and all four package domain errors declare a kind (checked by `bun check`).
   - Why/Problem: the compile-time answer to "which actor is acting here" and "no infra requirement leaks into public methods" (P2); today `UserServiceShape.list` returns `Effect<..., UserRepository | DatabasePort>`.
   - Do: helper in `effect-testing`, one `*.types.spec.ts` per feature, generated by the template; run by `bun check --no-script`.
   - Done when: adding an infra requirement to a service method fails the type spec.
-  - Status: todo · Verified-in-code: no · Source: effect-target-architecture.md#5.4, #7.6
+  - Status: done 2026-11-16 · Verified-in-code: no · Source: effect-target-architecture.md#5.4, #7.6
 - [ ] `EFF-186` **Per-service wiring spec (`wiringSpec()`): builds `AppLive` with `InfraTest`, asserts unique `Context.Service` ids across the workspace, every contract leaf has a handler and `meta.authz`, every `Probe` registered, layer builds in less than 2 s** · NEW · P1 · M · Deps: `EFF-163`, `EFF-188` · See also: `EFF-047`, `EFF-085`, `EFF-169`
   - Why/Problem: replaces `scripts/check-di-graph.ts` (which only sees `@Module` imports) for Effect services; `packages/nest/service-client/src/contract-leaves.ts` already computes the leaves.
   - Do: implement as a shared spec factory; one file per service, no DB.
@@ -1810,11 +1813,12 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Do: add to the PR template and the conventions doc review list.
   - Done when: checklist referenced from the PR template.
   - Status: todo · Verified-in-code: n/a · Source: effect-layers-catalog.md#0.1 rule 10, #8.2
-- [ ] `EFF-297` **Verify no code still imports `@repo/*` after the `@deployer` scope rename (`scripts/migrate-repo-scope.ts`); add a CI/lint check that fails on any `@repo/` import or dependency** · NEW · P1 · S · Deps: none · See also: `EFF-160`, `ARCH-010`
+- [x] `EFF-297` **Verify no code still imports `@repo/*` after the `@deployer` scope rename (`scripts/migrate-repo-scope.ts`); add a CI/lint check that fails on any `@repo/` import or dependency** · NEW · P1 · S · Deps: none · See also: `EFF-160`, `ARCH-010`
+  - Done 2026-11-16 — `check:repo-scope` finds no `@repo/` specifier or dependency across 3785 files and is wired into CI; the web transpile fallback now names `@deployer/declarative-routing`.
   - Why/Problem: `DEC-EFF-37` fixes the scope `@deployer/effect-*` but the rename is known to be incomplete (e.g. 4 imports in `apps/api/src/app.module.ts`, `ARCH-010`); new packages must not land on a half-renamed workspace.
   - Do: grep `@repo/` across all workspaces (imports, `package.json` deps, tsconfig paths, vitest/eslint configs); finish the rename where hits remain; add a guard (lint rule or script wired into `bun check --no-script`) so it cannot regress.
   - Done when: grep returns zero hits and the guard runs in `bun check --no-script`.
-  - Status: todo · Verified-in-code: partial · Source: DEC-EFF-37 resolution (2026-10-26), effect-target-architecture.md#12 D-12
+  - Status: done 2026-11-16 · Verified-in-code: partial · Source: DEC-EFF-37 resolution (2026-10-26), effect-target-architecture.md#12 D-12
 
 ## Decisions needed
 - [x] DEC-EFF-1 Services as Layers or as Nest instances (D1)? — (a) keep Nest-built classes but inject dependencies by constructor and expose methods with `R = never`; (b) `Layer.effect` owned by Effect (cleaner types, scoped resources, loses Nest DI/module override testing); (c) status quo with `R` leaking — recommendation: (a) now, revisit (b) when the infra layer exists; blocks `EFF-010`, `EFF-021`. **Resolved: 2026-10-26 FLIPPED to option (b): services are Effect Layers (`Layer.effect`), Effect owns construction and lifecycle; option (a) survives only as the transition (thin Nest shell during the cutover); public service method `R` is limited to Ambient (`CurrentActor | Correlation`), enforced by type tests. Answer given in chat; recorded in `docs/qa/effect/architecture.md`. Design: `effect-target-architecture.md`, `effect-layers-catalog.md`; items `EFF-159`..`EFF-296`.**

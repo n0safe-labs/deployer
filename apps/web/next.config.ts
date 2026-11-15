@@ -42,7 +42,7 @@ function getWorkspaceTranspilePackages(): string[] {
             'Failed to auto-resolve workspace transpile packages, using fallback list:',
             error
         )
-        return ['@repo/declarative-routing', '@repo/nextjs-devtool']
+        return ['@deployer/declarative-routing']
     }
 }
 
