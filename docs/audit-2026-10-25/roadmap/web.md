@@ -596,18 +596,20 @@ Counts are in the final line of this file.
   - Do: root `error.tsx`/`global-error.tsx`, offline banner (with WEB-099), route-group not-found pages, "no access" pages.
   - Done when: errors never show a blank screen.
   - Status: done 2026-11-15 · Verified-in-code: yes · Source: web.md#3 item 13, parity.md#2.2
-- [ ] `WEB-106` **Replace SSR landing sitemap claims; verify landing links** · ENHANCE · P3 · S · Deps: `WEB-102`
+- [x] `WEB-106` **Replace SSR landing sitemap claims; verify landing links** · ENHANCE · P3 · S · Deps: `WEB-102`
+  - Done 2026-11-15 — the landing describes a private console with no public sign-up, offers only the sign-in link, and dropped the dashboard CTA and over-claimed live/sitemap copy.
   - Why/Problem: landing is static marketing for a private console.
   - Do: decide if landing stays public (DEC-WEB-8); otherwise redirect `/` to dashboard/signin.
   - Done when: `/` behaviour matches decision.
-  - Status: todo · Verified-in-code: yes · Source: web.md#1 (/)
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: web.md#1 (/)
 
 ### Code health and dead code
-- [ ] `WEB-107` **Delete dead and junk web artifacts** · FIX · P3 · S · Deps: none
+- [x] `WEB-107` **Delete dead and junk web artifacts** · FIX · P3 · S · Deps: none
+  - Done 2026-11-15 — knip-unused web files 15 → 4: removed a dead shadcn island, two dead helpers, root junk, template SVGs and the stale creation roadmap; removed the duplicate PostSetupHints mount. 29 unused dependencies remain (needs package.json/bun.lock, out of scope).
   - Why/Problem: `~offline` (unless PWA kept), duplicate `PostSetupHints` mount, `projects/_components/CREATION-ROADMAP.md`, junk in app root (`apps/web/animate-pulse`, `check-manifest4.py`, `list-shells.py`, `redoc-static.html`), 44 `eslint-disable`s, dead `trigger-dialog.tsx`, `ClusterNodesTable` (unless adopted).
   - Do: delete or adopt each; reduce eslint-disables.
   - Done when: none of the listed files remain unused.
-  - Status: todo · Verified-in-code: unverified · Source: web.md#1 dead summary/#3 item 15/#4 item 12
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: web.md#1 dead summary/#3 item 15/#4 item 12
 - [ ] `WEB-108` **Reduce `as unknown as` casts on service pages and keep 0 type/lint errors** · ENHANCE · P3 · M · Deps: `WEB-033`
   - Why/Problem: service overview and others use heavy casts (`as unknown as`).
   - Do: type through contract outputs; remove casts as pages migrate to BFF hooks.

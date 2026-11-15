@@ -20,7 +20,6 @@ import { DashboardBreadcrumbs } from '@/components/dashboard/DashboardBreadcrumb
 import { ImpersonationBanner } from '@/components/dashboard/impersonation-banner'
 import { NodeScopePicker } from '@/components/dashboard/node-scope-picker'
 import { QueryErrorBoundary } from '@/components/error'
-import { PostSetupHints } from '@/components/setup/post-setup-hints'
 import { NodeScopeProvider } from '@/domains/node/node-context'
 import { SessionHydrationProvider } from '@/utils/providers/SessionHydrationProvider'
 
@@ -105,7 +104,6 @@ export default createSessionLayout(
                                     </QueryErrorBoundary>
                                 </main>
                             </SidebarInset>
-                            <PostSetupHints />
                             {/* Global operator layers: ⌘K palette + keyboard navigation */}
                             <CommandPalette />
                             <KeyboardShortcutsProvider />

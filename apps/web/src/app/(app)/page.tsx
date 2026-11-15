@@ -1,11 +1,4 @@
-import {
-    ArrowRight,
-    GitBranch,
-    Layers,
-    Shield,
-    Server,
-    Workflow,
-} from 'lucide-react'
+import { GitBranch, Layers, Shield, Server, Workflow } from 'lucide-react'
 import React from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -18,7 +11,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 
 import { PageTimingLogger } from '@/lib/timing'
-import { AuthSignin, AuthDashboard } from '@/routes'
+import { AuthSignin } from '@/routes'
 
 import type { Metadata } from 'next'
 import type { JSX } from 'react'
@@ -62,30 +55,23 @@ export default function Page(): JSX.Element {
             <section className="space-y-6 text-center">
                 <div className="space-y-4">
                     <h1 className="text-4xl font-bold tracking-tight md:text-6xl">
-                        Deploy to your own servers
+                        A private deploy console
                     </h1>
                     <p className="text-muted-foreground mx-auto max-w-2xl text-lg md:text-xl">
-                        Deployer is a self-hosted platform: connect a Git
-                        repository or upload a build, and it runs your services
-                        in containers on machines you control, with automatic
-                        HTTPS, preview URLs per branch, and one dashboard for
-                        your team.
+                        Deployer is a self-hosted deployment platform for
+                        services running in containers on machines you control.
+                        This console is private: sign in with your account to
+                        manage projects, deployments and infrastructure.
                     </p>
                 </div>
                 <div className="flex flex-col justify-center gap-3 sm:flex-row">
                     <Button asChild size="lg">
-                        <AuthDashboard.Link>
-                            <Server className="h-5 w-5" aria-hidden />
-                            Open dashboard
-                            <ArrowRight className="h-4 w-4" aria-hidden />
-                        </AuthDashboard.Link>
-                    </Button>
-                    <Button asChild variant="outline" size="lg">
                         <AuthSignin.Link>Sign in</AuthSignin.Link>
                     </Button>
                 </div>
                 <p className="text-muted-foreground text-sm">
-                    The dashboard asks you to sign in if you have not already.
+                    There is no public sign-up. Use the credentials provided by
+                    your administrator.
                 </p>
             </section>
 
@@ -112,13 +98,13 @@ export default function Page(): JSX.Element {
                     <FeatureCard
                         icon={Workflow}
                         title="Previews and live logs"
-                        description="A preview URL per branch or pull request, deployment history, and logs streamed as they happen."
+                        description="A preview URL per branch or pull request, deployment history, and logs for each deployment."
                         iconClassName="text-violet-500"
                     />
                     <FeatureCard
                         icon={Shield}
                         title="Roles for your team"
-                        description="Owners, admins, developers and viewers each see and change only what their role allows."
+                        description="Owners, admins, developers and viewers, with access enforced by the server."
                         iconClassName="text-amber-500"
                     />
                     <FeatureCard
@@ -141,5 +127,5 @@ export const metadata: Metadata = {
     // the landing page renders the product name twice — "Deployer · Deployer".
     title: { absolute: 'Deployer' },
     description:
-        'Self-hosted deployment platform for containers, services and providers',
+        'Private, self-hosted deployment console for containers and services',
 }

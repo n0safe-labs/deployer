@@ -14,7 +14,7 @@
  * user got `ERR_NAME_NOT_RESOLVED`.
  *
  * The rule this now follows: a relative redirect for a same-deployment target;
- * an absolute URL only for a genuinely external one (see `lib/redirects.ts`).
+ * an absolute URL only for a genuinely external one.
  *
  * `redirectTo` is forwarded so the operator lands back on whatever they were
  * trying to reach once setup finishes.
