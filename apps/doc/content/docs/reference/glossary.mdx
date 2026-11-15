@@ -9,7 +9,7 @@ order: 90
 ## Core terms
 
 - **ORPC**: Contract-first, type-safe API system used across API and web.
-- **Contract**: Shared procedure definition in `packages/contracts/api`.
+- **Contract**: A procedure definition in the owning service's package under `packages/contracts/<service>` (e.g. `@deployer/project-contracts` in `packages/contracts/project`). A service imports only its own.
 - **Declarative Routing**: Generated, typed route helpers based on `route.info.ts` routing descriptors (name/params/search); per-page metadata is exported from `page.tsx`.
 - **Domain hooks**: Web-layer hooks grouping fetch/cache logic by feature domain.
 - **Docker-first development**: Preferred local execution model through compose stacks.
@@ -34,10 +34,23 @@ order: 90
 
 ## Architecture terms
 
-- **Service-Adapter pattern**: API pattern where controllers orchestrate, services hold business logic, and adapters map entities to contract shapes.
-- **Internal package**: Shared workspace package imported as `@deployer/*`.
+<DocCallout title="Migrated" tone="info">
+    "Service-Adapter" used to be the canonical name for this layering. The
+    layers are unchanged; the form is not. Controllers no longer hold services
+    and adapters in a constructor, and services are Effect tags, not classes
+    handed to Nest DI. See [API Layering](/docs/dev/api-service-adapter).
+</DocCallout>
+
+- **Procedure**: The contract-bound handler of a controller: `@Implement(contract.x)` plus `procedure(contract.x).use(...).effect(...)`. It has no constructor and yields its collaborators.
+- **Effect service**: A `Context.Service` tag whose `static readonly live` is the implementation class; the shape is derived from that class rather than restated.
+- **Repository**: The only layer that touches Drizzle/DB. No business policy, never calls a service.
+- **Port**: A narrow interface a service depends on instead of a concrete transport or client, so the implementation can be swapped at the module boundary.
+- **Adapter**: Pure entity → contract transformation. No DB calls, no side effects.
+- **API layering**: One direction only — controller → service → repository (or port) — with adapters at the contract boundary. Cross-domain code calls a service, never another domain's repository.
+- **Service / BFF**: A service owns entities and business rules; the BFF (`apps/api/bff`) owns the public surface and screen view models. Services live under `apps/api/services/*`, shared foundation under `apps/api/shared`.
+- **Internal package**: Shared workspace package imported as `@deployer/*`, source under `packages/*` (or `apps/api/shared`, published as `@deployer/shared`).
 - **Workspace graph**: Turbo task dependency graph across apps/packages.
-- **Boundary rule**: Keep contracts in shared packages, implementation in API, and data orchestration in web hooks.
+- **Boundary rule**: Keep contracts in `packages/contracts/<service>`, implementation in `apps/api`, and data orchestration in web hooks.
 - **Auth guard chain**: Request protection flow combining authentication and role/permission checks.
 
 ## Operational terms
