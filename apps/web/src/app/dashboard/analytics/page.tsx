@@ -19,7 +19,7 @@ import {
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
 
-import { PageHeader, ScopeLabel } from '@/components/dashboard'
+import { PageHeader, ScopeLabel, TableSkeleton } from '@/components/dashboard'
 import {
     useApplicationMetrics,
     useDatabaseMetrics,
@@ -30,6 +30,8 @@ import {
     useServiceHealth,
 } from '@/domains/analytics/hooks'
 import type { Granularity, TimeRange } from '@/domains/analytics/types'
+
+import { InlineError } from '../projects/_components/workload/WorkloadStates'
 
 import { DataSourceBadge, NotRecordedNotice } from './_components/card-states'
 import { DeploymentActivityCard } from './_components/deployment-activity-card'
@@ -244,25 +246,23 @@ export default function AnalyticsPage() {
                 </CardHeader>
                 <CardContent>
                     {usageState === 'error' ? (
-                        <div
-                            role="alert"
-                            className="text-muted-foreground flex items-center gap-3 text-sm"
-                        >
-                            <span>The summary could not be loaded.</span>
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                    void deploymentUsage.refetch()
-                                }}
-                            >
-                                Retry
-                            </Button>
-                        </div>
+                        <InlineError
+                            title="The deployment summary could not be loaded"
+                            error={
+                                deploymentUsage.isError
+                                    ? deploymentUsage.error
+                                    : null
+                            }
+                            onRetry={() => {
+                                void deploymentUsage.refetch()
+                            }}
+                        />
                     ) : usageState === 'loading' ? (
-                        <p className="text-muted-foreground text-sm">
-                            Loading summary…
-                        </p>
+                        <TableSkeleton
+                            rows={1}
+                            columns={4}
+                            label="Loading the deployment summary"
+                        />
                     ) : usageState === 'not-recorded' ? (
                         <div className="text-muted-foreground text-sm">
                             <NotRecordedNotice willAppear="totals, success rate, average deploy time and the most active project appear for the selected window." />

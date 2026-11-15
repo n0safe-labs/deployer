@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Toggle } from '@n0safe-labs/ui/components/shadcn/toggle'
 
-import { EmptyState, Freshness } from '@/components/dashboard'
+import { EmptyState, Freshness, LineSkeleton } from '@/components/dashboard'
 import { useDeploymentLogs } from '@/domains/deployment/hooks'
 import { formatDateTime } from '@/lib/format/date'
 
@@ -208,7 +208,14 @@ export function DeploymentLogsViewer({
                 ) : null}
             </div>
 
-            {!query.isLoading && logs.length === 0 ? (
+            {query.isLoading ? (
+                <div className="border-border/60 rounded-md border bg-[#070b14] p-3">
+                    <LineSkeleton
+                        lines={6}
+                        label="Loading the output of this deployment"
+                    />
+                </div>
+            ) : logs.length === 0 ? (
                 <EmptyState
                     icon={ScrollText}
                     title={

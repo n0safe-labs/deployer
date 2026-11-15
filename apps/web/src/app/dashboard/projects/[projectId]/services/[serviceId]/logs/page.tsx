@@ -1,6 +1,14 @@
 'use client'
 
-import { Check, Copy, Pause, Play, Search, WrapText } from 'lucide-react'
+import {
+    Check,
+    Copy,
+    Pause,
+    Play,
+    ScrollText,
+    Search,
+    WrapText,
+} from 'lucide-react'
 import { useParams, useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
@@ -10,7 +18,11 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Toggle } from '@n0safe-labs/ui/components/shadcn/toggle'
 
 import { DockerSelectionToggle } from '@/app/dashboard/docker/_components/docker-page-utilities'
-import { StreamReconnectBanner } from '@/components/dashboard'
+import {
+    EmptyState,
+    FilteredEmptyState,
+    StreamReconnectBanner,
+} from '@/components/dashboard'
 import { PageSkeleton } from '@/components/dashboard/Skeletons'
 import {
     useDockerContainerList,
@@ -509,11 +521,26 @@ export default function DashboardServiceLogsPage() {
                             </p>
                         ))}
                         {displayedLogs.length === 0 ? (
-                            <p className="text-slate-300">
-                                {logs.length === 0
-                                    ? 'No activity for this service yet. Deployment results, replica state changes and mesh events appear here after the first deploy.'
-                                    : 'No events match the current filters.'}
-                            </p>
+                            logs.length === 0 ? (
+                                <EmptyState
+                                    compact
+                                    icon={ScrollText}
+                                    title="No activity for this service yet"
+                                    description="Deployment results, replica state changes and mesh events appear here after the first deploy. This view reads the platform's events, not your container's stdout — open a replica in Docker for process output."
+                                    className="m-3 border-slate-700 bg-transparent text-slate-300"
+                                />
+                            ) : (
+                                <FilteredEmptyState
+                                    label="No events match the current filters."
+                                    onClear={() => {
+                                        setLogsSearchTerm('')
+                                        setLogsSourceFilter('all')
+                                        setLogsReplicaFilter('all')
+                                        setClearedAt(null)
+                                    }}
+                                    className="text-slate-300"
+                                />
+                            )
                         ) : null}
                     </div>
                 </section>

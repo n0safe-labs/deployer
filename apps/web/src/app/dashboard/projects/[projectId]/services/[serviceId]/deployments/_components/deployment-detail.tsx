@@ -39,6 +39,7 @@ import {
     serviceUrl,
     type ServiceUrlState,
 } from '../../../../../_utils/service-url'
+import { selectStuckAfterSuccess } from '../../../../../_utils/stuck-after-success'
 import {
     deploymentDurationMs,
     deploymentStartedAt,
@@ -47,6 +48,7 @@ import {
 
 import { DeploymentFailureCard } from './deployment-failure-card'
 import { DeploymentLogsViewer } from './deployment-logs-viewer'
+import { DeploymentStuckPanel } from './deployment-stuck-panel'
 
 export interface DetailDeployment {
     id: string
@@ -87,6 +89,8 @@ export function DeploymentDetail({
     now,
     previousLiveNote,
     laneUrl,
+    replicasUnknown,
+    routeDataMissing,
 }: {
     deployment: DetailDeployment
     replicas: readonly DetailReplica[]
@@ -97,6 +101,10 @@ export function DeploymentDetail({
     previousLiveNote?: string | null
     /** The service's lane-derived URL, used when this run recorded none. */
     laneUrl?: ServiceUrlState
+    /** True while the container list is loading or failed: absence proves nothing. */
+    replicasUnknown?: boolean
+    /** True while the service/project/ingress reads are loading or failed. */
+    routeDataMissing?: boolean
 }) {
     const healthy = replicas.filter((r) => r.health === 'healthy').length
     const urlState: ServiceUrlState = deployment.domainUrl
@@ -114,6 +122,16 @@ export function DeploymentDetail({
         logs: logs ?? [],
     })
     const retry = useRetryDeployment()
+
+    const stuck = selectStuckAfterSuccess({
+        status: deployment.status,
+        domainUrl: deployment.domainUrl,
+        laneUrl: urlState.url,
+        healthCheckUrl: deployment.healthCheckUrl,
+        replicas,
+        replicasUnknown,
+        routeDataMissing,
+    })
 
     const handleRetry = async () => {
         try {
@@ -157,6 +175,12 @@ export function DeploymentDetail({
                 note={previousLiveNote}
                 onRetry={() => void handleRetry()}
                 retrying={retry.isPending}
+            />
+
+            <DeploymentStuckPanel
+                state={stuck}
+                projectId={projectId}
+                environment={deployment.environment}
             />
 
             {progress ? (

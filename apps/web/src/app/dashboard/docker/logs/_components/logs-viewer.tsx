@@ -3,9 +3,8 @@
 import { ArrowDown, ScrollText } from 'lucide-react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
-import { EmptyState } from '@/components/dashboard'
+import { EmptyState, LineSkeleton } from '@/components/dashboard'
 
 import { LogLineRow } from './log-line-row'
 
@@ -62,24 +61,11 @@ export function LogsViewer({
                         ))}
                     </div>
                 ) : connecting ? (
-                    <div
-                        role="status"
-                        aria-busy="true"
-                        className="space-y-2 px-3 py-2"
-                    >
-                        <span className="sr-only">
-                            Connecting to the log stream of {containerName}…
-                        </span>
-                        {Array.from({ length: 8 }, (_, index) => (
-                            <Skeleton
-                                key={index}
-                                className="h-4 bg-slate-700/40"
-                                style={{
-                                    width: `${String(40 + ((index * 13) % 55))}%`,
-                                }}
-                            />
-                        ))}
-                    </div>
+                    <LineSkeleton
+                        lines={8}
+                        label={`Connecting to the log stream of ${containerName}…`}
+                        className="px-3 py-2"
+                    />
                 ) : (
                     <EmptyState
                         compact

@@ -114,7 +114,21 @@ export default function DashboardServiceDeploymentsPage() {
     const { data: projectEnvsData } = useProjectEnvironments(projectId)
     const { data: serviceData } = useService(serviceId)
     const { data: projectData } = useProject(projectId)
-    const { data: ingressData } = useIngress()
+    const {
+        data: ingressData,
+        isLoading: ingressLoading,
+        isError: ingressError,
+    } = useIngress()
+
+    /**
+     * The lane fallback needs the service, project and ingress reads. While any
+     * is missing, a null lane URL means "not known yet", not "no route".
+     */
+    const routeDataMissing =
+        ingressLoading ||
+        ingressError ||
+        serviceData === undefined ||
+        projectData === undefined
 
     /** The service's lane URL: the fallback for a run that recorded no domain. */
     const laneUrl: ServiceUrlState = serviceUrl({
@@ -416,7 +430,6 @@ export default function DashboardServiceDeploymentsPage() {
                                                                                         .previews
                                                                                         .length
                                                                                 }
-
                                                                                 )
                                                                             </span>
                                                                         </p>
@@ -587,6 +600,11 @@ export default function DashboardServiceDeploymentsPage() {
                                         now={now}
                                         previousLiveNote={failure?.description}
                                         laneUrl={selectedUrlFallback}
+                                        replicasUnknown={
+                                            containersQuery.isLoading ||
+                                            containersQuery.isError
+                                        }
+                                        routeDataMissing={routeDataMissing}
                                     />
                                 ) : (
                                     <EmptyState

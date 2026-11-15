@@ -109,3 +109,36 @@ export function TableSkeleton({
         </div>
     )
 }
+
+const LINE_WIDTHS = ['w-2/3', 'w-5/6', 'w-1/2', 'w-3/4'] as const
+
+/**
+ * LineSkeleton — ragged text lines, for log panes and output streams. The shape
+ * says "text is coming"; `TableSkeleton` would promise a table instead.
+ */
+export function LineSkeleton({
+    lines = 8,
+    label = 'Loading output…',
+    className,
+}: {
+    lines?: number
+    label?: string
+    className?: string
+}) {
+    return (
+        <div
+            role="status"
+            aria-busy="true"
+            aria-label={label}
+            className={cn('space-y-2', className)}
+        >
+            {Array.from({ length: lines }, (_, i) => (
+                <Bone
+                    key={i}
+                    className={cn('h-4', LINE_WIDTHS[i % LINE_WIDTHS.length])}
+                />
+            ))}
+            <span className="sr-only">{label}</span>
+        </div>
+    )
+}

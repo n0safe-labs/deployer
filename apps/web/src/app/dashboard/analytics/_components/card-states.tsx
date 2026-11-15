@@ -1,10 +1,12 @@
 'use client'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
+
+import { PageSkeleton } from '@/components/dashboard'
+import { cn } from '@/lib/utils'
 
 import { Hint } from '../../_components/hint'
+import { InlineError } from '../../projects/_components/workload/WorkloadStates'
 import { notRecordedCopy } from '../_utils/history-state'
 
 import type { ReactNode } from 'react'
@@ -21,7 +23,8 @@ export function CardBody({
     children,
 }: {
     loading: boolean
-    error: boolean
+    /** The card's query error; a boolean is enough when the card only knows it failed. */
+    error: unknown
     onRetry: () => void
     empty: boolean
     emptyText: ReactNode
@@ -30,19 +33,30 @@ export function CardBody({
     height?: string
     children: ReactNode
 }) {
-    if (loading)
-        return <Skeleton aria-busy="true" className={`${height} w-full`} />
+    if (loading) {
+        return (
+            <PageSkeleton
+                blocks={1}
+                withStrip={false}
+                label="Loading this card"
+                className={cn('overflow-hidden', height)}
+            />
+        )
+    }
     if (error) {
         return (
-            <div
-                role="alert"
-                className={`flex ${height} text-muted-foreground flex-col items-center justify-center gap-2 text-center text-sm`}
-            >
-                <p>This card could not be loaded.</p>
-                <Button size="sm" variant="outline" onClick={onRetry}>
-                    Retry
-                </Button>
-            </div>
+            <InlineError
+                title="This card could not be loaded"
+                // Cards often only know "it failed"; name that rather than a generic sentence.
+                error={
+                    error === true
+                        ? new Error(
+                              'The analytics API did not answer for this card. Retry, then check the API and its logs if it keeps failing.'
+                          )
+                        : error
+                }
+                onRetry={onRetry}
+            />
         )
     }
     if (empty) {

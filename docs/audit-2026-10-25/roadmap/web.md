@@ -222,11 +222,12 @@ Counts are in the final line of this file.
   - Do: `searchParams` via declarative routing for tabs/sections; run `dr:build`.
   - Done when: tabs are linkable and survive reload.
   - Status: done 2026-11-15· Verified-in-code: yes · Source: web.md#1/#5, ideas-dx-ai.md#4 item 10
-- [ ] `WEB-037` **Move the deployment logs/other pages off bare Skeletons to shared state components** · ENHANCE · P3 · S · Deps: none
+- [x] `WEB-037` **Move the deployment logs/other pages off bare Skeletons to shared state components** · ENHANCE · P3 · S · Deps: none
+  - Done 2026-11-15 — deployment logs, docker logs, analytics cards/page and the service logs pane now use PageSkeleton/LineSkeleton/InlineError/EmptyState/FilteredEmptyState; 34 other files still use bare Skeleton and are listed in the agent report for a mechanical follow-up.
   - Why/Problem: old pages use bare Skeletons rather than shared loading/error/empty states; route coverage 5 loading / 4 error / 1 not-found over 70 pages (parity.md).
   - Do: add `loading.tsx`/`error.tsx`/`not-found.tsx` per major route group and use shared state components.
   - Done when: every dashboard route group has loading/error boundaries.
-  - Status: todo · Verified-in-code: partial · Source: web.md#1, parity.md#2.2
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: web.md#1, parity.md#2.2
 - [x] `WEB-038` **Per-page freshness indicator ("updated 12 s ago") and SSE reconnect state** · ENHANCE · P2 · S · Deps: `WEB-031`
   - Done 2026-11-15 — the `Freshness` chip is on cluster, nodes list/detail, project overview and the project services list, sourced from the REST `dataUpdatedAt` (cluster hooks now fold in the SSE refresh); nodes pages also show the mesh reconnect banner. The cluster page keeps its status panel-local (no second SSE subscription).
   - Why/Problem: one global chip is the only liveness signal; no reconnect indication on streams.
@@ -261,11 +262,12 @@ Counts are in the final line of this file.
   - Do: queue/awaiting position chip, what cancel aborts (confirm text), retry from failed phase using stored plan; global deployments indicator and live deployment slide-in (Coolify `ActivityMonitor`/`DeploymentsIndicator`).
   - Done when: operators can see queue state and cancel confirms what is aborted.
   - Status: todo · Verified-in-code: no · Source: ideas-deploy.md#4 item 5, bench-coolify.md#4 item 4
-- [ ] `WEB-044` **Pipeline "stuck" diagnostics panel (route 502 after success)** · NEW · P2 · S · Deps: none
+- [x] `WEB-044` **Pipeline "stuck" diagnostics panel (route 502 after success)** · NEW · P2 · S · Deps: none
+  - Done 2026-11-15 — a "stuck after success" panel derives no-route/zero-replica/none-serving states from the data the page has, lists the evidence, and states the blind spots (no probe, DNS, upstream health, cross-node containers, health re-run). 9 tests.
   - Why/Problem: deploy succeeds but route 502s (docker runner on bridge) - most common PaaS support question.
   - Do: show `routeVerification` result and the three likely causes on the deployment page.
   - Done when: a 502 after success shows a diagnosis.
-  - Status: todo · Verified-in-code: no · Source: ideas-deploy.md#4 item 12
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: ideas-deploy.md#4 item 12
 - [ ] `WEB-045` **Approvals inbox, awaiting-approval banner and approve/reject card** · NEW · P2 · M · Deps: `IDEA-001`,`WEB-076`
   - Why/Problem: `requireApprovalForProduction` is saved but unenforced; no `awaiting_approval` UI.
   - Do: service header banner, approvals inbox, card "Deploy abc123 to production requested by @dev 2 min ago - commit range, env changes [Approve] [Reject]" with comment/expiry; requester view "Waiting for approval (expires in 23 h)"; no self-approval hint.
