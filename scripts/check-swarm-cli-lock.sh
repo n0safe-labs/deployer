@@ -8,8 +8,10 @@
 set -euo pipefail
 
 paths=(
-  "apps/api/shared/src/core/modules/swarm"
-  "packages/nest/swarm/src"
+  "packages/swarm/src"
+  "packages/docker/src/engine/swarm"
+  "packages/platform-supervisors/src/swarm-service"
+  "packages/platform-supervisors/src/swarm-app-wiring"
   "apps/api/services/runtime/src/modules/runners/swarm"
 )
 

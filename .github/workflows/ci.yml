@@ -27,6 +27,7 @@ jobs:
         check:package-subpath-imports
         check:contract-errors
         check:service-surface-parity
+        check:swarm:cli-lock
         type-check
     secrets: inherit
 

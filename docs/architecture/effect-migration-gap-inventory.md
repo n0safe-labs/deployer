@@ -670,15 +670,15 @@ Drift remains in three divergent router compositions with no gate keeping them a
 | `declareModule` claims non-empty | ✅ | `check-module-claims.ts` in the CI `checks` job |
 | Package subpath imports resolve | ✅ | `check-package-subpath-imports.ts`; fixed the undeclared `@deployer/auth/mail` export |
 | BFF ↔ web service-surface parity | ✅ | `check-service-surface-parity.py` in the CI `checks` job |
-| Swarm paths never shell out | ❌ broken | `check-swarm-cli-lock.sh` paths `packages/nest/swarm/src`, `apps/api/shared/src/core/modules/swarm` both gone |
-| — | ❌ dead | `check-contract.ts` imports deleted `packages/contracts/api/src` |
+| Swarm paths never shell out | ✅ | `check-swarm-cli-lock.sh` scans the current `packages/swarm`, `packages/docker/src/engine/swarm`, `packages/platform-supervisors/src/swarm-*` and runtime `runners/swarm`; wired into CI |
+| — | ✅ deleted | `check-contract.ts` (dead import of `packages/contracts/api/src`) removed |
 
 Wiring facts:
 
 - `turbo.json` has **no task** for any `check:*`; they run as repo-level scripts, not per package.
 - `.husky/pre-commit` = type-check + test + staged lint. No architecture gate.
 - `.husky/pre-push` = `bun run check -- --affected` (compile/lint/test/type-check). No architecture gate.
-- `ci.yml` `checks` job runs `check:di-graph`, `check:di-imports`, `check:global-modules`, `check:module-claims`, `check:package-subpath-imports`, `check:contract-errors`, `check:service-surface-parity`, then `type-check`.
+- `ci.yml` `checks` job runs `check:di-graph`, `check:di-imports`, `check:global-modules`, `check:module-claims`, `check:package-subpath-imports`, `check:contract-errors`, `check:service-surface-parity`, `check:swarm:cli-lock`, then `type-check`.
 - `ci.yml` e2e job is `continue-on-error: true` — non-blocking.
 
 ---
