@@ -69,10 +69,12 @@ const approvalSchema = z.object({
 describe('Identity routes e2e: an authenticated admin', () => {
     let context: SharedApiRuntimeContext
     let admin: AuthenticatedSession
+    let viewer: AuthenticatedSession
 
     beforeAll(async () => {
         context = await getSharedApiRuntimeContext()
         admin = await createAuthenticatedSession(context, { role: 'admin' })
+        viewer = await createAuthenticatedSession(context, { role: 'viewer' })
     }, 120_000)
 
     it("lists users with NO query and gets the contract's default pagination", async () => {
@@ -293,5 +295,75 @@ describe('Identity routes e2e: an authenticated admin', () => {
 
         const body = z.object({ dataSource: z.string() }).parse(response.body)
         expect(body.dataSource).toBe('deployments')
+    })
+})
+
+/**
+ * The same routes, as a signed-in `viewer`.
+ *
+ * `viewer` is a real role with NO permissions, so these assert the authorization gate itself rather
+ * than a missing session: a 401 would mean the fixture never signed in, and a 200 would mean the
+ * permission check did not run. The identity service is the last line — the BFF delegates every one
+ * of these — so a gap here is reachable through the public surface.
+ */
+describe('Identity routes e2e: a viewer is refused the admin surface', () => {
+    let context: SharedApiRuntimeContext
+    let viewer: AuthenticatedSession
+
+    beforeAll(async () => {
+        context = await getSharedApiRuntimeContext()
+        viewer = await createAuthenticatedSession(context, { role: 'viewer' })
+    }, 120_000)
+
+    it('refuses the user list (`user:list` is not granted to viewer)', async () => {
+        const response = await context.http
+            .get('/user')
+            .set('cookie', viewer.cookie)
+            .expect(403)
+
+        expect(
+            z.object({ message: z.string() }).parse(response.body).message
+        ).toContain('permission')
+    })
+
+    it('refuses user creation (`user:create` is not granted to viewer)', async () => {
+        await context.http
+            .post('/user')
+            .set('cookie', viewer.cookie)
+            .send({
+                name: 'Viewer Cannot Create',
+                email: `viewer-denied-${viewer.userId}@example.test`,
+                role: 'viewer',
+            })
+            .expect(403)
+    })
+
+    it('refuses to delete another account', async () => {
+        await context.http
+            .delete(`/user/${viewer.userId}`)
+            .set('cookie', viewer.cookie)
+            .expect(403)
+    })
+
+    it('refuses report generation (`analytics:read` is not granted to viewer)', async () => {
+        await context.http
+            .post('/analytics/reports/generate')
+            .set('cookie', viewer.cookie)
+            .send({
+                period: {
+                    start: new Date(
+                        Date.now() - 24 * 60 * 60 * 1000
+                    ).toISOString(),
+                    end: new Date().toISOString(),
+                },
+                includeResourceUsage: false,
+                includeApplicationMetrics: false,
+                includeDatabaseMetrics: false,
+                includeDeploymentAnalytics: false,
+                includeServiceHealth: false,
+                includeUserActivity: false,
+                format: 'json',
+            })
+            .expect(403)
     })
 })

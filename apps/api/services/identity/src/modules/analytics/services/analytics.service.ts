@@ -233,13 +233,23 @@ const databaseMetricsImpl = (query: MetricsQuery) =>
  * plotting against time still sees it. The counts (`deploymentsCount`) remain
  * per-bucket, because that IS a per-bucket quantity.
  */
-const deploymentMetricsImpl = (query: MetricsQuery) =>
+/** An absolute window: what a stored report asks for instead of "the last N days". */
+type ReportPeriod = { readonly start: Date; readonly end: Date }
+
+/** The period an absolute query asked for, or `undefined` when it is a relative one. */
+const planFor = (query: MetricsQuery, period: ReportPeriod | undefined) =>
+    period === undefined
+        ? analyticsRules.bucketPlan(query.timeRange, query.granularity)
+        : analyticsRules.bucketPlanFor(
+              period.start,
+              period.end,
+              query.granularity
+          )
+
+const deploymentMetricsImpl = (query: MetricsQuery, period?: ReportPeriod) =>
     Effect.gen(function* () {
         const repository = yield* AnalyticsRepository
-        const plan = analyticsRules.bucketPlan(
-            query.timeRange,
-            query.granularity
-        )
+        const plan = planFor(query, period)
         const serviceIds = yield* resolveServiceIds(query.services)
         const [deployments, rollbacks] = yield* Effect.all([
             repository.deploymentsInRange(plan.start, plan.end, serviceIds),
@@ -456,10 +466,13 @@ const realtimeMetricsImpl = (services?: readonly string[]) =>
 // ─── Usage ──────────────────────────────────────────────────────────────
 
 /** Host resource usage with peak/average/minimum rolled up. */
-const resourceUsageImpl = (query: UsageQuery) =>
+const resourceUsageImpl = (query: UsageQuery, period?: ReportPeriod) =>
     Effect.gen(function* () {
         const snapshot = yield* takeSnapshot()
-        const plan = analyticsRules.bucketPlan(query.timeRange, 'hour')
+        const plan =
+            period === undefined
+                ? analyticsRules.bucketPlan(query.timeRange, 'hour')
+                : analyticsRules.bucketPlanFor(period.start, period.end, 'hour')
 
         if (!snapshot.available) {
             const empty = emptyUsage()
@@ -539,14 +552,20 @@ const apiUsageImpl = (query: {
  * the WHOLE window. Deriving one from the other would make the summary change
  * meaning when a quiet day happened to fall inside it.
  */
-const deploymentUsageImpl = (query: {
-    timeRange: string
-    projectId?: string | undefined
-    userId?: string | undefined
-}) =>
+const deploymentUsageImpl = (
+    query: {
+        timeRange: string
+        projectId?: string | undefined
+        userId?: string | undefined
+    },
+    period?: ReportPeriod
+) =>
     Effect.gen(function* () {
         const repository = yield* AnalyticsRepository
-        const plan = analyticsRules.bucketPlan(query.timeRange, 'day')
+        const plan =
+            period === undefined
+                ? analyticsRules.bucketPlan(query.timeRange, 'day')
+                : analyticsRules.bucketPlanFor(period.start, period.end, 'day')
         const serviceIds =
             query.projectId === undefined
                 ? undefined
@@ -738,6 +757,8 @@ const generateReportImpl = (input: GenerateReportInput) =>
         const reportName = `Analytics report — ${input.period.start.toISOString().slice(0, 10)} → ${input.period.end.toISOString().slice(0, 10)}`
 
         const completed = Effect.gen(function* () {
+            // The period is both a relative range (for series metadata) and an ABSOLUTE
+            // window: a report about last month must query last month, not the last N days.
             const window = {
                 timeRange: rangeFor(input.period),
                 granularity: 'hour',
@@ -746,7 +767,8 @@ const generateReportImpl = (input: GenerateReportInput) =>
             if (input.includeDeploymentAnalytics) {
                 sections.push('deploymentAnalytics')
                 const metrics = yield* deploymentMetricsImpl(
-                    window as MetricsQuery
+                    window as MetricsQuery,
+                    input.period
                 )
                 content.deploymentAnalytics = metrics.data
             }
@@ -757,11 +779,14 @@ const generateReportImpl = (input: GenerateReportInput) =>
             }
             if (input.includeResourceUsage) {
                 sections.push('resourceUsage')
-                const usage = yield* resourceUsageImpl({
-                    timeRange: '1d',
-                    resource: 'all',
-                    aggregation: 'average',
-                })
+                const usage = yield* resourceUsageImpl(
+                    {
+                        timeRange: '1d',
+                        resource: 'all',
+                        aggregation: 'average',
+                    },
+                    input.period
+                )
                 content.resourceUsage = usage.data
             }
             if (input.includeApplicationMetrics) {
@@ -786,9 +811,10 @@ const generateReportImpl = (input: GenerateReportInput) =>
                 content.userActivity = activity.data
             }
 
-            const deployments = yield* deploymentUsageImpl({
-                timeRange: rangeFor(input.period),
-            })
+            const deployments = yield* deploymentUsageImpl(
+                { timeRange: rangeFor(input.period) },
+                input.period
+            )
             const serialised = JSON.stringify(content)
 
             const report = yield* repository.insertReport({

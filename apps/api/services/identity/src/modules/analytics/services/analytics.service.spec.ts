@@ -362,6 +362,31 @@ describe('AnalyticsService', () => {
             })
         })
 
+        it('queries the REQUESTED period, not the last N days from now', async () => {
+            repo.insertReport.mockImplementation((row: object) =>
+                Effect.succeed({ id: 'report-1', ...row })
+            )
+            const past = {
+                start: new Date('2026-09-01T00:00:00.000Z'),
+                end: new Date('2026-09-08T00:00:00.000Z'),
+            }
+
+            await run(
+                service.generateReport({
+                    ...input,
+                    period: past,
+                    includeApplicationMetrics: false,
+                })
+            )
+
+            // The first range query is the deployment series for the report; anchoring it at
+            // `now` would ask for 2026-10-26..27 and return somebody else's week.
+            expect(repo.deploymentsInRange.mock.calls[0]?.slice(0, 2)).toEqual([
+                past.start,
+                past.end,
+            ])
+        })
+
         it('records a failed report, with the reason, when a section throws', async () => {
             repo.deploymentsInRange.mockReturnValue(
                 Effect.fail(new Error('db down'))

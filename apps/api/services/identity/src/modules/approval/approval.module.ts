@@ -24,7 +24,7 @@ export class ApprovalDomainModule extends createModuleContext(
                     new ApprovalService.live(repository),
                 inject: [ApprovalRepository],
             },
-            { provide: ApprovalRepository, useValue: ApprovalRepository.live },
+            { provide: ApprovalRepository, useClass: ApprovalRepository.live },
         ],
     },
     DatabasePort

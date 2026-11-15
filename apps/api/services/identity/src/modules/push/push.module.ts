@@ -26,7 +26,7 @@ export class PushDomainModule extends createModuleContext(
                     new PushService.live(repository),
                 inject: [PushRepository],
             },
-            { provide: PushRepository, useValue: PushRepository.live },
+            { provide: PushRepository, useClass: PushRepository.live },
         ],
     },
     DatabasePort

@@ -20,7 +20,7 @@ export class AuditDomainModule extends createModuleContext(
                     new AuditService.live(repository),
                 inject: [AuditRepository],
             },
-            { provide: AuditRepository, useValue: AuditRepository.live },
+            { provide: AuditRepository, useClass: AuditRepository.live },
             DenialAuditInstaller,
         ],
     },

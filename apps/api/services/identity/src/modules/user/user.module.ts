@@ -36,7 +36,7 @@ export class UserDomainModule extends createModuleContext(
                     new UserService.live(users),
                 inject: [UserRepository],
             },
-            { provide: UserRepository, useValue: UserRepository.live },
+            { provide: UserRepository, useClass: UserRepository.live },
         ],
     },
     DatabasePort

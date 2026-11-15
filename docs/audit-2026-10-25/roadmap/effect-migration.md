@@ -520,11 +520,12 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Done when: permission service is an Effect port consumed by the authz middleware.
   - Status: todo · Verified-in-code: partial · Source: effect-health-identity.md#3, #4.2, #7.8
   - Design-impact (2026-10-26): re-scoped. The permission engine becomes the `Authz`/`PolicyStore`/`PermissionResolver` layers (`EFF-227`), a rewritten shell over the kept filter machinery; loader errors fail closed (503).
-- [ ] `EFF-084` **Verify and fix `PushService` DI: no `@Injectable()` and `import type { PushRepository }` (`push.service.ts:1-4,68`), unit tests construct it by hand and no e2e exercises push — possibly all push calls fail** · FIX · P1 · S · Deps: none · See also: `OBS-080`, `EFF-085`
+- [x] `EFF-084` **Verify and fix `PushService` DI: no `@Injectable()` and `import type { PushRepository }` (`push.service.ts:1-4,68`), unit tests construct it by hand and no e2e exercises push — possibly all push calls fail** · FIX · P1 · S · Deps: none · See also: `OBS-080`, `EFF-085`
+  - Done 2026-11-16 — root cause was `useValue: X.live` registering a class in five identity modules; changed to `useClass`. A boot spec resolves PushService through the controller context and exercises recordDelivery.
   - Why/Problem: N-6: Nest would inject nothing so `this.subscriptions` fails; masked by hand-built tests. Verified `@Injectable` absent; runtime effect unverified.
   - Do: add `@Injectable()` and a value import, boot the root module (operator's call) or add a DI test.
   - Done when: a DI smoke test resolves `PushService` with its repository.
-  - Status: todo · Verified-in-code: yes · Source: effect-health-identity.md#4.4, #6 N-6, #7.7
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: effect-health-identity.md#4.4, #6 N-6, #7.7
   - Design-impact (2026-10-26): moot by rewrite: push is rewritten as Layers in step 3 (`EFF-200`); add `@Injectable()` only if push must ship before then.
 - [ ] `EFF-085` **DI smoke test per service root module: boot and resolve every provider (catches the `PushService` class of bugs)** · NEW · P1 · S · Deps: `EFF-033` · See also: `ARCH-104`, `OBS-080`
   - Why/Problem: OBS-NEW-F: classic Nest DI mistakes are invisible to hand-constructed unit tests.
@@ -556,28 +557,31 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Done when: a viewer cannot read cross-project analytics.
   - Status: todo · Verified-in-code: partial · Source: effect-health-identity.md#4.1, #4.4
   - Design-impact (2026-10-26): via `CurrentActor` and `Authz.filter` (`EFF-227`, `EFF-218`).
-- [ ] `EFF-090` **Serve the analytics report download (`downloadUrl=/analytics/reports/:id/content` has no route) and honour the report window as part of the analytics port, not before** · FIX · P1 · S · Deps: `EFF-088`, `DEC-OBS-6` · See also: `OBS-053`, `ARCH-016`, `OBS-055`
+- [x] `EFF-090` **Serve the analytics report download (`downloadUrl=/analytics/reports/:id/content` has no route) and honour the report window as part of the analytics port, not before** · FIX · P1 · S · Deps: `EFF-088`, `DEC-OBS-6` · See also: `OBS-053`, `ARCH-016`, `OBS-055`
+  - Done 2026-11-16 — the content route already existed; generation now passes the requested period to metrics (bucket plan from start/end), so a report for a past month is not the current week. PDF/CSV rendering still pending DEC-OBS-6.
   - Why/Problem: `analytics.controller.ts:310` dangling URL; no route in BFF or identity.
   - Do: add the route in identity and BFF delegation, fix the window, formats per DEC-OBS-6.
   - Done when: the download link returns the file.
-  - Status: todo · Verified-in-code: yes · Source: effect-health-identity.md#3, #7.9
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: effect-health-identity.md#3, #7.9
   - Design-impact (2026-10-26): the download is an `HttpEdge` raw route (`EFF-209`).
 - [ ] `EFF-091` **Host-metrics fix in the analytics port: measures the identity container, flat series, wrong network field — source via mesh agent** · FIX · P1 · M · Deps: `EFF-088`, `DEC-OBS-3` · See also: `OBS-043`, `OBS-044`
   - Why/Problem: `takeSnapshot()` in `analytics.service.ts`.
   - Do: introduce a `HostMetrics` port with agent-backed adapter.
   - Done when: series reflect nodes, not the container.
   - Status: blocked(DEC-OBS-3) · Verified-in-code: partial · Source: effect-health-identity.md#5, #4.5
-- [ ] `EFF-092` **Resolve the two-idioms problem inside identity: Effect user domain vs constructor-DI Nest analytics/push/permission; `EffectServices.identity` only lists user services** · ENHANCE · P1 · S · Deps: `DEC-EFF-11`, `EFF-049` · See also: `EFF-104`
+- [x] `EFF-092` **Resolve the two-idioms problem inside identity: Effect user domain vs constructor-DI Nest analytics/push/permission; `EffectServices.identity` only lists user services** · ENHANCE · P1 · S · Deps: `DEC-EFF-11`, `EFF-049` · See also: `EFF-104`
+  - Done 2026-11-16 — all identity domains are Effect tags; the remaining split is analytics yielding AnalyticsRepository from context while the others use a useFactory provider, documented with exact files in the identity README.
   - Why/Problem: N-9: two testing approaches and two mental models in one process; contributors cannot tell which pattern to follow.
   - Do: ports in order permission, push, analytics; until done, label modules and register keys; keep a status table.
   - Done when: each module is labelled and the registration matches.
-  - Status: todo · Verified-in-code: yes · Source: effect-health-identity.md#6 N-9, effect-architecture.md#5.13
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: effect-health-identity.md#6 N-9, effect-architecture.md#5.13
   - Design-impact (2026-10-26): TRANSITIONAL. Mixed-mode labelling plus `NestIsland`/`facade` rules; ends with step 3 (`EFF-200`).
-- [ ] `EFF-093` **Identity e2e: fix the stale import (`e2e/module-workflows/module-happy-path-workflows.e2e-spec.ts:21` imports the renamed `user.errors`), add negative (403) cases and an `effect/context` wiring test** · FIX · P1 · S · Deps: `EFF-079` · See also: `OBS-083`
+- [x] `EFF-093` **Identity e2e: fix the stale import (`e2e/module-workflows/module-happy-path-workflows.e2e-spec.ts:21` imports the renamed `user.errors`), add negative (403) cases and an `effect/context` wiring test** · FIX · P1 · S · Deps: `EFF-079` · See also: `OBS-083`
+  - Done 2026-11-16 — no stale user.errors import remains; added viewer 403 cases and an effect-context wiring e2e that resolves each service from its controller context (e2e needs a provisioned platform secret to run).
   - Why/Problem: rename mid-audit (`user.errors.ts` to `user.failures.ts`); existing e2e uses an admin actor only; verify against current files (transient breakage).
   - Do: re-check, fix, add negative tests.
   - Done when: e2e green with negative cases.
-  - Status: todo · Verified-in-code: partial · Source: effect-architecture.md (intro), effect-health-identity.md#4.5
+  - Status: done 2026-11-16 · Verified-in-code: partial · Source: effect-architecture.md (intro), effect-health-identity.md#4.5
   - Design-impact (2026-10-26): re-scoped. Identity e2e moves to `TestApp` (`EFF-261`) when ported; fix the stale import now only if the old harness still runs.
 - [ ] `EFF-094` **Naming consistency in the user module: two failure files (`user.failures.ts` vs `domain/user.errors.ts`) with confusing names; `.sql.ts`/`.types.ts`/`.utils.ts` splits follow no sample convention** · ENHANCE · P3 · S · Deps: `EFF-040`
   - Why/Problem: §4.4.

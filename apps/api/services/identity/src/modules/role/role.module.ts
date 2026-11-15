@@ -26,7 +26,7 @@ export class RoleDomainModule extends createModuleContext(
                     new RoleService.live(repository),
                 inject: [RoleRepository],
             },
-            { provide: RoleRepository, useValue: RoleRepository.live },
+            { provide: RoleRepository, useClass: RoleRepository.live },
         ],
     },
     DatabasePort

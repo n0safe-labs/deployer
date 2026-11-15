@@ -103,24 +103,30 @@ export const analyticsRules = {
         now: Date = new Date()
     ): BucketPlan {
         const windowMs = RANGE_MS[timeRange] ?? DAY_MS
-        const bucketMs = GRANULARITY_MS[granularity] ?? HOUR_MS
-        const end = now.getTime()
-        const start = end - windowMs
+        return this.bucketPlanFor(
+            new Date(now.getTime() - windowMs),
+            now,
+            granularity
+        )
+    },
 
-        // Capped rather than unbounded: see `MAX_BUCKETS`. `Math.max(1, …)` keeps a zero
-        // or negative result from producing an empty series, which a caller could not
-        // distinguish from "no data".
+    /**
+     * The buckets an ABSOLUTE window describes.
+     *
+     * A stored report was asked for a fixed `period`, so anchoring it at `now` would make a
+     * report about last month show last week's deployments. The caps are the same ones the
+     * relative form applies: see `MAX_BUCKETS`.
+     */
+    bucketPlanFor(start: Date, end: Date, granularity: string): BucketPlan {
+        const windowMs = Math.max(1, end.getTime() - start.getTime())
+        const bucketMs = GRANULARITY_MS[granularity] ?? HOUR_MS
+
         const bucketCount = Math.max(
             1,
             Math.min(MAX_BUCKETS, Math.floor(windowMs / bucketMs))
         )
 
-        return {
-            start: new Date(start),
-            end: new Date(end),
-            bucketMs,
-            bucketCount,
-        }
+        return { start, end, bucketMs, bucketCount }
     },
 
     /**
