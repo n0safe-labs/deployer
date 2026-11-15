@@ -28,10 +28,15 @@ import {
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
+import {
+    PAUSED_ENVIRONMENT,
+    isEnvironmentPaused,
+} from '@/app/dashboard/projects/_utils/environment-deployability'
 import { environmentIdsForService } from '@/app/dashboard/projects/_utils/environment-link'
 import { PageSkeleton } from '@/components/dashboard'
 import {
     useProjectVariableTemplates,
+    useProjectEnvironments,
     useProjectServiceEnvironmentLinks,
     useUpsertServiceEnvironmentLink,
 } from '@/domains/project/hooks'
@@ -111,6 +116,7 @@ function EnvironmentForm({
 }) {
     const { data: templatesData } = useProjectVariableTemplates(projectId)
     const { data: envLinksData } = useProjectServiceEnvironmentLinks(projectId)
+    const { data: projectEnvsData } = useProjectEnvironments(projectId)
     const upsertServiceEnvironmentLink = useUpsertServiceEnvironmentLink()
     const updateService = useUpdateService()
 
@@ -138,6 +144,18 @@ function EnvironmentForm({
     const envIdByName = useMemo(
         () => environmentIdsForService(envLinksData?.links, serviceId),
         [envLinksData, serviceId]
+    )
+
+    /** Pause flag by environment name: paused envs keep their card, lose Deploy. */
+    const envByName = useMemo(
+        () =>
+            new Map(
+                (projectEnvsData?.environments ?? []).map((env) => [
+                    env.name,
+                    env,
+                ])
+            ),
+        [projectEnvsData]
     )
 
     const enabledEnvs = useMemo<EnvName[]>(() => {
@@ -266,6 +284,9 @@ function EnvironmentForm({
                         {ENV_NAMES.map((env) => {
                             const meta = ENV_META[env]
                             const environmentId = envIdByName.get(env)
+                            const paused = isEnvironmentPaused(
+                                envByName.get(env)
+                            )
                             const enabled = (
                                 editing ? editEnabledEnvs : enabledEnvs
                             ).includes(env)
@@ -274,46 +295,66 @@ function EnvironmentForm({
                                     key={env}
                                     className={`bg-background/40 rounded-lg border p-3 transition-opacity ${enabled ? '' : 'opacity-50'}`}
                                 >
-                                    <div className="flex items-center justify-between">
+                                    <div className="flex items-center justify-between gap-2">
                                         <span
                                             className={`flex items-center gap-1.5 text-sm font-medium ${meta.color}`}
                                         >
                                             <Globe className="size-3.5" />{' '}
                                             {meta.label}
                                         </span>
-                                        {editing ? (
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setEditEnabledEnvs(
-                                                        (prev) =>
-                                                            prev.includes(env)
-                                                                ? prev.filter(
-                                                                      (e) =>
-                                                                          e !==
-                                                                          env
-                                                                  )
-                                                                : [...prev, env]
-                                                    )
-                                                }}
-                                                className={`rounded-md px-2 py-0.5 text-xs font-medium ${enabled ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'}`}
-                                            >
-                                                {enabled ? 'On' : 'Off'}
-                                            </button>
-                                        ) : (
-                                            <Badge
-                                                variant={
-                                                    enabled
-                                                        ? 'default'
-                                                        : 'outline'
-                                                }
-                                                className="text-xs"
-                                            >
-                                                {enabled
-                                                    ? 'enabled'
-                                                    : 'disabled'}
-                                            </Badge>
-                                        )}
+                                        <span className="flex items-center gap-1.5">
+                                            {paused ? (
+                                                <Badge
+                                                    variant="secondary"
+                                                    className="text-[10px]"
+                                                    title={
+                                                        PAUSED_ENVIRONMENT.reason
+                                                    }
+                                                >
+                                                    {
+                                                        PAUSED_ENVIRONMENT.badge
+                                                    }
+                                                </Badge>
+                                            ) : null}
+                                            {editing ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setEditEnabledEnvs(
+                                                            (prev) =>
+                                                                prev.includes(
+                                                                    env
+                                                                )
+                                                                    ? prev.filter(
+                                                                          (e) =>
+                                                                              e !==
+                                                                              env
+                                                                      )
+                                                                    : [
+                                                                          ...prev,
+                                                                          env,
+                                                                      ]
+                                                        )
+                                                    }}
+                                                    className={`rounded-md px-2 py-0.5 text-xs font-medium ${enabled ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'}`}
+                                                >
+                                                    {enabled ? 'On' : 'Off'}
+                                                </button>
+                                            ) : (
+                                                <Badge
+                                                    variant={
+                                                        enabled
+                                                            ? 'default'
+                                                            : 'outline'
+                                                    }
+                                                    className="text-xs"
+                                                >
+                                                    {enabled
+                                                        ? 'enabled'
+                                                        : 'disabled'}
+                                                </Badge>
+                                            )}
+                                        </span>
                                     </div>
                                     <div className="mt-2 flex flex-wrap gap-1.5">
                                         {environmentId ? (
@@ -345,20 +386,35 @@ function EnvironmentForm({
                                                 Config
                                             </Button>
                                         )}
-                                        <Button
-                                            asChild
-                                            size="sm"
-                                            variant="ghost"
-                                            className="h-6 gap-1 px-1.5 text-xs"
-                                        >
-                                            <AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link
-                                                projectId={projectId}
-                                                serviceId={serviceId}
+                                        {paused ? (
+                                            <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                className="h-6 gap-1 px-1.5 text-xs"
+                                                disabled
+                                                title={
+                                                    PAUSED_ENVIRONMENT.reason
+                                                }
                                             >
                                                 <Rocket className="size-3" />{' '}
                                                 Deploy
-                                            </AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link>
-                                        </Button>
+                                            </Button>
+                                        ) : (
+                                            <Button
+                                                asChild
+                                                size="sm"
+                                                variant="ghost"
+                                                className="h-6 gap-1 px-1.5 text-xs"
+                                            >
+                                                <AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link
+                                                    projectId={projectId}
+                                                    serviceId={serviceId}
+                                                >
+                                                    <Rocket className="size-3" />{' '}
+                                                    Deploy
+                                                </AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link>
+                                            </Button>
+                                        )}
                                     </div>
                                 </div>
                             )

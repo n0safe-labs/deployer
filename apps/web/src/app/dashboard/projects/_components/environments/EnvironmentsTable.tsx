@@ -13,6 +13,10 @@ import {
     TableRow,
 } from '@n0safe-labs/ui/components/shadcn/table'
 
+import {
+    PAUSED_ENVIRONMENT,
+    isEnvironmentPaused,
+} from '@/app/dashboard/projects/_utils/environment-deployability'
 import { EmptyState, StatusBadge } from '@/components/dashboard'
 
 import { kindBadgeVariant, type ProjectEnvironment } from './types'
@@ -67,7 +71,20 @@ export function EnvironmentsTable({
                         return (
                             <TableRow key={env.id}>
                                 <TableCell className="font-medium">
-                                    {env.name}
+                                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                                        {env.name}
+                                        {isEnvironmentPaused(env) ? (
+                                            <Badge
+                                                variant="secondary"
+                                                className="text-[10px]"
+                                                title={
+                                                    PAUSED_ENVIRONMENT.reason
+                                                }
+                                            >
+                                                {PAUSED_ENVIRONMENT.badge}
+                                            </Badge>
+                                        ) : null}
+                                    </span>
                                 </TableCell>
                                 <TableCell>
                                     <Badge variant={kindBadgeVariant(env.kind)}>

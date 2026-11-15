@@ -13,6 +13,10 @@ import {
     TableRow,
 } from '@n0safe-labs/ui/components/shadcn/table'
 
+import {
+    PAUSED_ENVIRONMENT,
+    isEnvironmentPaused,
+} from '@/app/dashboard/projects/_utils/environment-deployability'
 import { EmptyState } from '@/components/dashboard'
 
 import {
@@ -69,9 +73,21 @@ export function ServiceEnvironmentMatrix({
                             <TableHead key={env.id} className="text-center">
                                 <div className="flex flex-col items-center gap-1">
                                     <span>{env.name}</span>
-                                    <Badge variant={kindBadgeVariant(env.kind)}>
-                                        {env.kind}
-                                    </Badge>
+                                    <div className="flex flex-wrap items-center justify-center gap-1">
+                                        <Badge
+                                            variant={kindBadgeVariant(env.kind)}
+                                        >
+                                            {env.kind}
+                                        </Badge>
+                                        {isEnvironmentPaused(env) ? (
+                                            <Badge
+                                                variant="secondary"
+                                                title={PAUSED_ENVIRONMENT.reason}
+                                            >
+                                                {PAUSED_ENVIRONMENT.badge}
+                                            </Badge>
+                                        ) : null}
+                                    </div>
                                 </div>
                             </TableHead>
                         ))}

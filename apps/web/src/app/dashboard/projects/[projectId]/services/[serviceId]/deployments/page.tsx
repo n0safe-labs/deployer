@@ -1,9 +1,11 @@
 'use client'
 
 import { Rocket, Search } from 'lucide-react'
-import { useParams } from 'next/navigation'
-import { useMemo, useState } from 'react'
+import { useParams, useRouter } from 'next/navigation'
+import { Fragment, useMemo, useState } from 'react'
 
+import { Alert, AlertDescription, AlertTitle } from '@n0safe-labs/ui/components/shadcn/alert'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
@@ -38,7 +40,9 @@ import {
 import { useNow } from '@/components/dashboard/use-now'
 import { useDeploymentList } from '@/domains/deployment/hooks'
 import { useDockerContainerList } from '@/domains/docker/hooks'
+import { useProjectEnvironments } from '@/domains/project/hooks'
 import { cn } from '@/lib/utils'
+import { AuthDashboardProjectsProjectIdDeployments } from '@/routes'
 
 import { IdChip } from '../../../../_components/workload/CopyButton'
 import { RelativeTime } from '../../../../_components/workload/RelativeTime'
@@ -53,6 +57,17 @@ import {
     sortDeployments,
     type StatusFilter,
 } from '../../../../_utils/deployment-list'
+import {
+    DEPLOYMENT_COPY,
+    failureNotice,
+    isPreviewDeployment,
+    previewRowState,
+    splitDeploymentGroups,
+} from '../../../../_utils/deployment-states'
+import {
+    PAUSED_ENVIRONMENT,
+    isEnvironmentPaused,
+} from '../../../../_utils/environment-deployability'
 import {
     deploymentDurationMs,
     deploymentStartedAt,
@@ -71,6 +86,7 @@ export default function DashboardServiceDeploymentsPage() {
     const params = useParams<{ projectId: string; serviceId: string }>()
     const projectId = params.projectId
     const serviceId = params.serviceId
+    const router = useRouter()
     const now = useNow(30_000)
 
     const [search, setSearch] = useState('')
@@ -88,6 +104,7 @@ export default function DashboardServiceDeploymentsPage() {
         },
     })
     const containersQuery = useDockerContainerList(CONTAINER_INPUT)
+    const { data: projectEnvsData } = useProjectEnvironments(projectId)
 
     const deployments = useMemo(
         () => deploymentsQuery.data?.data ?? [],
@@ -113,8 +130,29 @@ export default function DashboardServiceDeploymentsPage() {
         [deployments]
     )
 
+    /** Pause state by the legacy environment name each deployment records. */
+    const envByName = useMemo(
+        () =>
+            new Map(
+                (projectEnvsData?.environments ?? []).map((env) => [
+                    env.name,
+                    env,
+                ])
+            ),
+        [projectEnvsData]
+    )
+
+    // Preview runs are grouped after the regular environments and labelled, so a
+    // PR preview is never mistaken for a production/staging run.
+    const groups = useMemo(() => splitDeploymentGroups(rows), [rows])
+    const orderedRows = useMemo(
+        () => [...groups.standard, ...groups.previews],
+        [groups]
+    )
+
     // Default selection: the newest run that is still in the filtered list.
     const selected = rows.find((d) => d.id === selectedId) ?? rows[0] ?? null
+    const failure = selected ? failureNotice(selected, deployments) : null
     const replicas = useMemo(
         () =>
             (containersQuery.data?.data ?? []).filter(
@@ -164,11 +202,30 @@ export default function DashboardServiceDeploymentsPage() {
             ) : deploymentsQuery.isError ? null : deployments.length === 0 ? (
                 <EmptyState
                     icon={Rocket}
-                    title="This service has never been deployed"
-                    description="Runs appear here once the service is deployed from its project’s Deployments page, by a webhook or by a push to its branch."
+                    title={DEPLOYMENT_COPY.nothingDeployed.title}
+                    description={DEPLOYMENT_COPY.nothingDeployed.description}
+                    action={{
+                        label: DEPLOYMENT_COPY.nothingDeployed.action,
+                        onClick: () => {
+                            router.push(
+                                AuthDashboardProjectsProjectIdDeployments({
+                                    projectId,
+                                })
+                            )
+                        },
+                    }}
                 />
             ) : (
-                <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+                <>
+                    {failure ? (
+                        <Alert>
+                            <AlertTitle>Deployment failed</AlertTitle>
+                            <AlertDescription>
+                                {failure.description}
+                            </AlertDescription>
+                        </Alert>
+                    ) : null}
+                    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
                     <Card>
                         <CardHeader>
                             <CardTitle className="text-base">Runs</CardTitle>
@@ -241,6 +298,11 @@ export default function DashboardServiceDeploymentsPage() {
                                                 className="capitalize"
                                             >
                                                 {env}
+                                                {isEnvironmentPaused(
+                                                    envByName.get(env)
+                                                )
+                                                    ? ` · ${PAUSED_ENVIRONMENT.badge}`
+                                                    : ''}
                                             </SelectItem>
                                         ))}
                                     </SelectContent>
@@ -281,83 +343,169 @@ export default function DashboardServiceDeploymentsPage() {
                                             </TableRow>
                                         </TableHeader>
                                         <TableBody>
-                                            {rows.map((d) => {
+                                            {orderedRows.map((d, index) => {
                                                 const isSelected =
                                                     selected?.id === d.id
+                                                const isPreview =
+                                                    isPreviewDeployment(d)
+                                                const previewState = isPreview
+                                                    ? previewRowState(
+                                                          d,
+                                                          deployments
+                                                      )
+                                                    : null
+                                                const showPreviewHeader =
+                                                    isPreview &&
+                                                    index ===
+                                                        groups.standard
+                                                            .length &&
+                                                    groups.previews.length > 0
                                                 return (
-                                                    <TableRow
-                                                        key={d.id}
-                                                        data-state={
-                                                            isSelected
-                                                                ? 'selected'
-                                                                : undefined
-                                                        }
-                                                        className={cn(
-                                                            'hover:bg-muted/40',
-                                                            isSelected &&
-                                                                'bg-primary/5'
-                                                        )}
-                                                    >
-                                                        <TableCell>
-                                                            <StatusBadge
-                                                                status={
-                                                                    d.status
-                                                                }
-                                                            />
-                                                        </TableCell>
-                                                        <TableCell>
-                                                            <EnvironmentBadge
-                                                                environment={
-                                                                    d.environment
-                                                                }
-                                                            />
-                                                        </TableCell>
-                                                        <TableCell>
-                                                            <RelativeTime
-                                                                value={deploymentStartedAt(
-                                                                    d
-                                                                )}
-                                                                className="text-muted-foreground text-sm"
-                                                            />
-                                                        </TableCell>
-                                                        <TableCell className="text-right text-sm tabular-nums">
-                                                            {formatDuration(
-                                                                deploymentDurationMs(
-                                                                    d,
-                                                                    d.status,
-                                                                    now
-                                                                )
+                                                    <Fragment key={d.id}>
+                                                        {showPreviewHeader ? (
+                                                            <TableRow className="bg-muted/30 hover:bg-muted/30">
+                                                                <TableCell
+                                                                    colSpan={6}
+                                                                    className="py-2"
+                                                                >
+                                                                    <p className="text-sm font-medium">
+                                                                        {
+                                                                            DEPLOYMENT_COPY
+                                                                                .previews
+                                                                                .groupTitle
+                                                                        }{' '}
+                                                                        <span className="text-muted-foreground font-normal">
+                                                                            (
+                                                                            {
+                                                                                groups
+                                                                                    .previews
+                                                                                    .length
+                                                                            }
+                                                                            )
+                                                                        </span>
+                                                                    </p>
+                                                                    <p className="text-muted-foreground text-xs">
+                                                                        {
+                                                                            DEPLOYMENT_COPY
+                                                                                .previews
+                                                                                .groupHint
+                                                                        }
+                                                                    </p>
+                                                                </TableCell>
+                                                            </TableRow>
+                                                        ) : null}
+                                                        <TableRow
+                                                            data-state={
+                                                                isSelected
+                                                                    ? 'selected'
+                                                                    : undefined
+                                                            }
+                                                            className={cn(
+                                                                'hover:bg-muted/40',
+                                                                isSelected &&
+                                                                    'bg-primary/5'
                                                             )}
-                                                        </TableCell>
-                                                        <TableCell>
-                                                            <IdChip
-                                                                id={d.id}
-                                                                label="Copy deployment id"
-                                                            />
-                                                        </TableCell>
-                                                        <TableCell className="text-right">
-                                                            <Button
-                                                                size="sm"
-                                                                variant={
-                                                                    isSelected
-                                                                        ? 'secondary'
-                                                                        : 'outline'
-                                                                }
-                                                                aria-pressed={
-                                                                    isSelected
-                                                                }
-                                                                onClick={() => {
-                                                                    setSelectedId(
-                                                                        d.id
+                                                        >
+                                                            <TableCell>
+                                                                <span className="inline-flex flex-wrap items-center gap-1">
+                                                                    <StatusBadge
+                                                                        status={
+                                                                            d.status
+                                                                        }
+                                                                    />
+                                                                    {previewState ===
+                                                                    'removed' ? (
+                                                                        <Badge
+                                                                            variant="outline"
+                                                                            className="text-[10px]"
+                                                                            title={
+                                                                                DEPLOYMENT_COPY
+                                                                                    .previews
+                                                                                    .removedHint
+                                                                            }
+                                                                        >
+                                                                            {
+                                                                                DEPLOYMENT_COPY
+                                                                                    .previews
+                                                                                    .removed
+                                                                            }
+                                                                        </Badge>
+                                                                    ) : null}
+                                                                </span>
+                                                            </TableCell>
+                                                            <TableCell>
+                                                                <span className="inline-flex flex-wrap items-center gap-1.5">
+                                                                    <EnvironmentBadge
+                                                                        environment={
+                                                                            d.environment
+                                                                        }
+                                                                    />
+                                                                    {isEnvironmentPaused(
+                                                                        envByName.get(
+                                                                            d.environment
+                                                                        )
+                                                                    ) ? (
+                                                                        <Badge
+                                                                            variant="secondary"
+                                                                            className="text-[10px]"
+                                                                            title={
+                                                                                PAUSED_ENVIRONMENT.reason
+                                                                            }
+                                                                        >
+                                                                            {
+                                                                                PAUSED_ENVIRONMENT.badge
+                                                                            }
+                                                                        </Badge>
+                                                                    ) : null}
+                                                                </span>
+                                                            </TableCell>
+                                                            <TableCell>
+                                                                <RelativeTime
+                                                                    value={deploymentStartedAt(
+                                                                        d
+                                                                    )}
+                                                                    className="text-muted-foreground text-sm"
+                                                                />
+                                                            </TableCell>
+                                                            <TableCell className="text-right text-sm tabular-nums">
+                                                                {formatDuration(
+                                                                    deploymentDurationMs(
+                                                                        d,
+                                                                        d.status,
+                                                                        now
                                                                     )
-                                                                }}
-                                                            >
-                                                                {isSelected
-                                                                    ? 'Shown'
-                                                                    : 'View'}
-                                                            </Button>
-                                                        </TableCell>
-                                                    </TableRow>
+                                                                )}
+                                                            </TableCell>
+                                                            <TableCell>
+                                                                <IdChip
+                                                                    id={d.id}
+                                                                    label="Copy deployment id"
+                                                                />
+                                                            </TableCell>
+                                                            <TableCell className="text-right">
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant={
+                                                                        isSelected
+                                                                            ? 'secondary'
+                                                                            : 'outline'
+                                                                    }
+                                                                    aria-pressed={
+                                                                        isSelected
+                                                                    }
+                                                                    onClick={() => {
+                                                                        setSelectedId(
+                                                                            d.id
+                                                                        )
+                                                                    }}
+                                                                >
+                                                                    {isSelected
+                                                                        ? 'Shown'
+                                                                        : 'View'}
+                                                                </Button>
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    </Fragment>
                                                 )
                                             })}
                                         </TableBody>
@@ -399,6 +547,7 @@ export default function DashboardServiceDeploymentsPage() {
                         </CardContent>
                     </Card>
                 </div>
+                </>
             )}
         </div>
     )

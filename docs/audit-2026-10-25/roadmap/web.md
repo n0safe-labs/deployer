@@ -621,11 +621,12 @@ Counts are in the final line of this file.
   - Do: failure component with stage, cause, last lines, retry; setup wizard progress with durations and reconnect-safe stream (SETUP backend).
   - Done when: failures never show a bare error.
   - Status: todo · Verified-in-code: no · Source: journeys.md#J1 UX details
-- [ ] `WEB-112` **Deploy empty/failed/preview states ("Nothing deployed yet", "Still serving v41", "Preview removed")** · ENHANCE · P2 · S · Deps: `WEB-040`
+- [x] `WEB-112` **Deploy empty/failed/preview states ("Nothing deployed yet", "Still serving v41", "Preview removed")** · ENHANCE · P2 · S · Deps: `WEB-040`
+  - Done 2026-11-15 — services say "Nothing deployed yet" with the first action; a failure banner claims the previous version stays live only when a successful run exists; cancel names the aborted phase; previews are grouped and "Preview removed" is derived from a newer run of the same PR/branch. Pure helpers tested. A real preview-lifecycle flag remains backend.
   - Why/Problem: copy for service with no deployments, webhook status, failure banner stating previous version stays live, cancel confirm text.
   - Do: implement these states and group previews in deployment list.
   - Done when: states exist per J2 UX.
-  - Status: todo · Verified-in-code: no · Source: journeys.md#J2 UX details
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: journeys.md#J2 UX details
 - [x] `WEB-113` **Log viewer state copy and exec "Requires maintainer" copy** · ENHANCE · P2 · S · Deps: `WEB-001`
   - Done 2026-11-15 — deployment logs distinguish still-building / no-output / stream-ended; the service logs page distinguishes no-activity from no-filter-match and shows a reconnect banner from the mesh SSE state; the terminal shows "Requires maintainer" with the reason (and role when known) instead of a generic failure.
   - Why/Problem: empty panes without explanation; J4 lists distinct states.
@@ -703,11 +704,12 @@ Counts are in the final line of this file.
   - Status: todo · Verified-in-code: no · Source: web.md#4 item 7
 
 ### Coverage-pass additions
-- [ ] `WEB-127` **Show paused/inactive environments in the deploy dialog and service page** · ENHANCE · P2 · S · Deps: `DEPLOY-008`,`WEB-009`
+- [x] `WEB-127` **Show paused/inactive environments in the deploy dialog and service page** · ENHANCE · P2 · S · Deps: `DEPLOY-008`,`WEB-009`
+  - Done 2026-11-15 — paused environments get a badge in the deploy selector/rows and on the service environment pages; Deploy is disabled with the reason and a link to environment settings. The pause flag is `environment.isActive` (the link `isEnabled` is membership); the trigger has no environment id, so matching is by name and the block is UI-only until DEPLOY-008.
   - Why/Problem: environments carry `isActive` / link `isEnabled` flags that will be enforced at deploy; the UI gives no hint, so a blocked deploy looks like a random failure.
   - Do: badge "paused" on the env switcher and deploy dialog, disable Deploy with the reason and a link to the environment settings.
   - Done when: deploying to a paused environment is impossible from the UI and says why.
-  - Status: todo · Verified-in-code: no · Source: ideas-deploy.md#4 item 14
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: ideas-deploy.md#4 item 14
 - [ ] `WEB-128` **Undo-aware copy for deploy actions (Cancel, Restart, rollback, secret edits)** · ENHANCE · P3 · S · Deps: `WEB-009`,`WEB-005`
   - Why/Problem: journeys specify that Cancel must say what is aborted, Restart must say it is only undoable by redeploy, a finished rollback should offer "Redeploy latest", and secret edits show "Last changed by X, 3 min ago" without the value.
   - Do: confirmation dialogs and post-action toasts with those texts; last-changed metadata on env rows (value never shown).

@@ -1,7 +1,7 @@
 'use client'
 
 import { ArrowLeft, ArrowRight, Activity, GitBranch } from 'lucide-react'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import { useMemo } from 'react'
 
 import { ENV_NAMES } from '@deployer/contracts-common'
@@ -28,10 +28,12 @@ import { useService, useServiceDependencies } from '@/domains/service/hooks'
 import {
     AuthDashboardProjectsProjectIdServicesServiceId,
     AuthDashboardProjectsProjectIdServicesServiceIdDeployments,
+    AuthDashboardProjectsProjectIdDeployments,
 } from '@/routes'
 
 import { RelativeTime } from '../../../_components/workload/RelativeTime'
 import { InlineError } from '../../../_components/workload/WorkloadStates'
+import { DEPLOYMENT_COPY } from '../../../_utils/deployment-states'
 import { deriveServiceStatus } from '../../../_utils/service-status'
 
 /** Known fields we read from the service entity + its effective config. */
@@ -91,6 +93,7 @@ export default function DashboardServiceOverviewPage() {
     const params = useParams<{ projectId: string; serviceId: string }>()
     const projectId = params.projectId
     const serviceId = params.serviceId
+    const router = useRouter()
 
     const { data: projectData, isLoading: projectLoading } =
         useProject(projectId)
@@ -369,8 +372,20 @@ export default function DashboardServiceOverviewPage() {
                     ) : recentDeployments.length === 0 ? (
                         <EmptyState
                             icon={Activity}
-                            title="No deployments yet"
-                            description="Deployments appear here when you push code or trigger a build."
+                            title={DEPLOYMENT_COPY.nothingDeployed.title}
+                            description={
+                                DEPLOYMENT_COPY.nothingDeployed.description
+                            }
+                            action={{
+                                label: DEPLOYMENT_COPY.nothingDeployed.action,
+                                onClick: () => {
+                                    router.push(
+                                        AuthDashboardProjectsProjectIdDeployments(
+                                            { projectId }
+                                        )
+                                    )
+                                },
+                            }}
                             compact
                         />
                     ) : (

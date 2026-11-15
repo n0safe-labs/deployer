@@ -10,6 +10,7 @@ import {
     Play,
     Trash2,
     ScrollText,
+    Pause,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -20,6 +21,7 @@ import {
     AlertDescription,
     AlertTitle,
 } from '@n0safe-labs/ui/components/shadcn/alert'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
@@ -75,8 +77,20 @@ import {
     UNKNOWN_ORPC_ERROR_MESSAGE,
     getErrorMessage,
 } from '@/lib/orpc/typed-errors'
-import { AuthDashboardProjectsProjectIdServicesServiceIdLogs } from '@/routes'
+import {
+    AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId,
+    AuthDashboardProjectsProjectIdServicesServiceIdLogs,
+} from '@/routes'
 
+import {
+    cancelAbortText,
+    previousSuccessfulDeployment,
+} from '../../_utils/deployment-states'
+import {
+    PAUSED_ENVIRONMENT,
+    canDeployToEnvironment,
+    isEnvironmentPaused,
+} from '../../_utils/environment-deployability'
 import { resolveRollbackTarget } from '../../_utils/rollback'
 import { buildTriggerSource } from '../../_utils/trigger-source'
 import { useProjectDetail } from '../_hooks/use-project-detail'
@@ -113,8 +127,19 @@ export default function ProjectDeploymentsPage() {
             ? environmentsData
             : ((environmentsData as { environments?: unknown[] })
                   .environments ?? [])
-        return list as { id: string; name: string; kind?: string }[]
+        return list as {
+            id: string
+            name: string
+            kind?: string
+            isActive?: boolean
+        }[]
     }, [environmentsData])
+
+    /** Environment pause state by name — deployments keep their legacy env name. */
+    const environmentsByName = useMemo(
+        () => new Map(projectEnvironments.map((env) => [env.name, env])),
+        [projectEnvironments]
+    )
 
     // ── Service filter state (not URL-synced — derived per project) ──
     const [serviceFilter, setServiceFilter] = useState('all')
@@ -175,6 +200,11 @@ export default function ProjectDeploymentsPage() {
                 toast.error('Selected service not found')
                 return
             }
+            const env = environmentsByName.get(parsed.data.environment)
+            if (!canDeployToEnvironment(env)) {
+                toast.error(PAUSED_ENVIRONMENT.reason)
+                return
+            }
             const source = buildTriggerSource(
                 svc.providerId,
                 svc.providerConfig
@@ -201,6 +231,18 @@ export default function ProjectDeploymentsPage() {
     // ── Cancel confirm ──────────────────────────────────────────────
     const [cancelOpen, setCancelOpen] = useState(false)
     const [cancelId, setCancelId] = useState<string | null>(null)
+
+    const cancelRow = useMemo(
+        () => deployments.find((d) => d.id === cancelId) ?? null,
+        [deployments, cancelId]
+    )
+    const cancelPreviousSuccessful = useMemo(
+        () =>
+            cancelRow
+                ? previousSuccessfulDeployment(cancelRow, deployments)
+                : null,
+        [cancelRow, deployments]
+    )
 
     const handleCancel = async () => {
         if (!cancelId) return
@@ -399,10 +441,24 @@ export default function ProjectDeploymentsPage() {
                                                                     }
                                                                     className="capitalize"
                                                                 >
-                                                                    {env.name}
-                                                                    {env.kind
-                                                                        ? ` · ${env.kind}`
-                                                                        : ''}
+                                                                    <span className="inline-flex items-center gap-2">
+                                                                        {env.name}
+                                                                        {env.kind
+                                                                            ? ` · ${env.kind}`
+                                                                            : ''}
+                                                                        {isEnvironmentPaused(
+                                                                            env
+                                                                        ) ? (
+                                                                            <Badge
+                                                                                variant="secondary"
+                                                                                className="text-[10px]"
+                                                                            >
+                                                                                {
+                                                                                    PAUSED_ENVIRONMENT.badge
+                                                                                }
+                                                                            </Badge>
+                                                                        ) : null}
+                                                                    </span>
                                                                 </SelectItem>
                                                             )
                                                         )
@@ -412,6 +468,47 @@ export default function ProjectDeploymentsPage() {
                                         </div>
                                     )}
                                 </triggerForm.Field>
+                                <triggerForm.Subscribe
+                                    selector={(s) => s.values.environment}
+                                >
+                                    {(environmentName) => {
+                                        const env =
+                                            environmentsByName.get(
+                                                environmentName
+                                            )
+                                        if (!isEnvironmentPaused(env)) return null
+                                        return (
+                                            <Alert>
+                                                <Pause className="size-4" />
+                                                <AlertTitle>
+                                                    This environment is paused
+                                                </AlertTitle>
+                                                <AlertDescription className="space-y-1">
+                                                    <p>
+                                                        {
+                                                            PAUSED_ENVIRONMENT.reason
+                                                        }
+                                                    </p>
+                                                    {env?.id ? (
+                                                        <AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Link
+                                                            projectId={
+                                                                projectId
+                                                            }
+                                                            environmentId={
+                                                                env.id
+                                                            }
+                                                            className="text-primary text-xs underline underline-offset-2"
+                                                        >
+                                                            {
+                                                                PAUSED_ENVIRONMENT.settingsLabel
+                                                            }
+                                                        </AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Link>
+                                                    ) : null}
+                                                </AlertDescription>
+                                            </Alert>
+                                        )
+                                    }}
+                                </triggerForm.Subscribe>
                             </div>
                             <DialogFooter>
                                 <Button
@@ -423,23 +520,38 @@ export default function ProjectDeploymentsPage() {
                                     Cancel
                                 </Button>
                                 <triggerForm.Subscribe
-                                    selector={(s) => s.isSubmitting}
+                                    selector={(s) =>
+                                        [s.isSubmitting, s.values.environment] as const
+                                    }
                                 >
-                                    {(isSubmitting) => (
-                                        <Button
-                                            onClick={() => {
-                                                void triggerForm.handleSubmit()
-                                            }}
-                                            disabled={
-                                                isSubmitting ||
-                                                triggerDeployment.isPending
-                                            }
-                                        >
-                                            {triggerDeployment.isPending
-                                                ? 'Triggering...'
-                                                : 'Deploy'}
-                                        </Button>
-                                    )}
+                                    {([isSubmitting, environmentName]) => {
+                                        const paused = !canDeployToEnvironment(
+                                            environmentsByName.get(
+                                                environmentName
+                                            )
+                                        )
+                                        return (
+                                            <Button
+                                                onClick={() => {
+                                                    void triggerForm.handleSubmit()
+                                                }}
+                                                disabled={
+                                                    isSubmitting ||
+                                                    paused ||
+                                                    triggerDeployment.isPending
+                                                }
+                                                title={
+                                                    paused
+                                                        ? PAUSED_ENVIRONMENT.reason
+                                                        : undefined
+                                                }
+                                            >
+                                                {triggerDeployment.isPending
+                                                    ? 'Triggering...'
+                                                    : 'Deploy'}
+                                            </Button>
+                                        )
+                                    }}
                                 </triggerForm.Subscribe>
                             </DialogFooter>
                         </DialogContent>
@@ -611,7 +723,35 @@ export default function ProjectDeploymentsPage() {
                                                 />
                                             </TableCell>
                                             <TableCell>
-                                                {dep.environment}
+                                                <span className="inline-flex items-center gap-1.5 capitalize">
+                                                    {dep.environment}
+                                                    {dep.environment ===
+                                                    'preview' ? (
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="text-[10px]"
+                                                        >
+                                                            preview run
+                                                        </Badge>
+                                                    ) : null}
+                                                    {isEnvironmentPaused(
+                                                        environmentsByName.get(
+                                                            dep.environment
+                                                        )
+                                                    ) ? (
+                                                        <Badge
+                                                            variant="secondary"
+                                                            className="text-[10px]"
+                                                            title={
+                                                                PAUSED_ENVIRONMENT.reason
+                                                            }
+                                                        >
+                                                            {
+                                                                PAUSED_ENVIRONMENT.badge
+                                                            }
+                                                        </Badge>
+                                                    ) : null}
+                                                </span>
                                             </TableCell>
                                             <TableCell>
                                                 {dep.serviceId}
@@ -742,11 +882,15 @@ export default function ProjectDeploymentsPage() {
                     <DialogHeader>
                         <DialogTitle>Cancel Deployment</DialogTitle>
                         <DialogDescription>
-                            This will stop the running deployment{' '}
-                            <strong className="font-mono">
-                                {shortId(cancelId ?? '')}
-                            </strong>
-                            .
+                            What this aborts:{' '}
+                            {cancelRow
+                                ? cancelAbortText({
+                                      id: cancelRow.id,
+                                      status: cancelRow.status,
+                                      previousSuccessfulId:
+                                          cancelPreviousSuccessful?.id ?? null,
+                                  })
+                                : 'the deployment.'}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
