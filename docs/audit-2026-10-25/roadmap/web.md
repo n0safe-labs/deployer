@@ -627,11 +627,12 @@ Counts are in the final line of this file.
   - Do: migrate to `use<Feature>.orpc-hooks.ts` and typed `Route.Link`; run `dr:build`.
   - Done when: grep finds no raw hrefs/direct ORPC calls in web components.
   - Status: todo · Verified-in-code: unverified · Source: web.md#1, root AGENTS.md conventions (referenced)
-- [ ] `WEB-110` **Update `docs/FLEET-CENTRIC-FRONTEND-REWRITE.md` status table and retire stale web docs (cross-ref DOC)** · ENHANCE · P3 · S · Deps: none
+- [x] `WEB-110` **Update `docs/FLEET-CENTRIC-FRONTEND-REWRITE.md` status table and retire stale web docs (cross-ref DOC)** · ENHANCE · P3 · S · Deps: none
+  - Done 2026-11-15 — the fleet-centric plan status table reflects the current app (1–4 done, 5–7 partial, 8 obsolete), the target sections are marked as target, and the stale v1/v2→v3 mapping doc and its AGENTS pointer are removed.
   - Why/Problem: plan claims node drill pages done ("MeshPulse built") while per-node pages do not exist; `docs/qa/web-rebuild/feature-mapping-v1-v2-to-v3.md` is 7 months stale.
   - Do: correct status table; remove/replace the stale mapping (DOC owns the rest).
   - Done when: plan matches the code.
-  - Status: todo · Verified-in-code: unverified · Source: web.md#4 item 12
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: web.md#4 item 12
 
 ### Journey UX copy (empty, progress, failure, undo)
 - [x] `WEB-111` **Failure/empty/progress copy for first-run and first deploy** · ENHANCE · P2 · S · Deps: `WEB-029`
@@ -735,11 +736,12 @@ Counts are in the final line of this file.
   - Do: badge "paused" on the env switcher and deploy dialog, disable Deploy with the reason and a link to the environment settings.
   - Done when: deploying to a paused environment is impossible from the UI and says why.
   - Status: done 2026-11-15 · Verified-in-code: yes · Source: ideas-deploy.md#4 item 14
-- [ ] `WEB-128` **Undo-aware copy for deploy actions (Cancel, Restart, rollback, secret edits)** · ENHANCE · P3 · S · Deps: `WEB-009`,`WEB-005`
+- [x] `WEB-128` **Undo-aware copy for deploy actions (Cancel, Restart, rollback, secret edits)** · ENHANCE · P3 · S · Deps: `WEB-009`,`WEB-005`
+  - Done 2026-11-15 — cancel names the aborted phase and says redeploy is the undo; retry says the failed run/logs remain; rollback names its target and the redeploy-latest undo; secret saves say write-only, next-deploy and re-enter-to-undo, with a value-free last-changed stamp.
   - Why/Problem: journeys specify that Cancel must say what is aborted, Restart must say it is only undoable by redeploy, a finished rollback should offer "Redeploy latest", and secret edits show "Last changed by X, 3 min ago" without the value.
   - Do: confirmation dialogs and post-action toasts with those texts; last-changed metadata on env rows (value never shown).
   - Done when: each action's dialog states its effect and undo path.
-  - Status: todo · Verified-in-code: no · Source: journeys.md#J2 UX details, journeys.md#J4 UX details
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: journeys.md#J2 UX details, journeys.md#J4 UX details
 - [x] `WEB-129` **Domain primary-change and removal dialogs (redirect effect, restored primary, records left at DNS host)** · ENHANCE · P3 · S · Deps: `WEB-056`
   - Done 2026-11-15 — primary-change and removal dialogs state the effect: no automatic redirect is created, the previous primary is not restored by the API, and the ownership/pointing records stay at the DNS host. Fields the API omits are shown as not reported; the page clears the old primary before promoting because the backend does not.
   - Why/Problem: changing the primary domain silently changes redirects; removal gives no statement of which DNS records remain.

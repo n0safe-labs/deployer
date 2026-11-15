@@ -83,9 +83,13 @@ import {
 } from '@/routes'
 
 import {
-    cancelAbortText,
-    previousSuccessfulDeployment,
-} from '../../_utils/deployment-states'
+    ROLLBACK_NO_TARGET,
+    ROLLBACK_UNDO_HINT,
+    cancelDialogCopy,
+    restartToastCopy,
+    rollbackToastCopy,
+} from '../../_utils/deploy-action-copy'
+import { previousSuccessfulDeployment } from '../../_utils/deployment-states'
 import {
     PAUSED_ENVIRONMENT,
     canDeployToEnvironment,
@@ -246,9 +250,16 @@ export default function ProjectDeploymentsPage() {
 
     const handleCancel = async () => {
         if (!cancelId) return
+        const copy = cancelDialogCopy({
+            id: cancelId,
+            status: cancelRow?.status ?? 'pending',
+            previousSuccessfulId: cancelPreviousSuccessful?.id ?? null,
+        })
         try {
             await cancelDeployment.mutateAsync({ params: { id: cancelId } })
-            toast.success('Deployment cancelled')
+            toast.success('Deployment cancelled', {
+                description: copy.description,
+            })
             setCancelOpen(false)
             setCancelId(null)
         } catch (err) {
@@ -278,7 +289,7 @@ export default function ProjectDeploymentsPage() {
     const handleRollback = async () => {
         if (!rollbackId) return
         if (rollbackTarget === null) {
-            toast.error('No successful deployment to roll back to')
+            toast.error(ROLLBACK_NO_TARGET)
             return
         }
         try {
@@ -286,7 +297,8 @@ export default function ProjectDeploymentsPage() {
                 params: { id: rollbackId },
                 body: { targetDeploymentId: rollbackTarget.id },
             })
-            toast.success('Rollback initiated')
+            const copy = rollbackToastCopy({ restoredId: rollbackTarget.id })
+            toast.success(copy.title, { description: copy.description })
             setRollbackOpen(false)
             setRollbackId(null)
         } catch (err) {
@@ -302,7 +314,8 @@ export default function ProjectDeploymentsPage() {
     const handleRetry = async (id: string) => {
         try {
             await retryDeployment.mutateAsync({ params: { id } })
-            toast.success('Retrying deployment')
+            const copy = restartToastCopy({ id })
+            toast.success(copy.title, { description: copy.description })
         } catch (err) {
             toast.error('Failed to retry', {
                 description: isDefinedORPCError(err)
@@ -882,15 +895,14 @@ export default function ProjectDeploymentsPage() {
                     <DialogHeader>
                         <DialogTitle>Cancel Deployment</DialogTitle>
                         <DialogDescription>
-                            What this aborts:{' '}
                             {cancelRow
-                                ? cancelAbortText({
+                                ? cancelDialogCopy({
                                       id: cancelRow.id,
                                       status: cancelRow.status,
                                       previousSuccessfulId:
                                           cancelPreviousSuccessful?.id ?? null,
-                                  })
-                                : 'the deployment.'}
+                                  }).description
+                                : 'Cancel this deployment. Nothing is deployed from it, and the previous successful deployment stays live.'}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
@@ -924,7 +936,7 @@ export default function ProjectDeploymentsPage() {
                         <DialogTitle>Rollback Deployment</DialogTitle>
                         <DialogDescription>
                             {rollbackTarget === null ? (
-                                'There is no earlier successful deployment of this service to restore.'
+                                ROLLBACK_NO_TARGET
                             ) : (
                                 <>
                                     Revert deployment{' '}
@@ -956,6 +968,9 @@ export default function ProjectDeploymentsPage() {
                                 .join(' · ')}
                         </p>
                     )}
+                    <p className="text-muted-foreground text-sm">
+                        {ROLLBACK_UNDO_HINT}
+                    </p>
                     <DialogFooter>
                         <Button
                             variant="outline"

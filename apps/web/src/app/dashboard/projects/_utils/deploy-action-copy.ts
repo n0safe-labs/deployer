@@ -1,0 +1,64 @@
+/**
+ * Undo-aware copy for the deploy actions (WEB-128).
+ *
+ * Every confirmation names the effect, and every toast names the way back:
+ * cancel aborts one run, retry starts another, rollback restores an older
+ * deployment, and secret edits are write-only. The strings stay pure so the
+ * page only renders them.
+ */
+import { cancelAbortText, shortId } from './deployment-states'
+
+export interface ActionCopy {
+    title: string
+    description: string
+}
+
+/** What Cancel aborts, by phase, plus the only undo that exists: a fresh run. */
+export function cancelDialogCopy(input: {
+    id: string
+    status: string
+    previousSuccessfulId?: string | null
+}): ActionCopy {
+    const status = input.status.toLowerCase()
+    const queued = status === 'pending' || status === 'queued'
+    return {
+        title: 'Cancel deployment',
+        description: `${cancelAbortText(input)} ${
+            queued
+                ? 'Nothing was built, so there is nothing to undo.'
+                : 'Undo: redeploy from the service page to start a fresh run.'
+        }`,
+    }
+}
+
+/** Retry (restart) adds a run; it never replaces or erases the failed one. */
+export function restartToastCopy(input: { id: string }): ActionCopy {
+    return {
+        title: `Restarting deployment ${shortId(input.id)}`,
+        description:
+            'This starts a new run from the same source. The earlier run and its logs stay. To return to a different version, roll back or redeploy from the service page.',
+    }
+}
+
+export const ROLLBACK_NO_TARGET =
+    'There is no earlier successful deployment of this service to restore.'
+
+/** The restored version is live; the way back is the newest code, not another rollback. */
+export function rollbackToastCopy(input: { restoredId: string }): ActionCopy {
+    return {
+        title: `Rolling back to ${shortId(input.restoredId)}`,
+        description:
+            'The restored version is rolling out. Undo: redeploy the latest code from the service page — rollback keeps this deployment record.',
+    }
+}
+
+export const ROLLBACK_UNDO_HINT =
+    'Undo: redeploy the latest code from the service page.'
+
+export const SECRET_COPY = {
+    savedTitle: 'Environment variables saved',
+    savedDescription:
+        'Values are write-only: the API never returns them. Changes apply on the next deploy. Undo by re-entering the previous value — the app keeps no secret history.',
+    lastChanged: 'Last changed',
+    valueNeverShown: 'Values are never shown after saving.',
+} as const

@@ -27,7 +27,9 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
+import { RelativeTime } from '@/app/dashboard/_components/relative-time'
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
+import { SECRET_COPY } from '@/app/dashboard/projects/_utils/deploy-action-copy'
 import {
     PAUSED_ENVIRONMENT,
     isEnvironmentPaused,
@@ -201,7 +203,9 @@ function EnvironmentForm({
                 id: serviceId,
                 environmentVariables: envVars,
             })
-            toast.success('Environment configuration saved')
+            toast.success(SECRET_COPY.savedTitle, {
+                description: SECRET_COPY.savedDescription,
+            })
             setEditing(false)
         } catch (err) {
             toast.error('Failed to save', {
@@ -468,7 +472,9 @@ function EnvironmentForm({
                     <CardDescription className="text-xs">
                         Injected into every deployment. Prefix{' '}
                         <code className="font-mono">ENV_NAME</code> for per-env
-                        values.
+                        values. {SECRET_COPY.lastChanged}{' '}
+                        <RelativeTime value={service.updatedAt} />.{' '}
+                        {SECRET_COPY.valueNeverShown}
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-2">

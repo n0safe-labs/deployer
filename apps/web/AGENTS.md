@@ -156,7 +156,6 @@ Use this preferred structure instead:
 
 - `v3/apps/web/src/app/dashboard/projects/[projectId]/configuration/page.tsx#L518-L565`
 - `v3/apps/web/src/app/dashboard/projects/[projectId]/configuration/environments/[environmentId]/page.tsx#L624-L672`
-- `v3/docs/qa/web-rebuild/feature-mapping-v1-v2-to-v3.md#L25` (showcase/demo surfaces removed in v3; current config UI is the practical reference surface)
 
 ### Known Limitations / Caveats
 

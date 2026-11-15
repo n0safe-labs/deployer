@@ -36,6 +36,9 @@ CSS import). Numerals and node ids always mono.
 
 ## 2. Target information architecture (nav + routes)
 
+> **Current (2026-11-15):** the Docker hub survives as the sidebar's "Node engine"
+> group; the tree below is the target, not the shipped nav.
+
 Replace the overlapping `Docker` hub + orphan Docker pages with a fleet spine.
 
 ```
@@ -90,6 +93,10 @@ row is expandable inline showing per-node Resources (tasks/images/networks/volum
 - `analytics` realtime metrics.
 
 ### Remove legacy docker procedures no longer routed to (no shim)
+
+> **Not executed (2026-11-15):** the procedures still back the retained node engine
+> surface; see status 8.
+
 In `packages/contracts/api/modules/docker/` remove: `stacks.*`, `registry.*`,
 `entity.*`, `queu` remnants, and the free-standing `events`/`activity` legacy
 ops — **only** after confirming zero references in `apps/web` and non-web
@@ -161,6 +168,10 @@ Every page is a thin composition over `PageHeader` + these components. The old
 states) are **migrated** into the node components (reused, not deleted wholesale
 where the concept is sound) and any docker-only remnants are deleted.
 
+> **Shipped (2026-11-15):** the node workspace is `nodes/[nodeId]` with four tabs —
+> `_components/node-{overview,deployments,fleet,config}-tab.tsx`. The
+> resource/log/shell tabs above remain target design, not current files.
+
 ---
 
 ## 6. Execution order (safe, no broken intermediate)
@@ -204,16 +215,19 @@ where the concept is sound) and any docker-only remnants are deleted.
 
 ---
 
-## 8. Status tracker (filled during execution)
+## 8. Status tracker
+
+Checked against `apps/web` on 2026-11-15. Steps that changed meaning are marked
+**obsolete** rather than done: the engine surface was kept, not deleted.
 
 | Step | Status |
 |---|---|
-| 1 tokens/fonts | ✅ done — display (Space Grotesk) + mono (JetBrains Mono) wired in root layout; `--font-display` maps `font-heading`; new `mesh`/`leader`/`fail` semantic tokens (light + dark) via `@theme`. |
-| 2 cluster/swarm contracts | 🟡 partial — cluster snapshot/nodes/master existed; per-node resource aggregation deferred (pages consume existing engine + runtime surfaces scoped to the connected node). |
-| 3 API swarm controller + tests | 🟡 blueprint only — swarm service/task aggregation design recorded; API wiring deferred (existing `cluster` + `fleet` + docker runtime endpoints already back the new UI). |
-| 4 web domains/hooks | ✅ kept existing typed hooks; no legacy docker hooks removed because the engine surface (node-scoped) is still the underlying source and is consumed correctly. |
-| 5 node drill pages/components | ✅ `MeshPulse` (signature fleet spine) built + mounted on the dashboard command center and the Cluster page. |
-| 6 sidebar + nav rewrite | ✅ sidebar regrouped Fleet / Workloads / Connected node · Engine; `Docker` hub removed (no top-level 'Docker'); command palette relabeled + pruned Stacks/Registry. |
-| 7 legacy docker pages removed | ✅ deleted `queu` (typo), `stacks`, `registry`, `events`, `terminal`; `dr:build` regenerated routes with zero legacy references. |
-| 8 legacy hooks/endpoints/contracts removed | 🟡 the deleted pages had no remaining hooks/endpoints; docker contract procedures that still back the node-scoped engine surface are retained by design (they are not "legacy" — they are the connected node's runtime). |
-| 9 typecheck/lint/test/docs | ✅ web `tsc` clean on all touched files, zero dangling route symbols; 12 test files / 57 tests pass; lint blocked only by ESLint OOM (env memory), not code. |
+| 1 tokens/fonts | ✅ done — Space Grotesk (`font-display`) + JetBrains Mono wired in the root layout; `mesh`/`leader`/`fail` tokens live in the vendor UI theme. |
+| 2 cluster/swarm contracts | ✅ done — `cluster.getNodeResources` exists in the contract and `useNodeResources` consumes it. |
+| 3 API swarm controller + tests | ✅ done — served by the fleet `cluster` controller (no separate `swarm` module). |
+| 4 web domains/hooks | ✅ done — node resources/stream hooks live in `domains/cluster/hooks.ts`; docker hooks remain for the engine surface. |
+| 5 node drill pages/components | 🟡 partial — `MeshPulse` is mounted; `nodes/[nodeId]` has 4 tabs (overview, deployments, fleet, configuration), not the 8 planned resource/shell tabs. |
+| 6 sidebar + nav rewrite | 🟡 partial — groups are Platform / Network / Workloads / Observability / Node engine / Settings; the engine group still exposes the Docker routes. |
+| 7 legacy docker pages removed | 🟡 partial — `stacks`, `registry`, `queu`, `events`, `terminal` are gone; `docker/{containers,images,networks,volumes,logs,shell,activity}` still route as the node engine surface. |
+| 8 legacy hooks/endpoints/contracts removed | ⚪ obsolete — the docker procedures back the retained engine surface; deleting them would break it. |
+| 9 typecheck/lint/test/docs | 🟡 type-check clean (`bun check --no-script`); targeted unit tests green; full suite has 5 unrelated failures (missing `useServicePreviews` fixture, activity reconnect). |
