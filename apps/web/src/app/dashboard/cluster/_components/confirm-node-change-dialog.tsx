@@ -45,10 +45,14 @@ export function ConfirmNodeChangeDialog({
                     <Button
                         type="button"
                         variant="destructive"
-                        disabled={pending}
+                        disabled={pending || confirmation?.blocked === true}
                         onClick={onConfirm}
                     >
-                        {pending ? 'Applying…' : confirmation?.confirmLabel}
+                        {confirmation?.blocked === true
+                            ? 'Cannot demote the last manager'
+                            : pending
+                              ? 'Applying…'
+                              : confirmation?.confirmLabel}
                     </Button>
                 </DialogFooter>
             </DialogContent>

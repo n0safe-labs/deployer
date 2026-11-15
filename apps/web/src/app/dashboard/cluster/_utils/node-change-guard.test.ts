@@ -34,16 +34,17 @@ describe('confirmationFor', () => {
             nodes
         )
         expect(c?.consequence).toContain('Managers go from 2 to 1')
+        expect(c?.blocked).toBeUndefined()
     })
-    it('warns about the last manager', () => {
+    it('warns about the last manager and refuses the change', () => {
         const solo = [node('a')]
-        expect(
-            confirmationFor(
-                solo[0]!,
-                { kind: 'platformRole', role: 'worker' },
-                solo
-            )?.consequence
-        ).toContain('last manager')
+        const c = confirmationFor(
+            solo[0]!,
+            { kind: 'platformRole', role: 'worker' },
+            solo
+        )
+        expect(c?.consequence).toContain('last manager')
+        expect(c?.blocked).toBe(true)
     })
     it('does not ask for harmless changes', () => {
         expect(

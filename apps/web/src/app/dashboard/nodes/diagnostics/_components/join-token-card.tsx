@@ -12,11 +12,13 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 
 import { useCreateMeshJoinToken } from '@/domains/mesh/hooks'
+import { useIsPlatformAdmin } from '@/lib/access/platform-role'
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
 
 /** Adds a node: issue a token here, redeem it on the new node. Nothing is configured on the new node beforehand. */
 export function JoinTokenCard() {
     const issue = useCreateMeshJoinToken()
+    const canManage = useIsPlatformAdmin()
 
     const run = async () => {
         try {
@@ -39,27 +41,40 @@ export function JoinTokenCard() {
                 </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-                <Button
-                    type="button"
-                    variant="outline"
-                    disabled={issue.isPending}
-                    onClick={() => {
-                        void run()
-                    }}
-                >
-                    {issue.isPending ? 'Issuing…' : 'Issue a join token'}
-                </Button>
-                {issue.data ? (
-                    <div className="space-y-1 rounded border p-2 text-xs">
-                        <p className="font-mono break-all">
-                            {issue.data.token}
-                        </p>
-                        <p className="text-muted-foreground">
-                            Expires{' '}
-                            {new Date(issue.data.expiresAt).toLocaleString()}
-                        </p>
-                    </div>
-                ) : null}
+                {canManage ? (
+                    <>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={issue.isPending}
+                            onClick={() => {
+                                void run()
+                            }}
+                        >
+                            {issue.isPending
+                                ? 'Issuing…'
+                                : 'Issue a join token'}
+                        </Button>
+                        {issue.data ? (
+                            <div className="space-y-1 rounded border p-2 text-xs">
+                                <p className="font-mono break-all">
+                                    {issue.data.token}
+                                </p>
+                                <p className="text-muted-foreground">
+                                    Expires{' '}
+                                    {new Date(
+                                        issue.data.expiresAt
+                                    ).toLocaleString()}
+                                </p>
+                            </div>
+                        ) : null}
+                    </>
+                ) : (
+                    <p className="text-muted-foreground text-xs">
+                        Read-only: issuing a join token is a
+                        platform-administrator action.
+                    </p>
+                )}
             </CardContent>
         </Card>
     )

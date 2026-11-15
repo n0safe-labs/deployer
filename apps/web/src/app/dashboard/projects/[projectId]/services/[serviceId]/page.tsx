@@ -32,6 +32,7 @@ import {
 
 import { RelativeTime } from '../../../_components/workload/RelativeTime'
 import { InlineError } from '../../../_components/workload/WorkloadStates'
+import { deriveServiceStatus } from '../../../_utils/service-status'
 
 /** Known fields we read from the service entity + its effective config. */
 interface ServiceFields {
@@ -40,8 +41,6 @@ interface ServiceFields {
     type?: string
     runnerType?: string
     providerId?: string
-    status?: string
-    state?: string
     description?: string
     isActive?: boolean
     port?: number | null
@@ -209,7 +208,11 @@ export default function DashboardServiceOverviewPage() {
     const ec = s.effectiveConfig ?? null
     const parentName = (parentData as unknown as { name?: string } | undefined)
         ?.name
-    const serviceStatus = s.status ?? s.state ?? 'unknown'
+    const serviceStatus = deriveServiceStatus({
+        deployments: recentDeployments,
+        deploymentsLoaded: !deploymentsLoading,
+        serviceActive: s.isActive,
+    })
 
     return (
         <div className="space-y-6">
@@ -238,7 +241,15 @@ export default function DashboardServiceOverviewPage() {
                 </CardHeader>
                 <CardContent className="space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
-                        <StatusBadge status={serviceStatus} />
+                        <StatusBadge
+                            status={serviceStatus.status}
+                            title={serviceStatus.reason}
+                        />
+                        {serviceStatus.status === 'unknown' && (
+                            <span className="text-muted-foreground text-xs">
+                                {serviceStatus.reason}
+                            </span>
+                        )}
                         {s.type && <Badge variant="outline">{s.type}</Badge>}
                         {s.runnerType && s.runnerType !== s.type && (
                             <Badge variant="outline">{s.runnerType}</Badge>

@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse, type NextFetchEvent } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { MatcherCondition, MatcherType } from '../utils/types'
+// The real evaluator, imported before the module mocks below: it is the same
+// one the middleware stack uses, so the coverage assertions test the actual
+// matcher semantics (strings are exact, regexps test the whole pathname).
+import { matcherHandler } from '../utils/utils'
+
 describe('WithAuth middleware', () => {
     const mockValidateEnvSafe = vi.fn()
     const mockToAbsoluteUrl = vi.fn(
@@ -178,6 +184,52 @@ describe('WithAuth middleware', () => {
                     path: '/device',
                 })
             ).toBe('allow')
+        })
+    })
+
+    describe('matcher', () => {
+        // Every prefix a signed-out visitor must be bounced from. `/manage` and
+        // `/dashboard` cover their children through a regexp; the rest are exact
+        // page paths.
+        const protectedPaths = [
+            '/dashboard',
+            '/dashboard/services',
+            '/dashboard/projects/42/deployments',
+            '/settings',
+            '/settings/users',
+            '/profile',
+            '/device',
+            '/auth/me',
+            '/manage',
+            '/manage/web-app',
+        ]
+
+        const publicPaths = ['/', '/auth/signin', '/auth/signup', '/invite']
+
+        const hits = async (path: string): Promise<boolean> => {
+            const { matcher } = await import('../WithAuth')
+            const [outer] = matcher as unknown as [MatcherCondition]
+            // The protected list is the `or` group inside the outer `and`.
+            const group = (outer.and ?? []).find(
+                (item): item is MatcherCondition =>
+                    typeof item === 'object' &&
+                    item !== null &&
+                    !(item instanceof RegExp) &&
+                    'or' in item
+            )
+            const entries: [MatcherType, () => boolean][] = (
+                group?.or ?? []
+            ).map((item) => [item, () => true])
+
+            return matcherHandler(path, entries, { multiple: true }).hit
+        }
+
+        it.each(protectedPaths)('covers %s', async (path) => {
+            expect(await hits(path)).toBe(true)
+        })
+
+        it.each(publicPaths)('leaves %s public', async (path) => {
+            expect(await hits(path)).toBe(false)
         })
     })
 

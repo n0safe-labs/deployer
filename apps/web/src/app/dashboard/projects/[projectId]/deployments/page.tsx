@@ -45,7 +45,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
-import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 import {
     Table,
     TableBody,
@@ -60,6 +59,7 @@ import {
     EmptyState,
     FilteredEmptyState,
 } from '@/components/dashboard'
+import { PageSkeleton } from '@/components/dashboard/Skeletons'
 import {
     useTriggerDeployment,
     useCancelDeployment,
@@ -77,22 +77,13 @@ import {
 } from '@/lib/orpc/typed-errors'
 import { AuthDashboardProjectsProjectIdServicesServiceIdLogs } from '@/routes'
 
+import { resolveRollbackTarget } from '../../_utils/rollback'
+import { buildTriggerSource } from '../../_utils/trigger-source'
 import { useProjectDetail } from '../_hooks/use-project-detail'
 import { useDeploymentFilters } from '../_hooks/use-project-filters'
 import { formatDate, shortId } from '../_utils/helpers'
 
-/**
- * The provider fields this page reads. The service's `providerConfig` is an
- * opaque record, so it is parsed once here instead of stringified field by field.
- */
-const providerConfigSchema = z
-    .object({
-        sourceUrl: z.string().optional(),
-        repositoryUrl: z.string().optional(),
-        branch: z.string().optional(),
-    })
-    .catchall(z.unknown())
-
+/** The manual-trigger form: a service and one of the environment names the API accepts. */
 const triggerSchema = z.object({
     serviceId: z.string().min(1, 'Select a service'),
     // The deployment API accepts these four targets; the form offers the project's
@@ -184,24 +175,10 @@ export default function ProjectDeploymentsPage() {
                 toast.error('Selected service not found')
                 return
             }
-            const providerConfig = providerConfigSchema.parse(
-                svc.providerConfig ?? {}
+            const source = buildTriggerSource(
+                svc.providerId,
+                svc.providerConfig
             )
-            // `source` is REQUIRED and discriminated by provider: a deployment always
-            // names where it builds from. Anything that is not a known git provider
-            // carries the service's provider config as the custom payload.
-            const repositoryUrl =
-                providerConfig.sourceUrl ?? providerConfig.repositoryUrl ?? ''
-            const branch = providerConfig.branch ?? 'main'
-            const source =
-                svc.providerId === 'github'
-                    ? { sourceType: 'github' as const, repositoryUrl, branch }
-                    : svc.providerId === 'gitlab'
-                      ? { sourceType: 'gitlab' as const, repositoryUrl, branch }
-                      : {
-                            sourceType: 'custom' as const,
-                            customData: providerConfig,
-                        }
             try {
                 await triggerDeployment.mutateAsync({
                     serviceId: parsed.data.serviceId,
@@ -251,29 +228,10 @@ export default function ProjectDeploymentsPage() {
      * an explicit target (`targetDeploymentId`), so the page resolves it instead of
      * sending the row's own id and letting the service refuse with a 409.
      */
-    const rollbackTarget = useMemo(() => {
-        if (rollbackId === null) return null
-        const current = deployments.find(
-            (deployment) => deployment.id === rollbackId
-        )
-        if (current === undefined) return null
-        const currentAt = new Date(current.createdAt).getTime()
-        return (
-            deployments
-                .filter(
-                    (deployment) =>
-                        deployment.id !== current.id &&
-                        deployment.serviceId === current.serviceId &&
-                        deployment.status === 'success' &&
-                        new Date(deployment.createdAt).getTime() < currentAt
-                )
-                .sort(
-                    (a, b) =>
-                        new Date(b.createdAt).getTime() -
-                        new Date(a.createdAt).getTime()
-                )[0] ?? null
-        )
-    }, [deployments, rollbackId])
+    const rollbackTarget = useMemo(
+        () => resolveRollbackTarget(deployments, rollbackId),
+        [deployments, rollbackId]
+    )
 
     const handleRollback = async () => {
         if (!rollbackId) return
@@ -334,12 +292,7 @@ export default function ProjectDeploymentsPage() {
 
     // ── Render ──────────────────────────────────────────────────────
     if (isLoading)
-        return (
-            <div className="space-y-6">
-                <Skeleton className="h-8 w-48" />
-                <Skeleton className="h-64 w-full rounded-xl" />
-            </div>
-        )
+        return <PageSkeleton label="Loading deployments" blocks={1} />
     if (error)
         return (
             <Alert variant="destructive">
@@ -826,13 +779,39 @@ export default function ProjectDeploymentsPage() {
                     <DialogHeader>
                         <DialogTitle>Rollback Deployment</DialogTitle>
                         <DialogDescription>
-                            Revert deployment{' '}
-                            <strong className="font-mono">
-                                {shortId(rollbackId ?? '')}
-                            </strong>{' '}
-                            to the previous version.
+                            {rollbackTarget === null ? (
+                                'There is no earlier successful deployment of this service to restore.'
+                            ) : (
+                                <>
+                                    Revert deployment{' '}
+                                    <strong className="font-mono">
+                                        {shortId(rollbackId ?? '')}
+                                    </strong>{' '}
+                                    to{' '}
+                                    <strong className="font-mono">
+                                        {shortId(rollbackTarget.id)}
+                                    </strong>
+                                    .
+                                </>
+                            )}
                         </DialogDescription>
                     </DialogHeader>
+                    {rollbackTarget === null ? null : (
+                        <p className="text-muted-foreground text-sm">
+                            {[
+                                rollbackTarget.environment,
+                                rollbackTarget.sourceConfig?.commitSha
+                                    ? `commit ${rollbackTarget.sourceConfig.commitSha.slice(0, 7)}`
+                                    : rollbackTarget.sourceConfig?.branch,
+                                rollbackTarget.triggeredBy
+                                    ? `by ${rollbackTarget.triggeredBy}`
+                                    : null,
+                                formatDate(rollbackTarget.createdAt),
+                            ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                        </p>
+                    )}
                     <DialogFooter>
                         <Button
                             variant="outline"
@@ -846,7 +825,10 @@ export default function ProjectDeploymentsPage() {
                             onClick={() => {
                                 void handleRollback()
                             }}
-                            disabled={rollbackDeployment.isPending}
+                            disabled={
+                                rollbackDeployment.isPending ||
+                                rollbackTarget === null
+                            }
                         >
                             {rollbackDeployment.isPending
                                 ? 'Rolling back...'

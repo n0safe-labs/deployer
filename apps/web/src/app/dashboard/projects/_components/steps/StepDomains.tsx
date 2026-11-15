@@ -222,8 +222,10 @@ export function StepDomains({
                                             domains
                                         </CardTitle>
                                         <CardDescription className="text-xs">
-                                            Attach one or more registered
-                                            project domains to this service.
+                                            Attach one or more verified project
+                                            domains to this service. Domains are
+                                            added and verified in Project →
+                                            Domains.
                                         </CardDescription>
                                     </CardHeader>
                                     <CardContent>

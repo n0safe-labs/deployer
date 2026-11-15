@@ -28,6 +28,7 @@ import {
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
+import { environmentIdsForService } from '@/app/dashboard/projects/_utils/environment-link'
 import { PageSkeleton } from '@/components/dashboard'
 import {
     useProjectVariableTemplates,
@@ -134,18 +135,10 @@ function EnvironmentForm({
      * phantom property and answered "all four" for every service regardless of
      * configuration (and the save sent that same phantom key, which Zod stripped).
      */
-    const envIdByName = useMemo(() => {
-        const map = new Map<EnvName, string>()
-        for (const link of envLinksData?.links ?? []) {
-            if (link.serviceId !== serviceId) continue
-            if (
-                (ENV_NAMES as readonly string[]).includes(link.environmentName)
-            ) {
-                map.set(link.environmentName as EnvName, link.environmentId)
-            }
-        }
-        return map
-    }, [envLinksData, serviceId])
+    const envIdByName = useMemo(
+        () => environmentIdsForService(envLinksData?.links, serviceId),
+        [envLinksData, serviceId]
+    )
 
     const enabledEnvs = useMemo<EnvName[]>(() => {
         const enabled = new Set<EnvName>()
@@ -272,6 +265,7 @@ function EnvironmentForm({
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                         {ENV_NAMES.map((env) => {
                             const meta = ENV_META[env]
+                            const environmentId = envIdByName.get(env)
                             const enabled = (
                                 editing ? editEnabledEnvs : enabledEnvs
                             ).includes(env)
@@ -322,20 +316,35 @@ function EnvironmentForm({
                                         )}
                                     </div>
                                     <div className="mt-2 flex flex-wrap gap-1.5">
-                                        <Button
-                                            asChild
-                                            size="sm"
-                                            variant="ghost"
-                                            className="h-6 gap-1 px-1.5 text-xs"
-                                        >
-                                            <AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Link
-                                                projectId={projectId}
-                                                environmentId={env}
+                                        {environmentId ? (
+                                            <Button
+                                                asChild
+                                                size="sm"
+                                                variant="ghost"
+                                                className="h-6 gap-1 px-1.5 text-xs"
+                                            >
+                                                <AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Link
+                                                    projectId={projectId}
+                                                    environmentId={
+                                                        environmentId
+                                                    }
+                                                >
+                                                    <KeyRound className="size-3" />{' '}
+                                                    Config
+                                                </AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Link>
+                                            </Button>
+                                        ) : (
+                                            <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                className="h-6 gap-1 px-1.5 text-xs"
+                                                disabled
+                                                title="This service has no environment row to configure"
                                             >
                                                 <KeyRound className="size-3" />{' '}
                                                 Config
-                                            </AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Link>
-                                        </Button>
+                                            </Button>
+                                        )}
                                         <Button
                                             asChild
                                             size="sm"

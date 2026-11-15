@@ -25,41 +25,40 @@ export function liveStatusCopy(state: {
     if (state.isError) {
         return {
             tone: 'danger',
-            label: 'Offline',
+            label: 'Control plane: unreachable',
             explanation:
-                'Live updates: disconnected. The platform API is not answering, so data on this page may be stale. It retries automatically.',
+                'Control plane: unreachable. The platform API is not answering, so cluster data may be stale. It retries automatically.',
         }
     }
     if (state.isPending) {
         return {
             tone: 'pending',
-            label: 'Connecting…',
+            label: 'Control plane: checking…',
             explanation:
-                'Live updates: reconnecting. Data on this page may be stale until the connection to the platform API is back.',
+                'Checking whether the cluster control plane is reachable. Cluster data may be stale until the API answers.',
         }
     }
     if (state.connected) {
         return {
             tone: 'live',
-            label: 'Live',
+            label: 'Control plane: reachable',
             explanation:
-                'Live updates: connected. The platform API and its cluster control plane are reachable; this page updates as things change.',
+                'Control plane: reachable. This measures whether the cluster control plane answers through the platform API; it does not mean this page updates itself.',
         }
     }
     return {
         tone: 'neutral',
-        label: 'Idle',
+        label: 'Control plane: no manager',
         explanation:
-            'Live updates: connected to the API, but the cluster control plane reports no active manager, so cluster data may be stale.',
+            'The platform API answers, but the cluster control plane reports no active manager, so cluster data may be stale.',
     }
 }
 
 /**
- * HeaderLiveStatus — the one meaningful live region on every dashboard page.
- * Reads the cluster snapshot (control-plane reachability) and explains in a
- * tooltip what the chip means and what it affects. Visible at every width: a
- * dot on phones, dot + label from `sm` up. `role="status"` carries the full
- * sentence for screen readers.
+ * HeaderLiveStatus — reports control-plane reachability on every dashboard page.
+ * Reads the cluster snapshot and explains in a tooltip what that indicator does
+ * and does not measure. Visible at every width: a dot on phones, dot + label
+ * from `sm` up. `role="status"` carries the full sentence for screen readers.
  */
 export function HeaderLiveStatus() {
     const { data: snapshot, isPending, isError } = useClusterSnapshot()

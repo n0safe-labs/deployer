@@ -6,8 +6,8 @@ function str(value: unknown): string | undefined {
 
 /**
  * The trigger endpoint requires a typed `source`. Derive it from the service's
- * provider: Git providers send their repository + branch, anything else is a
- * `custom` run (the server resolves the source from the service itself).
+ * provider: Git providers send their repository + branch; anything else is a
+ * `custom` run carrying the provider config as the payload.
  */
 export function buildTriggerSource(
     providerId: string | null | undefined,
@@ -19,5 +19,5 @@ export function buildTriggerSource(
     if ((providerId === 'github' || providerId === 'gitlab') && repositoryUrl) {
         return { sourceType: providerId, repositoryUrl, branch }
     }
-    return { sourceType: 'custom' }
+    return { sourceType: 'custom', customData: config }
 }

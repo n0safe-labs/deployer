@@ -27,9 +27,11 @@ describe('buildTriggerSource', () => {
     it('falls back to custom without a repository or for other providers', () => {
         expect(buildTriggerSource('github', {})).toEqual({
             sourceType: 'custom',
+            customData: {},
         })
         expect(buildTriggerSource('manual', null)).toEqual({
             sourceType: 'custom',
+            customData: {},
         })
     })
 })

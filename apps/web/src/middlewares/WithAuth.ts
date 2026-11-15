@@ -27,6 +27,9 @@ const env = validateEnvSafe(process.env).data
 
 const dashboardRegexpAndChildren = /^\/dashboard(\/.*)?$/
 
+/** The management console, including every page below it. */
+const manageRegexpAndChildren = /^\/manage(\/.*)?$/
+
 /**
  * Pages only an administrator may open.
  *
@@ -174,12 +177,15 @@ export const matcher: Matcher = [
             {
                 or: [
                     dashboardRegexpAndChildren,
+                    manageRegexpAndChildren,
                     '/settings',
                     '/settings/users',
                     '/profile',
                     // The device-authorisation page: approving a CLI login requires a real, signed-in user, and a
                     // signed-out visitor must be sent to sign-in rather than to a page that cannot act.
                     '/device',
+                    // The account page reads the current user; signed out it can only render an empty shell.
+                    '/auth/me',
                 ],
             },
         ],

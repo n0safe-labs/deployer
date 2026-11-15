@@ -3,12 +3,11 @@
  * console inside the web app (the visual Traefik routes `/manage/web-app` to
  * when the web app is enabled).
  *
- * Public (like the HTML console it parallels): the single console URL must
- * keep working logged-out — the parallel API HTML console is anonymous, and
- * the state query doubles as the "is the web app down?" fallback status.
- * All logic delegates to PlatformManagedWebService, resolved from the module's
- * Effect context and run through the `.effect()` boundary (which provides an anonymous actor
- * for these public calls).
+ * `state` stays public (like the HTML console it parallels): the URL must keep
+ * answering logged-out, and the query doubles as the "is the web app down?"
+ * fallback status. Every MUTATION is platform-administrator only — stopping the
+ * web app or opening a tunnel is an administrative act, not a diagnostic read.
+ * All logic delegates to PlatformManagedWebService through the `.effect()` boundary.
  */
 
 import { Controller } from '@nestjs/common'
@@ -16,6 +15,10 @@ import { Implement } from '@orpc/nest'
 
 import { platformContract } from '@deployer/fleet-contracts'
 import { procedure } from '@deployer/nest-effect'
+import {
+    requireAuth,
+    requirePlatformRole,
+} from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { PlatformManagedWebService } from '../services/platform-managed-web.service'
 
@@ -33,8 +36,10 @@ export class PlatformManagedWebController {
 
     @Implement(platformContract.toggleManagedWeb)
     toggle() {
-        return procedure(platformContract.toggleManagedWeb).effect(
-            function* () {
+        return procedure(platformContract.toggleManagedWeb)
+            .use(requireAuth())
+            .use(requirePlatformRole(['superAdmin', 'admin']))
+            .effect(function* () {
                 const managedWeb = yield* PlatformManagedWebService
                 const state = yield* managedWeb.toggle()
                 return { status: 201 as const, body: { state } }
@@ -44,8 +49,10 @@ export class PlatformManagedWebController {
 
     @Implement(platformContract.restartManagedWeb)
     restart() {
-        return procedure(platformContract.restartManagedWeb).effect(
-            function* () {
+        return procedure(platformContract.restartManagedWeb)
+            .use(requireAuth())
+            .use(requirePlatformRole(['superAdmin', 'admin']))
+            .effect(function* () {
                 const managedWeb = yield* PlatformManagedWebService
                 const state = yield* managedWeb.restart()
                 return { status: 201 as const, body: { state } }
@@ -55,8 +62,10 @@ export class PlatformManagedWebController {
 
     @Implement(platformContract.setManagedWebOrigin)
     setOrigin() {
-        return procedure(platformContract.setManagedWebOrigin).effect(
-            function* ({ input }) {
+        return procedure(platformContract.setManagedWebOrigin)
+            .use(requireAuth())
+            .use(requirePlatformRole(['superAdmin', 'admin']))
+            .effect(function* ({ input }) {
                 const managedWeb = yield* PlatformManagedWebService
                 const state = yield* managedWeb.setOrigin(input.origin)
                 return { status: 201 as const, body: { state } }
@@ -66,8 +75,10 @@ export class PlatformManagedWebController {
 
     @Implement(platformContract.enableManagedWebTunnel)
     enableTunnel() {
-        return procedure(platformContract.enableManagedWebTunnel).effect(
-            function* ({ input }) {
+        return procedure(platformContract.enableManagedWebTunnel)
+            .use(requireAuth())
+            .use(requirePlatformRole(['superAdmin', 'admin']))
+            .effect(function* ({ input }) {
                 const managedWeb = yield* PlatformManagedWebService
                 const state = yield* managedWeb.enableTunnel(input.hostname)
                 return { status: 201 as const, body: { state } }
@@ -77,8 +88,10 @@ export class PlatformManagedWebController {
 
     @Implement(platformContract.disableManagedWebTunnel)
     disableTunnel() {
-        return procedure(platformContract.disableManagedWebTunnel).effect(
-            function* () {
+        return procedure(platformContract.disableManagedWebTunnel)
+            .use(requireAuth())
+            .use(requirePlatformRole(['superAdmin', 'admin']))
+            .effect(function* () {
                 const managedWeb = yield* PlatformManagedWebService
                 const state = yield* managedWeb.disableTunnel()
                 return { status: 201 as const, body: { state } }

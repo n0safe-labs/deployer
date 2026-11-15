@@ -30,6 +30,8 @@ export interface Confirmation {
     title: string
     consequence: string
     confirmLabel: string
+    /** The change is refused: it would leave the cluster unable to accept any future change. */
+    blocked?: boolean
 }
 
 export function confirmationFor(
@@ -64,6 +66,7 @@ export function confirmationFor(
                 title: `Make ${name} a worker only?`,
                 consequence: lines.join(' '),
                 confirmLabel: 'Make worker only',
+                ...(next.majority === 0 ? { blocked: true } : {}),
             }
         }
         return null

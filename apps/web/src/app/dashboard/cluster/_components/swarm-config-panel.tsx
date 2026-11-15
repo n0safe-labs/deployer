@@ -12,12 +12,6 @@ import { Loader2, Save } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import {
-    SwarmParticipationForm,
-    draftToInput,
-    participationDraftFromView,
-    type SwarmParticipationDraft,
-} from '@deployer/ui/components/setup/swarm-participation-form'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -37,12 +31,21 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/dialog'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
+import {
+    SwarmParticipationForm,
+    draftToInput,
+    participationDraftFromView,
+    type SwarmParticipationDraft,
+} from '@deployer/ui/components/setup/swarm-participation-form'
+
 import { clusterEndpoints } from '@/domains/cluster/endpoints'
 import { useSetSwarmConfig, useSwarmConfig } from '@/domains/cluster/hooks'
+import { useIsPlatformAdmin } from '@/lib/access/platform-role'
 
 export function SwarmConfigPanel() {
     const { data: view, isPending, error, refetch } = useSwarmConfig()
     const setConfig = useSetSwarmConfig()
+    const canManage = useIsPlatformAdmin()
     const queryClient = useQueryClient()
     // The user's edits (or the last saved view); until then the draft is derived from the server view.
     const [edited, setDraft] = useState<SwarmParticipationDraft | null>(null)
@@ -139,6 +142,36 @@ export function SwarmConfigPanel() {
                         >
                             Retry
                         </Button>
+                    </div>
+                ) : !canManage ? (
+                    <div className="flex flex-col gap-2 text-sm">
+                        <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+                            <dt className="text-muted-foreground">Mode</dt>
+                            <dd>{view.participation.mode}</dd>
+                            <dt className="text-muted-foreground">
+                                Node policy
+                            </dt>
+                            <dd>{view.participation.policy}</dd>
+                            <dt className="text-muted-foreground">Role</dt>
+                            <dd>{view.role}</dd>
+                            <dt className="text-muted-foreground">
+                                Availability
+                            </dt>
+                            <dd>{view.availability}</dd>
+                            <dt className="text-muted-foreground">
+                                Nodes / managers
+                            </dt>
+                            <dd>
+                                {view.nodeCount} / {view.managerCount}
+                            </dd>
+                        </dl>
+                        <p className="bg-muted/40 text-muted-foreground rounded-md px-3 py-2 text-xs">
+                            {view.resolveNote}
+                        </p>
+                        <p className="text-muted-foreground text-xs">
+                            Read-only: only platform administrators can change
+                            how this node participates in the cluster.
+                        </p>
                     </div>
                 ) : draft ? (
                     <>

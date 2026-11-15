@@ -1,11 +1,18 @@
 # *
 User-agent: *
 Allow: /
-Disallow: /api/
-Disallow: /auth/
+Disallow: /dashboard
+Disallow: /manage
+Disallow: /auth
+Disallow: /device
+Disallow: /settings
+Disallow: /profile
+Disallow: /setup
+Disallow: /invite
+Disallow: /api
 
 # Host
-Host: http://web.deployer.localhost
+Host: https://deployer.invalid
 
 # Sitemaps
-Sitemap: http://web.deployer.localhost/sitemap.xml
+Sitemap: https://deployer.invalid/sitemap.xml

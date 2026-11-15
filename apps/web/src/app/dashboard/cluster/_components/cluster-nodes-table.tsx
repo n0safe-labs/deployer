@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
-import type { ClusterNodeInventoryRow } from '@deployer/fleet-contracts'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import {
     Card,
@@ -31,8 +30,11 @@ import {
     TableRow,
 } from '@n0safe-labs/ui/components/shadcn/table'
 
+import type { ClusterNodeInventoryRow } from '@deployer/fleet-contracts'
+
 import { EmptyState, StatusBadge } from '@/components/dashboard'
 import { useUpdateClusterNode } from '@/domains/cluster/hooks'
+import { useIsPlatformAdmin } from '@/lib/access/platform-role'
 import { AuthDashboardNodesNodeId } from '@/routes'
 
 import { CopyId } from '../../_components/copy-id-button'
@@ -89,6 +91,7 @@ export function ClusterNodesTable({
 }) {
     const router = useRouter()
     const update = useUpdateClusterNode()
+    const canManage = useIsPlatformAdmin()
     const [pending, setPending] = useState<{
         node: GuardNode
         change: NodeChange
@@ -144,6 +147,12 @@ export function ClusterNodesTable({
                 </CardDescription>
             </CardHeader>
             <CardContent>
+                {canManage ? null : (
+                    <p className="text-muted-foreground mb-3 text-xs">
+                        Read-only: changing a node&apos;s ingress flag or
+                        platform role is a platform-administrator action.
+                    </p>
+                )}
                 {nodes.length === 0 ? (
                     <EmptyState
                         compact
@@ -244,7 +253,10 @@ export function ClusterNodesTable({
                                         <TableCell className="text-center">
                                             <Switch
                                                 checked={node.isIngress}
-                                                disabled={update.isPending}
+                                                disabled={
+                                                    update.isPending ||
+                                                    !canManage
+                                                }
                                                 onCheckedChange={(checked) => {
                                                     request(guard, {
                                                         kind: 'ingress',
@@ -281,7 +293,10 @@ export function ClusterNodesTable({
                                         <TableCell>
                                             <Select
                                                 value={node.platformRole}
-                                                disabled={update.isPending}
+                                                disabled={
+                                                    update.isPending ||
+                                                    !canManage
+                                                }
                                                 onValueChange={(value) => {
                                                     request(guard, {
                                                         kind: 'platformRole',

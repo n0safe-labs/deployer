@@ -1,0 +1,62 @@
+import { QueryClient } from '@tanstack/react-query'
+
+/**
+ * Request defaults for the whole console.
+ *
+ * ── WHY NOT ZERO STALENESS ──────────────────────────────────────────────────
+ * The stock client refetched on every mount and on every window focus (three
+ * retries, including 4xx), so moving between two pages fired the same requests
+ * again and a revoked session produced three 401s before the redirect plugin
+ * saw one. Fifteen seconds keeps a page transition cheap without making the
+ * dashboard lie about data that changes on an operator action — those queries
+ * invalidate explicitly.
+ */
+export const QUERY_STALE_TIME_MS = 15_000
+
+/**
+ * The HTTP status an error carries, when it has one.
+ *
+ * oRPC errors expose `status`; a plain `Error` (network failure, bug) does not.
+ * Reading it structurally keeps this module free of the transport's types.
+ */
+export function httpStatusOf(error: unknown): number | undefined {
+    if (
+        error !== null &&
+        typeof error === 'object' &&
+        'status' in error &&
+        typeof error.status === 'number'
+    )
+        return error.status
+    return undefined
+}
+
+/**
+ * One retry for a transient failure, none for a client error.
+ *
+ * A 4xx is a decision (not found, forbidden, validation), not a blip; retrying
+ * it only multiplies the noise. TanStack passes `failureCount` starting at 0
+ * for the first failure, so `< 1` means exactly one retry.
+ */
+export function shouldRetry(failureCount: number, error: unknown): boolean {
+    const status = httpStatusOf(error)
+    if (status !== undefined && status >= 400 && status < 500) return false
+    return failureCount < 1
+}
+
+/** The client the app mounts once. Exported so the defaults are testable without React. */
+export function createQueryClient(): QueryClient {
+    return new QueryClient({
+        defaultOptions: {
+            queries: {
+                staleTime: QUERY_STALE_TIME_MS,
+                retry: shouldRetry,
+                refetchOnWindowFocus: true,
+                refetchOnReconnect: true,
+            },
+            mutations: {
+                // A mutation is an operator's action: replaying it silently is worse than showing the error.
+                retry: 0,
+            },
+        },
+    })
+}

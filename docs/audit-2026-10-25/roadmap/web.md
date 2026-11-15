@@ -21,41 +21,48 @@ Counts are in the final line of this file.
   - Do: drop `projectServiceActivity` as the main view; build tab from `useDockerContainerLogsStream` per replica merged with `useDeploymentLogs`; follow/pause, search, level colouring, time range, download, line-anchor permalinks; keep the activity list as a secondary "Events" tab; label "local node only" until node-aware docker procedures land.
   - Done when: a service that prints `BOOM` to stderr shows that exact line in the Logs tab; no synthesized lines remain; viewer states differ for "not started", "no running replica - last 200 lines from previous container", "node unreachable".
   - Status: todo · Verified-in-code: yes · Source: web.md#3 bug 2, journeys.md#J4 W4.1/quick win 10, ideas-dx-ai.md#4 item 1
-- [ ] `WEB-002` **Fix env-page "Config" link passing the environment name instead of its UUID** · FIX · P1 · S · Deps: none · See also: `PROJ-064`
+- [x] `WEB-002` **Fix env-page "Config" link passing the environment name instead of its UUID** · FIX · P1 · S · Deps: none · See also: `PROJ-064`
+  - Done 2026-11-15 — the Config link resolves the environment UUID (`environmentIdsForService`) and renders a disabled control when the service has no environment row; `environment-link.test.ts`.
   - Why/Problem: `configuration/environment/page.tsx:165-166` passes `env` (name); `useProjectEnvironment` only enables for UUIDs (`domains/project/hooks.ts:55-61`) so the page always says "Environment not found". Link map `envIdByName` already exists at line 74.
   - Do: pass `envIdByName.get(env)`; hide the link when no environment row exists; add a regression test.
   - Done when: clicking Config opens the environment detail page for every linked environment.
-  - Status: todo · Verified-in-code: yes · Source: web.md#3 bug 1, journeys.md#quick win 13, ideas-dx-ai.md#4 item 2
-- [ ] `WEB-003` **Derive service overview status from reality, not phantom fields** · FIX · P1 · S · Deps: none · See also: `OBS-032`,`PROJ-122`
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: web.md#3 bug 1, journeys.md#quick win 13, ideas-dx-ai.md#4 item 2
+- [x] `WEB-003` **Derive service overview status from reality, not phantom fields** · FIX · P1 · S · Deps: none · See also: `OBS-032`,`PROJ-122`
+  - Done 2026-11-15 — `deriveServiceStatus` maps the latest deployment plus the service `isActive` flag; the badge tooltip carries the evidence and says when only deployment data is available (8 tests). A container/replica probe remains `WEB-033`.
   - Why/Problem: overview badge uses `s.status ?? s.state ?? 'unknown'`; those fields do not exist on the entity so it always reads "unknown" (`services/[serviceId]/page.tsx:150`).
   - Do: compute Running/Degraded/Crash-looping/Stopped/Deploying/Failed from latest deployment + container/task state; adopt BFF `serviceDetail` composer once available (see WEB-033).
   - Done when: badge reflects the latest deployment/replica state; "unknown" only when data is truly unavailable and says why.
-  - Status: todo · Verified-in-code: yes · Source: journeys.md#J4 step 2/W4.4/quick win 12, ideas-deploy.md#4 item 16
-- [ ] `WEB-004` **Wire the guarded cluster node table (quorum confirm) and delete the unsafe inline controls** · FIX · P0 · S · Deps: none · See also: `CLUSTER-023`
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: journeys.md#J4 step 2/W4.4/quick win 12, ideas-deploy.md#4 item 16
+- [x] `WEB-004` **Wire the guarded cluster node table (quorum confirm) and delete the unsafe inline controls** · FIX · P0 · S · Deps: none · See also: `CLUSTER-023`
+  - Done 2026-11-15 — `/dashboard/cluster` renders `ClusterNodesTable`; the inline Select/Switch table and its unguarded `updateNode.mutate` calls are gone. Role demotion and last-ingress removal open `ConfirmNodeChangeDialog` (quorum before/after, last-manager warning); the guard and its 6 tests were already present and are now the only path.
   - Why/Problem: `/dashboard/cluster` calls `updateNode.mutate` on every Select/Switch change with no confirmation (`cluster/page.tsx:80-86`); demoting the last manager is one click. A tested quorum-aware `cluster-nodes-table.tsx` + `confirm-node-change-dialog.tsx` + `_utils/node-change-guard.ts` exist and are imported nowhere.
   - Do: render `ClusterNodesTable` in the page, remove inline table, require typed confirmation for last-manager demotion, show quorum before/after; otherwise delete the dead files.
   - Done when: role/ingress changes always open the confirm dialog showing manager count and quorum impact; last-manager demotion is refused; no dead cluster components remain.
-  - Status: todo · Verified-in-code: yes · Source: web.md#3 bug 3, journeys.md#J5 step 9/W5.8/quick win 16, ideas-dx-ai.md#4 item 3
-- [ ] `WEB-005` **Make rollback in the UI actually valid and honest** · FIX · P0 · S · Deps: none · See also: `DEPLOY-076`
+  - Status: done · Verified-in-code: yes · Source: web.md#3 bug 3, journeys.md#J5 step 9/W5.8/quick win 16, ideas-dx-ai.md#4 item 3
+- [x] `WEB-005` **Make rollback in the UI actually valid and honest** · FIX · P0 · S · Deps: none · See also: `DEPLOY-076`
+  - Done 2026-11-15 — the page sends `params.id` + `body.targetDeploymentId`, resolves the newest earlier successful run through `_utils/rollback.ts` (`rollback.test.ts`), shows that target (environment, commit/branch, actor, time), disables the action when there is nothing to restore, and fixes the global page copy. Backend fake success remains `DEPLOY-075`.
   - Why/Problem: UI sends `params.id` only but the contract requires `body.targetDeploymentId` (`deployments/page.tsx:141` vs `contracts/runtime/.../crud.ts:233-236`), so rollback fails validation; backend (DEPLOY area) records a fake success. The global deployments page text says "open a service to roll back" though service pages have no rollback.
   - Do: build a rollback picker (previous successful deployments with commit, author, time, env/config-diff badge) that sends `targetDeploymentId`; until backend rollback is real, surface its error instead of success toasts; fix the misleading copy on `/dashboard/deployments`.
   - Done when: rollback sends a valid body, shows the target, and reports failure truthfully.
-  - Status: todo · Verified-in-code: yes · Source: journeys.md#J2 step 14/quick win 9, web.md#1 (/dashboard/deployments), ideas-deploy.md#4 item 6
-- [ ] `WEB-006` **Fix `/manage/web-app` semantics and gate it by platform role in the UI** · FIX · P0 · S · Deps: `IDEA-001`
+  - Status: done (UI half; truthfulness of the backend result is DEPLOY-075) · Verified-in-code: yes · Source: journeys.md#J2 step 14/quick win 9, web.md#1 (/dashboard/deployments), ideas-deploy.md#4 item 6
+- [x] `WEB-006` **Fix `/manage/web-app` semantics and gate it by platform role in the UI** · FIX · P0 · S · Deps: `IDEA-001`
   - Why/Problem: page claims to be "deliberately public" (`manage/web-app/page.tsx:7-11`) but the 6 `platform.*ManagedWeb*` procedures have no `@AllowAnonymous` and no `requirePlatformRole` (backend SEC/AUTH owns the server gate): logged-out visitors get 401 -> signin, and any authenticated role can stop/restart the web app or open a Cloudflare tunnel.
   - Do: correct the comment/behaviour (decide public vs admin, see DEC-WEB-4); show the console only to platform admins; add an honest "administrators only" state; include `/manage/*` in middleware auth coverage (WEB-023).
   - Done when: non-admins cannot reach or act on the console in UI and API; copy matches behaviour.
-  - Status: todo · Verified-in-code: partial · Source: web.md#1 (/manage/web-app), #3 bug 6, #4 item 1
-- [ ] `WEB-007` **Fix the "Live" header chip so it does not overpromise** · FIX · P2 · S · Deps: none · See also: `OBS-038`
+  - Status: done 2026-11-15 — the page renders an "Administrators only" state for non-admins (signed-out gets a sign-in action); the fleet controller gates every managed-web mutation with `requireAuth()` + `requirePlatformRole(['superAdmin', 'admin'])`, while `getManagedWebState` stays public for the down-app fallback. The copy now says actions are administrative.
+  - Verified-in-code: yes · Source: web.md#1 (/manage/web-app), #3 bug 6, #4 item 1
+- [x] `WEB-007` **Fix the "Live" header chip so it does not overpromise** · FIX · P2 · S · Deps: none · See also: `OBS-038`
+  - Done 2026-11-15 — the chip now reads "Control plane: reachable / unreachable / checking / no manager" and its tooltip states that it is not page liveness.
   - Why/Problem: chip reflects cluster control-plane reachability (`HeaderLiveStatus.tsx`) while its tooltip says "this page updates as things change"; projects/services/deployments/dashboard home/node detail are not live.
   - Do: rename to "Control plane: reachable"; fix tooltip; replace with per-page freshness (see WEB-038).
   - Done when: wording matches what is actually live.
-  - Status: todo · Verified-in-code: unverified · Source: web.md#3 bug 5, ideas-dx-ai.md#4 item 7
-- [ ] `WEB-008` **Remove `as any` / `any` filters from the project deployments page and move mutations into shared hooks** · FIX · P1 · M · Deps: none
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: web.md#3 bug 5, ideas-dx-ai.md#4 item 7
+- [x] `WEB-008` **Remove `as any` / `any` filters from the project deployments page and move mutations into shared hooks** · FIX · P1 · M · Deps: none
   - Why/Problem: lowest-quality file: `as any` on every mutation, `any` filters (`projects/[projectId]/deployments/page.tsx:63-150`), bare Skeleton instead of shared states; builds `source` for github only; dead `trigger-dialog.tsx` and `projects/_utils/trigger-source.ts` (written, unused).
   - Do: adopt `trigger-source.ts`, typed `deploymentHooks` (`use<Feature>.orpc-hooks` style), shared loading/error/empty states; delete dead dialog; send server-resolved trigger (`{serviceId, environment, ref?}`) when the API supports it.
   - Done when: zero `any`/`as any` in the file; typed mutations; page uses shared state components.
-  - Status: todo · Verified-in-code: yes · Source: web.md#1 (.../deployments), #3 item 15, journeys.md#quick win 18, ideas-deploy.md#4 item 1
+  - Status: done 2026-11-15 — the page builds `source` through `_utils/trigger-source.ts` (tested, including the custom payload), uses the shared `PageSkeleton` and `EmptyState`/`FilteredEmptyState`, keeps typed domain hooks, and the unused `trigger-dialog.tsx` is deleted. The server-resolved `{serviceId, environment, ref?}` trigger remains `DEPLOY-002`.
+  - Verified-in-code: yes · Source: web.md#1 (.../deployments), #3 item 15, journeys.md#quick win 18, ideas-deploy.md#4 item 1
 - [ ] `WEB-009` **Add Deploy / Redeploy / Restart / Stop / Rollback / Cancel controls to the service page** · NEW · P1 · M · Deps: `WEB-005`,`WEB-008`,`IDEA-001` · See also: `DEPLOY-111`
   - Why/Problem: the only deploy entry is Project -> Deployments -> "New Deployment"; service pages have no action buttons (only an active toggle in the layout); service deployments tab has no rollback/cancel/redeploy.
   - Do: service header split-button (Deploy primary; Redeploy, Restart, Stop/Start, Scale, Rollback, Cancel menu) with role gating and confirmations; sticky Rollback/Cancel on deployment detail; backend Restart/Stop/Scale lives in DEPLOY/CLUSTER.
@@ -76,11 +83,12 @@ Counts are in the final line of this file.
   - Do: use real service-environment links; label local-engine scope; drive monitoring columns from the project's environments.
   - Done when: graph and monitoring match actual links/environments.
   - Status: todo · Verified-in-code: unverified · Source: web.md#1 (dependencies, monitoring)
-- [ ] `WEB-013` **Remove the `service.customDomains` free-text bypass from the wizard Domains step** · FIX · P1 · S · Deps: none · See also: `NET-014`
+- [x] `WEB-013` **Remove the `service.customDomains` free-text bypass from the wizard Domains step** · FIX · P1 · S · Deps: none · See also: `NET-014`
+  - Done 2026-11-15 — `DomainPicker` only enables `verified` project domains, disables pending/failed ones with their state, and prunes unverified selections before the create payload; `StepDomains` copy points to Project → Domains (3 tests).
   - Why/Problem: `StepDomains.tsx:145` free-text domains are published as public hosts without verification (backend `platform-routes-source.service.ts:233`).
   - Do: replace with a picker over verified project domains (or delete the step); show verification state.
   - Done when: the wizard cannot introduce an unverified host.
-  - Status: todo · Verified-in-code: partial · Source: journeys.md#J3 step 8/quick win 21
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: journeys.md#J3 step 8/quick win 21
 - [ ] `WEB-014` **Hide or mark every stored-but-ignored setting until it is wired** · ENHANCE · P1 · M · Deps: none · See also: `PROJ-080`,`FEAT-141`
   - Why/Problem: quotas, notifications, retention, basic auth, IP allowlist, timeouts, `autoSyncEnabled`, `webhookEnabled`, preview limits are editable but inert; UI implies they work (audit cross-cutting #4).
   - Do: add a "Not enforced yet" tag or hide controls; show `dataSource` badges on every metric card (pattern from analytics); remove Refresh-environment button that throws `NotImplementedException`.
@@ -103,16 +111,18 @@ Counts are in the final line of this file.
   - Do: platform admin/project maintainer gate on container modal terminal tab, `/dashboard/docker/shell`, delete/remove/kill buttons; "Requires maintainer" copy; banner "This session is recorded" once audit exists.
   - Done when: viewers see read-only docker pages.
   - Status: todo · Verified-in-code: yes · Source: web.md#1 (node engine), journeys.md#J4 W4.8
-- [ ] `WEB-018` **Add a role guard to the `/dashboard/admin/*` layout (not only nav hiding)** · FIX · P1 · S · Deps: none
+- [x] `WEB-018` **Add a role guard to the `/dashboard/admin/*` layout (not only nav hiding)** · FIX · P1 · S · Deps: none
+  - Done 2026-11-15 — the admin layout wraps its children in `RequirePlatformRole(['admin', 'superAdmin'])` with an "Administrators only" alert; `layout.test.tsx` covers admin, viewer and signed-out.
   - Why/Problem: `admin` layout has no role guard; only hidden in nav.
   - Do: server-side layout guard with "Administrators only" state; reuse `RequirePlatformRole`.
   - Done when: direct URL access by a non-admin shows the guard.
-  - Status: todo · Verified-in-code: unverified · Source: web.md#1 (admin/providers)
-- [ ] `WEB-019` **Role-gated controls on all fleet/network/cluster mutations and join-token panel** · FIX · P1 · S · Deps: `IDEA-001`
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: web.md#1 (admin/providers)
+- [x] `WEB-019` **Role-gated controls on all fleet/network/cluster mutations and join-token panel** · FIX · P1 · S · Deps: `IDEA-001`
+  - Done 2026-11-15 — cluster, node-capacity, admission/allocation and join-token mutation controls are gated by `useIsPlatformAdmin()` with a read-only note; non-admins see state only. The panel no longer reads join-token fields.
   - Why/Problem: `swarm-config-panel.tsx:94` reads `view.joinTokens` which every authenticated user receives (backend fix is CLUSTER/SEC); capacity/admission/allocation/DNS/tunnel controls need admin gating in UI.
   - Do: remove join-token rendering from the panel after backend removes them; replace with an admin-only "Add node" flow (WEB-064); gate capacity/admission/DNS/tunnel mutation buttons.
   - Done when: no token field is read by the UI; non-admins see read-only fleet/network pages.
-  - Status: todo · Verified-in-code: yes · Source: journeys.md#J5 step 12/W5.1/W5.2, J3 step 13
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: journeys.md#J5 step 12/W5.1/W5.2, J3 step 13
 - [ ] `WEB-020` **Show a permission matrix and role descriptions in the UI** · NEW · P2 · S · Deps: `WEB-016`
   - Why/Problem: invite/team dialogs have no explanation of roles; J6 requires "what each role can do" and a live "this person will be able to..." sentence.
   - Do: shared role-matrix component used by Members invite dialog, Team page and role-change confirm.
@@ -130,11 +140,12 @@ Counts are in the final line of this file.
   - Do: `/auth/invite?token=` page (set password or passkey); Settings -> Members page: invite by email + platform role + optional project grants, pending list with resend/revoke/copy link/expiry; specific errors ("No account for that email - an invitation will be sent").
   - Done when: an invited user without an account can accept and sees only granted projects.
   - Status: todo · Verified-in-code: yes · Source: web.md#1, journeys.md#J6 W6.2
-- [ ] `WEB-023` **Harden middleware auth coverage and stop trusting cookie presence** · FIX · P1 · S · Deps: none
+- [x] `WEB-023` **Harden middleware auth coverage and stop trusting cookie presence** · FIX · P1 · S · Deps: none
+  - Done 2026-11-15 — the matcher adds `/manage*` and `/auth/me`; `WithAuth.test.ts` covers 11 protected prefixes and 4 public paths (24 tests).
   - Why/Problem: `WithAuth.ts:115-129` covers only `/dashboard*`, `/settings`, `/profile` and checks cookie presence (`getSessionCookie`); `/auth/me`, `/manage/*`, `/device` are outside it.
   - Do: extend matcher to `/auth/me`, `/manage/*`, `/device`; keep validity enforced by layout session fetch plus a documented 401 handler; test the matcher.
   - Done when: all authenticated routes redirect when logged out.
-  - Status: todo · Verified-in-code: unverified · Source: web.md#3 item 8
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: web.md#3 item 8
 - [ ] `WEB-024` **Server-driven sign-up policy instead of `NODE_ENV`** · FIX · P1 · S · Deps: none
   - Why/Problem: sign-up page hides in production by build mode (`auth/signup/page.tsx:96-119`); dev demo credentials (admin@admin.com / adminadmin) shown on sign-in only when `NODE_ENV !== production` (`auth/_utils/dev-only.ts:9`) so a staging build with `NODE_ENV=development` leaks them.
   - Do: read sign-up policy and dev-hint flag from a server endpoint (backend AUTH owns `disableSignUp`); show demo credentials only with an explicit opt-in env flag.
@@ -167,11 +178,12 @@ Counts are in the final line of this file.
   - Status: todo · Verified-in-code: no · Source: journeys.md#J1 W1.13, ideas-dx-ai.md#1 idea 22, bench-coolify.md#4 item 1
 
 ### Live data and data layer
-- [ ] `WEB-030` **Set sensible TanStack `QueryClient` defaults and a global 401/offline handler** · FIX · P1 · S · Deps: none
+- [x] `WEB-030` **Set sensible TanStack `QueryClient` defaults and a global 401/offline handler** · FIX · P1 · S · Deps: none
   - Why/Problem: default client (`utils/providers/ReactQueryProviders.tsx:10`) staleTime 0, retry 3, refetch on focus: every mount refetches, 401/5xx storms retry thrice, no global error/offline handling.
   - Do: staleTime ~15 s, retry 1 (never on 4xx), refetchOnWindowFocus tuned, global `onError` for 401 -> signin and offline banner.
   - Done when: defaults documented and tested; 401 redirects once.
-  - Status: todo · Verified-in-code: yes · Source: web.md#3 item 13, ideas-dx-ai.md#4 item 7
+  - Status: done 2026-11-15 — `utils/providers/query-client.ts` sets 15 s staleness, one retry (none on 4xx), focus/reconnect refetch and no mutation retry; `offline-banner.tsx` shows the offline state; the existing oRPC redirect plugin remains the single 401 -> sign-in path. Defaults and the retry predicate are unit-tested.
+  - Verified-in-code: yes · Source: web.md#3 item 13, ideas-dx-ai.md#4 item 7
 - [ ] `WEB-031` **Subscribe workload lists to the existing stream procedures and invalidate caches** · ENHANCE · P1 · M · Deps: `IDEA-003` · See also: `OBS-069`
   - Why/Problem: `deployment.streamQuery`, `service.streams.query`, `project.streamQuery` are defined and consumed by nothing; projects, services, deployments, command center and node detail are not live.
   - Do: hooks that subscribe and `invalidateQueries`, with reconnect/backoff; apply to project/service/deployment lists, overview, node detail.
@@ -549,11 +561,12 @@ Counts are in the final line of this file.
   - Status: todo · Verified-in-code: unverified · Source: web.md#5, ideas-dx-ai.md#4 item 15
 
 ### Shell, SEO, theming, i18n, accessibility
-- [ ] `WEB-102` **Fix robots.txt and sitemap for a private console** · FIX · P2 · S · Deps: none
+- [x] `WEB-102` **Fix robots.txt and sitemap for a private console** · FIX · P2 · S · Deps: none
+  - Done 2026-11-15 — `next-sitemap` uses `NEXT_PUBLIC_APP_URL`/`APP_URL` with an RFC 2606 fallback and excludes every private prefix; committed robots/sitemaps contain no localhost; 4 guard tests. Production builds must set the URL.
   - Why/Problem: `public/robots.txt` is `Allow: /` and `sitemap-0.xml` points at `http://localhost:3000`.
   - Do: disallow all except the public landing, drop localhost sitemap (or generate from env).
   - Done when: crawlers cannot index dashboard routes and sitemap has no localhost URLs.
-  - Status: todo · Verified-in-code: partial · Source: web.md#1 (/), #4 item 11
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: web.md#1 (/), #4 item 11
 - [ ] `WEB-103` **Per-scheme `theme-color` and dynamic `<html lang>`; i18n string extraction scaffold** · ENHANCE · P3 · M · Deps: none
   - Why/Problem: `theme-color` static `#000000`; `<html lang="en">` hardcoded; English strings hardcoded; no i18n library.
   - Do: theme-color per scheme; dynamic lang; next-intl scaffolding with extraction of key strings (if DEC-WEB-2 says yes).
@@ -564,11 +577,12 @@ Counts are in the final line of this file.
   - Do: label controls, keyboard operable dialogs, `aria-live` for status, focus management; axe checks in tests.
   - Done when: axe has no serious violations on listed pages.
   - Status: todo · Verified-in-code: unverified · Source: web.md#5, ideas-dx-ai.md#4 item 16
-- [ ] `WEB-105` **Global error boundary, offline handling and not-found coverage** · ENHANCE · P2 · S · Deps: `WEB-030`
+- [x] `WEB-105` **Global error boundary, offline handling and not-found coverage** · ENHANCE · P2 · S · Deps: `WEB-030`
+  - Done 2026-11-15 — root `error.tsx`, `global-error.tsx` and `not-found.tsx` exist with retry and a dashboard link; the offline banner is mounted globally (`WEB-030`).
   - Why/Problem: error boundary per section exists but no global error/offline handling; 1 not-found over 70 pages.
   - Do: root `error.tsx`/`global-error.tsx`, offline banner (with WEB-099), route-group not-found pages, "no access" pages.
   - Done when: errors never show a blank screen.
-  - Status: todo · Verified-in-code: partial · Source: web.md#3 item 13, parity.md#2.2
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: web.md#3 item 13, parity.md#2.2
 - [ ] `WEB-106` **Replace SSR landing sitemap claims; verify landing links** · ENHANCE · P3 · S · Deps: `WEB-102`
   - Why/Problem: landing is static marketing for a private console.
   - Do: decide if landing stays public (DEC-WEB-8); otherwise redirect `/` to dashboard/signin.

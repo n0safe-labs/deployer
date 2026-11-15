@@ -30,6 +30,7 @@ import {
     useResolveFleetAdmissionRequest,
     type useFleetServers,
 } from '@/domains/fleet/hooks'
+import { useIsPlatformAdmin } from '@/lib/access/platform-role'
 import { formatDateTime } from '@/lib/format/date'
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
 
@@ -59,6 +60,7 @@ export function AdmissionsPanel({
     )
     const { data, isLoading } = useFleetAdmissionRequests({ status })
     const resolve = useResolveFleetAdmissionRequest()
+    const canManage = useIsPlatformAdmin()
     const requests = data?.items ?? []
 
     const decide = async (
@@ -93,72 +95,85 @@ export function AdmissionsPanel({
                 </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                    <div className="space-y-1">
-                        <Label
-                            htmlFor="admission-status"
-                            className="text-muted-foreground text-xs"
-                        >
-                            Show requests
-                        </Label>
-                        <select
-                            id="admission-status"
-                            className="bg-background h-10 w-full rounded-md border px-3 text-sm"
-                            value={status}
-                            onChange={(event) => {
-                                setStatus(event.target.value as RequestStatus)
-                            }}
-                        >
-                            <option value="pending">Awaiting a decision</option>
-                            <option value="approved">Approved</option>
-                            <option value="rejected">Rejected</option>
-                            <option value="cancelled">Cancelled</option>
-                        </select>
-                    </div>
-                    <div className="space-y-1">
-                        <Label
-                            htmlFor="admission-node"
-                            className="text-muted-foreground text-xs"
-                        >
-                            Place on node (optional)
-                        </Label>
-                        <select
-                            id="admission-node"
-                            className="bg-background h-10 w-full rounded-md border px-3 text-sm"
-                            value={placementNodeId}
-                            onChange={(event) => {
-                                setPlacementNodeId(event.target.value)
-                            }}
-                        >
-                            <option value="">Let the platform choose</option>
-                            {servers.map((server) => (
-                                <option
-                                    key={server.nodeId}
-                                    value={server.nodeId}
-                                >
-                                    {server.displayName ??
-                                        server.nodeId.slice(0, 8)}
+                {canManage ? (
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                        <div className="space-y-1">
+                            <Label
+                                htmlFor="admission-status"
+                                className="text-muted-foreground text-xs"
+                            >
+                                Show requests
+                            </Label>
+                            <select
+                                id="admission-status"
+                                className="bg-background h-10 w-full rounded-md border px-3 text-sm"
+                                value={status}
+                                onChange={(event) => {
+                                    setStatus(
+                                        event.target.value as RequestStatus
+                                    )
+                                }}
+                            >
+                                <option value="pending">
+                                    Awaiting a decision
                                 </option>
-                            ))}
-                        </select>
+                                <option value="approved">Approved</option>
+                                <option value="rejected">Rejected</option>
+                                <option value="cancelled">Cancelled</option>
+                            </select>
+                        </div>
+                        <div className="space-y-1">
+                            <Label
+                                htmlFor="admission-node"
+                                className="text-muted-foreground text-xs"
+                            >
+                                Place on node (optional)
+                            </Label>
+                            <select
+                                id="admission-node"
+                                className="bg-background h-10 w-full rounded-md border px-3 text-sm"
+                                value={placementNodeId}
+                                onChange={(event) => {
+                                    setPlacementNodeId(event.target.value)
+                                }}
+                            >
+                                <option value="">
+                                    Let the platform choose
+                                </option>
+                                {servers.map((server) => (
+                                    <option
+                                        key={server.nodeId}
+                                        value={server.nodeId}
+                                    >
+                                        {server.displayName ??
+                                            server.nodeId.slice(0, 8)}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div className="space-y-1">
+                            <Label
+                                htmlFor="admission-note"
+                                className="text-muted-foreground text-xs"
+                            >
+                                Reviewer note (optional)
+                            </Label>
+                            <Input
+                                id="admission-note"
+                                className="h-10"
+                                value={reviewerNote}
+                                onChange={(e) => {
+                                    setReviewerNote(e.target.value)
+                                }}
+                            />
+                        </div>
                     </div>
-                    <div className="space-y-1">
-                        <Label
-                            htmlFor="admission-note"
-                            className="text-muted-foreground text-xs"
-                        >
-                            Reviewer note (optional)
-                        </Label>
-                        <Input
-                            id="admission-note"
-                            className="h-10"
-                            value={reviewerNote}
-                            onChange={(e) => {
-                                setReviewerNote(e.target.value)
-                            }}
-                        />
-                    </div>
-                </div>
+                ) : (
+                    <p className="text-muted-foreground text-xs">
+                        Read-only: approving or rejecting a node&apos;s
+                        admission request is a platform-administrator action.
+                    </p>
+                )}
 
                 {isLoading ? (
                     <p className="text-muted-foreground text-sm">
@@ -231,34 +246,44 @@ export function AdmissionsPanel({
                                     </TableCell>
                                     <TableCell className="space-x-2 text-right">
                                         {request.status === 'pending' ? (
-                                            <>
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    disabled={resolve.isPending}
-                                                    onClick={() => {
-                                                        void decide(
-                                                            request.id,
-                                                            'approved'
-                                                        )
-                                                    }}
-                                                >
-                                                    Approve
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    disabled={resolve.isPending}
-                                                    onClick={() => {
-                                                        setPendingRejection(
-                                                            request.id
-                                                        )
-                                                    }}
-                                                >
-                                                    Reject
-                                                </Button>
-                                            </>
+                                            canManage ? (
+                                                <>
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        disabled={
+                                                            resolve.isPending
+                                                        }
+                                                        onClick={() => {
+                                                            void decide(
+                                                                request.id,
+                                                                'approved'
+                                                            )
+                                                        }}
+                                                    >
+                                                        Approve
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        disabled={
+                                                            resolve.isPending
+                                                        }
+                                                        onClick={() => {
+                                                            setPendingRejection(
+                                                                request.id
+                                                            )
+                                                        }}
+                                                    >
+                                                        Reject
+                                                    </Button>
+                                                </>
+                                            ) : (
+                                                <span className="text-muted-foreground text-xs">
+                                                    Awaiting an administrator
+                                                </span>
+                                            )
                                         ) : (
                                             <span className="text-muted-foreground text-xs">
                                                 Resolved

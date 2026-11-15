@@ -6,9 +6,12 @@
  *
  * Traefik routes this path to the web app when the managed web is enabled;
  * when it is stopped, the same URL falls back to the API HTML console (same
- * data model, same actions — see PlatformManagedWebService). This page is
- * deliberately public (like the fallback): the operator console must work
- * even when the whole app is down.
+ * data model, same actions — see PlatformManagedWebService).
+ *
+ * The API's `state` read stays public so the URL can answer when the app is down,
+ * but every action here stops, restarts or exposes the web app. Those are
+ * platform-admin operations: the UI shows an honest "administrators only" state,
+ * and the service refuses non-admins independently.
  */
 
 import {
@@ -23,6 +26,7 @@ import {
     ShieldAlert,
     Trash2,
 } from 'lucide-react'
+import Link from 'next/link'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
@@ -53,6 +57,8 @@ import {
     useSetManagedWebOrigin,
     useToggleManagedWeb,
 } from '@/domains/managed-web/hooks'
+import { useIsPlatformAdmin } from '@/lib/access/platform-role'
+import { useSession } from '@/lib/auth'
 import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
@@ -141,7 +147,34 @@ function PatchRow({
     )
 }
 
+/** The honest state for a signed-out visitor or a non-admin account: no controls, no state. */
+function AdministratorsOnly({ signedIn }: { signedIn: boolean }) {
+    return (
+        <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-4 px-4 py-10">
+            <div className="flex items-center gap-3">
+                <ShieldAlert className="size-6 text-amber-500" aria-hidden />
+                <h1 className="text-xl font-semibold tracking-tight">
+                    Administrators only
+                </h1>
+            </div>
+            <p className="text-muted-foreground text-sm">
+                This console can stop, restart and expose the web app.{' '}
+                {signedIn
+                    ? 'Your account does not administer the platform.'
+                    : 'Sign in with a platform administrator account to continue.'}
+            </p>
+            <Button asChild variant="outline" className="self-start">
+                <Link href={signedIn ? '/dashboard' : '/auth/signin'}>
+                    {signedIn ? 'Back to dashboard' : 'Sign in'}
+                </Link>
+            </Button>
+        </main>
+    )
+}
+
 export default function ManageWebAppPage() {
+    const { data: session, isPending: sessionPending } = useSession()
+    const isAdmin = useIsPlatformAdmin()
     const { data, isLoading, isError, error, refetch } = useManagedWebState()
     const toggle = useToggleManagedWeb()
     const restart = useRestartManagedWeb()
@@ -199,6 +232,19 @@ export default function ManageWebAppPage() {
             }
         })()
     }
+
+    if (sessionPending) {
+        return (
+            <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-6 px-4 py-10">
+                <Skeleton className="h-36 w-full" />
+                <Skeleton className="h-44 w-full" />
+                <Skeleton className="h-24 w-full" />
+            </main>
+        )
+    }
+
+    // The API refuses the mutations independently; this keeps a non-admin from seeing controls that cannot work.
+    if (!isAdmin) return <AdministratorsOnly signedIn={Boolean(session)} />
 
     return (
         <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-6 px-4 py-10">

@@ -139,6 +139,13 @@ export default function GlobalError({
                         >
                             Hard reload
                         </button>
+                        {/* A plain anchor, not a Next link: the app shell this
+                            boundary replaced may be exactly what failed, so this
+                            must work as a full document navigation. Signed-out
+                            visitors land on sign-in through the auth matcher. */}
+                        <a className="ge-btn" href="/dashboard">
+                            Back to dashboard
+                        </a>
                     </div>
                     {error.digest ? (
                         <p className="ge-ref">

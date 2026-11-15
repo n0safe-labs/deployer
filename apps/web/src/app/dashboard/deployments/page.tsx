@@ -184,7 +184,7 @@ export default function DashboardDeploymentsPage() {
             <PageHeader
                 eyebrow="Workloads"
                 title="Deployments"
-                description={`Every deployment run ${scopeText}, newest first. Open a service to see its logs and roll back.`}
+                description={`Every deployment run ${scopeText}, newest first. Open a project to inspect logs and roll back.`}
                 badge={<ScopeLabel scope={isNodeSelected ? 'node' : 'mesh'} />}
                 actions={
                     <>

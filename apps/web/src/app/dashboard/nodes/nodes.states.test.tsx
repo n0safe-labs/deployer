@@ -15,12 +15,14 @@ describePageStates('Nodes list', {
 describePageStates('Nodes capacity & admissions', {
     page: () => <NodesCapacityPage />,
     empty: { action: /add|reserve|allocate|create|node/i },
+    adminOnly: /edit limits|save allocation|approve/i,
 })
 
 describePageStates('Nodes diagnostics', {
     page: () => <NodesDiagnosticsPage />,
     empty: { action: /issue|look/i },
     retryIsNotRefetch: true,
+    adminOnly: /issue a join token/i,
 })
 
 describePageStates('Node detail', {

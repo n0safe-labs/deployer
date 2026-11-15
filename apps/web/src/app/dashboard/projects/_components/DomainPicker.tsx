@@ -1,11 +1,17 @@
 'use client'
 
+import { useEffect, useMemo } from 'react'
+
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import { useProjectDomains } from '@/domains/domain/hooks'
 import { cn } from '@/lib/utils'
 
+import {
+    isVerifiedDomain,
+    pruneUnverifiedDomains,
+} from './steps/domains/verified-domains'
 import { InlineError } from './workload/WorkloadStates'
 
 interface DomainPickerProps {
@@ -15,7 +21,7 @@ interface DomainPickerProps {
     disabled?: boolean
 }
 
-/** Toggle chips for the project's registered domains. Selection is shown by an explicit check, not colour alone. */
+/** Toggle chips for the project's verified domains. Unverified domains stay visible but cannot be selected. */
 export function DomainPicker({
     projectId,
     value,
@@ -23,7 +29,15 @@ export function DomainPicker({
     disabled,
 }: DomainPickerProps) {
     const query = useProjectDomains(projectId)
-    const domains = query.data ?? []
+    const domains = useMemo(() => query.data ?? [], [query.data])
+
+    // A stale selection (draft resume, removed/unverified domain) must never
+    // reach the create payload.
+    useEffect(() => {
+        if (!query.isSuccess) return
+        const pruned = pruneUnverifiedDomains(value, domains)
+        if (pruned.length !== value.length) onChange(pruned)
+    }, [query.isSuccess, domains, value, onChange])
 
     const toggle = (name: string) => {
         onChange(
@@ -56,20 +70,22 @@ export function DomainPicker({
 
     return (
         <div className="space-y-2">
-            <Label>Registered domains</Label>
+            <Label>Verified domains</Label>
             {domains.length === 0 ? (
                 <p className="text-muted-foreground text-sm">
-                    No domains registered for this project yet. Add one on the
-                    project Domains page.
+                    No domains registered for this project yet. Add and verify
+                    domains in Project → Domains first.
                 </p>
             ) : (
                 <div
                     className="flex flex-wrap gap-2"
                     role="group"
-                    aria-label="Registered domains"
+                    aria-label="Verified domains"
                 >
                     {domains.map((domain) => {
-                        const selected = value.includes(domain.domain)
+                        const verified = isVerifiedDomain(domain)
+                        const selected =
+                            verified && value.includes(domain.domain)
                         return (
                             <button
                                 key={domain.id}
@@ -77,10 +93,15 @@ export function DomainPicker({
                                 onClick={() => {
                                     toggle(domain.domain)
                                 }}
-                                disabled={disabled}
+                                disabled={!verified || Boolean(disabled)}
                                 aria-pressed={selected}
+                                title={
+                                    verified
+                                        ? undefined
+                                        : `Not selectable — ${domain.verificationStatus}`
+                                }
                                 className={cn(
-                                    'focus-visible:outline-ring rounded-full border px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-2 disabled:opacity-50',
+                                    'focus-visible:outline-ring rounded-full border px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50',
                                     selected
                                         ? 'border-primary bg-primary/10 text-primary'
                                         : 'border-border text-muted-foreground hover:border-muted-foreground'
@@ -88,7 +109,7 @@ export function DomainPicker({
                             >
                                 {selected ? '✓ ' : ''}
                                 {domain.domain}
-                                {domain.verificationStatus === 'verified'
+                                {verified
                                     ? ''
                                     : ` (${domain.verificationStatus})`}
                             </button>
@@ -97,8 +118,8 @@ export function DomainPicker({
                 </div>
             )}
             <p className="text-muted-foreground text-sm">
-                Click a domain to select it. Manage domains on the project
-                Domains page.
+                Only verified domains can be attached. Manage and verify domains
+                on the project Domains page.
             </p>
         </div>
     )

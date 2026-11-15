@@ -23,6 +23,7 @@ import {
     useSetFleetServerCapacity,
     type useFleetServers,
 } from '@/domains/fleet/hooks'
+import { useIsPlatformAdmin } from '@/lib/access/platform-role'
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
 import { AuthDashboardNetworkMesh, AuthDashboardNodesNodeId } from '@/routes'
 
@@ -191,10 +192,12 @@ function NodeCapacityCard({
     server,
     allocation,
     presence,
+    canManage,
 }: {
     server: FleetServer
     allocation: FleetAllocation | undefined
     presence: NodePresence
+    canManage: boolean
 }) {
     const [editing, setEditing] = useState(false)
     const usedCpu = server.allocationSummary.cpuMillicores
@@ -260,7 +263,7 @@ function NodeCapacityCard({
                             : ''}
                     </span>
                 </div>
-                {editing ? (
+                {canManage && editing ? (
                     <CapacityLimitsEditor
                         server={server}
                         onDone={() => {
@@ -269,16 +272,18 @@ function NodeCapacityCard({
                     />
                 ) : (
                     <div className="flex items-center justify-between">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                                setEditing(true)
-                            }}
-                        >
-                            Edit limits
-                        </Button>
+                        {canManage ? (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                    setEditing(true)
+                                }}
+                            >
+                                Edit limits
+                            </Button>
+                        ) : null}
                         <AuthDashboardNodesNodeId.Link
                             nodeId={server.nodeId}
                             className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
@@ -307,6 +312,7 @@ export function NodeCapacityCards({
     ) => NodePresence
 }) {
     const router = useRouter()
+    const canManage = useIsPlatformAdmin()
     if (servers.length === 0) {
         return (
             <EmptyState
@@ -323,21 +329,30 @@ export function NodeCapacityCards({
         )
     }
     return (
-        <div className="grid gap-4 lg:grid-cols-2">
-            {servers.map((server) => (
-                <NodeCapacityCard
-                    key={server.nodeId}
-                    server={server}
-                    allocation={allocations.find(
-                        (a) => a.serverNodeId === server.nodeId
-                    )}
-                    presence={presenceOf(
-                        server.nodeId,
-                        server.lastSeenAt,
-                        server.status
-                    )}
-                />
-            ))}
+        <div className="space-y-3">
+            {canManage ? null : (
+                <p className="text-muted-foreground text-xs">
+                    Read-only: setting a node&apos;s CPU and memory limits is a
+                    platform-administrator action.
+                </p>
+            )}
+            <div className="grid gap-4 lg:grid-cols-2">
+                {servers.map((server) => (
+                    <NodeCapacityCard
+                        key={server.nodeId}
+                        server={server}
+                        allocation={allocations.find(
+                            (a) => a.serverNodeId === server.nodeId
+                        )}
+                        presence={presenceOf(
+                            server.nodeId,
+                            server.lastSeenAt,
+                            server.status
+                        )}
+                        canManage={canManage}
+                    />
+                ))}
+            </div>
         </div>
     )
 }

@@ -30,6 +30,7 @@ import {
     useUpsertFleetAllocation,
     type useFleetServers,
 } from '@/domains/fleet/hooks'
+import { useIsPlatformAdmin } from '@/lib/access/platform-role'
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
 
 import { ConfirmDialog } from '../../_components/confirm-dialog'
@@ -215,7 +216,13 @@ function AssignAllocationForm({
     )
 }
 
-function AllocationsTable({ servers }: { servers: readonly FleetServer[] }) {
+function AllocationsTable({
+    servers,
+    canManage,
+}: {
+    servers: readonly FleetServer[]
+    canManage: boolean
+}) {
     const { data, isLoading } = useFleetAllocations()
     const remove = useDeleteFleetAllocation()
     const [pendingRemoval, setPendingRemoval] = useState<string | null>(null)
@@ -294,18 +301,24 @@ function AllocationsTable({ servers }: { servers: readonly FleetServer[] }) {
                                         {allocation.maxServices ?? '—'}
                                     </TableCell>
                                     <TableCell className="text-right">
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() => {
-                                                setPendingRemoval(
-                                                    allocation.serverNodeId
-                                                )
-                                            }}
-                                        >
-                                            Remove
-                                        </Button>
+                                        {canManage ? (
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() => {
+                                                    setPendingRemoval(
+                                                        allocation.serverNodeId
+                                                    )
+                                                }}
+                                            >
+                                                Remove
+                                            </Button>
+                                        ) : (
+                                            <span className="text-muted-foreground text-xs">
+                                                —
+                                            </span>
+                                        )}
                                     </TableCell>
                                 </TableRow>
                             ))}
@@ -336,10 +349,22 @@ export function AllocationsSection({
 }: {
     servers: readonly FleetServer[]
 }) {
+    const canManage = useIsPlatformAdmin()
+    if (!canManage) {
+        return (
+            <div className="space-y-3">
+                <p className="text-muted-foreground text-xs">
+                    Read-only: reserving or releasing a node&apos;s capacity is
+                    a platform-administrator action.
+                </p>
+                <AllocationsTable servers={servers} canManage={false} />
+            </div>
+        )
+    }
     return (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <AssignAllocationForm servers={servers} />
-            <AllocationsTable servers={servers} />
+            <AllocationsTable servers={servers} canManage />
         </div>
     )
 }
