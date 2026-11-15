@@ -54,9 +54,12 @@ export function makeGlobalDbRegistration({
         config: {
             prefix: () => env.get('DEPLOYER_PREFIX'),
             identity: () => ({
-                databaseName: env.get('DB_DATABASE') ?? 'deployer',
-                username: env.get('DB_USER') ?? 'deployer',
-                password: env.get('DB_PASSWORD') ?? 'deployer',
+                // OWNED by this supervisor: the container carries these
+                // credentials and only this process dials it. An operator who
+                // supplies a database uses MANAGED_GLOBAL_DB_* instead.
+                databaseName: 'deployer',
+                username: 'deployer',
+                password: 'deployer',
                 image: MANAGED_POSTGRES_IMAGE,
             }),
             composeManaged: isComposeManaged,

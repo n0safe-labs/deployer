@@ -278,7 +278,9 @@ export class ServicesTierProvisionerImpl {
             // matters here — each holds SSE streams and an in-memory event bus — so
             // more replicas would need sticky routing that does not exist yet. The
             // operator can raise it; the tier stays correct at 1.
-            replicas: this.env.get('DEPLOYER_SVC_REPLICAS'),
+            // One replica: each app holds SSE streams and an in-memory event bus,
+            // so more replicas need sticky routing that does not exist yet.
+            replicas: 1,
             env: this.appEnvironment(app),
             command: [],
             args: [],
@@ -408,9 +410,6 @@ export class ServicesTierProvisionerImpl {
         // The web app's address as seen from INSIDE the platform: the managed web app is a swarm
         // service, so it answers at its service name on the shared overlay.
         env.push(`APP_URL=${this.managedWebServiceUrl(prefix)}`)
-        // Belt and braces next to the `AUTH_BASE_DOMAIN` wildcard: naming the setup origin keeps the
-        // wizard's own sign-in valid even when a deployment narrows `AUTH_BASE_DOMAIN`.
-        env.push(`TRUSTED_ORIGINS=${this.publicOrigin('setup', prefix)}`)
 
         // ── THE ADMIN SEED ───────────────────────────────────────────────────
         // The BFF's boot pipeline ensures a default admin when the policy allows it.

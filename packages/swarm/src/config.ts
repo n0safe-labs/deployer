@@ -15,10 +15,29 @@ export type SwarmElectionConfig = {
     readonly masterGraceMs: number
 }
 
+/**
+ * The election cadence every app runs with.
+ *
+ * Not an environment key: these are properties of the protocol, not of an
+ * install. An operator choosing a different heartbeat is choosing a different
+ * failure model, which belongs in `node_mesh_config`, not in a container env.
+ */
+export const DEFAULT_SWARM_ELECTION: SwarmElectionConfig = {
+    evalStableMs: 15_000,
+    evalVolatileMs: 5_000,
+    cooldownMs: 60_000,
+    deltaMaster: 0.25,
+    heartbeatTtlMs: 30_000,
+    masterGraceMs: 15_000,
+}
+
 export type SwarmJoinConfig = {
     /** The most managers the cluster aims to hold quorum with. */
     readonly quorumMax: number
 }
+
+/** The quorum cap every app starts from; the fleet grant carries it. */
+export const DEFAULT_SWARM_QUORUM_MAX = 3
 
 /**
  * First-run participation defaults, supplied as DATA by the app. The persisted

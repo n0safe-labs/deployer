@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import {
     API_SERVICE_NAMES,
@@ -35,23 +35,9 @@ describe('apiServiceName', () => {
 })
 
 describe('apiServicePort', () => {
-    afterEach(() => {
-        delete process.env.API_SERVICE_PORTS
-    })
-
-    it('defaults to the catalog port', () => {
+    it('is the catalog port, so the scheduler and the BFF cannot disagree', () => {
         expect(API_SERVICE_NAMES).toContain('node-agent')
         expect(apiServicePort('node-agent')).toBe(3106)
-    })
-
-    it('honours the JSON override', () => {
-        process.env.API_SERVICE_PORTS = JSON.stringify({ project: 3203 })
-        expect(apiServicePort('project')).toBe(3203)
-        expect(apiServicePort('fleet')).toBe(3104)
-    })
-
-    it('falls back to the default on a malformed override', () => {
-        process.env.API_SERVICE_PORTS = '{not json'
         expect(apiServicePort('project')).toBe(3103)
     })
 })

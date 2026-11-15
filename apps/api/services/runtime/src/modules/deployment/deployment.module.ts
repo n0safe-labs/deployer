@@ -7,7 +7,6 @@ import {
     serviceLifecycle,
     type EffectHostShape,
 } from '@deployer/nest-effect'
-import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
@@ -71,7 +70,6 @@ import {
     OrphanedDeploymentsPort,
     ProjectorOutboxPort,
     QueueDeploymentsPort,
-    QueueEnvPort,
 } from './deployment.ports'
 import { DeploymentEventService } from './events/deployment-event.service'
 import {
@@ -124,8 +122,6 @@ import type { Context } from 'effect'
 
 export class DeploymentDomainModule extends createModuleContext({
     imports: [
-        // `QueueEnvPort` aliases `EnvService`, which this module has to be able to resolve on its own.
-        EnvModule,
         DatabaseModule,
         ConfigurationCoreModule,
         // ── WHY A @Global MODULE STILL HAS TO BE IMPORTED ───────────────────
@@ -301,7 +297,6 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: ProjectorOutboxPort,
             useExisting: LocalEventOutboxRepository,
         },
-        { provide: QueueEnvPort, useExisting: EnvService },
         {
             provide: DeploymentReadModelProjectorService,
             useFactory: (
@@ -334,21 +329,14 @@ export class DeploymentDomainModule extends createModuleContext({
                 lifecycle: Context.Service.Shape<
                     typeof DeploymentQueueLifecycle
                 >,
-                host: EffectHostShape,
-                env?: Context.Service.Shape<typeof QueueEnvPort>
+                host: EffectHostShape
             ) =>
                 makeDeploymentQueueWorker({
                     deployments,
                     lifecycle,
                     host,
-                    env,
                 }),
-            inject: [
-                QueueDeploymentsPort,
-                DeploymentQueueLifecycle,
-                EffectHost,
-                { token: QueueEnvPort, optional: true },
-            ],
+            inject: [QueueDeploymentsPort, DeploymentQueueLifecycle, EffectHost],
         },
         serviceLifecycle(DeploymentQueueWorker),
         {

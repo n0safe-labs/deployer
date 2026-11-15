@@ -98,22 +98,13 @@ export function planScanConcurrency({
     }
 }
 
-/** The env value is the CEILING (1..3); the plan decides below it. */
-export function resolveScanConcurrencyCeiling(
-    env: NodeJS.ProcessEnv = process.env
-): number {
-    const raw = env.APP_DOCKER_IMAGE_SCAN_PARALLELISM
-    const parsed =
-        typeof raw === 'string' ? Number.parseInt(raw, 10) : Number.NaN
-
-    if (!Number.isFinite(parsed)) {
-        return DEFAULT_SCAN_CONCURRENCY_CEILING
-    }
-
-    return Math.min(
-        DEFAULT_SCAN_CONCURRENCY_CEILING,
-        Math.max(MIN_CONCURRENCY, parsed)
-    )
+/**
+ * The CEILING is a constant: it is the maximum safe concurrency for this code,
+ * and the plan below it already adapts to the host. An env override here would
+ * let one install raise the hard cap the memory/CPU rules exist to enforce.
+ */
+export function resolveScanConcurrencyCeiling(): number {
+    return DEFAULT_SCAN_CONCURRENCY_CEILING
 }
 
 interface LinuxMemory {
@@ -192,11 +183,9 @@ export function readScanPressure(): ScanPressure {
 }
 
 /** Pressure + what else is running + the env ceiling → the plan for this scan. */
-export function planScanConcurrencyNow(
-    env: NodeJS.ProcessEnv = process.env
-): ScanConcurrencyPlan {
+export function planScanConcurrencyNow(): ScanConcurrencyPlan {
     return planScanConcurrency({
-        ceiling: resolveScanConcurrencyCeiling(env),
+        ceiling: resolveScanConcurrencyCeiling(),
         pressure: readScanPressure(),
         heavy: heavyWorkSnapshot(),
     })

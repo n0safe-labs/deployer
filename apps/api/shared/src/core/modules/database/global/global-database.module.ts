@@ -115,39 +115,18 @@ function resolveUrlPool(resolve: () => string, sizing: PoolSizing): Pool {
 /**
  * Per-process pool sizing. `max` is the only value that multiplies across the
  * fleet (every process opens its own pool), so it is the one that has to be
- * budgeted against Postgres' `max_connections`. See GLOBAL_DB_POOL_* in
- * `@deployer/env` for the formula.
+ * budgeted against Postgres' `max_connections`: 10 per process × the full stack
+ * (BFF + five services + setup ≈ 8 pools) = 80 of 100, leaving ~20 for admin
+ * work. `min` is 0 because most processes are idle most of the time.
+ *
+ * Constants, not env: raising one process's ceiling without lowering every
+ * other process's is how the fleet exhausts `max_connections`.
  */
-type PoolSizing = {
-    max: number
-    min: number
-    connectionTimeoutMillis: number
-    idleTimeoutMillis: number
-}
-
-function readPoolSizing(env: EnvService): PoolSizing {
-    const sizing: PoolSizing = {
-        max: env.get('GLOBAL_DB_POOL_MAX'),
-        min: env.get('GLOBAL_DB_POOL_MIN'),
-        connectionTimeoutMillis: env.get(
-            'GLOBAL_DB_POOL_CONNECTION_TIMEOUT_MS'
-        ),
-        idleTimeoutMillis: env.get('GLOBAL_DB_POOL_IDLE_TIMEOUT_MS'),
-    }
-    if (sizing.min > sizing.max) {
-        // A floor above the ceiling is a config error that pg would otherwise
-        // surface as a silent inability to reach `min` — clamp instead of
-        // connecting a fleet that can never satisfy its own minimum.
-        logger.warn(
-            'GLOBAL_DB_POOL_MIN (' +
-                String(sizing.min) +
-                ') > GLOBAL_DB_POOL_MAX (' +
-                String(sizing.max) +
-                '); clamping min to max'
-        )
-        sizing.min = sizing.max
-    }
-    return sizing
+const POOL_SIZING: PoolSizing = {
+    max: 10,
+    min: 0,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
 }
 
 /**
@@ -213,7 +192,7 @@ function buildSharedPool(
         return url
     }
 
-    const pool = resolveUrlPool(resolveUrl, readPoolSizing(env))
+    const pool = resolveUrlPool(resolveUrl, POOL_SIZING)
 
     pool.on('error', (err) => {
         logger.error(`🚨 Pool error: ${err.message}`)

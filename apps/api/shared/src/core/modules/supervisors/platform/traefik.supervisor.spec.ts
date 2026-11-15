@@ -196,7 +196,7 @@ function makeEnv(overrides: Partial<Record<string, unknown>> = {}): EnvService {
         DEPLOYER_PREFIX: '',
         DEPLOYER_TRAEFIK_IMAGE: 'traefik:v3.6.10',
         DEPLOYER_TRAEFIK_HTTP_PORT: 80,
-        DEPLOYER_TRAEFIK_ACME_EMAIL: 'ops@example.com',
+        DEFAULT_ADMIN_EMAIL: 'ops@example.com',
         DEPLOYER_DOOR_IMAGE: 'nginx:alpine',
         API_PORT: 3005,
         ...overrides,

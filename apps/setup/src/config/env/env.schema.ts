@@ -170,24 +170,6 @@ export const setupEnvSchema = z.object({
     DEPLOYER_SVC_FLEET_IMAGE: z.string().optional(),
     DEPLOYER_SVC_RUNTIME_IMAGE: z.string().optional(),
     /**
-     * Replica count for every scheduled service in the tier.
-     *
-     * Default 1: each app holds SSE streams and an in-memory event bus, so more
-     * replicas need sticky routing that does not exist yet. The operator can raise
-     * it; the tier stays CORRECT at 1, which is the property that matters.
-     */
-    DEPLOYER_SVC_REPLICAS: z.coerce.number().int().positive().default(1),
-    /**
-     * Per-service port overrides, as a JSON map (`{"project":3203}`).
-     *
-     * Read by BOTH sides from this one value: the port setup passes to the service
-     * it schedules, and the port the BFF dials (`apiServicePort()` reads the same
-     * variable). Two independent defaults would let a service bind 3102 while the
-     * BFF dialled something else.
-     */
-    API_SERVICE_PORTS: z.string().optional(),
-
-    /**
      * The images for the services the API CONVERGES once it is running.
      *
      * ── WHY SETUP OWNS THESE ─────────────────────────────────────────────────
@@ -296,8 +278,6 @@ export const setupEnvSchema = z.object({
     // a shared schema would force setup to require variables it never touches.
     DOCKER_HOST: z.string().default('/var/run/docker.sock'),
     DOCKER_PORT: z.coerce.number().int().positive().optional(),
-    /** Only read to satisfy the package's scanner contract; setup never scans. */
-    SCANNER_RUNNER_IMAGE: z.string().optional(),
 
     // ─── Swarm admission ──────────────────────────────────────────────────────
     //
@@ -355,28 +335,9 @@ export const setupEnvSchema = z.object({
      */
     NODE_AGENT_SOCKET: z.string().default('/run/deployer-node/agent.sock'),
 
-    /**
-     * Cap on the number of managers (the election quorum target).
-     *
-     * Also not a participation default: it is not a field of
-     * `node_config.swarmConfig` at all, so the package's `join.quorumMax` can only
-     * come from here. `SwarmJoinGrantService` reads it when issuing a join grant.
-     */
-    SWARM_QUORUM_MAX: z.coerce.number().int().min(1).default(3),
-
-    // ─── Election timings ─────────────────────────────────────────────────────
-    // Setup does NOT run the election loop (the API does); the values are read
-    // only to satisfy `SwarmModuleOptions`, which requires the full contract.
-    SWARM_ELECTION_EVAL_STABLE_MS: z.coerce.number().int().min(500).optional(),
-    SWARM_ELECTION_EVAL_VOLATILE_MS: z.coerce
-        .number()
-        .int()
-        .min(250)
-        .optional(),
-    SWARM_ELECTION_COOLDOWN_MS: z.coerce.number().int().min(0).optional(),
-    SWARM_ELECTION_DELTA_MASTER: z.coerce.number().min(0).max(1).optional(),
-    SWARM_HEARTBEAT_TTL_MS: z.coerce.number().int().min(1000).optional(),
-    SWARM_MASTER_GRACE_MS: z.coerce.number().int().min(0).optional(),
+    // Election cadence and the quorum cap are protocol constants
+    // (`DEFAULT_SWARM_ELECTION` / `DEFAULT_SWARM_QUORUM_MAX`): setup never runs
+    // the election loop, and the API's defaults are the same values.
 
     NODE_ENV: z
         .enum(['development', 'production', 'test'])

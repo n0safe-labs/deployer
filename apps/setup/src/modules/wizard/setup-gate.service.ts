@@ -44,7 +44,7 @@ import type { NodeConfigStore } from './node-config.port'
  *
  * ── WHO OWNED THIS BEFORE ───────────────────────────────────────────────────
  * The API did: `SetupDevService` (Phase 0) probed `MANAGED_GLOBAL_DB_*` /
- * `SETUP_AUTO_DATABASE_URL` and persisted a "setup candidate". That module was
+ * `SETUP_DATABASE_URL` and persisted a "setup candidate". That module was
  * never registered in any module graph (nothing imported it), so the candidate
  * was never written on a modern boot — and none of it is needed once setup owns
  * the decision: there is no pre-setup API to feed.

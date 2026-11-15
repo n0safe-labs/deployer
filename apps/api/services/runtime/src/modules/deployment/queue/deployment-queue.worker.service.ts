@@ -60,7 +60,7 @@ import {
 
 import { makeJobRunner } from './worker/job-runner'
 
-import type { QueueDeploymentsPort, QueueEnvPort } from '../deployment.ports'
+import type { QueueDeploymentsPort } from '../deployment.ports'
 import type { DeploymentQueueLifecycleShape } from './deployment-queue-lifecycle.service'
 
 type ClaimedJob = {
@@ -184,23 +184,22 @@ export type DeploymentQueueWorkerPorts = {
     >
     /** The app-wide Effect context the jobs run in (it holds the artifact builder and what it reads). */
     readonly host: Pick<EffectHostShape, 'context'>
-    readonly env?: Context.Service.Shape<typeof QueueEnvPort> | undefined
 }
 
 export function makeDeploymentQueueWorker(
     ports: DeploymentQueueWorkerPorts,
     options: { readonly heartbeatEveryMs?: number } = {}
 ): DeploymentQueueWorkerShape {
-    const { deployments, lifecycle, host, env } = ports
+    const { deployments, lifecycle, host } = ports
     const workerId = `typed:${randomUUID()}`
     const failures = new Map<string, unknown>()
     /**
-     * How many jobs execute at once. One by default (a deployment is the heaviest thing this service does);
-     * raise it with `DEPLOYMENT_WORKER_CONCURRENCY` on a host that can take it.
+     * How many jobs execute at once. One: a deployment is the heaviest thing
+     * this service does, and two concurrent builds exhaust the host before the
+     * queue depth justifies it.
      */
-    const slots = Semaphore.makeUnsafe(
-        env?.get('DEPLOYMENT_WORKER_CONCURRENCY') ?? 1
-    )
+    const DEPLOYMENT_WORKER_CONCURRENCY = 1
+    const slots = Semaphore.makeUnsafe(DEPLOYMENT_WORKER_CONCURRENCY)
 
     /** What this worker needs from the queue, as the Effect runner's ports. */
     const runner = makeJobRunner<
@@ -540,7 +539,7 @@ export function makeDeploymentQueueWorker(
          * ── WHY `flatMap`, NOT `runForEach` ─────────────────────────────────
          * Each delivery gets its own fiber while the semaphore bounds how many actually execute, which is what the
          * per-delivery `runFork` did. A `runForEach` body would read the next delivery only after this job finished,
-         * collapsing `DEPLOYMENT_WORKER_CONCURRENCY` back to one.
+         * collapsing the worker back to one.
          *
          * Interruption of this fiber reaches the job fibers it owns, so a shutdown interrupts builds and child
          * processes; the lease expiry returns whatever was executing to the pool. No `onModuleDestroy` is needed.

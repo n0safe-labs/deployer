@@ -2,6 +2,8 @@ import { createConnection, type Socket } from 'node:net'
 
 import { Context, Effect } from 'effect'
 
+import { resolveRedisUrl } from '@deployer/env'
+
 import { indicatorFor, type HealthIndicatorShape } from './indicator-result'
 
 import type { IndicatorResult } from '../types'
@@ -37,21 +39,14 @@ export class RedisHealthIndicator extends Context.Service<
             return Effect.gen(function* () {
                 const check = indicatorFor(name)
 
-                const url = process.env.DEPLOYER_REDIS_URL
-                if (url === undefined || url === '') {
-                    // Not configured is not the same as broken. A service that does not use
-                    // Redis should not declare this indicator at all; one that does and has
-                    // no URL gets a message naming the variable.
-                    return check.down({
-                        message: 'DEPLOYER_REDIS_URL is not set',
-                        hint: 'set it, or remove the redis indicator from this service',
-                    })
-                }
+                // Derived from the service topology (managed host/port or the
+                // supervised service name); there is no URL variable to forget.
+                const url = resolveRedisUrl(process.env)
 
                 const target = parseRedisUrl(url)
                 if (target === undefined) {
                     return check.down({
-                        message: 'DEPLOYER_REDIS_URL is not a usable URL',
+                        message: 'derived Redis URL is not usable',
                         url,
                     })
                 }

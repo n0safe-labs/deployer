@@ -5,7 +5,6 @@ import {
     type ClusterNodeInventoryRepositoryShape,
     type ClusterNodeRepositoryShape,
 } from '@deployer/node-state'
-import type { EnvService } from '@deployer/shared/config/env/env.module'
 import type {
     SwarmClusterShape,
     SwarmFleetShape,
@@ -50,7 +49,3 @@ export class NodeInventoryPort extends Context.Service<
     NodeInventoryPort,
     ClusterNodeInventoryRepositoryShape
 >()('fleet/NodeInventoryPort') {}
-export class ClusterEnvPort extends Context.Service<
-    ClusterEnvPort,
-    EnvService
->()('fleet/ClusterEnvPort') {}

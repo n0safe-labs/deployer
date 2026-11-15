@@ -161,7 +161,7 @@ x-api-service-common: &api-service-common
     # migrates that database on boot, which is the same self-healing path it
     # already uses for the swarm one.
     MANAGED_GLOBAL_DB_ENABLED: "true"
-    MANAGED_GLOBAL_DB_HOST: ${MANAGED_GLOBAL_DB_HOST:-nextjs-nestjs-global-db}
+    MANAGED_GLOBAL_DB_HOST: ${MANAGED_GLOBAL_DB_HOST:-global-db}
     MANAGED_GLOBAL_DB_PORT: ${MANAGED_GLOBAL_DB_PORT:-5432}
     MANAGED_GLOBAL_DB_USER: ${MANAGED_GLOBAL_DB_USER:-deployer}
     MANAGED_GLOBAL_DB_PASSWORD: ${MANAGED_GLOBAL_DB_PASSWORD:-deployer}
@@ -172,7 +172,6 @@ x-api-service-common: &api-service-common
     MANAGED_REDIS_PORT: "6379"
     MANAGED_LOCAL_DB_ENABLED: "true"
     MANAGED_LOCAL_DB_PATH: /app/data/local.db
-    DEPLOYER_REDIS_URL: ${DEPLOYER_REDIS_URL:-redis://redis:6379}
     # ── THE SESSION SIGNING SECRET — EVERY APP THAT VALIDATES A COOKIE ─────
     # The `svc-*` never received these, and the consequence was a 500 on every
     # authenticated call through the BFF:
@@ -198,8 +197,8 @@ x-api-service-common: &api-service-common
     # These belong on the SHARED anchor, not on `bff` alone: every app that reads
     # a session cookie must agree on the secret and the domain, and duplicating the
     # values per service is how they drift.
-    BETTER_AUTH_SECRET: ${AUTH_SECRET:-fallback-auth-secret}
-    AUTH_SECRET: ${AUTH_SECRET:-fallback-auth-secret}
+    BETTER_AUTH_SECRET: ${AUTH_SECRET:-}
+    AUTH_SECRET: ${AUTH_SECRET:-}
     AUTH_BASE_DOMAIN: ${AUTH_BASE_DOMAIN:-.deployer.localhost}
     DEV_AUTH_KEY: ${DEV_AUTH_KEY:-}
     # ── WHICH CONTAINER SERVES `web.deployer.localhost` ────────────────────
@@ -339,28 +338,13 @@ services:
       DEPLOYER_API_TARGET: ${DEPLOYER_API_TARGET:-bff}
       # Session/auth. Only the BFF parses a cookie, so these live here and nowhere
       # else.
-      AUTH_SECRET: ${AUTH_SECRET:-fallback-auth-secret}
-      BETTER_AUTH_SECRET: ${AUTH_SECRET:-fallback-auth-secret}
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      BETTER_AUTH_SECRET: ${AUTH_SECRET:-}
       DEV_AUTH_KEY: ${DEV_AUTH_KEY:-}
       # ── THE PLATFORM'S PARENT DOMAIN ──────────────────────────────────
-      # The browser sends `Origin: http://<service>.deployer.localhost`, but
-      # `TRUSTED_ORIGINS` defaults to plain `http://localhost:3000`, so every
-      # sign-in was refused before a credential was read:
-      #
-      #   POST http://setup.deployer.localhost/api/auth/sign-in/email
-      #   → 403 {"message":"Invalid origin","code":"INVALID_ORIGIN"}
-      #
-      # `AUTH_BASE_DOMAIN` is what states the parent domain, and the auth factory
-      # now derives the platform hostnames from it (`web.`, `api.`, `setup.`,
-      # `docs.`, and the bare parent) — the SAME fact that already justifies the
-      # cross-subdomain session cookie. It was declared in the monolith's compose
-      # (`common/api/docker-compose.config.yml`) but never carried into THIS
-      # profile, so the derivation had nothing to work from and the 403
-      # persisted after the code fix.
+      # The trust list, WebAuthn relying party and CORS origins are all DERIVED
+      # from this one value. There is no second list to keep in sync.
       AUTH_BASE_DOMAIN: ${AUTH_BASE_DOMAIN:-.deployer.localhost}
-      TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-http://localhost:3000}
-      PASSKEY_RPID: ${PASSKEY_RPID:-localhost}
-      PASSKEY_ORIGIN: ${PASSKEY_ORIGIN:-http://localhost:3000}
       DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
     volumes:
@@ -483,13 +467,6 @@ services:
       # to serial, which is the pairing that drove a 14 GB dev host into 25 GB of
       # swap until `docker ps` itself stopped answering.
       #
-      # This value is the UPPER bound (1..3); see
-      # `apps/api/services/runtime/src/modules/docker/services/scan-concurrency.ts`.
-      APP_DOCKER_IMAGE_SCAN_PARALLELISM: ${APP_DOCKER_IMAGE_SCAN_PARALLELISM:-3}
-      # Where `deployment.uploadBundle` stores uploaded bundles. It used to default to a path under
-      # `/tmp` inside this container, so an uploaded bundle was lost on restart; the uploads
-      # volume below is what makes it durable.
-      DEPLOYMENT_UPLOAD_DIR: /app/uploads
     volumes:
       # The shared internal-package output, written by `dependency-builder`.
       # READ-ONLY: a stray build here must not corrupt the tree for other apps.

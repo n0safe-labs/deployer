@@ -45,7 +45,6 @@ export function makeRedisRegistration({
             prefix: () => env.get('DEPLOYER_PREFIX') ?? '',
             image: () => env.get('DEPLOYER_REDIS_IMAGE'),
             password: () => env.get('DEPLOYER_REDIS_PASSWORD'),
-            explicitUrl: () => env.get('DEPLOYER_REDIS_URL'),
             managed: () => splitManagedEnv(env).redis,
             runtimeOverride: () => process.env.SUPERVISOR_RUNTIME,
         },

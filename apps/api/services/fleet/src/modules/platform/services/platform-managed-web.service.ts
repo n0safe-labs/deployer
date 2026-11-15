@@ -191,11 +191,6 @@ export class PlatformManagedWebService extends Context.Service<
             PlatformManagedWebRequirements
         > {
             return Effect.gen({ self: this }, function* () {
-                const explicit =
-                    process.env.CLOUDFLARE_WEB_TUNNEL_PROVIDER_ID?.trim()
-                if (explicit !== undefined && explicit !== '')
-                    return { providerId: explicit }
-
                 const cloudflareApps = yield* this.apps()
                 const apps = yield* cloudflareApps.listTunnelCapableApps()
                 const first = apps[0]
@@ -336,9 +331,7 @@ export class PlatformManagedWebService extends Context.Service<
 
                 // Ingress → the platform TRAEFIK (web:80): cloudflared delivers to Traefik, which routes the
                 // hostname to the web container.
-                const service =
-                    process.env.CLOUDFLARE_TUNNEL_SERVICE_URL?.trim() ??
-                    `http://${platformTraefikContainerName(process.env.DEPLOYER_PREFIX)}:80`
+                const service = `http://${platformTraefikContainerName(process.env.DEPLOYER_PREFIX)}:80`
                 yield* tunnelService
                     .configureIngress(
                         provider.providerId,

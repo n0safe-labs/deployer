@@ -791,7 +791,6 @@ const seedInitialData: (
             BASE_URL: optionalEnv('NEXT_PUBLIC_API_URL'),
             APP_URL: optionalEnv('APP_URL'),
             NEXT_PUBLIC_APP_URL: optionalEnv('NEXT_PUBLIC_APP_URL'),
-            TRUSTED_ORIGINS: optionalEnv('TRUSTED_ORIGINS'),
             AUTH_BASE_DOMAIN: optionalEnv('AUTH_BASE_DOMAIN'),
         })
 

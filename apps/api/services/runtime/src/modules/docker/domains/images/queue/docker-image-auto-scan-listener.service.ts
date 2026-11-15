@@ -363,7 +363,7 @@ class AutoScanQueue {
      * Claim the next image iff the machine and the other work allow it.
      *
      * ── WHY THE CHECK AND THE CLAIM ARE SYNCHRONOUS ─────────────────────────
-     * Several drain workers run at once (`APP_DOCKER_IMAGE_SCAN_IMAGE_PARALLELISM`).
+     * Several drain workers run at once (`DEFAULT_IMAGE_QUEUE_PARALLELISM`).
      * If the capacity check `await`ed, two workers could both observe "nothing is
      * running" and start two images — the queue's parallelism would silently
      * defeat the point of the gate. Every read here is synchronous and the claim
@@ -519,18 +519,9 @@ class AutoScanQueue {
         return actorImage.length > 0 ? actorImage : null
     }
 
+    /** Queue drain concurrency is a constant; the claim gate does the real limiting. */
     private resolveImageQueueParallelism(): number {
-        const raw = process.env.APP_DOCKER_IMAGE_SCAN_IMAGE_PARALLELISM
-        if (typeof raw !== 'string') {
-            return DEFAULT_IMAGE_QUEUE_PARALLELISM
-        }
-
-        const parsed = Number.parseInt(raw, 10)
-        if (!Number.isFinite(parsed)) {
-            return DEFAULT_IMAGE_QUEUE_PARALLELISM
-        }
-
-        return Math.max(1, Math.min(16, parsed))
+        return DEFAULT_IMAGE_QUEUE_PARALLELISM
     }
 
     private shouldHandleEventOnLocalNode(event: DockerRuntimeEvent): boolean {

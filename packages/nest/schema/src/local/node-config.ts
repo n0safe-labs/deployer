@@ -85,7 +85,7 @@ export const nodeConfig = sqliteTable('node_config', {
      *                dockerode (auto-provisioned during setup). The
      *                GlobalDbSupervisorService supervises this container.
      *   "external" — the operator supplied an existing database URL
-     *                (SETUP_AUTO_DATABASE_URL / wizard). NOT supervised —
+     *                (SETUP_DATABASE_URL / wizard). NOT supervised —
      *                current probe + startup-guard logic applies.
      *   null       — legacy/unknown (treated as external — no supervision).
      */

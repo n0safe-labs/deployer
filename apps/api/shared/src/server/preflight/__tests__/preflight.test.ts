@@ -97,12 +97,16 @@ describe('checkMigrations', () => {
 })
 
 describe('checkRedis', () => {
-    it('passes when the TCP connect succeeds', async () => {
+    it('passes when the TCP connect succeeds at the managed endpoint', async () => {
         const tcp = vi.fn(() => Promise.resolve(undefined))
         const result = await checkRedis(
             contextOf({
                 tcp,
-                env: { DEPLOYER_REDIS_URL: 'redis://redis:6379' },
+                env: {
+                    MANAGED_REDIS_ENABLED: 'true',
+                    MANAGED_REDIS_HOST: 'redis',
+                    MANAGED_REDIS_PORT: '6379',
+                },
             })
         )
 
@@ -110,25 +114,25 @@ describe('checkRedis', () => {
         expect(tcp).toHaveBeenCalledWith('redis', 6379, expect.any(Number))
     })
 
-    it('defaults the port when the URL omits it', async () => {
+    it('defaults to the supervised service name when nothing is managed', async () => {
         const tcp = vi.fn(() => Promise.resolve(undefined))
-        await checkRedis(
-            contextOf({ tcp, env: { DEPLOYER_REDIS_URL: 'redis://cache' } })
+        await checkRedis(contextOf({ tcp, env: {} }))
+
+        expect(tcp).toHaveBeenCalledWith(
+            'deployer-redis',
+            6379,
+            expect.any(Number)
         )
-
-        expect(tcp).toHaveBeenCalledWith('cache', 6379, expect.any(Number))
-    })
-
-    it('fails when the URL is not configured', async () => {
-        const result = await checkRedis(contextOf({ env: {} }))
-
-        expect(result.outcome).toBe('failed')
-        expect(result.detail).toContain('DEPLOYER_REDIS_URL')
     })
 
     it('fails on an unparseable URL instead of throwing', async () => {
         const result = await checkRedis(
-            contextOf({ env: { DEPLOYER_REDIS_URL: 'not a url' } })
+            contextOf({
+                env: {
+                    MANAGED_REDIS_ENABLED: 'true',
+                    MANAGED_REDIS_URL: 'not a url',
+                },
+            })
         )
 
         expect(result.outcome).toBe('failed')
@@ -142,7 +146,11 @@ describe('runPreflight', () => {
             context: contextOf({
                 query: () => Promise.resolve([{ applied: 3 }]),
                 tcp: () => Promise.resolve(undefined),
-                env: { DEPLOYER_REDIS_URL: 'redis://redis:6379' },
+                env: {
+                    MANAGED_REDIS_ENABLED: 'true',
+                    MANAGED_REDIS_HOST: 'redis',
+                    MANAGED_REDIS_PORT: '6379',
+                },
             }),
             dependencies: [
                 PreflightDependency.Database,
@@ -163,6 +171,7 @@ describe('runPreflight', () => {
         const report = await runPreflight({
             context: contextOf({
                 query: () => Promise.reject(new Error('no database')),
+                tcp: () => Promise.reject(new Error('no redis')),
                 env: {},
             }),
             dependencies: [

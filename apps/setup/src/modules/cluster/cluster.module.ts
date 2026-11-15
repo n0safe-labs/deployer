@@ -20,6 +20,8 @@ import {
     type NodeConfigRepositoryShape,
 } from '@deployer/node-state'
 import {
+    DEFAULT_SWARM_ELECTION,
+    DEFAULT_SWARM_QUORUM_MAX,
     SwarmBootstrap,
     SwarmBootPolicyService,
     SwarmCluster,
@@ -194,19 +196,9 @@ export class SetupClusterModule extends createModuleContext({
         ...swarmProviders({
             inject: [EnvService],
             configs: (env: EnvService) => ({
-                election: {
-                    // Setup does not run the election loop — it only founds or joins.
-                    // The values are still required by the contract, so they are passed
-                    // through unchanged; the API app is what actually elects.
-                    evalStableMs:
-                        env.get('SWARM_ELECTION_EVAL_STABLE_MS') ?? 15_000,
-                    evalVolatileMs:
-                        env.get('SWARM_ELECTION_EVAL_VOLATILE_MS') ?? 5_000,
-                    cooldownMs: env.get('SWARM_ELECTION_COOLDOWN_MS') ?? 60_000,
-                    deltaMaster: env.get('SWARM_ELECTION_DELTA_MASTER') ?? 0.25,
-                    heartbeatTtlMs: env.get('SWARM_HEARTBEAT_TTL_MS') ?? 30_000,
-                    masterGraceMs: env.get('SWARM_MASTER_GRACE_MS') ?? 15_000,
-                },
+                // Setup does not run the election loop — it only founds or joins.
+                // The contract still needs the values; the API app is what elects.
+                election: DEFAULT_SWARM_ELECTION,
                 // ── SWARM RIDES THE MESH ─────────────────────────────────────────────
                 // The address Swarm binds is this node's mesh address, read from its mesh
                 // agent when needed (the agent derives it from its own key). No env key
@@ -230,7 +222,7 @@ export class SetupClusterModule extends createModuleContext({
                 convergeOnBoot: false,
                 // Joiners are handed the addresses the managers advertise (from the
                 // engine) — there is no address list to configure.
-                join: { quorumMax: env.get('SWARM_QUORUM_MAX') ?? 3 },
+                join: { quorumMax: DEFAULT_SWARM_QUORUM_MAX },
             }),
         }),
         {

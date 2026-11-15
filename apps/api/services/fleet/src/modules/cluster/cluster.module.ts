@@ -5,7 +5,6 @@ import {
     type ClusterNodeInventoryRepositoryShape,
 } from '@deployer/node-state'
 import { ClusterNodeRepository } from '@deployer/node-state'
-import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import {
     CoreEventStreamPoolService,
     type CoreEventStreamPoolServiceShape,
@@ -24,7 +23,6 @@ import {
 } from '@deployer/swarm'
 
 import {
-    ClusterEnvPort,
     ClusterNodeRepoPort,
     NodeInventoryPort,
     SwarmClusterPort,
@@ -36,9 +34,6 @@ import { ClusterEvents } from './events/cluster-events'
 import { ClusterService } from './services/cluster.service'
 
 /**
- * `EnvModule` IS IMPORTED EXPLICITLY: the cluster ports alias `EnvService`, so it must be
- * resolvable from THIS module's scope rather than assumed to be registered globally elsewhere.
- *
  * `ClusterService` is a constant over the swarm ports. `ClusterEvents` is the live-state hub: stateful, so built once by a
  * factory from its collaborators, with its lifetime (first load, the Docker event subscription) declared in its shape and run
  * by `serviceLifecycle`. Its streams are RxJS, which stays the streaming surface.
@@ -46,7 +41,7 @@ import { ClusterService } from './services/cluster.service'
 export class ClusterModule extends createModuleContext({
     // `SwarmCoreModule` exports the config tags the swarm services now yield too, which is what the
     // cluster ports forward.
-    imports: [SwarmCoreModule, CoreDockerModule, EnvModule],
+    imports: [SwarmCoreModule, CoreDockerModule],
     controllers: [ClusterController],
     providers: [
         // Plain aliases. Each port carries the package's own shape, so its members declare
@@ -60,7 +55,6 @@ export class ClusterModule extends createModuleContext({
             provide: NodeInventoryPort,
             useExisting: ClusterNodeInventoryRepository,
         },
-        { provide: ClusterEnvPort, useExisting: EnvService },
         {
             provide: ClusterEvents,
             useFactory: (

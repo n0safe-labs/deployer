@@ -1,6 +1,5 @@
 import { Context } from 'effect'
 
-import type { EnvService } from '@deployer/shared/config/env/env.module'
 import type { LocalEventOutboxRepositoryShape } from '@deployer/shared/core/modules/events/outbox/local-event-outbox.repository'
 
 import type { DeploymentRepository } from './repositories/deployment.repository'
@@ -47,12 +46,6 @@ export class ProjectorOutboxPort extends Context.Service<
     ProjectorOutboxPort,
     Pick<LocalEventOutboxRepositoryShape, 'findByTopic'>
 >()('runtime/ProjectorOutboxPort') {}
-
-/** The environment the queue worker reads its concurrency from. */
-export class QueueEnvPort extends Context.Service<
-    QueueEnvPort,
-    Pick<EnvService, 'get'>
->()('runtime/QueueEnvPort') {}
 
 /** The deployment rows and logs: the repository keeps its Promise API, so the deployment service and workflow reach it through this port. */
 export class DeploymentRepositoryPort extends Context.Service<

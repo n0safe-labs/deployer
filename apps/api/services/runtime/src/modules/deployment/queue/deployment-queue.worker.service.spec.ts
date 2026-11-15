@@ -64,7 +64,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     }
 
     const makeWorker = (
-        extra: { heartbeatEveryMs?: number; concurrency?: number } = {}
+        extra: { heartbeatEveryMs?: number } = {}
     ) =>
         makeDeploymentQueueWorker(
             {
@@ -86,10 +86,6 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                 host: {
                     context: () => Promise.resolve(builderContext() as never),
                 },
-                env:
-                    extra.concurrency === undefined
-                        ? undefined
-                        : ({ get: () => extra.concurrency } as never),
             },
             extra.heartbeatEveryMs === undefined
                 ? {}
@@ -766,17 +762,13 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
 
     describe('concurrency', () => {
         /** Delivers three jobs and reports the highest number of builds that were running at once. */
-        const peakParallelBuilds = async (
-            concurrency?: number
-        ): Promise<number> => {
+        const peakParallelBuilds = async (): Promise<number> => {
             const jobs = Effect.runSync(Queue.unbounded<DeploymentQueueJob>())
             queueLifecycle = {
                 jobQueued: Stream.fromQueue(jobs),
                 jobCancelled: Stream.empty,
             }
-            const instance = makeWorker(
-                concurrency === undefined ? {} : { concurrency }
-            )
+            const instance = makeWorker()
             let running = 0
             let peak = 0
             deploymentService.claimQueueJobByIdempotencyKey.mockImplementation(
@@ -811,10 +803,6 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
 
         it('runs one job at a time by default', async () => {
             expect(await peakParallelBuilds()).toBe(1)
-        })
-
-        it('runs jobs side by side up to DEPLOYMENT_WORKER_CONCURRENCY', async () => {
-            expect(await peakParallelBuilds(2)).toBe(2)
         })
     })
 })

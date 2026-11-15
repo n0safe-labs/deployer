@@ -153,13 +153,13 @@ shims are gone, and `DatabaseModule` provides both connections.
   None had a reader — they were a second, silent place to set a value that had
   no effect. Also deleted for the same reason: `BACKUP_PATH`, `STORAGE_PATH`,
   `SWARM_MAX_TERM_SKEW`, `SWARM_TAKEOVER_MIN_UPTIME_MS`.
-- **NOT done — these mesh keys are still read and still env:**
-  `MESH_STRICT_REPLAY_GUARD` and `MESH_PEER_MAX` (read via `process.env.X` in
-  `mesh-internal-request.service.ts` / `mesh-cluster-sync.service.ts`), plus
-  `MESH_TRUST_STRICT_MIN_ACK_RATIO` / `MESH_TRUST_STRICT_MAX_ACK_AGE_SECONDS`
-  (read via **computed** `process.env[name]` indexing inside
-  `mesh-trust-strict-mode.service.ts`, which is why a naive grep calls them
-  dead — they are not). Moving these is the remaining work for item 9.
+- **Item 9 is now complete.** Follow-up audits found no readers for
+  `MESH_STRICT_REPLAY_GUARD`, `MESH_PEER_MAX`,
+  `MESH_TRUST_STRICT_MIN_ACK_RATIO`, `MESH_TRUST_STRICT_MAX_ACK_AGE_SECONDS`,
+  `MESH_TRUST_STRICT_ROLLOUT_WAVE_SIZE`, `MESH_REPLAY_WINDOW_MS`,
+  `MESH_CONTROL_ENVELOPE_SIGNING_KEY`, `MESH_CONTROL_ENVELOPE_SIGNING_KID` or
+  `MESH_STREAM_SHARED_SECRET` — including the computed `process.env[name]`
+  path the earlier note warned about. They are deleted from the schema.
 
 **Item 4 (cluster-scoped policy in global Postgres) is NOT done.** The stores
 exist (`app_config` for `managed_web_app.*`, `github_oauth`), but no cluster-wide

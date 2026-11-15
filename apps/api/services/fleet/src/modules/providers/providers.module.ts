@@ -202,7 +202,9 @@ export class ProvidersModule extends createModuleContext(
                 provide: CloudflaredSettings,
                 useFactory: (env: EnvService): CloudflaredSettingsShape => ({
                     image: () => env.get('DEPLOYER_CLOUDFLARED_IMAGE'),
-                    replicas: () => env.get('DEPLOYER_CLOUDFLARED_REPLICAS'),
+                    // One connector per node: Cloudflare load-balances across
+                    // replicas, but a single connector already keeps the tunnel up.
+                    replicas: () => 1,
                 }),
                 inject: [EnvService],
             },

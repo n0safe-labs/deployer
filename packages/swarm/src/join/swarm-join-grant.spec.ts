@@ -146,14 +146,14 @@ describe("decideRole — the fleet's master-eligibility rule", () => {
     })
 
     it("rounds an EVEN cap UP so the operator's intent is not silently halved", () => {
-        // SWARM_QUORUM_MAX=2 → target 3 (not 1, which would freeze the fleet).
+        // quorum cap 2 → target 3 (not 1, which would freeze the fleet).
         // With target 3 and 2 managers present (even, below target) → admit.
         expect(
             decideRole({ requested: 'auto', managerCount: 2, target: 3 }).role
         ).toBe('manager')
     })
 
-    it('REFUSES a SWARM_QUORUM_MAX of 1 (not a quorum) and falls back to the default', async () => {
+    it('REFUSES a quorum cap of 1 (not a quorum) and falls back to the default', async () => {
         // A 1-manager target tolerates zero failures and would freeze the fleet.
         const { service } = makeService({ quorumMax: 1 })
         const grant = await run(service.buildGrant('auto'))

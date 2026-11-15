@@ -393,7 +393,7 @@ services:
       # Services then resolved the empty one and produced ~3.5k
       # `relation "docker_runtime_activities" does not exist`. The compose
       # database must exist AND be the one setup migrates — one fix, two halves.
-      MANAGED_GLOBAL_DB_URL: postgresql://${MANAGED_GLOBAL_DB_USER:-deployer}:${MANAGED_GLOBAL_DB_PASSWORD:-deployer}@${MANAGED_GLOBAL_DB_HOST:-nextjs-nestjs-global-db}:5432/${MANAGED_GLOBAL_DB_NAME:-deployer}
+      MANAGED_GLOBAL_DB_URL: postgresql://${MANAGED_GLOBAL_DB_USER:-deployer}:${MANAGED_GLOBAL_DB_PASSWORD:-deployer}@${MANAGED_GLOBAL_DB_HOST:-global-db}:5432/${MANAGED_GLOBAL_DB_NAME:-deployer}
       # ── THE DASHBOARD'S INGRESS ROUTE ──────────────────────────────────
       # Setup publishes `web.<host>` into the shared Traefik config volume at
       # boot, and it needs the target to write. Nothing else writes that file —
@@ -524,7 +524,7 @@ services:
       service: drizzle-gateway
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-drizzle-gateway
     environment:
-      DATABASE_URL_Deployer: postgresql://${MANAGED_GLOBAL_DB_USER:-deployer}:${MANAGED_GLOBAL_DB_PASSWORD:-deployer}@${MANAGED_GLOBAL_DB_HOST:-nextjs-nestjs-global-db}:5432/${MANAGED_GLOBAL_DB_NAME:-deployer}
+      DATABASE_URL_Deployer: postgresql://${MANAGED_GLOBAL_DB_USER:-deployer}:${MANAGED_GLOBAL_DB_PASSWORD:-deployer}@${MANAGED_GLOBAL_DB_HOST:-global-db}:5432/${MANAGED_GLOBAL_DB_NAME:-deployer}
     networks:
       shared: {}
 

@@ -80,7 +80,7 @@ export function quorumTarget(configured: number): {
     if (configured === 1) {
         return {
             target: DEFAULT_QUORUM_TARGET,
-            warning: `SWARM_QUORUM_MAX=1 is not a quorum (0 failures tolerated) — using the default of ${String(DEFAULT_QUORUM_TARGET)} so the fleet can grow`,
+            warning: `a quorum cap of 1 is not a quorum (0 failures tolerated) — using the default of ${String(DEFAULT_QUORUM_TARGET)} so the fleet can grow`,
         }
     }
     const target = configured > 0 ? configured : DEFAULT_QUORUM_TARGET

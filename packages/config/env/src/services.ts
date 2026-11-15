@@ -6,10 +6,9 @@
  * named `project`. Keeping one identifier for both is what removes the routing
  * table: there is nothing to keep in sync, because there is only one value.
  *
- * `defaultPort` is the in-container port. The orchestrator overrides it per
- * service when it schedules them, and `API_SERVICE_PORTS` (a JSON map) lets an
- * operator re-map without a rebuild — but the defaults are what dev uses, so a
- * developer never has to set anything.
+ * `defaultPort` is the in-container port, and it is the ONLY source: the
+ * orchestrator schedules the service on it and the BFF dials it. There is no
+ * per-deployment override to drift from the catalog.
  *
  * The catalog lives here, in `@deployer/env`, because BOTH readers need it and
  * neither may own it: the API tier binds and dials these addresses, and
@@ -52,60 +51,24 @@ export type ApiServiceName = keyof typeof API_SERVICES
 /** Every service name, in declaration order. */
 export const API_SERVICE_NAMES = Object.keys(API_SERVICES) as ApiServiceName[]
 
-/** The port a service binds, honouring the operator's override when present. */
-export function apiServicePort(name: ApiServiceName): number {
-    const override = readPortOverride(name)
-    return override ?? API_SERVICES[name].defaultPort
-}
-
 /**
- * `API_SERVICE_PORTS` override, e.g. `{"project":3203}`.
+ * The port a service binds.
  *
- * Read defensively: this runs during boot, before any env module has validated
- * anything, so a malformed value must fall back to the default rather than
- * crash the service with a parse error it cannot report.
+ * A service's address is its catalog entry. `API_SERVICE_PORTS` used to let an
+ * operator re-map it through env, which meant the scheduler and the BFF could
+ * disagree about where a service listens — the exact drift this catalog exists
+ * to remove.
  */
-function readPortOverride(name: ApiServiceName): number | undefined {
-    const raw = process.env.API_SERVICE_PORTS
-    if (raw === undefined || raw === '') return undefined
-
-    try {
-        const parsed: unknown = JSON.parse(raw)
-        if (typeof parsed !== 'object' || parsed === null) return undefined
-        const value = (parsed as Record<string, unknown>)[name]
-        return typeof value === 'number' && Number.isInteger(value)
-            ? value
-            : undefined
-    } catch {
-        return undefined
-    }
+export function apiServicePort(name: ApiServiceName): number {
+    return API_SERVICES[name].defaultPort
 }
 
 /**
- * Where the BFF reaches a service.
- *
- * Inside the platform network a service is reached by its compose/swarm SERVICE
- * NAME (`http://svc-project:3103`), which is also how the orchestrator schedules
- * them. `API_SERVICE_URLS` overrides the whole URL for an operator running a
- * service elsewhere.
+ * Where the BFF reaches a service: its compose/swarm SERVICE NAME and the
+ * catalog port (`http://svc-project:3103`).
  */
 export function apiServiceUrl(name: ApiServiceName): string {
-    const override = readUrlOverride(name)
-    return override ?? `http://svc-${name}:${String(apiServicePort(name))}`
-}
-
-function readUrlOverride(name: ApiServiceName): string | undefined {
-    const raw = process.env.API_SERVICE_URLS
-    if (raw === undefined || raw === '') return undefined
-
-    try {
-        const parsed: unknown = JSON.parse(raw)
-        if (typeof parsed !== 'object' || parsed === null) return undefined
-        const value = (parsed as Record<string, unknown>)[name]
-        return typeof value === 'string' && value.length > 0 ? value : undefined
-    } catch {
-        return undefined
-    }
+    return `http://svc-${name}:${String(apiServicePort(name))}`
 }
 
 /**

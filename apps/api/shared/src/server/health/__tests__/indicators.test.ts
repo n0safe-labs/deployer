@@ -164,37 +164,30 @@ describe('MigrationsHealthIndicator', () => {
 })
 
 describe('RedisHealthIndicator', () => {
-    it('reports down naming the variable when Redis is not configured', async () => {
-        delete process.env.DEPLOYER_REDIS_URL
+    const clearManagedRedis = () => {
+        for (const key of [
+            'MANAGED_REDIS_ENABLED',
+            'MANAGED_REDIS_URL',
+            'MANAGED_REDIS_HOST',
+            'MANAGED_REDIS_PORT',
+            'MANAGED_REDIS_PASSWORD',
+        ]) {
+            delete process.env[key]
+        }
+    }
+
+    it('derives the managed endpoint from the service topology', async () => {
+        clearManagedRedis()
+        process.env.MANAGED_REDIS_ENABLED = 'true'
+        process.env.MANAGED_REDIS_HOST = '127.0.0.1'
+        process.env.MANAGED_REDIS_PORT = '1'
         const indicator = new RedisHealthIndicator.live()
 
         const result = await Effect.runPromise(indicator.check())
 
-        expect(statusOf(result)).toBe('down')
-        expect(Object.values(result)[0]?.message).toContain(
-            'DEPLOYER_REDIS_URL'
-        )
-    })
-
-    it('reports down on an unparseable URL', async () => {
-        process.env.DEPLOYER_REDIS_URL = 'not a url'
-        const indicator = new RedisHealthIndicator.live()
-
-        const result = await Effect.runPromise(indicator.check())
-
-        expect(statusOf(result)).toBe('down')
-        delete process.env.DEPLOYER_REDIS_URL
-    })
-
-    it('reports down (not a hang) when nothing is listening', async () => {
         // Port 1 is reserved and never listening, so the connect fails fast.
-        process.env.DEPLOYER_REDIS_URL = 'redis://127.0.0.1:1'
-        const indicator = new RedisHealthIndicator.live()
-
-        const result = await Effect.runPromise(indicator.check())
-
         expect(statusOf(result)).toBe('down')
-        delete process.env.DEPLOYER_REDIS_URL
+        clearManagedRedis()
     }, 10_000)
 })
 

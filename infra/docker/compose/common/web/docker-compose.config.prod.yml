@@ -36,8 +36,6 @@ services:
       NEXT_PUBLIC_APP_PORT: ${NEXT_PUBLIC_APP_PORT:-3000}
       NEXT_PUBLIC_APP_DEBUG_CONTEXT_FILTER: ${APP_DEBUG_CONTEXT_FILTER:-}
       # Authentication
-      AUTH_SECRET: ${AUTH_SECRET:-fallback-auth-secret}
-      BETTER_AUTH_SECRET: ${AUTH_SECRET:-fallback-auth-secret}
       AUTH_BASE_DOMAIN: ${AUTH_BASE_DOMAIN:-.deployer.localhost}
       DEV_AUTH_KEY: ${DEV_AUTH_KEY:-}
     volumes:

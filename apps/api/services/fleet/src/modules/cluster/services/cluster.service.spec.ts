@@ -15,7 +15,6 @@ import {
 } from '@deployer/swarm'
 
 import {
-    ClusterEnvPort,
     ClusterNodeRepoPort,
     NodeInventoryPort,
     SwarmClusterPort,
@@ -150,7 +149,6 @@ describe('ClusterService', () => {
         view: ReturnType<typeof vi.fn>
         applyConfig: ReturnType<typeof vi.fn>
     }
-    let env: { get: ReturnType<typeof vi.fn> }
     /**
      * The ENGINE's label map, mutated by `updateSwarmNodeLabels` exactly like
      * the daemon replaces `NodeSpec.Labels`. Tests assert against the ENGINE
@@ -162,13 +160,6 @@ describe('ClusterService', () => {
     beforeEach(() => {
         engineLabels = {}
         engineUpdateApplies = true
-        env = {
-            get: vi.fn((key: string) => {
-                if (key === 'SWARM_HEARTBEAT_TTL_MS') return 30_000
-                if (key === 'SWARM_MASTER_GRACE_MS') return 15_000
-                return undefined
-            }),
-        }
         swarm = {
             getLocalClusterSnapshot: vi
                 .fn()
@@ -252,8 +243,7 @@ describe('ClusterService', () => {
                     Effect.provideService(
                         NodeInventoryPort,
                         inventoryRepo as never
-                    ),
-                    Effect.provideService(ClusterEnvPort, env as never)
+                    )
                 )
         )
     })

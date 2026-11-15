@@ -26,11 +26,16 @@ import { EnvModule, EnvService } from '../../../config/env/env.module'
  * resolvable from THIS module's scope rather than assumed to be registered globally elsewhere.
  */
 
+/** The scanner image is a build artifact; its path is resolved from the repo layout. */
+const SCANNER_RUNNER_IMAGE = 'deployer-scanner-runner:latest'
+/** How long an idle scanner container is kept before teardown. */
+const SCANNER_APP_IDLE_TIMEOUT_MS = 600_000
+
 const scannerConfigFrom = (env: EnvService): ScannerConfig => ({
-    // The schema gives it a default, so `env.get` is always a string: the fallback was dead code.
-    image: env.get('SCANNER_RUNNER_IMAGE'),
-    buildContext: env.get('SCANNER_RUNNER_BUILD_CONTEXT'),
-    idleTimeoutMs: env.get('SCANNER_APP_IDLE_TIMEOUT_MS'),
+    image: SCANNER_RUNNER_IMAGE,
+    idleTimeoutMs: SCANNER_APP_IDLE_TIMEOUT_MS,
+    // The ONE runtime switch that stays env: a developer can disable the
+    // background scan loop locally without rebuilding.
     autoScanDisabled: env.get('DISABLE_AUTO_SCAN'),
 })
 

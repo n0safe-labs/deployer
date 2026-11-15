@@ -88,11 +88,13 @@ export class TraefikCoreModule extends createModuleContext({
             // The base paths are the one value `live` cannot yield: a synchronous convention map, read
             // from the existing env accessor and handed to the constructor.
             provide: TraefikFileSystemService,
-            useFactory: (env: EnvService) =>
-                new TraefikFileSystemService.live({
-                    basePath: env.get('TRAEFIK_CONFIG_BASE_PATH'),
-                    backupPath: env.get('TRAEFIK_BACKUP_PATH'),
-                }),
+            useFactory: (env: EnvService) => {
+                const basePath = env.get('TRAEFIK_CONFIG_BASE_PATH')
+                return new TraefikFileSystemService.live({
+                    basePath,
+                    backupPath: `${basePath}/backups`,
+                })
+            },
             inject: [EnvService],
         },
         { provide: TraefikSyncService, useClass: TraefikSyncService.live },

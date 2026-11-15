@@ -93,6 +93,16 @@ describe('API Environment Validation', () => {
             expect(apiEnvIsValid({})).toBe(true)
         })
 
+        it('should treat an empty DEFAULT_ADMIN_EMAIL as unset', () => {
+            // Compose renders `${DEFAULT_ADMIN_EMAIL:-}` as "", and this used to fail
+            // boot with `Invalid email address` for a variable nobody set.
+            expect(apiEnvIsValid({ DEFAULT_ADMIN_EMAIL: '' })).toBe(true)
+        })
+
+        it('should still reject a malformed DEFAULT_ADMIN_EMAIL', () => {
+            expect(apiEnvIsValid({ DEFAULT_ADMIN_EMAIL: 'nope' })).toBe(false)
+        })
+
         it('should return false for an invalid URL, which is a real misconfiguration', () => {
             // The guard still has teeth: supplying a malformed value must fail, because a bad
             // URL is not something the default should paper over.

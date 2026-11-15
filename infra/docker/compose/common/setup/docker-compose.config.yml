@@ -82,7 +82,6 @@ services:
       # No advertise-address key: Swarm advertises, listens and carries its data
       # path on this node's MESH address, which the mesh agent derives from its
       # own WireGuard key (docs/edge-mesh-architecture.md).
-      SWARM_QUORUM_MAX: ${SWARM_QUORUM_MAX:-3}
       # The image of the per-node mesh agent. Setup starts it (a plain
       # host-network container, `deployer-node-agent`) BEFORE founding the
       # swarm, because the swarm binds the mesh address the agent brings up.

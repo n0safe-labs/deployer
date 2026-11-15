@@ -112,9 +112,8 @@ export function apiAppOptions(): NestApplicationOptions {
  * the same cap everywhere else. A chunked body without `content-length` is not caught here — that is the streaming case,
  * which belongs to the route that consumes it.
  */
-export const MAX_JSON_BODY_BYTES = Number(
-    process.env.MAX_JSON_BODY_BYTES ?? 10 * 1024 * 1024
-)
+/** 10 MiB: large enough for a task payload, small enough to bound one request. */
+export const MAX_JSON_BODY_BYTES = 10 * 1024 * 1024
 
 export function jsonBodyLimit(
     maxBytes: number = MAX_JSON_BODY_BYTES

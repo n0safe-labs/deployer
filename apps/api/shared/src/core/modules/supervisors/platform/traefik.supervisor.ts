@@ -141,7 +141,9 @@ export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
                     requireIngressSecret(platformSecret())
                 ),
             }),
-            acmeEmail: () => env.get('DEPLOYER_TRAEFIK_ACME_EMAIL'),
+            // The operator's contact is the admin they already configured; ACME
+            // does not need a second address to maintain.
+            acmeEmail: () => env.get('DEFAULT_ADMIN_EMAIL') ?? undefined,
             entrypoints: LANE_ENTRYPOINTS,
             acmeResolver: TRAEFIK_ACME_RESOLVER,
             externallyManaged: isExternallyManaged,

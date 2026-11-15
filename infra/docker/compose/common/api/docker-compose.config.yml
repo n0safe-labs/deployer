@@ -13,24 +13,17 @@ services:
       - 8.8.4.4
     environment:
       DOCKER_HOST: unix:///var/run/docker.sock
-      AUTH_SECRET: ${AUTH_SECRET:-fallback-auth-secret}
-      BETTER_AUTH_SECRET: ${AUTH_SECRET:-fallback-auth-secret}
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      BETTER_AUTH_SECRET: ${AUTH_SECRET:-}
       AUTH_BASE_DOMAIN: ${AUTH_BASE_DOMAIN:-.deployer.localhost}
       DEV_AUTH_KEY: ${DEV_AUTH_KEY:-}
-      TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
-      PASSKEY_RPID: ${PASSKEY_RPID:-localhost}
-      PASSKEY_RPNAME: ${PASSKEY_RPNAME:-NestJS App}
-      PASSKEY_ORIGIN: ${PASSKEY_ORIGIN:-http://localhost:3000}
       DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
       ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
-      ENABLE_SEEDING: ${ENABLE_SEEDING:-false}
-      ENABLE_DEV_BOOTSTRAP: ${ENABLE_DEV_BOOTSTRAP:-false}
-      TRAEFIK_CONFIG_VOLUME: ${TRAEFIK_CONFIG_VOLUME:-deployer-traefik-config}
+          TRAEFIK_CONFIG_VOLUME: ${TRAEFIK_CONFIG_VOLUME:-deployer-traefik-config}
       DEPLOYER_PREFIX: ${DEPLOYER_PREFIX:-}
       DEPLOYER_TRAEFIK_IMAGE: ${DEPLOYER_TRAEFIK_IMAGE:-traefik:v3.6.10}
       DEPLOYER_TRAEFIK_HTTP_PORT: ${DEPLOYER_TRAEFIK_HTTP_PORT:-80}
-      DEPLOYER_REDIS_URL: ${DEPLOYER_REDIS_URL:-redis://redis:6379}
       # The mesh agent image the API ensures on its own node. MUST match the tag
       # setup started the agent from: on a mismatch the API replaces the running
       # agent with this one.

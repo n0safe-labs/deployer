@@ -12,7 +12,6 @@ import type { EnvService } from '../../../../config/env/env.module'
 function makeEnv(overrides: Partial<Record<string, unknown>> = {}): EnvService {
     const values: Record<string, unknown> = {
         DEPLOYER_PREFIX: '',
-        DEPLOYER_REDIS_URL: 'redis://deployer-redis:6379',
         DEPLOYER_REDIS_IMAGE: 'redis:7-alpine',
         ...overrides,
     }
@@ -80,7 +79,6 @@ describe('redis supervisor registration', () => {
         )
         expect(
             makeSupervisor({
-                DEPLOYER_REDIS_URL: '',
                 DEPLOYER_REDIS_PASSWORD: 's3cret',
             }).redis.connectionUrl()
         ).toBe('redis://s3cret@deployer-redis:6379')

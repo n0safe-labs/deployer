@@ -13,6 +13,8 @@ export {
 } from './errors'
 
 export {
+    DEFAULT_SWARM_ELECTION,
+    DEFAULT_SWARM_QUORUM_MAX,
     SwarmBootPolicyService,
     SwarmElectionConfigService,
     SwarmHostHooksService,

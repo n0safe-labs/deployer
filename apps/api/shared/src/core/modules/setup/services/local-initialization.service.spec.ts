@@ -61,11 +61,7 @@ function makeMocks() {
     } as unknown as DockerEngineShape
     const env = {
         get: vi.fn((key: string) =>
-            key === 'DEPLOYER_PREFIX'
-                ? ''
-                : key === 'DB_DATABASE'
-                  ? 'deployer'
-                  : undefined
+            key === 'DEPLOYER_PREFIX' ? '' : undefined
         ),
     } as unknown as EnvService
     return {
@@ -354,11 +350,7 @@ function makeMatrixService(options: {
         options.owner === 'deployment owns everything' ? OWNED_ENV : {}
     const env = {
         get: (key: string) =>
-            key === 'DEPLOYER_PREFIX'
-                ? ''
-                : key === 'DB_DATABASE'
-                  ? 'deployer'
-                  : flags[key],
+            key === 'DEPLOYER_PREFIX' ? '' : flags[key],
     } as unknown as EnvService
     const service = makeServiceWith(
         {

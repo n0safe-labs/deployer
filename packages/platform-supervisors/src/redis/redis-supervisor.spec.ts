@@ -76,7 +76,6 @@ function setup(config: Partial<RedisConfig> = {}, fakes: Fakes = {}) {
         prefix: () => '',
         image: () => undefined,
         password: () => undefined,
-        explicitUrl: () => undefined,
         managed: () => ({ enabled: false }),
         runtimeOverride: () => undefined,
         ...config,
@@ -222,18 +221,12 @@ describe('redis supervisor — managed runtime (compose/operator-owned)', () => 
 })
 
 describe('redis connection URL', () => {
-    it('prefers the managed URL, then an explicit override, then managed defaults', () => {
+    it('prefers the managed URL, then managed defaults', () => {
         expect(
             setup({
                 managed: managed({ url: 'redis://managed:6379' }),
             }).redis.connectionUrl()
         ).toBe('redis://managed:6379')
-        expect(
-            setup({
-                managed: managed(),
-                explicitUrl: () => 'redis://external:1',
-            }).redis.connectionUrl()
-        ).toBe('redis://external:1')
         expect(
             setup({
                 managed: managed({ host: 'r', port: 7, password: 'p w' }),
@@ -248,12 +241,6 @@ describe('redis connection URL', () => {
         expect(setup({ password: () => 's3cret' }).redis.connectionUrl()).toBe(
             'redis://s3cret@deployer-redis:6379'
         )
-        expect(
-            setup({
-                prefix: () => 'x',
-                explicitUrl: () => 'redis://own:1',
-            }).redis.connectionUrl()
-        ).toBe('redis://own:1')
         expect(setup({ prefix: () => 'x' }).redis.connectionUrl()).toBe(
             'redis://deployer-redis-x:6379'
         )

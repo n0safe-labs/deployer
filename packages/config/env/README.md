@@ -2,6 +2,31 @@
 
 Centralized environment variable validation for all apps using Zod.
 
+## Policy: bootstrap and development flags only
+
+An environment variable is allowed here only when it is an INPUT to a state the
+process cannot derive because the state does not exist yet:
+
+- **Bootstrap** — the first-boot database URL, the admin seed, a deployment's
+  public identity (domain/URL/ports), image tags handed from the install to the
+  scheduler, and the topology flags that say "compose owns this service".
+- **Development flags** — debug scopes, React Scan, the dev auth key, disabling
+  the background image scan.
+
+Everything else is NOT an environment variable:
+
+| Value | Owner |
+| --- | --- |
+| Database URL, platform/auth secrets, node identity | `node_config` (local SQLite), written by setup |
+| Mesh/cluster tuning (sync cadence, trust thresholds, quorum, heartbeats) | `node_mesh_config` (local SQLite) |
+| GitHub OAuth / webhook / mail relay credentials | `app_config` (global Postgres) |
+| Service URLs, Redis URL, trusted origins, WebAuthn relying party | derived from the public identity + service catalog |
+| Pool sizes, worker/scanner concurrency, timeouts | constants where the work happens |
+| Container images | release artifacts (compose builds them, setup passes the tags on) |
+
+The rule of thumb: if changing the value changes BEHAVIOR a restart could
+recompute, it does not belong in env.
+
 ## Features
 
 - 🔒 **Production Guards**: Enforces required URLs in production, allows fallbacks in dev
@@ -49,12 +74,24 @@ const env = validateDocEnv(process.env)
 
 ### `apiEnvSchema` (NestJS API)
 
-- `SETUP_DATABASE_URL` (optional): PostgreSQL connection string for initial setup. Only read by Phase 0 setup sub-app.
-- `API_PORT` (default: 3001): API server port
-- `AUTH_SECRET` (optional in production — resolved via mesh secret sharing): Authentication secret key
-- `DEV_AUTH_KEY` (optional): Development auth token
-- `NODE_ENV` (default: 'development'): Environment mode
-- `NEXT_PUBLIC_APP_URL` (required): Web app URL for CORS
+Bootstrap:
+- `SETUP_DATABASE_URL` (optional): first-boot database URL, persisted to `node_config`.
+- `SETUP_AUTO` (default: false): whether the first boot may configure the database unattended.
+- `ADMIN_BOOTSTRAP`, `DEFAULT_ADMIN_EMAIL`, `DEFAULT_ADMIN_PASSWORD`: first-admin bootstrap.
+- `API_PORT`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL`, `APP_URL`, `AUTH_BASE_DOMAIN`, `DEPLOYER_PREFIX`: public identity.
+- `MANAGED_*`: deployment topology (which platform services compose/operator owns).
+- `NODE_AGENT_*`, `NODE_LOCAL_DB_PATH`, `TRAEFIK_CONFIG_*`: mount/launch contracts.
+- `*_IMAGE`: image tags produced by the install and handed to the scheduler.
+- `MESH_NODE_ID`, `MESH_BOOTSTRAP_PEERS`, `GITHUB_*`, `MAIL_WEBHOOK_URL`, `AUTH_SECRET`: pre-DB bootstrap secrets.
+
+Development:
+- `NODE_ENV`, `DEV_AUTH_KEY`, `ENABLE_MASTER_TOKEN`, `DISABLE_AUTO_SCAN`, `AUTHZ_MODE`, `APP_DEBUG_CONTEXT_FILTER`.
+
+Removed from env (and why):
+- `TRUSTED_ORIGINS`, `PASSKEY_RPID`, `PASSKEY_ORIGIN` — derived from `AUTH_BASE_DOMAIN` and the app URLs.
+- `DEPLOYER_REDIS_URL` — derived from the managed/supervised Redis config.
+- `GLOBAL_DB_POOL_*`, `SWARM_*`, `MESH_*` tuning, `DEPLOYMENT_WORKER_CONCURRENCY`, `SCANNER_*`, `APP_DOCKER_IMAGE_SCAN_*` — constants.
+- `ENABLE_DEV_BOOTSTRAP`, `ENABLE_SEEDING`, `SKIP_MIGRATIONS`, `DEFAULT_ADMIN_NAME`, `SETUP_AUTO_DATABASE_URL` — dead or duplicate.
 
 ### `webEnvSchema` (Next.js Web)
 

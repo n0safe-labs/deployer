@@ -1,3 +1,5 @@
+import { resolveRedisUrl } from '@deployer/env'
+
 import {
     PreflightDependency,
     type CheckContext,
@@ -106,16 +108,13 @@ export const checkMigrations: PreflightCheck = timed(
 export const checkRedis: PreflightCheck = timed(
     PreflightDependency.Redis,
     async (context) => {
-        const url = context.env('DEPLOYER_REDIS_URL')
-        if (url === undefined || url === '') {
-            return { ok: false, detail: 'DEPLOYER_REDIS_URL is not set' }
-        }
+        const url = resolveRedisUrl({ get: context.env })
 
         const parsed = parseRedisUrl(url)
         if (parsed === undefined) {
             return {
                 ok: false,
-                detail: `unparseable DEPLOYER_REDIS_URL: ${url}`,
+                detail: `unparseable derived Redis URL: ${url}`,
             }
         }
 

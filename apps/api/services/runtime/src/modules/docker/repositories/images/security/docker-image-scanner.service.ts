@@ -850,18 +850,9 @@ export class DockerImageScannerService {
         return failedResult
     }
 
+    /** Concurrency is the shared constant; host pressure lowers it at plan time. */
     private resolveScannerParallelism(): number {
-        const raw = process.env.APP_DOCKER_IMAGE_SCAN_PARALLELISM
-        if (typeof raw !== 'string') {
-            return DEFAULT_IMAGE_SCAN_SCANNER_PARALLELISM
-        }
-
-        const parsed = Number.parseInt(raw, 10)
-        if (!Number.isFinite(parsed)) {
-            return DEFAULT_IMAGE_SCAN_SCANNER_PARALLELISM
-        }
-
-        return Math.min(3, Math.max(1, parsed))
+        return DEFAULT_IMAGE_SCAN_SCANNER_PARALLELISM
     }
 
     private async runScannerTasksWithConcurrency<

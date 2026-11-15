@@ -445,13 +445,12 @@ async function configureTraefikPathsForE2E(
     }
 
     const basePath = process.env.TRAEFIK_CONFIG_BASE_PATH
-    const backupPath = process.env.TRAEFIK_BACKUP_PATH
-
-    if (!basePath || !backupPath) {
+    if (!basePath) {
         throw new Error(
-            'TRAEFIK_CONFIG_BASE_PATH/TRAEFIK_BACKUP_PATH are required for e2e runtime'
+            'TRAEFIK_CONFIG_BASE_PATH is required for e2e runtime'
         )
     }
+    const backupPath = join(basePath, 'backups')
 
     const fs = await import('node:fs/promises')
     await fs.mkdir(basePath, { recursive: true })
@@ -993,12 +992,7 @@ export class SharedApiRuntimeManager {
                     tmpdir(),
                     `deployer-api-e2e-traefik-${instanceKey}-${randomUUID()}`
                 ),
-                TRAEFIK_BACKUP_PATH: '',
             }
-            runtimeEnv.TRAEFIK_BACKUP_PATH = join(
-                runtimeEnv.TRAEFIK_CONFIG_BASE_PATH,
-                'backups'
-            )
             runtimeEnvSnapshot = this.applyRuntimeEnv(runtimeEnv)
             this.runtimeEnvSnapshotsByKey.set(instanceKey, runtimeEnvSnapshot)
             await this.runPluginHook(plugins, 'onEnvironmentPrepared', {

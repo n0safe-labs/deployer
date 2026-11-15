@@ -60,20 +60,13 @@ services:
       # the wizard can never be completed, and the gate never opens. The API's
       # supervisor promotes the ingress to a swarm GLOBAL service after the gate.
       MANAGED_TRAEFIK_ENABLED: "false"
-      # ── THE PLATFORM'S SHARED AUTH SECRET, WHICH A TASK CANNOT INHERIT ──────
-      # Setup FORWARDS this into every service it schedules. A swarm task inherits
-      # nothing from this compose project, so the managed web console — whose env
-      # schema REQUIRES it (`min(1)`, unlike the API's optional one) — crash-looped
-      # with no running task and nothing in the supervisor's report saying why:
-      #
-      #   ✖ Invalid input: expected string, received undefined → at AUTH_SECRET
-      #
-      # The SAME value must reach the API (it signs the session cookie) and the
-      # web app (its middleware decrypts it), so it is forwarded rather than
-      # defaulted independently in each task. NO FALLBACK here on purpose:
-      # production already refuses to boot without a real secret
-      # (`schema-codecs.ts`), so a silent default would only move the failure.
-      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required in production}
+      # ── LEGACY AUTH SECRET IMPORT ──────────────────────────────────────
+      # The platform secret is generated on first boot and stored in node_config;
+      # setup forwards the resolved value into every task it schedules. This
+      # variable is only read to import an install that predates that, so it is
+      # deliberately optional — requiring it here would demand a secret the
+      # platform is about to generate for itself.
+      AUTH_SECRET: ${AUTH_SECRET:-}
     healthcheck:
       # The compose gate for `web-prod`, which cannot observe a swarm task. 200
       # only once setup has watched the API turn green AND handed the ingress

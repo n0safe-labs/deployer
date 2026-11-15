@@ -65,8 +65,6 @@ export type RedisConfig = {
     readonly prefix: () => string
     readonly image: () => string | undefined
     readonly password: () => string | undefined
-    /** An explicit connection URL (e.g. an external Redis). */
-    readonly explicitUrl: () => string | undefined
     readonly managed: () => RedisManagedConfig
     /** The `SUPERVISOR_RUNTIME` override. */
     readonly runtimeOverride: () => string | undefined
@@ -179,23 +177,19 @@ export function makeRedisSupervisor({
     /**
      * Resolution order:
      *   1. `managed.redis.url` (compose-managed explicit URL)
-     *   2. `DEPLOYER_REDIS_URL` (explicit override, e.g. an external Redis)
-     *   3. compose-managed defaults: `redis://[pwd@]<host>:<port>` from `managed.redis.*`
-     *   4. API-supervised default: `redis://[pwd@]deployer-redis:6379`
+     *   2. compose-managed defaults: `redis://[pwd@]<host>:<port>` from `managed.redis.*`
+     *   3. API-supervised default: `redis://[pwd@]<service>:6379`
      */
     const connectionUrl = (): string => {
         const managed = config.managed()
-        const explicit = config.explicitUrl()
         if (managed.enabled) {
             if (managed.url !== undefined && managed.url !== '')
                 return managed.url
-            if (explicit !== undefined && explicit !== '') return explicit
             const auth = managed.password
                 ? `${encodeURIComponent(managed.password)}@`
                 : ''
             return `redis://${auth}${managed.host ?? 'redis'}:${String(managed.port ?? 6379)}`
         }
-        if (explicit !== undefined && explicit !== '') return explicit
         const password = config.password()
         const auth = password ? `${encodeURIComponent(password)}@` : ''
         return `redis://${auth}${serviceName()}:${String(REDIS_INTERNAL_PORT)}`

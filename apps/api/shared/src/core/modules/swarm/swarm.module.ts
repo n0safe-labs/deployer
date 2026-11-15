@@ -53,6 +53,8 @@ import {
 } from '@deployer/node-state'
 
 import {
+    DEFAULT_SWARM_ELECTION,
+    DEFAULT_SWARM_QUORUM_MAX,
     SwarmBootPolicyService,
     SwarmBootstrap,
     SwarmCluster,
@@ -113,24 +115,13 @@ export class SwarmCoreModule extends createModuleContext({
         // ── THE CONFIG THIS APP DECIDES ──────────────────────────────────────────
         {
             provide: SwarmElectionConfigService,
-            inject: [EnvService],
-            useFactory: (env: EnvService) => ({
-                evalStableMs: env.get('SWARM_ELECTION_EVAL_STABLE_MS'),
-                evalVolatileMs: env.get('SWARM_ELECTION_EVAL_VOLATILE_MS'),
-                cooldownMs: env.get('SWARM_ELECTION_COOLDOWN_MS'),
-                deltaMaster: env.get('SWARM_ELECTION_DELTA_MASTER'),
-                heartbeatTtlMs: env.get('SWARM_HEARTBEAT_TTL_MS'),
-                masterGraceMs: env.get('SWARM_MASTER_GRACE_MS'),
-            }),
+            useFactory: () => DEFAULT_SWARM_ELECTION,
         },
         {
             // Joiners are handed the addresses the managers advertise (read from the
             // engine), so there is no address list to configure.
             provide: SwarmJoinConfigService,
-            inject: [EnvService],
-            useFactory: (env: EnvService) => ({
-                quorumMax: env.get('SWARM_QUORUM_MAX'),
-            }),
+            useFactory: () => ({ quorumMax: DEFAULT_SWARM_QUORUM_MAX }),
         },
         {
             provide: SwarmParticipationDefaultsService,

@@ -100,30 +100,10 @@ describe('planScanConcurrency', () => {
 })
 
 describe('resolveScanConcurrencyCeiling', () => {
-    it('reads the env value as a 1..3 ceiling and falls back to the default', () => {
-        expect(resolveScanConcurrencyCeiling({})).toBe(
+    it('is the hard ceiling the host-pressure plan adapts below', () => {
+        expect(resolveScanConcurrencyCeiling()).toBe(
             DEFAULT_SCAN_CONCURRENCY_CEILING
         )
-        expect(
-            resolveScanConcurrencyCeiling({
-                APP_DOCKER_IMAGE_SCAN_PARALLELISM: '2',
-            })
-        ).toBe(2)
-        expect(
-            resolveScanConcurrencyCeiling({
-                APP_DOCKER_IMAGE_SCAN_PARALLELISM: '9',
-            })
-        ).toBe(3)
-        expect(
-            resolveScanConcurrencyCeiling({
-                APP_DOCKER_IMAGE_SCAN_PARALLELISM: '0',
-            })
-        ).toBe(1)
-        expect(
-            resolveScanConcurrencyCeiling({
-                APP_DOCKER_IMAGE_SCAN_PARALLELISM: 'nope',
-            })
-        ).toBe(DEFAULT_SCAN_CONCURRENCY_CEILING)
     })
 })
 

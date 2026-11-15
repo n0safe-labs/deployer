@@ -117,16 +117,11 @@ export const createBetterAuth = <TSchema extends AnyRelations>(
                   ENABLE_MASTER_TOKEN: envService.get('ENABLE_MASTER_TOKEN'),
                   ...secretsFor(platformSecret),
                   BASE_URL: envService.get('NEXT_PUBLIC_API_URL'),
-                  TRUSTED_ORIGINS: envService.get('TRUSTED_ORIGINS'),
                   NEXT_PUBLIC_APP_URL: envService.get('NEXT_PUBLIC_APP_URL'),
                   APP_URL: envService.get('APP_URL'),
                   AUTH_BASE_DOMAIN: envService.get('AUTH_BASE_DOMAIN'),
-                  // Without these the factory cannot pin the WebAuthn relying party (it would use the API hostname, which the
-                  // browser rejects) and the GitHub provider would never activate.
-                  PASSKEY_RPID: optionalString(envService.get('PASSKEY_RPID')),
-                  PASSKEY_ORIGIN: optionalString(
-                      envService.get('PASSKEY_ORIGIN')
-                  ),
+                  // Without these the GitHub provider would never activate. The WebAuthn
+                  // relying party is DERIVED from AUTH_BASE_DOMAIN in the auth factory.
                   GITHUB_CLIENT_ID: optionalString(
                       envService.get('GITHUB_CLIENT_ID')
                   ),

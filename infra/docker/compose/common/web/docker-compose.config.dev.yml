@@ -48,8 +48,6 @@ services:
       # Dev HMR cross-origin allowlist (defined here — compose-managed)
       NEXT_ALLOWED_DEV_ORIGINS: ${NEXT_ALLOWED_DEV_ORIGINS:-web.deployer.localhost,*.deployer.localhost}
       # Authentication
-      AUTH_SECRET: ${AUTH_SECRET:-fallback-auth-secret}
-      BETTER_AUTH_SECRET: ${AUTH_SECRET:-fallback-auth-secret}
       AUTH_BASE_DOMAIN: ${AUTH_BASE_DOMAIN:-.deployer.localhost}
       DEV_AUTH_KEY: ${DEV_AUTH_KEY:-}
       # Debug

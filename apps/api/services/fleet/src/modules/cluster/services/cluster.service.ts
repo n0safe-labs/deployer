@@ -28,13 +28,13 @@ import {
     withPlatformRole,
 } from '@deployer/node-state'
 import {
+    DEFAULT_SWARM_ELECTION,
     SwarmCluster,
     type SwarmParticipationPorts,
 } from '@deployer/swarm'
 
 import { attempt, attemptSync } from '../../../core/effects'
 import {
-    ClusterEnvPort,
     ClusterNodeRepoPort,
     NodeInventoryPort,
     SwarmClusterPort,
@@ -124,13 +124,13 @@ export type ClusterServiceShape = {
      * Current controlling-master view (elected node + term + heartbeat state).
      *
      * This is the PLATFORM master (the mesh election result persisted by `SwarmLeadership`),
-     * not the Raft leader reported in the engine snapshot. The staleness window uses the SAME env
-     * knobs as the election watchdog, so the view can never disagree with the elector.
+     * not the Raft leader reported in the engine snapshot. The staleness window uses the same
+     * protocol defaults as the election watchdog, so the view cannot disagree with the elector.
      */
     readonly getMaster: () => Effect.Effect<
         ClusterMasterView,
         unknown,
-        ClusterNodeRepoPort | ClusterEnvPort
+        ClusterNodeRepoPort
     >
     /**
      * Update a node's platform role / ingress labels via the SDK (node.update Spec.Labels — SW-031)
@@ -294,7 +294,6 @@ export class ClusterService extends Context.Service<
         getMaster(): ReturnType<ClusterServiceShape['getMaster']> {
             return Effect.gen(function* () {
                 const clusterNode = yield* ClusterNodeRepoPort
-                const env = yield* ClusterEnvPort
                 return yield* attemptSync(() => {
                     const row = runSyncUnwrapped(clusterNode.find())
                     if (!row?.masterNodeId) {
@@ -303,8 +302,8 @@ export class ClusterService extends Context.Service<
                     const heartbeatAt = row.lastHeartbeatAt
                         ? Date.parse(row.lastHeartbeatAt)
                         : 0
-                    const ttlMs = env.get('SWARM_HEARTBEAT_TTL_MS')
-                    const graceMs = env.get('SWARM_MASTER_GRACE_MS')
+                    const ttlMs = DEFAULT_SWARM_ELECTION.heartbeatTtlMs
+                    const graceMs = DEFAULT_SWARM_ELECTION.masterGraceMs
                     const stale =
                         heartbeatAt > 0 &&
                         Date.now() - heartbeatAt > ttlMs + graceMs

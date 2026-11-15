@@ -248,12 +248,11 @@ services:
       # The ingress config volume, the same way — the input the tier publishes
       # routes into and the output Traefik reads.
       TRAEFIK_CONFIG_VOLUME: ${TRAEFIK_CONFIG_VOLUME:-deployer-traefik-config}
-      # ── THE SHARED AUTH SECRET, WHICH A TASK CANNOT INHERIT ────────────
-      # Setup forwards this into every app it schedules. A swarm task inherits
-      # nothing from this compose project, and the apps require it: the BFF signs
-      # the session cookie and the web app's middleware decrypts it, so one value
-      # must reach both.
-      AUTH_SECRET: ${AUTH_SECRET:-fallback-auth-secret}
+      # ── LEGACY AUTH SECRET IMPORT ──────────────────────────────────────
+      # The platform secret is generated on first boot and stored in node_config;
+      # setup forwards it into every task. This variable is only read to import an
+      # install that predates that, so it is deliberately empty by default.
+      AUTH_SECRET: ${AUTH_SECRET:-}
     volumes: !override
       - supervised_local_db:/app/data
       # The bootstrap ingress writes routing here and Traefik reads it from the

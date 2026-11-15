@@ -61,7 +61,6 @@ describe('PlatformManagedWebService', () => {
     beforeEach(() => {
         enabled = false
         ensured.mockClear()
-        delete process.env.CLOUDFLARE_WEB_TUNNEL_PROVIDER_ID
         platformConfig = {
             isManagedWebAppEnabled: vi.fn(() => Effect.succeed(enabled)),
             setManagedWebAppEnabled: vi.fn((value: boolean) => {

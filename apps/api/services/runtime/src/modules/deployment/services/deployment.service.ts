@@ -350,8 +350,9 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         }
 
         const uploadId = randomUUID()
-        const uploadsDir =
-            process.env.DEPLOYMENT_UPLOAD_DIR ?? '/tmp/deployer-uploads'
+        // The durable uploads volume the compose/swarm spec mounts. A path under
+        // /tmp lost an in-flight bundle on restart.
+        const uploadsDir = '/app/uploads'
         const targetPath = path.join(
             uploadsDir,
             `${uploadId}-${normalizedFileName}`

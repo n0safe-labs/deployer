@@ -109,13 +109,10 @@ describe('ServicesTierProvisioner', () => {
     })
 
     describe('environment every app inherits (a swarm task inherits nothing)', () => {
-        it('forwards the setup origin as a trusted origin', async () => {
+        it('forwards the internal app URL and the API target', async () => {
             const { envOf } = await schedule({})
             const env = envOf('svc-bff')
 
-            expect(env).toContain(
-                'TRUSTED_ORIGINS=http://setup.deployer.localhost'
-            )
             expect(env).toContain('APP_URL=http://deployer-managed-web:3000')
             expect(env).toContain('DEPLOYER_API_TARGET=svc-bff')
         })
@@ -127,9 +124,6 @@ describe('ServicesTierProvisioner', () => {
             expect(apps[0]?.name).toBe('svc-bff-acme')
             expect(env).toContain('DEPLOYER_PREFIX=acme')
             expect(env).toContain('AUTH_BASE_DOMAIN=.acme.deployer.localhost')
-            expect(env).toContain(
-                'TRUSTED_ORIGINS=http://setup.acme.deployer.localhost'
-            )
             expect(env).toContain(
                 'APP_URL=http://deployer-managed-web-acme:3000'
             )

@@ -437,8 +437,7 @@ export class BootstrapOrchestratorService extends Context.Service<
         /**
          * Policy-gated default-admin bootstrap.
          *
-         * The decision comes from `resolveAdminBootstrapDecision` (ADMIN_BOOTSTRAP,
-         * with ENABLE_DEV_BOOTSTRAP / ENABLE_SEEDING honoured as deprecated aliases):
+         * The decision comes from `resolveAdminBootstrapDecision` (ADMIN_BOOTSTRAP):
          *   - always     → ensure the admin on every ready boot
          *   - when_empty → ensure it too; `ensureDefaultAdmin` is idempotent, so an
          *                  existing admin is a no-op rather than an error
