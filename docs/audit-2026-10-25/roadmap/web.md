@@ -680,12 +680,12 @@ Counts are in the final line of this file.
   - Do: component/state tests asserting hidden/disabled controls per role.
   - Done when: matrix test fails if a destructive control renders for a viewer.
   - Status: todo · Verified-in-code: no · Source: journeys.md#J2/J6 acceptance
-- [ ] `WEB-122` **Regression tests for the five known bugs (env link, rollback body, cluster confirm, service status, logs tab)** · NEW · P1 · S · Deps: `WEB-001`,`WEB-002`,`WEB-003`,`WEB-004`,`WEB-005`
-  - Progress (2026-11-15) — four of the five bugs have a regression test: env Config link (states + helper), rollback body (states), cluster confirm/blocked last manager (states + guard), service status (states + helper). The logs-tab test remains.
+- [x] `WEB-122` **Regression tests for the five known bugs (env link, rollback body, cluster confirm, service status, logs tab)** · NEW · P1 · S · Deps: `WEB-001`,`WEB-002`,`WEB-003`,`WEB-004`,`WEB-005`
+  - Done 2026-11-15 — all five known bugs now have a regression test: env Config link, rollback body, cluster last-manager confirm, service status, and the logs viewer/page empty and stream-ended states (four viewer states + page copy).
   - Why/Problem: bugs shipped with 61 web tests present.
   - Do: one `*.states.test.tsx` per fix.
   - Done when: reverting any fix fails a test.
-  - Status: in progress · Verified-in-code: yes · Source: web.md#3
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: web.md#3
 - [ ] `WEB-123` **Playwright UI specs per journey (UI halves of J1-J6) on the shared harness** · NEW · P1 · L · Deps: none
   - Why/Problem: no browser e2e exists; harness is OPS (F8); selectors via role/label (451 `aria-*` already).
   - Do: write first-run, deploy-and-ship, custom-domain, debug-failing-service, node-lifecycle, team-collaboration UI steps from journeys.md outlines.
@@ -697,15 +697,17 @@ Counts are in the final line of this file.
   - Done when: CI fails on serious violations.
   - Status: todo · Verified-in-code: no · Source: web.md#5, ideas-dx-ai.md#4 items 15-16
 - [ ] `WEB-125` **Service-worker/PWA and middleware matcher tests** · NEW · P2 · S · Deps: `WEB-099`,`WEB-023`
+  - Progress (2026-11-15) — middleware matcher coverage is complete; `sw.ts` install/activate/SKIP_WAITING and push subscription refusal are tested. No service-worker registration exists (`src/app/sw.ts` is never built/served), so registration itself remains untestable until WEB-099.
   - Why/Problem: SW and middleware untested.
   - Do: unit tests for matcher coverage and SW registration/push handlers.
   - Done when: tests cover registration and every protected route prefix.
-  - Status: todo · Verified-in-code: no · Source: web.md#3 bug 4, item 8
-- [ ] `WEB-126` **Stream-hook tests (reconnect, invalidate, backoff) and QueryClient default tests** · NEW · P2 · S · Deps: `WEB-031`,`WEB-030`
+  - Status: in progress · Verified-in-code: yes · Source: web.md#3 bug 4, item 8
+- [x] `WEB-126` **Stream-hook tests (reconnect, invalidate, backoff) and QueryClient default tests** · NEW · P2 · S · Deps: `WEB-031`,`WEB-030`
+  - Done 2026-11-15 — setup initialize-stream retries at 1.5 s/3 s with reconnecting state, trigger mutations invalidate the setup keys, and the activity feed covers stream delivery, pause/resume and reconnect refetch; QueryClient defaults were already tested.
   - Why/Problem: new live hooks need regression safety.
   - Do: tests with fake SSE for reconnect/invalidate; 401 handler test.
   - Done when: live hooks tested.
-  - Status: todo · Verified-in-code: no · Source: web.md#4 item 7
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: web.md#4 item 7
 
 ### Coverage-pass additions
 - [x] `WEB-127` **Show paused/inactive environments in the deploy dialog and service page** · ENHANCE · P2 · S · Deps: `DEPLOY-008`,`WEB-009`
