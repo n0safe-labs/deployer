@@ -8,7 +8,7 @@ export {
 } from './DashboardLoadingSkeleton'
 export { PageHeader } from './PageHeader'
 export { PageLoadingState, PageErrorState } from './PageStates'
-export { PageSkeleton, TableSkeleton } from './Skeletons'
+export { PageSkeleton, TableSkeleton, LineSkeleton } from './Skeletons'
 export {
     Freshness,
     StreamReconnectBanner,
