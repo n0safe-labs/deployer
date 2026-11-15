@@ -76,6 +76,15 @@ export function useAddProjectDomain() {
     )
 }
 
+export function useUpdateProjectDomain() {
+    return useMutation(
+        domainEndpoints.updateProjectDomain.mutationOptions({
+            onSuccess:
+                enhancedDomain.updateProjectDomain.withInvalidationOnSuccess(),
+        })
+    )
+}
+
 export function useRemoveProjectDomain() {
     return useMutation(
         domainEndpoints.removeProjectDomain.mutationOptions({

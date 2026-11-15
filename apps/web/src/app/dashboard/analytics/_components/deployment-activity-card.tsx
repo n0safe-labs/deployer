@@ -21,7 +21,9 @@ import {
 
 import { AuthDashboardProjects } from '@/routes'
 
-import { CardBody, DataSourceBadge } from './card-states'
+import { selectAnalyticsCardState } from '../_utils/history-state'
+
+import { CardBody, DataSourceBadge, NotRecordedNotice } from './card-states'
 
 const config = {
     deployments: { label: 'Deployments', color: 'var(--chart-1)' },
@@ -51,6 +53,13 @@ export function DeploymentActivityCard({
 }) {
     const total = buckets.reduce((s, b) => s + b.deployments, 0)
     const rollbacks = buckets.reduce((s, b) => s + b.rollbacks, 0)
+    const state = selectAnalyticsCardState({
+        loading,
+        error,
+        dataSource: source,
+        hasData: total > 0 || rollbacks > 0,
+    })
+    const notRecorded = state === 'not-recorded'
     return (
         <Card>
             <CardHeader className="flex flex-row items-start justify-between gap-3 pb-2">
@@ -67,18 +76,26 @@ export function DeploymentActivityCard({
             </CardHeader>
             <CardContent>
                 <CardBody
-                    loading={loading}
-                    error={error}
+                    loading={state === 'loading'}
+                    error={state === 'error'}
                     onRetry={onRetry}
-                    empty={total === 0 && rollbacks === 0}
+                    empty={state === 'empty' || notRecorded}
                     height="h-64"
-                    emptyText="No deployments were recorded in this range. Deploy a service, or pick a longer range."
+                    emptyText={
+                        notRecorded ? (
+                            <NotRecordedNotice willAppear="deployment and rollback counts appear per bucket for the range you pick." />
+                        ) : (
+                            'No deployments were recorded in this range. Deploy a service, or pick a longer range.'
+                        )
+                    }
                     emptyAction={
-                        <Button asChild size="sm" variant="outline">
-                            <AuthDashboardProjects.Link>
-                                Go to projects
-                            </AuthDashboardProjects.Link>
-                        </Button>
+                        notRecorded ? undefined : (
+                            <Button asChild size="sm" variant="outline">
+                                <AuthDashboardProjects.Link>
+                                    Go to projects
+                                </AuthDashboardProjects.Link>
+                            </Button>
+                        )
                     }
                 >
                     <ChartContainer

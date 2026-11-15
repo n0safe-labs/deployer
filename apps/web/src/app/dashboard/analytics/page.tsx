@@ -21,16 +21,23 @@ import {
 
 import { PageHeader, ScopeLabel } from '@/components/dashboard'
 import {
+    useApplicationMetrics,
+    useDatabaseMetrics,
     useDeploymentMetrics,
     useDeploymentUsage,
     useRealTimeMetrics,
+    useReportList,
     useServiceHealth,
 } from '@/domains/analytics/hooks'
 import type { Granularity, TimeRange } from '@/domains/analytics/types'
 
+import { DataSourceBadge, NotRecordedNotice } from './_components/card-states'
 import { DeploymentActivityCard } from './_components/deployment-activity-card'
+import { DeploymentReportsCard } from './_components/deployment-reports-card'
 import { ResourceSnapshotCard } from './_components/resource-snapshot-card'
 import { ServiceHealthCard } from './_components/service-health-card'
+import { TelemetryCard } from './_components/telemetry-card'
+import { selectAnalyticsCardState } from './_utils/history-state'
 import {
     allowedGranularities,
     bucketLabel,
@@ -60,18 +67,27 @@ export default function AnalyticsPage() {
     const deploymentMetrics = useDeploymentMetrics(timeRange, granularity)
     const serviceHealth = useServiceHealth()
     const deploymentUsage = useDeploymentUsage(usage.range)
+    const reports = useReportList()
+    const applicationMetrics = useApplicationMetrics(timeRange, granularity)
+    const databaseMetrics = useDatabaseMetrics(timeRange, granularity)
 
     const refreshAll = () => {
         void realTime.refetch()
         void deploymentMetrics.refetch()
         void serviceHealth.refetch()
         void deploymentUsage.refetch()
+        void reports.refetch()
+        void applicationMetrics.refetch()
+        void databaseMetrics.refetch()
     }
     const isRefreshing =
         realTime.isFetching ||
         deploymentMetrics.isFetching ||
         serviceHealth.isFetching ||
-        deploymentUsage.isFetching
+        deploymentUsage.isFetching ||
+        reports.isFetching ||
+        applicationMetrics.isFetching ||
+        databaseMetrics.isFetching
 
     const rt = realTime.data
     const buckets = useMemo(
@@ -84,6 +100,12 @@ export default function AnalyticsPage() {
         [deploymentMetrics.data, granularity, timeRange]
     )
     const summary = deploymentUsage.data?.summary
+    const usageState = selectAnalyticsCardState({
+        loading: deploymentUsage.isPending,
+        error: deploymentUsage.isError,
+        dataSource: deploymentUsage.data?.dataSource,
+        hasData: (summary?.totalDeployments ?? 0) > 0,
+    })
     const usageLabel = usage.exact
         ? TIME_RANGE_LABELS[timeRange]
         : `${TIME_RANGE_LABELS[usage.range]} (shortest window available for this summary)`
@@ -202,16 +224,26 @@ export default function AnalyticsPage() {
             </div>
 
             <Card>
-                <CardHeader className="pb-2">
-                    <CardTitle className="text-base">
-                        Deployment summary
-                    </CardTitle>
-                    <CardDescription>
-                        Aggregated over {usageLabel}.
-                    </CardDescription>
+                <CardHeader className="flex flex-row items-start justify-between gap-3 pb-2">
+                    <div>
+                        <CardTitle className="text-base">
+                            Deployment summary
+                        </CardTitle>
+                        <CardDescription>
+                            Aggregated over {usageLabel}. Source and window come
+                            from the deployments recorded by this platform.
+                        </CardDescription>
+                    </div>
+                    <DataSourceBadge
+                        source={
+                            usageState === 'data' || usageState === 'empty'
+                                ? 'deployments'
+                                : undefined
+                        }
+                    />
                 </CardHeader>
                 <CardContent>
-                    {deploymentUsage.isError ? (
+                    {usageState === 'error' ? (
                         <div
                             role="alert"
                             className="text-muted-foreground flex items-center gap-3 text-sm"
@@ -227,11 +259,15 @@ export default function AnalyticsPage() {
                                 Retry
                             </Button>
                         </div>
-                    ) : summary === undefined ? (
+                    ) : usageState === 'loading' ? (
                         <p className="text-muted-foreground text-sm">
                             Loading summary…
                         </p>
-                    ) : summary.totalDeployments === 0 ? (
+                    ) : usageState === 'not-recorded' ? (
+                        <div className="text-muted-foreground text-sm">
+                            <NotRecordedNotice willAppear="totals, success rate, average deploy time and the most active project appear for the selected window." />
+                        </div>
+                    ) : usageState === 'empty' || summary === undefined ? (
                         <p className="text-muted-foreground text-sm">
                             No deployments in this window, so there are no rates
                             or durations to report.
@@ -277,6 +313,42 @@ export default function AnalyticsPage() {
                     )}
                 </CardContent>
             </Card>
+
+            <TelemetryCard
+                application={
+                    applicationMetrics.data === undefined
+                        ? undefined
+                        : {
+                              dataSource: applicationMetrics.data.dataSource,
+                              points: applicationMetrics.data.data.length,
+                          }
+                }
+                database={
+                    databaseMetrics.data === undefined
+                        ? undefined
+                        : {
+                              dataSource: databaseMetrics.data.dataSource,
+                              points: databaseMetrics.data.data.length,
+                          }
+                }
+                loading={
+                    applicationMetrics.isPending || databaseMetrics.isPending
+                }
+                error={applicationMetrics.isError || databaseMetrics.isError}
+                onRetry={() => {
+                    void applicationMetrics.refetch()
+                    void databaseMetrics.refetch()
+                }}
+            />
+
+            <DeploymentReportsCard
+                rows={reports.data?.data ?? []}
+                loading={reports.isPending}
+                error={reports.isError}
+                onRetry={() => {
+                    void reports.refetch()
+                }}
+            />
         </div>
     )
 }

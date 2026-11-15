@@ -5,6 +5,7 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import { Hint } from '../../_components/hint'
+import { notRecordedCopy } from '../_utils/history-state'
 
 import type { ReactNode } from 'react'
 
@@ -55,6 +56,20 @@ export function CardBody({
         )
     }
     return <>{children}</>
+}
+
+/**
+ * The state a chart must never fake: the backend has no recorded history for this
+ * metric, so the card names the title and what will appear once something records it.
+ */
+export function NotRecordedNotice({ willAppear }: { willAppear: string }) {
+    const copy = notRecordedCopy(willAppear)
+    return (
+        <div className="space-y-1">
+            <p className="text-foreground font-medium">{copy.title}</p>
+            <p className="max-w-sm">{copy.body}</p>
+        </div>
+    )
 }
 
 const SOURCE_HELP: Record<string, string> = {

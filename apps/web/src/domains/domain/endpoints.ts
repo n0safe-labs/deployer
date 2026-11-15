@@ -22,6 +22,7 @@ export const domainEndpoints = {
 export const domainEndpointOperations = {
     listProjectDomains: domainEndpoints.listProjectDomains,
     addProjectDomain: domainEndpoints.addProjectDomain,
+    updateProjectDomain: domainEndpoints.updateProjectDomain,
     removeProjectDomain: domainEndpoints.removeProjectDomain,
     verifyProjectDomain: domainEndpoints.verifyProjectDomain,
     listServiceDomains: domainEndpoints.listServiceDomains,

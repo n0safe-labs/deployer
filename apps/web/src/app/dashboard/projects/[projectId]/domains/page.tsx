@@ -26,15 +26,19 @@ import {
     useAddProjectDomain,
     useProjectDomains,
     useRemoveProjectDomain,
+    useUpdateProjectDomain,
 } from '@/domains/domain/hooks'
 import { useProject } from '@/domains/project/hooks'
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
 
-import { ConfirmDialog } from '../../_components/ConfirmDialog'
 import {
     AddDomainDialog,
     type AddDomainValues,
 } from '../../_components/domains/AddDomainDialog'
+import {
+    ChangePrimaryDomainDialog,
+    RemoveDomainDialog,
+} from '../../_components/domains/DomainDialogs'
 import {
     ProjectDomainRow,
     type ProjectDomain,
@@ -49,11 +53,14 @@ export default function ProjectDomainsPage() {
     const { data: project } = useProject(projectId)
     const domainsQuery = useProjectDomains(projectId)
     const addDomain = useAddProjectDomain()
+    const updateDomain = useUpdateProjectDomain()
     const removeDomain = useRemoveProjectDomain()
 
     const [addOpen, setAddOpen] = useState(false)
     const [removing, setRemoving] = useState<ProjectDomain | null>(null)
+    const [promoting, setPromoting] = useState<ProjectDomain | null>(null)
     const domains = useMemo(() => domainsQuery.data ?? [], [domainsQuery.data])
+    const currentPrimary = domains.find((d) => d.isPrimary)
 
     if (domainsQuery.isLoading)
         return (
@@ -82,6 +89,29 @@ export default function ProjectDomainsPage() {
             setAddOpen(false)
         } catch (err) {
             toast.error(messageFor(err, 'Failed to add domain'))
+        }
+    }
+
+    const makePrimary = async () => {
+        if (!promoting) return
+        const target = promoting
+        try {
+            // The API sets the flag but does not clear it on the old primary, so the
+            // two writes happen here in order: clear first, promote second.
+            if (currentPrimary && currentPrimary.id !== target.id) {
+                await updateDomain.mutateAsync({
+                    params: { projectId, domainId: currentPrimary.id },
+                    body: { isPrimary: false },
+                })
+            }
+            await updateDomain.mutateAsync({
+                params: { projectId, domainId: target.id },
+                body: { isPrimary: true },
+            })
+            toast.success(`${target.domain} is now the primary domain`)
+            setPromoting(null)
+        } catch (err) {
+            toast.error(messageFor(err, 'Failed to change the primary domain'))
         }
     }
 
@@ -142,6 +172,7 @@ export default function ProjectDomainsPage() {
                                             key={d.id}
                                             domain={d}
                                             onRemove={setRemoving}
+                                            onSetPrimary={setPromoting}
                                         />
                                     ))}
                                 </TableBody>
@@ -161,11 +192,10 @@ export default function ProjectDomainsPage() {
                 />
             ) : null}
             {removing ? (
-                <ConfirmDialog
-                    title="Remove domain"
-                    objectName={removing.domain}
-                    consequence="is unlinked from this project; services bound to it stop being served on it."
-                    confirmLabel="Remove domain"
+                <RemoveDomainDialog
+                    target={removing}
+                    currentPrimary={currentPrimary}
+                    otherDomains={domains}
                     pending={removeDomain.isPending}
                     onClose={() => {
                         setRemoving(null)
@@ -184,6 +214,19 @@ export default function ProjectDomainsPage() {
                                     messageFor(err, 'Failed to remove domain')
                                 )
                             })
+                    }}
+                />
+            ) : null}
+            {promoting ? (
+                <ChangePrimaryDomainDialog
+                    target={promoting}
+                    currentPrimary={currentPrimary}
+                    pending={updateDomain.isPending}
+                    onClose={() => {
+                        setPromoting(null)
+                    }}
+                    onConfirm={() => {
+                        void makePrimary()
                     }}
                 />
             ) : null}

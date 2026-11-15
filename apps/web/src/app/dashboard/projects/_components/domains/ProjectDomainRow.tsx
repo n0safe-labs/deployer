@@ -6,6 +6,7 @@ import {
     CircleX,
     Loader2,
     RefreshCw,
+    Star,
     Trash2,
 } from 'lucide-react'
 import { useEffect } from 'react'
@@ -23,6 +24,7 @@ export interface ProjectDomain {
     id: string
     domain: string
     verificationStatus: string
+    verificationMethod?: string
     isPrimary: boolean
     createdAt: Date | string
 }
@@ -31,9 +33,11 @@ export interface ProjectDomain {
 export function ProjectDomainRow({
     domain,
     onRemove,
+    onSetPrimary,
 }: {
     domain: ProjectDomain
     onRemove: (domain: ProjectDomain) => void
+    onSetPrimary: (domain: ProjectDomain) => void
 }) {
     const check = useDomainReachabilityCheck()
     const { mutate } = check
@@ -110,6 +114,24 @@ export function ProjectDomainRow({
             </TableCell>
             <TableCell>
                 <div className="flex justify-end gap-1">
+                    {domain.isPrimary ? null : (
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8"
+                            onClick={() => {
+                                onSetPrimary(domain)
+                            }}
+                            title={
+                                domain.verificationStatus === 'verified'
+                                    ? 'Make primary'
+                                    : 'Make primary (this domain is not verified yet)'
+                            }
+                            aria-label={`Make ${name} the primary domain`}
+                        >
+                            <Star className="size-4" />
+                        </Button>
+                    )}
                     <Button
                         variant="ghost"
                         size="icon"

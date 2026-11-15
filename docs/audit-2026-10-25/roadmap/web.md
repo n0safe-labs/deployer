@@ -471,11 +471,12 @@ Counts are in the final line of this file.
   - Do: unified graph with health/traffic overlay and honest "unknown" edges.
   - Done when: one view shows services, nodes, networks with health.
   - Status: todo · Verified-in-code: partial · Source: ideas-dx-ai.md#1 idea 13
-- [ ] `WEB-084` **Per-service analytics hooks for deploy usage reports (honest "history not recorded" states)** · ENHANCE · P3 · S · Deps: `WEB-014`
+- [x] `WEB-084` **Per-service analytics hooks for deploy usage reports (honest "history not recorded" states)** · ENHANCE · P3 · S · Deps: `WEB-014`
+  - Done 2026-11-15 — one card-state selector distinguishes loading/error/not-recorded/empty/data; deployment activity and summary name the source and window, reports list stored reports, and telemetry says "History not recorded yet" instead of plotting an empty chart. Per-service deploy usage still needs a backend filter.
   - Why/Problem: analytics is shallow; keep honest states and add dataSource badge pattern everywhere.
   - Do: apply the `resource-snapshot-card.tsx` pattern to all metric cards.
   - Done when: each metric states its data source and window.
-  - Status: todo · Verified-in-code: partial · Source: web.md#1 (analytics), ideas-dx-ai.md#4 item 12
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: web.md#1 (analytics), ideas-dx-ai.md#4 item 12
 
 ### Missing platform pages
 - [ ] `WEB-085` **Webhooks and CI/CD page (deploy webhook URL + secret, push/PR trigger status, auto-deploy rules, deploy tokens)** · NEW · P1 · M · Deps: `IDEA-001` · See also: `FEAT-081`
@@ -727,11 +728,12 @@ Counts are in the final line of this file.
   - Do: confirmation dialogs and post-action toasts with those texts; last-changed metadata on env rows (value never shown).
   - Done when: each action's dialog states its effect and undo path.
   - Status: todo · Verified-in-code: no · Source: journeys.md#J2 UX details, journeys.md#J4 UX details
-- [ ] `WEB-129` **Domain primary-change and removal dialogs (redirect effect, restored primary, records left at DNS host)** · ENHANCE · P3 · S · Deps: `WEB-056`
+- [x] `WEB-129` **Domain primary-change and removal dialogs (redirect effect, restored primary, records left at DNS host)** · ENHANCE · P3 · S · Deps: `WEB-056`
+  - Done 2026-11-15 — primary-change and removal dialogs state the effect: no automatic redirect is created, the previous primary is not restored by the API, and the ownership/pointing records stay at the DNS host. Fields the API omits are shown as not reported; the page clears the old primary before promoting because the backend does not.
   - Why/Problem: changing the primary domain silently changes redirects; removal gives no statement of which DNS records remain.
   - Do: show redirect effect before confirming a primary change; removal restores the previous primary and lists leftover records.
   - Done when: both dialogs show the effect before confirm.
-  - Status: todo · Verified-in-code: no · Source: journeys.md#J3 UX details (Undo)
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: journeys.md#J3 UX details (Undo)
 - [ ] `WEB-130` **Global in-flight deployments indicator and live-log slide-in panel** · NEW · P3 · M · Deps: `WEB-032`
   - Why/Problem: Coolify's `DeploymentsIndicator` and `ActivityMonitor` let operators watch any running deploy from any page; ours requires navigating to the service.
   - Do: header indicator with running/queued count and a slide-in streaming the selected deployment's log; hidden/debug line toggle.

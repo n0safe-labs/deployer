@@ -207,6 +207,13 @@ const usageSummary = (totalDeployments: number) => ({
               ],
 })
 
+const unavailableSeries = {
+    data: [],
+    timeRange: '1d',
+    granularity: 'hour',
+    dataSource: 'unavailable' as const,
+}
+
 export const platformFixtures: FixtureMap = {
     useDeploymentMetrics: {
         empty: { data: [], dataSource: 'docker' },
@@ -237,8 +244,43 @@ export const platformFixtures: FixtureMap = {
         },
     },
     useDeploymentUsage: {
-        empty: { summary: usageSummary(0) },
-        populated: { summary: usageSummary(5) },
+        empty: {
+            data: [],
+            summary: usageSummary(0),
+            dataSource: 'deployments',
+        },
+        populated: {
+            data: [],
+            summary: usageSummary(5),
+            dataSource: 'deployments',
+        },
+    },
+    useReportList: {
+        empty: { data: [], total: 0, limit: 20, offset: 0 },
+        populated: {
+            data: [
+                {
+                    id: 'report-1',
+                    name: 'Analytics report — 2026-10-01 → 2026-10-08',
+                    status: 'completed',
+                    generatedAt: minutesAgo(30),
+                    period: { start: '2026-10-01', end: '2026-10-08' },
+                    format: 'json',
+                    size: 2048,
+                },
+            ],
+            total: 1,
+            limit: 20,
+            offset: 0,
+        },
+    },
+    useApplicationMetrics: {
+        empty: unavailableSeries,
+        populated: unavailableSeries,
+    },
+    useDatabaseMetrics: {
+        empty: unavailableSeries,
+        populated: unavailableSeries,
     },
     useClusterNodes: { empty: [], populated: clusterNodes },
     useClusterSnapshot: {
