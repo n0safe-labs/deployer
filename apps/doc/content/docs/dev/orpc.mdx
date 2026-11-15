@@ -8,23 +8,45 @@ order: 6
 
 ## Canonical locations
 
-- Contracts: `packages/contracts/api`
-- Core mesh contracts: `packages/contracts/api/common/mesh.ts` + `packages/contracts/api/modules/mesh/index.ts`
-- API implementation: `apps/api` (each service implements its contract; the BFF composes them)
+- Contracts: `packages/contracts/<service>` — one package per owner
+  (`@deployer/bff-contracts`, `@deployer/identity-contracts`, `@deployer/runtime-contracts`, …)
+- Core mesh contracts: `packages/contracts/common` + the per-service `runtime` contract package
+- API implementation: `apps/api/{bff,services/*,shared}` — each service implements its own
+  contract; the BFF composes them for the screens
 - Web ORPC entrypoint: `apps/web/src/lib/orpc`
 - **v2 migration + transport plugins: `.docs/features/ORPC-V2-MIGRATION.md` → [ORPC v2 Migration & Plugins](/docs/dev/orpc-v2-migration)**
 
 ## Lifecycle
 
 1. Define or update contract procedure shape.
-2. Implement corresponding API handler.
+2. Implement corresponding API procedure.
 3. Ensure web domain hook uses the updated contract endpoint.
 4. Run compile/test checks.
 
 ## API-side implementation pattern
 
-- Use `@Implement(...)` and `implement(...).handler(...)` where applicable.
+Controllers bind a contract with `@Implement(...)` and build the procedure with
+`procedure(...)` from `@deployer/nest-effect`. The handler is an Effect:
+
+```ts
+@Implement(healthContract.check)
+check() {
+    return procedure(healthContract.check).effect(function* ({ context }) {
+        const { status, timestamp, service, indicators } = yield* report(context)
+        return { status, timestamp, service, indicators }
+    })
+}
+```
+
+- Services are `Context.Service` tags whose `static live` is the implementation class;
+  the handler `yield*`s the tag instead of taking a constructor collaborator.
 - Keep controllers thin and business logic in services.
+
+<DocCallout title="Migrated" tone="info">
+    `implement(...).handler(...)` is gone: `procedure(contract).effect(...)` types the
+    return against the contract's output schema. See
+    [Effect Procedures](/docs/effect/procedures).
+</DocCallout>
 
 ## Web-side consumption pattern
 
@@ -53,8 +75,9 @@ Prefer those shared utilities for list/search endpoints instead of custom ad-hoc
 
 ## Contract-first implementation checklist
 
-1. Define/adjust contract shape in `packages/contracts/api`.
-2. Implement handler in API controller with `@Implement(...)`.
+1. Define/adjust contract shape in the owning `packages/contracts/<service>` package.
+2. Bind it in the controller with `@Implement(...)` and build it with
+   `procedure(...).effect(...)`.
 3. Keep business logic in services (not controllers).
 4. Adapt entity output to contract shape.
 5. Consume via web domain hooks with query/mutation options.
@@ -74,7 +97,7 @@ Prefer those shared utilities for list/search endpoints instead of custom ad-hoc
 
 Contracts that return an `observable` (live or streamed) can be consumed through
 `experimental_liveObservableOptions` / `experimental_streamedObservableOptions` on
-`@repo/orpc-utils`. Both expose a `queryFnOptions.pipe` hook so callers can shape
+`@deployer/orpc-utils`. Both expose a `queryFnOptions.pipe` hook so callers can shape
 the source RxJS observable produced by the procedure.
 
 The `pipe` function **receives the source observable directly** and must return

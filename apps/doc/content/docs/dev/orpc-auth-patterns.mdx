@@ -1,12 +1,19 @@
 ---
 title: ORPC Auth Patterns — Public vs Protected Routes
-description: Auth is opt-in via middleware. Public routes use no middleware. Protected routes use createAuthMiddleware() + requireAuth().
+description: Auth is opt-in via middleware. Public routes use publicAccess(). Protected routes use requireAuth(). Handlers are Effects.
 order: 5
 ---
 
 # ORPC Auth Patterns — Public vs Protected Routes
 
-Auth is no longer global. The `ORPCGlobalContext` only has `request`. Routes that need auth explicitly opt in via `.use()`.
+Auth is not global. The `ORPCGlobalContext` only has `request`. Routes that need auth explicitly opt in via `.use()`.
+
+<DocCallout title="Migrated" tone="info">
+    The old form — `implement(contract)`, a controller constructor holding services, and a
+    promise-returning `.handler()` — is gone. A controller has no constructor: it builds the
+    procedure with `procedure(...)` from `@deployer/nest-effect` and `yield*`s the services it
+    needs inside `.effect()`. See [Effect Procedures](/docs/effect/procedures).
+</DocCallout>
 
 ---
 
@@ -16,28 +23,29 @@ Used for setup wizard, health checks, and any endpoint that should be accessible
 
 ```typescript
 import { Controller } from '@nestjs/common'
-import { Implement, implement } from '@orpc/nest'
+import { Implement } from '@orpc/nest'
+
 import { setupContract } from '@deployer/bff-contracts'
+import { procedure } from '@deployer/nest-effect'
+
+import { publicAccess } from '@/core/modules/auth/orpc/middlewares'
 import { InitializationService } from '@/core/modules/setup/services/initialization.service'
 
 @Controller()
 export class SetupController {
-    constructor(
-        private readonly initializationService: InitializationService
-    ) {}
-
     @Implement(setupContract.getState)
     getState() {
-        return (
-            implement(setupContract.getState)
-                // No .use() needed — auth is not required
-                .handler(() => this.initializationService.getSetupState())
-        )
+        return procedure(setupContract.getState)
+            .use(publicAccess())
+            .effect(function* () {
+                const initialization = yield* InitializationService
+                return yield* initialization.getSetupState()
+            })
     }
 }
 ```
 
-**Context available**: `{ request }` only. No `auth` in the handler.
+**Context available**: `{ request, auth }` — `publicAccess()` lets a handler read `context.auth` without requiring a session.
 
 ---
 
@@ -47,36 +55,25 @@ Used for any endpoint that needs a logged-in user.
 
 ```typescript
 import { Controller } from '@nestjs/common'
-import { Implement, implement } from '@orpc/nest'
+import { Implement } from '@orpc/nest'
+
 import { userContract } from '@deployer/identity-contracts'
-import { createAuthMiddleware } from '@/core/modules/auth/orpc/middlewares'
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
-import { AuthCoreService } from '@/core/modules/auth/services/auth-core.service'
+import { procedure } from '@deployer/nest-effect'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+
 import { UserService } from './user.service'
 
 @Controller()
 export class UserController {
-    private readonly authMiddleware
-
-    constructor(
-        authCoreService: AuthCoreService,
-        private readonly userService: UserService
-    ) {
-        // Create auth middleware from the BetterAuth instance
-        // This populates context.auth from the current request's session
-        this.authMiddleware = createAuthMiddleware(authCoreService.instance)
-    }
-
     @Implement(userContract.getProfile)
     getProfile() {
-        return implement(userContract.getProfile)
-            .use(this.authMiddleware) // Step 1: populate context.auth from session
-            .use(requireAuth()) // Step 2: throw UNAUTHORIZED if no session
-            .handler(({ context }) => {
+        return procedure(userContract.getProfile)
+            .use(requireAuth())
+            .effect(function* ({ context }) {
                 // context.auth is now guaranteed (narrowed to ORPCAuthContext<true>)
                 // context.auth.session and context.auth.user are non-null
-                const userId = context.auth.user.id
-                return this.userService.getProfile(userId)
+                const users = yield* UserService
+                return yield* users.getProfile(context.auth.user.id)
             })
     }
 }
@@ -91,40 +88,40 @@ export class UserController {
 Used for admin-only endpoints.
 
 ```typescript
-import { requireAuth, requirePlatformRole } from '@/core/modules/auth/orpc/middlewares';
+import { requireAuth, requirePlatformRole } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 @Implement(adminContract.listUsers)
 listUsers() {
-  return implement(adminContract.listUsers)
-    .use(this.authMiddleware)              // populate auth
+  return procedure(adminContract.listUsers)
     .use(requireAuth())                    // must be logged in
     .use(requirePlatformRole(['admin']))   // must be admin
-    .handler(async ({ context }) => {
-      return this.adminService.listUsers();
+    .effect(function* () {
+      const admin = yield* AdminService
+      return yield* admin.listUsers()
     });
 }
 ```
 
+For anything new, prefer a declared permission (`accessRequired(Resource.can('action'))` from `@deployer/nest-effect`) over a role check: roles are data, permissions are the requirement.
+
 ---
 
-## Pattern 4: Protected + Organization Check
+## Pattern 4: Machine Caller (System Actor)
 
-Used for organization-scoped endpoints.
+Used when another service calls an internal route with no browser session.
 
 ```typescript
-// From authCoreService.middleware.org.*
-const orgMiddleware = authCoreService.middleware.org;
+import { requireSystemActor } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-@Implement(orgContract.updateMember)
-updateMember() {
-  return implement(orgContract.updateMember)
-    .use(this.authMiddleware)
-    .use(requireAuth())
-    .use(orgMiddleware.isMemberOf())        // must be org member
-    .use(orgMiddleware.hasOrganizationRole(['owner', 'admin']))  // must be owner/admin
-    .handler(({ context, input }) => {
-      const orgId = context.auth.user.organizationId;
-      return this.orgService.updateMember(orgId, input);
+@Implement(approvalRequireContract)
+require() {
+  return procedure(approvalRequireContract)
+    .use(requireSystemActor('identity'))   // verify the signed claim + audience
+    .effect(function* ({ input, context }) {
+      // context.systemActor.subject names the requester the claim vouches for
+      const approvals = yield* ApprovalService
+      yield* approvals.requireFor(input.requesterId, input.permission, input.actionHash)
+      return { allowed: true as const }
     });
 }
 ```
@@ -139,17 +136,24 @@ the wizard runs before any account exists.
 ```typescript
 // apps/api/bff/src/domains/setup/controllers/setup.controller.ts
 import { Controller } from '@nestjs/common'
-import { Implement, implement } from '@orpc/nest'
+import { Implement } from '@orpc/nest'
+
 import { setupContract } from '@deployer/bff-contracts'
+import { procedure } from '@deployer/nest-effect'
+
+import { publicAccess } from '@/core/modules/auth/orpc/middlewares'
 
 // No Nest guard runs: `.use(publicAccess())` is the whole opt-out.
 @Controller()
 export class SetupController {
     @Implement(setupContract.getState)
     getState() {
-        return implement(setupContract.getState)
+        return procedure(setupContract.getState)
             .use(publicAccess())
-            .handler(() => this.initializationService.getSetupState())
+            .effect(function* () {
+                const initialization = yield* InitializationService
+                return yield* initialization.getSetupState()
+            })
     }
 }
 ```
@@ -165,28 +169,27 @@ migrations and auth stack. The API never serves the wizard page itself.
 ## Middleware Chain Order
 
 ```
-implement(contract)
-  .use(createAuthMiddleware(auth))      // 1. Populate auth from session
-  .use(requireAuth())                   // 2. Verify authenticated
-  .use(requirePlatformRole(['admin']))  // 3. Verify role
-  .handler(fn)                          // 4. Execute handler
+procedure(contract)
+  .use(publicAccess())                  // 0. OR: explicitly allow anonymous access
+  .use(requireAuth())                   // 1. Resolve the session, verify it, grant the actor
+  .use(requirePlatformRole(['admin']))  // 2. Verify role (or accessRequired(...) for a permission)
+  .effect(fn)                           // 3. Execute the Effect
 ```
 
 Each middleware can:
 
 - **Pass through**: `return next({ context })`
 - **Augment context**: `return next({ context: { ...context, auth } })`
-- **Throw**: `throw new ORPCError('UNAUTHORIZED', ...)`
+- **Refuse**: `yield* new Unauthenticated({})` / `yield* new Forbidden({ reason })`, mapped to a status by kind
 
 ---
 
 ## Available Middleware Functions
 
-| Function                             | Source                          | Context Input                   | Effect                                |
-| ------------------------------------ | ------------------------------- | ------------------------------- | ------------------------------------- |
-| `createAuthMiddleware(auth)`         | `orpc/middlewares.ts`           | `{ request }`                   | Populates `context.auth` from session |
-| `requireAuth()`                      | `orpc/middlewares.ts`           | `ORPCContextWithAuthOnly`       | Throws `UNAUTHORIZED` if no session   |
-| `requireMesh()`                      | `orpc/middlewares.ts`           | `ORPCContextWithAuth`           | Injects `context.mesh`                |
-| `requirePlatformRole(roles)`         | `orpc/middlewares.ts`           | `ORPCContextWithAuthOnly<true>` | Throws `FORBIDDEN` if wrong role      |
-| `authCoreService.middleware.admin.*` | `services/auth-core.service.ts` | `ORPCContextWithAuthOnly<true>` | Admin permission checks               |
-| `authCoreService.middleware.org.*`   | `services/auth-core.service.ts` | `ORPCContextWithAuthOnly<true>` | Org membership/role checks            |
+| Function                             | Source                                      | Context Input                   | Effect                                   |
+| ------------------------------------ | ------------------------------------------- | ------------------------------- | ---------------------------------------- |
+| `publicAccess()`                     | `core/modules/auth/orpc/middlewares.ts`     | `{ request }`                   | Allows anonymous reads of `context.auth` |
+| `requireAuth()`                      | `core/modules/auth/orpc/middlewares.ts`     | `{ request }`                   | Resolves the session, grants `CurrentActor`, refuses anonymous callers |
+| `requireSystemActor(audience)`       | `core/modules/auth/orpc/middlewares.ts`     | `{ request }`                   | Verifies a signed system-actor claim, grants `context.systemActor` |
+| `requirePlatformRole(roles)`         | `core/modules/auth/orpc/middlewares.ts`     | `ORPCAuthContextWithAuthOnly<true>` | Throws `FORBIDDEN` if wrong role      |
+| `accessRequired(capability)`         | `@deployer/nest-effect`                     | `ORPCAuthContextWithAuthOnly<true>` | Throws when the permission is missing |

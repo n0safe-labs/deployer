@@ -479,6 +479,8 @@ Also `content/docs/architecture/internal-packages-monorepo.mdx:21,41-45,69` pres
 `@deployer/nest-{database-core,database-local,docker,nodes,supervisor-core}` packages as current.
 That page is the single worst offender in the published docs.
 
+**Progress 2026-11-15** — 10 published pages rewritten: `internal-packages-monorepo`, `dev/orpc`, `dev/orpc-auth-patterns`, `dev/api-service-adapter`, `architecture/mesh-consumer-boundary-pattern`, `architecture/platform-capabilities-graphs`, `deployment/swarm-orchestration`, `dev/auth-access-control`, `dev/client-data-layer`, `index`. Still stale: the startup-architecture pages, `reference/glossary`, the deployment planning specs, and `packages/contracts/api` references in architecture/entity-model/workflow/event-system/node-vs-mesh-scope.
+
 ---
 
 ## 10. `packages/**` — 44 packages
@@ -722,7 +724,7 @@ Ordered by leverage: unblocking first, then volume, then hygiene.
 | 12 | **`packages/events` + `packages/service-client`** — add tags, delete the class face | `makeEventJournal` and `ServiceClientRegistry` are untagged; `base-client.ts:14` still teaches `@Injectable()`. | M |
 | 13 | **Missing `.errors()`** — 35 procedures | Mechanical; `fleet/modules/mesh/index.ts` is 15 of them. | S |
 | 14 | **Gates for C1–C12** — *C1/C3/C5/C9/C10 now have one (2026-11-04): `nestjsConfig.configs.effectConventions()`, enabled in health/identity/project/fleet. It is per-app because a migration is per-app; runtime enables it the day its last `@Injectable` service is a tag.* | `check-di-imports` is silently broken; 4 scripts are unwired; 1 is dead. | M |
-| 15 | **`apps/doc`** — 15 pages teach `implement().handler()` / Service-Adapter; `internal-packages-monorepo.mdx` lists deleted packages | What the next agent reads first. | M |
+| 15 | **`apps/doc`** — 15 pages teach `implement().handler()` / Service-Adapter; `internal-packages-monorepo.mdx` lists deleted packages. **Partial 2026-11-15**: 10 pages rewritten; startup/glossary/specs remain | What the next agent reads first. | M |
 | 16 | **Hygiene sweeps** | 29 `throw new Error` in `shared`; 21 `as unknown as`; 12 in identity repos; 18 `console.warn` in node-agent; 4 `console.*` each in bff/setup. | M |
 | 17 | **Delete dead code** | `tooling/bin-runthenkill`, `samples/**` bridge forks, 7 unwired fleet services, 2 pass-through docker repositories, `bff/clients/health/health.client.ts:32`, `HealthClient`/`FleetClient`/`AnalyticsClient` (provided, injected nowhere). | S |
 | 18 | **Stale doc comments** | 7 `*.layers.ts` references in fleet; the roadmap's `EffectRuntimeModule.forRoot({ layers })` row; `apps/api/shared/src/core/orpc/app-contract.ts:11` comment. | S |

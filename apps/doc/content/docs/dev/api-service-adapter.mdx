@@ -1,6 +1,6 @@
 ---
-title: Service-Adapter Pattern in API
-description: Mandatory backend layering rules for controllers, services, repositories, and adapters.
+title: API Layering — Procedures, Services, Repositories
+description: Mandatory backend layering rules for controllers, Effect services, repositories, and adapters.
 order: 8
 ---
 
@@ -13,23 +13,46 @@ order: 8
 
 The API layer uses strict separation of concerns to prevent business logic drift:
 
-- Controller: endpoint orchestration
-- Service: business rules
+- Controller: binds a contract procedure
+- Service: business rules, as an Effect service
 - Repository: DB access
 - Adapter: entity → contract transformation
+
+<DocCallout title="Migrated" tone="info">
+    This page used to describe the "Service-Adapter pattern" with controllers that held
+    services and adapters in a constructor. The layering is unchanged; the form is not.
+    A controller has no constructor, and a service is a `Context.Service` tag whose
+    `static live` is its implementation class. See
+    [Services and `.live`](/docs/effect/services) and
+    [Effect Procedures](/docs/effect/procedures).
+</DocCallout>
 
 ## Mandatory rules
 
 ### Controllers
 
-- Must use service + adapter.
-- Must not inject `DatabaseService`.
-- Must not contain business logic.
+- Bind one contract procedure per method: `@Implement(...)` + `procedure(contract)`.
+- Must not inject `DatabaseService` — or hold any collaborator in a constructor.
+- `yield*` the service tag inside `.effect()`; no business logic in the controller.
+
+```ts
+@Implement(secretContract.inventory)
+inventory() {
+    return procedure(secretContract.inventory)
+        .use(requireAuth())
+        .effect(function* () {
+            const secrets = yield* SecretInventory
+            return yield* secrets.inventory()
+        })
+}
+```
 
 ### Services
 
 - Own domain business logic and validation.
-- Call repositories from their domain.
+- Declare a tag plus an implementation: the shape is the implementation class, derived
+  rather than restated.
+- Call repositories (or the port that fronts them) from their domain.
 - Return entities (or domain objects), not transport contracts.
 
 ### Repositories
@@ -51,29 +74,31 @@ Cross-domain code must call another **service**, not another domain’s reposito
 
 This avoids bypassing business invariants in domain B.
 
-### Enforcement status (2026-08-22 audit)
+### Canonical repositories
 
-Every controller and service now satisfies the rule — zero production
-controllers/services hold a `DatabaseService` handle. Canonical repositories:
+Every controller and service satisfies the rule: none holds a `DatabaseService`
+handle. Canonical repositories:
 
-| Domain                       | Repository                                                                 |
-| ---------------------------- | -------------------------------------------------------------------------- |
-| GitHub apps + webhook config | `modules/providers/code/github/repositories/github-apps.repository.ts`     |
-| GitLab accounts              | `modules/providers/code/gitlab/repositories/gitlab-apps.repository.ts`     |
-| DNS provider apps            | `modules/providers/dns/shared/repositories/dns-providers.repository.ts`    |
-| Node network config (core)   | `core/modules/reachability/repositories/node-network-config.repository.ts` |
-| Project access checks (core) | `core/modules/project/repositories/project-access.repository.ts`           |
-| Transactional outbox (core)  | `core/modules/events/outbox/local-event-outbox.repository.ts`              |
+| Domain                       | Repository                                                                       |
+| ---------------------------- | -------------------------------------------------------------------------------- |
+| GitHub apps + webhook config | `apps/api/services/fleet/src/modules/providers/code/github/repositories/`          |
+| GitLab accounts              | `apps/api/services/fleet/src/modules/providers/code/gitlab/repositories/`          |
+| DNS provider apps            | `apps/api/services/fleet/src/modules/providers/dns/shared/repositories/`           |
+| Node network config (core)   | `apps/api/shared/src/core/modules/reachability/repositories/`                     |
+| Project access checks (core) | `apps/api/shared/src/core/modules/project/repositories/`                          |
+| Core event log (core)        | `apps/api/shared/src/core/modules/events/repositories/`                           |
 
 Core repositories read the global Drizzle schema directly (never import product
-modules) to keep the core → product dependency direction intact.
+modules) to keep the core → product dependency direction intact. The BFF and every
+service import `@deployer/shared`; `shared` imports nothing from an app.
 
 ## Practical controller flow
 
-1. ORPC handler receives validated input.
-2. Controller calls service method.
-3. Service executes business logic and repository access.
-4. Controller returns adapter-mapped contract shape.
+1. The procedure boundary receives validated input and resolves auth.
+2. The handler `yield*`s the service tag it needs.
+3. The service executes business logic and repository access.
+4. The service returns the entity/domain object; the boundary checks it against the
+   contract's output schema.
 
 ## Smell detector
 
@@ -82,6 +107,7 @@ Refactor immediately if a controller:
 - imports DB schema/table types,
 - builds SQL/Drizzle queries,
 - maps entities manually inline,
+- keeps a constructor to reach a collaborator,
 - repeats response transform logic across handlers.
 
 <DocCallout title="Code review gate" tone="warning">
@@ -92,4 +118,5 @@ Refactor immediately if a controller:
 ## Related docs
 
 - [ORPC Type-Safe API](/docs/dev/orpc)
+- [Effect Procedures](/docs/effect/procedures)
 - [Auth Access Control with Better Auth](/docs/dev/auth-access-control)

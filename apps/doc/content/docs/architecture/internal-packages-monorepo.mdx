@@ -11,73 +11,80 @@ order: 4
 
 ## The two names model
 
-- **Physical path**: where code lives (example: `packages/contracts/api`).
+- **Physical path**: where code lives (example: `packages/contracts/entities`).
 - **Import name**: what apps import (example: `@deployer/contracts-entities`).
 
 Both are expected and intentionally different.
 
 ## Workspace structure
 
-- `apps/*`: runtime products (`api`, `setup`, `web`, `doc`)
-- `packages/contracts/*`: shared contract definitions
-- `packages/utils/*`: shared runtime/tooling helpers
-- `packages/nest/*`: shared NestJS pre-wired building blocks
-- `packages/ui/*`: shared UI library
-- `packages/configs/*`: shared lint/type/test/tooling configuration
-- `packages/bin/*`: internal CLIs used by scripts
+- `apps/*`: runtime products (`api`, `setup`, `web`, `doc`). The API tier is one BFF
+  plus bounded-context services: `apps/api/{bff,services/*,shared}`.
+- `packages/contracts/*`: one contract package per service (`bff`, `identity`,
+  `project`, `runtime`, `fleet`, `health`) plus the shared entity/common schemas.
+- `packages/*`: the platform primitives (`docker`, `database`, `node-state`,
+  `swarm`, `events`, `environment`, `supervision`, `auth`, `ui`, …).
+- `packages/effect/*`, `packages/mesh/*`: Effect and mesh building blocks.
+- `packages/nest/*`: the NestJS integration layer (`effect`, `mesh`, `schema`).
 
 ## High-value package examples
 
-| Import name                      | Physical path                    |
-| -------------------------------- | -------------------------------- |
-| `@deployer/contracts-entities`   | `packages/contracts/api`         |
-| `@deployer/contracts-entities`   | `packages/contracts/entities`    |
-| `@deployer/auth`                 | `packages/auth`                  |
-| `@deployer/orpc-utils`           | `packages/transport/orpc`        |
-| `@n0safe-labs/errors`               | `packages/utils/errors`          |
-| `@n0safe-labs/logger`               | `packages/infrastructure/logger` |
-| `@deployer/declarative-routing`  | `packages/routing/declarative`   |
-| `@deployer/env`                  | `packages/config/env`            |
-| `@n0safe-labs/ui`                   | `packages/ui/base`               |
-| `@deployer/environment`          | `packages/environment`           |
-| `@deployer/nest-schema`          | `packages/nest/schema`           |
-| `@deployer/nest-database-core`   | `packages/nest/database-core`    |
-| `@deployer/nest-database-local`  | `packages/nest/database-local`   |
-| `@deployer/nest-docker`          | `packages/nest/docker`           |
-| `@deployer/nest-nodes`           | `packages/nest/nodes`            |
-| `@deployer/nest-supervisor-core` | `packages/nest/supervisor-core`  |
-| `@n0safe-labs/lifecycle`            | `packages/lifecycle`             |
-| `@deployer/events`               | `packages/events`                |
+| Import name                     | Physical path                  |
+| ------------------------------- | ------------------------------ |
+| `@deployer/shared`              | `apps/api/shared`              |
+| `@deployer/bff-contracts`       | `packages/contracts/bff`       |
+| `@deployer/contracts-entities`  | `packages/contracts/entities`  |
+| `@deployer/contracts-common`    | `packages/contracts/common`    |
+| `@deployer/auth`                | `packages/auth`                |
+| `@deployer/orpc-utils`          | `packages/transport/orpc`      |
+| `@deployer/declarative-routing` | `packages/routing/declarative` |
+| `@deployer/env`                 | `packages/config/env`          |
+| `@deployer/ui`                  | `packages/ui`                  |
+| `@deployer/environment`         | `packages/environment`         |
+| `@deployer/database`            | `packages/database`            |
+| `@deployer/docker`              | `packages/docker`              |
+| `@deployer/node-state`          | `packages/node-state`          |
+| `@deployer/swarm`               | `packages/swarm`               |
+| `@deployer/events`              | `packages/events`              |
+| `@deployer/supervision`         | `packages/supervision`         |
+| `@deployer/nest-effect`         | `packages/nest/effect`         |
+| `@deployer/nest-schema`         | `packages/nest/schema`         |
 
-## The `packages/nest/*` family
+Each service's contract package follows the same rule: `@deployer/<service>-contracts`
+lives in `packages/contracts/<service>`, and a service imports only its own.
 
-These are pre-wired NestJS building blocks shared between the Nest apps (`api`,
-`setup`). Each one follows the same split, which is what makes it reusable:
+## Platform packages
+
+These are the shared platform primitives. They are no longer a `packages/nest/*`
+family: the domain packages are plain TypeScript/Effect, and `packages/nest/*`
+holds only what binds them to NestJS. Each one follows the same split, which is
+what makes it reusable:
 
 **The package owns the MECHANISM. The app owns the POLICY.**
 
-| Package                | Ships                                                                                    | The app supplies                                                   |
-| ---------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `environment`          | the validated environment (Effect), provided by each app's `EnvModule`                   | —                                                                  |
-| `nest-schema`          | drizzle table definitions + the codec registry                                           | the encryption key + traefik builder (via `configureSchemaCodecs`) |
-| `nest-database-core`   | `BaseDatabaseService` over any drizzle client                                            | the concrete database service                                      |
-| `nest-database-local`  | the SQLite connection + `@Global` module                                                 | —                                                                  |
-| `nest-docker`          | the engine client, container lifecycle, swarm-spec mapping                               | connection + scanner + Postgres-identity CONFIG as data            |
-| `nest-nodes`           | node/cluster repositories                                                                | —                                                                  |
-| `nest-supervisor-core` | supervisor base classes + event bus                                                      | each supervisor's `buildSwarmSpec()`                               |
-| `lifecycle`            | the app-lifecycle phase and its change stream (Effect); provided by `AppLifecycleModule` | —                                                                  |
+| Package                      | Ships                                                                                | The app supplies                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `@deployer/environment`      | the validated environment (Effect)                                                   | —                                                             |
+| `@deployer/nest-schema`      | drizzle table definitions + the codec registry                                       | the encryption/sealing keys (via `configureSchemaCodecs`)     |
+| `@deployer/database`         | `DatabaseHandle` over a Postgres pool                                                | the pool and its lifecycle                                    |
+| `@deployer/docker`           | the engine client, container lifecycle, provisioning, scanning, swarm-spec mapping   | connection + scanner + Postgres-identity CONFIG as data       |
+| `@deployer/node-state`       | node/cluster repositories + node labels                                              | —                                                             |
+| `@deployer/swarm`            | bootstrap, join, placement, election, fleet membership                               | the topology it joins                                         |
+| `@deployer/events`           | event contracts, the journal, storage                                                | —                                                             |
+| `@deployer/supervision`      | supervisor base classes, orchestration schemas, the event bus                        | each supervisor's `buildSwarmSpec()`                          |
+| `@deployer/nest-effect`      | `procedure`, `effectMiddleware`, `createModuleContext`, `serviceLifecycle`           | the module metadata                                           |
 
 Two consequences worth knowing before you add code:
 
-- **No package names a platform service.** `@deployer/nest-docker` knows HOW to schedule
+- **No package names a platform service.** `@deployer/docker` knows HOW to schedule
   a swarm service; the supervisor topology table (which services exist, on how many
   nodes) stays in the app, because naming our ingress/redis/database is a platform
   decision. The same applies to `PLATFORM_SUPERVISOR_TOPOLOGY` versus the generic
   runtime vocabulary.
 - **No package reads `process.env`.** Configuration arrives as data through a narrow
-  interface (`DockerConnectionConfig`, `ScannerConfig`, `PostgresIdentityConfig`) or
-  through a `forRoot({ schema })` call, so a second Nest app can use the primitives
-  with its own variables instead of inheriting the first app's environment contract.
+  interface (`DockerConnectionConfig`, `ScannerConfig`) or through a boot-time call
+  (`configureSchemaCodecs`), so a second Nest app can use the primitives with its own
+  variables instead of inheriting the first app's environment contract.
 
 When adding behaviour, ask which side of that line it falls on. Business logic that
 exactly one app consumes belongs in that app, even if the package is where it would

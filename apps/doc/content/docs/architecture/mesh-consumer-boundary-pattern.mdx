@@ -120,7 +120,7 @@ export const meshRuntimePrivateContract = oc.router({
 })
 
 // all handlers must use internal mesh auth middleware (not public user auth)
-// implement(meshRuntimePrivateContract.openInternalBridge).use(requireMeshServiceAuth())
+// procedure(meshRuntimePrivateContract.openInternalBridge).use(requireMeshServiceAuth())
 ```
 
 <DocCallout title="Hard rule" tone="warning">
@@ -368,7 +368,7 @@ The example below shows the exact boundary split:
 ### 1) Consumer contract (business-facing)
 
 ```ts
-// packages/contracts/api/modules/deployment/stream.ts
+// packages/contracts/runtime/modules/deployment/stream.ts
 import { z } from 'zod/v4'
 import { standard } from '@deployer/orpc-utils'
 import { deploymentEventSchema } from '@deployer/contracts-common/common/deployment'
@@ -440,59 +440,64 @@ export class MeshStreamRuntimeService {
 ### 4) Consumer orchestrator (feature business orchestration)
 
 ```ts
-// apps/api/src/modules/deployment/application/deployment-stream.orchestrator.ts
-import { Injectable } from '@nestjs/common'
-import { Observable } from 'rxjs'
-
-@Injectable()
-export class DeploymentStreamOrchestrator {
-    constructor(
-        private readonly deploymentService: DeploymentService,
-        private readonly meshRuntime: MeshStreamRuntimeService,
-        private readonly meshTopology: SystemMeshTopologyService
-    ) {}
-
+// apps/api/services/runtime/src/modules/deployment/services/deployment-stream.service.ts
+// An Effect service: the tag is the contract, `static live` the implementation,
+// and each method yields the collaborators it needs.
+export class DeploymentStreamServiceImpl {
     openStream(input: {
         deploymentId: string
         replay: boolean
         replayLimit: number
         headers: Headers
-    }): Observable<DeploymentStreamEvent> {
-        const key = `stream:deployment:${input.deploymentId}`
-        const lookup = this.meshTopology.lookupResource({
-            kind: 'stream',
-            key,
-            includeCandidates: true,
-        })
+    }) {
+        return Effect.gen({ self: this }, function* () {
+            const key = `stream:deployment:${input.deploymentId}`
+            const topology = yield* SystemMeshTopologyService
+            const deployments = yield* DeploymentService
+            const meshRuntime = yield* MeshStreamRuntimeService
 
-        const owner = lookup.primary
-        const localNodeId = this.meshTopology.getLocalNode().nodeId
-
-        if (!owner || owner.ownerNodeId === localNodeId) {
-            // local ownership => business service decides event semantics
-            return this.deploymentService.streamDeploymentEvents({
-                deploymentId: input.deploymentId,
-                replay: input.replay,
-                replayLimit: input.replayLimit,
+            const { primary: owner } = yield* topology.lookupResource({
+                kind: 'stream',
+                key,
+                includeCandidates: true,
             })
-        }
+            const localNodeId = (yield* topology.getLocalNode()).nodeId
 
-        // remote ownership => ask mesh runtime for bridge (transport concern)
-        return this.meshRuntime.openBridge<DeploymentStreamEvent>(
-            {
-                resourceKind: 'stream',
-                resourceKey: key,
-                transport: 'sse',
-                bridgeMode: 'dedicated',
-                query: {
-                    replay: String(input.replay),
-                    replayLimit: String(input.replayLimit),
+            if (!owner || owner.ownerNodeId === localNodeId) {
+                // local ownership => business service decides event semantics
+                return deployments.streamDeploymentEvents({
+                    deploymentId: input.deploymentId,
+                    replay: input.replay,
+                    replayLimit: input.replayLimit,
+                })
+            }
+
+            // remote ownership => ask mesh runtime for bridge (transport concern)
+            return yield* meshRuntime.openBridge<DeploymentStreamEvent>(
+                {
+                    resourceKind: 'stream',
+                    resourceKey: key,
+                    transport: 'sse',
+                    bridgeMode: 'dedicated',
+                    query: {
+                        replay: String(input.replay),
+                        replayLimit: String(input.replayLimit),
+                    },
+                    forwardAuth: true,
                 },
-                forwardAuth: true,
-            },
-            input.headers
-        )
+                input.headers
+            )
+        })
     }
+}
+
+export type DeploymentStreamShape = DeploymentStreamServiceImpl
+
+export class DeploymentStreamService extends Context.Service<
+    DeploymentStreamService,
+    DeploymentStreamShape
+>()('runtime/DeploymentStreamService') {
+    static readonly live = DeploymentStreamServiceImpl
 }
 ```
 
@@ -502,14 +507,15 @@ export class DeploymentStreamOrchestrator {
 // apps/api/services/runtime/src/modules/deployment/controllers/deployment.controller.ts
 @Implement(appContract.deployment.stream)
 stream() {
-  return implement(appContract.deployment.stream)
+  return procedure(appContract.deployment.stream)
     .use(requireAuth())
-    .handler(({ input, context }) => {
-      return this.deploymentStreamOrchestrator.openStream({
+    .effect(function* ({ input, context }) {
+      const deployments = yield* DeploymentStreamService
+      return yield* deployments.openStream({
         deploymentId: input.params.id,
         replay: input.query.replay,
         replayLimit: input.query.replayLimit,
-        headers: this.buildProxyHeaders(context),
+        headers: proxyHeadersOf(context),
       });
     });
 }
