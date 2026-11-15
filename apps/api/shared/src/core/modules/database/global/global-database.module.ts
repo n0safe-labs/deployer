@@ -95,6 +95,13 @@ const logger = new Logger('GlobalDatabaseModule')
  * Extending `Client` (rather than reimplementing) keeps `connection`,
  * `isConnected()` and the idle/release lifecycle `pg-pool` drives intact.
  */
+type PoolSizing = {
+    readonly max: number
+    readonly min: number
+    readonly connectionTimeoutMillis: number
+    readonly idleTimeoutMillis: number
+}
+
 function resolveUrlPool(resolve: () => string, sizing: PoolSizing): Pool {
     class ResolvedClient extends Client {
         constructor() {

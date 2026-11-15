@@ -33,6 +33,7 @@ const SCANNER_APP_IDLE_TIMEOUT_MS = 600_000
 
 const scannerConfigFrom = (env: EnvService): ScannerConfig => ({
     image: SCANNER_RUNNER_IMAGE,
+    buildContext: undefined,
     idleTimeoutMs: SCANNER_APP_IDLE_TIMEOUT_MS,
     // The ONE runtime switch that stays env: a developer can disable the
     // background scan loop locally without rebuilding.
