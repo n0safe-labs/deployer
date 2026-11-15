@@ -146,9 +146,12 @@ This is the "define once, sync automatically" behavior.
 
 ## Typed schemas (source of truth)
 
+> **Migrated 2026-11-15**: these schemas live in `packages/contracts/entities`; the
+> former shared `common/` location no longer exists.
+
 ### Deployment stream definition schema
 
-File: `packages/contracts/api/common/deployment.ts`
+File: `packages/contracts/entities/src/entities/deployment/base.schema.ts` (`deploymentStreamSchema`)
 
 Key fields:
 
@@ -163,7 +166,7 @@ Key fields:
 
 ### Core event stream definition schema
 
-File: `packages/contracts/api/common/event-stream.ts`
+File: `packages/contracts/entities/src/entities/event-stream/base.schema.ts` (`coreEventStreamDefinitionSchema`)
 
 Key fields:
 
@@ -176,7 +179,7 @@ Key fields:
 
 ### Core synced envelope schema
 
-Also in `packages/contracts/api/common/event-stream.ts`:
+Also in `packages/contracts/entities/src/entities/event-stream/envelopes.schema.ts` (`coreSyncedEventEnvelopeSchema`):
 
 - `streamId`
 - `namespace`
@@ -190,7 +193,7 @@ Also in `packages/contracts/api/common/event-stream.ts`:
 
 ### A) User/business stream endpoints
 
-Contracts file: `packages/contracts/api/modules/deployment/stream.ts`  
+Contracts file: `packages/contracts/runtime/modules/deployment/stream.ts`
 Controller: `apps/api/services/runtime/src/modules/deployment/controllers/deployment.controller.ts`
 
 - `GET /deployments/{id}/stream`
@@ -201,7 +204,7 @@ Controller: `apps/api/services/runtime/src/modules/deployment/controllers/deploy
 
 ### B) Core sync endpoints
 
-Contracts file: `packages/contracts/api/modules/events/index.ts`  
+Contracts file: `packages/contracts/fleet/modules/events/index.ts`
 Controller: `apps/api/src/core/modules/events/controllers/core-event-sync.controller.ts`
 
 Under `/core/events`:
@@ -282,10 +285,11 @@ The mesh transport uses the same ORPC contract system as the public API. Interna
 - `apps/api/services/runtime/src/modules/deployment/events/deployment-event.service.ts`
 - `apps/api/services/runtime/src/modules/deployment/services/deployment.service.ts`
 - `apps/api/services/runtime/src/modules/deployment/controllers/deployment.controller.ts`
-- `packages/contracts/api/common/deployment.ts`
-- `packages/contracts/api/common/event-stream.ts`
-- `packages/contracts/api/modules/deployment/stream.ts`
-- `packages/contracts/api/modules/events/index.ts`
+- `packages/contracts/entities/src/entities/deployment/base.schema.ts`
+- `packages/contracts/entities/src/entities/event-stream/base.schema.ts`
+- `packages/contracts/entities/src/entities/event-stream/envelopes.schema.ts`
+- `packages/contracts/runtime/modules/deployment/stream.ts`
+- `packages/contracts/fleet/modules/events/index.ts`
 
 ## Related docs
 

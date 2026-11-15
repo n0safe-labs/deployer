@@ -4,9 +4,10 @@ description: Canonical map of v3 entity families, relationships, mesh model laye
 order: 4
 ---
 
-> **Added**: 2026-04-16  
-> **Type**: Reference  
-> **Confidence**: Verified ✅  
+> **Added**: 2026-04-16
+> **Migrated**: 2026-11-15 — contract paths now point at the per-service packages (`packages/contracts/<service>`); the former single shared contract package no longer exists.
+> **Type**: Reference
+> **Confidence**: Verified ✅
 > **Scope**: v3 architecture
 
 This page documents the **actual model hierarchy** of the v3 platform from source-of-truth schema files, including:
@@ -14,7 +15,7 @@ This page documents the **actual model hierarchy** of the v3 platform from sourc
 - business entities (`project`, `service`, `deployment`, `user`)
 - infrastructure entities (`docker/*`, `traefik`, `setup`)
 - orchestration/control entities (`event-stream`, `mesh/*`)
-- API contract and runtime wiring (`contracts/api` → `apps/api` → `apps/web`)
+- API contract and runtime wiring (`packages/contracts/<service>` → `apps/api` → `apps/web`)
 
 ---
 
@@ -22,7 +23,7 @@ This page documents the **actual model hierarchy** of the v3 platform from sourc
 
 ```mermaid
 flowchart TD
-    A[packages/contracts/entities\nZod entity schemas] --> B[packages/contracts/api\nORPC contract modules]
+    A[packages/contracts/entities\nZod entity schemas] --> B[packages/contracts/*\nORPC contract modules]
     B --> C[apps/api\nNestJS controller/service/runtime]
     B --> D[apps/web\ndomain endpoints/hooks]
     C --> E[(PostgreSQL + runtime integrations)]
@@ -31,7 +32,7 @@ flowchart TD
 Interpretation:
 
 1. `contracts/entities` defines model vocabulary.
-2. `contracts/api` exposes typed operations over those models.
+2. `contracts/<service>` exposes typed operations over those models.
 3. API/web consume the contracts as implementation and client entry points.
 
 ---
@@ -238,15 +239,12 @@ flowchart TD
 
 ---
 
-## 6) Mesh contract hierarchy (`core.mesh`)
-
-`packages/contracts/api/modules/core/index.ts` mounts `meshContract` under `core.mesh`.
+## 6) Mesh contract hierarchy (`mesh`)
 
 ```mermaid
 flowchart TD
-    APP[appContract] --> CORE[coreContract /core]
-    CORE --> MESH[meshContract /mesh]
-    CORE --> FLEET[fleetContract /fleet]
+    APP[appContract\napps/api/bff/src/orpc/app-contract.ts] --> SURF[serviceSurface\napps/api/bff/src/orpc/service-surface.ts]
+    SURF --> MESH[meshContract\npackages/contracts/fleet/modules/mesh]
 
     MESH --> M1[node + peers + sessions]
     MESH --> M2[event streams + subscribe]
@@ -307,7 +305,7 @@ sequenceDiagram
 ```mermaid
 flowchart LR
     W[apps/web/src/domains/*/endpoints.ts] --> O[orpc client]
-    O --> A[packages/contracts/api appContract]
+    O --> A[appContract\napps/api/bff/src/orpc/app-contract.ts]
     A --> N[apps/api controllers via @Implement + implement]
     N --> SV[services]
     SV --> DB[(Postgres/infra)]
@@ -325,24 +323,20 @@ Examples of domain endpoint maps already aligned to this shape:
 
 ## 9) Contract module hierarchy (API surface)
 
-```mermaid
-flowchart TD
-    AC[appContract]
-    AC --> U[user]
-    AC --> H[health]
-    AC --> O[organization]
-    AC --> P[project]
-    AC --> S[service]
-    AC --> D[deployment]
-    AC --> DK[docker]
-    AC --> TM[template]
-    AC --> DM[domain]
-    AC --> AN[analytics]
-    AC --> ST[setup]
-    AC --> C[core]
-    C --> C1[mesh]
-    C --> C2[fleet]
-```
+The API surface is composed per service, not as one shared router. The authoritative
+composition is `apps/api/bff/src/orpc/app-contract.ts` (mounts `bff`, `console`,
+`setup`, `template`) plus `apps/api/bff/src/orpc/service-surface.ts` (the resource
+namespaces). Each namespace comes from its owning package:
+
+| Namespace group         | Contract package                    |
+| ----------------------- | ----------------------------------- |
+| `project`, `service`, `domain` | `packages/contracts/project/index.ts` |
+| `deployment`, `docker`  | `packages/contracts/runtime/index.ts` |
+| `user`, `role`, `analytics`, … | `packages/contracts/identity/index.ts` |
+| `nodes`, `mesh`, `cluster`, `providers`, … | `packages/contracts/fleet/index.ts` |
+| `health`                | `packages/contracts/health/index.ts`  |
+| `bff`, `console`, `setup`, `template` | `packages/contracts/bff/index.ts` |
+| mesh/node internal      | `packages/contracts/node-agent/index.ts` |
 
 ---
 
@@ -364,10 +358,15 @@ flowchart TD
 
 ### API contract wiring
 
-- `packages/contracts/api/index.ts`
-- `packages/contracts/api/modules/index.ts`
-- `packages/contracts/api/modules/core/index.ts`
-- `packages/contracts/api/modules/mesh/index.ts`
+- `packages/contracts/bff/index.ts`
+- `packages/contracts/fleet/index.ts`
+- `packages/contracts/health/index.ts`
+- `packages/contracts/identity/index.ts`
+- `packages/contracts/node-agent/index.ts`
+- `packages/contracts/project/index.ts`
+- `packages/contracts/runtime/index.ts`
+- `apps/api/bff/src/orpc/app-contract.ts` (composition)
+- `apps/api/bff/src/orpc/service-surface.ts` (resource namespaces)
 
 ### API runtime wiring (mesh)
 
@@ -385,10 +384,10 @@ flowchart TD
 ## 11) Practical reading order
 
 1. Start with `contracts/entities` domain you need.
-2. Move to matching `contracts/api/modules/<domain>`.
+2. Move to the matching per-service contract (`packages/contracts/<service>/modules/<domain>`).
 3. Read API controller + service implementation.
 4. Confirm web domain endpoint/hook usage.
-5. For distributed behavior, follow `core.mesh` + `BaseMeshService` first.
+5. For distributed behavior, follow `mesh` + `BaseMeshService` first.
 
 ---
 

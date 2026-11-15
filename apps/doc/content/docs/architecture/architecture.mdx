@@ -11,7 +11,7 @@ order: 2
 - `apps/api`: the API tier, a BFF plus five NestJS services (ORPC implementation + auth + DB access)
 - `apps/web`: Next.js App Router frontend
 - `apps/doc`: Fumadocs-powered documentation app
-- `packages/contracts/api`: shared ORPC contracts
+- `packages/contracts/<service>`: per-service ORPC contracts (`bff`, `fleet`, `health`, `identity`, `node-agent`, `project`, `runtime`); `packages/contracts/entities` holds the shared Zod schemas
 - `packages/utils/*`: shared runtime/tooling utilities
 - `packages/ui/base`: shared UI components
 - `packages/configs/*`: linting/build/test configuration packages
