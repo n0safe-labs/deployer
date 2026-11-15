@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    UNDO_WINDOW_MS,
     countOwners,
+    inviteRevokeUndo,
     isSoleOwner,
     memberIdentities,
     memberIdentity,
     memberInitials,
     memberState,
     memberSummary,
+    roleChangeUndo,
+    undoExpiresAt,
+    undoWindowOpen,
 } from './team'
 
 describe('team helpers', () => {
@@ -57,5 +62,46 @@ describe('team helpers', () => {
         expect(memberInitials('Ada Lovelace')).toBe('AL')
         expect(memberInitials('grace@example.com')).toBe('G')
         expect(memberInitials('  ')).toBe('?')
+    })
+
+    it('offers role undo only for a grantable previous role', () => {
+        const undo = roleChangeUndo('maintainer', 'viewer')
+        expect(undo.canUndo).toBe(true)
+        expect(undo.explanation).toContain('maintainer')
+        expect(undo.explanation).toContain('viewer')
+
+        expect(roleChangeUndo('viewer', 'viewer').canUndo).toBe(false)
+        expect(roleChangeUndo('owner', 'viewer').canUndo).toBe(false)
+    })
+
+    it('offers invite undo only when the API has what it needs to re-create it', () => {
+        expect(
+            inviteRevokeUndo({ email: 'ada@example.com', role: 'deployer' })
+                .canUndo
+        ).toBe(true)
+        expect(
+            inviteRevokeUndo({ email: 'ada@example.com', role: 'deployer' })
+                .explanation
+        ).toContain('ada@example.com')
+
+        const unknownEmail = inviteRevokeUndo({ email: null, role: 'viewer' })
+        expect(unknownEmail.canUndo).toBe(false)
+        expect(unknownEmail.explanation).toContain('cannot be restored')
+
+        expect(
+            inviteRevokeUndo({ email: 'ada@example.com', role: 'owner' })
+                .canUndo
+        ).toBe(false)
+    })
+
+    it('expires the undo window at ten seconds', () => {
+        const start = 1_000
+        const expiresAt = undoExpiresAt(start)
+        expect(expiresAt).toBe(start + UNDO_WINDOW_MS)
+        expect(undoWindowOpen(expiresAt, start + UNDO_WINDOW_MS - 1)).toBe(true)
+        expect(undoWindowOpen(expiresAt, start + UNDO_WINDOW_MS)).toBe(false)
+        expect(undoWindowOpen(expiresAt, start + UNDO_WINDOW_MS + 1)).toBe(
+            false
+        )
     })
 })

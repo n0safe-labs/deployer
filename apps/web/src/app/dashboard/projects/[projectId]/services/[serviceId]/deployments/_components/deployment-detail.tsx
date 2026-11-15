@@ -1,6 +1,6 @@
 'use client'
 
-import { ExternalLink } from 'lucide-react'
+import { toast } from 'sonner'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -19,17 +19,33 @@ import {
     StatStripItem,
     StatusBadge,
 } from '@/components/dashboard'
+import {
+    useDeploymentLogs,
+    useRetryDeployment,
+} from '@/domains/deployment/hooks'
 import { formatDateTime } from '@/lib/format/date'
+import {
+    getErrorMessage,
+    isDefinedORPCError,
+    UNKNOWN_ORPC_ERROR_MESSAGE,
+} from '@/lib/orpc/typed-errors'
 import { AuthDashboardProjectsProjectIdServicesServiceIdLogs } from '@/routes'
 
 import { IdChip } from '../../../../../_components/workload/CopyButton'
 import { RelativeTime } from '../../../../../_components/workload/RelativeTime'
+import { ServiceUrl } from '../../../../../_components/workload/ServiceUrl'
+import { deploymentProgressCopy } from '../../../../../_utils/deployment-failure'
+import {
+    serviceUrl,
+    type ServiceUrlState,
+} from '../../../../../_utils/service-url'
 import {
     deploymentDurationMs,
     deploymentStartedAt,
     formatDuration,
 } from '../../../../../_utils/workload'
 
+import { DeploymentFailureCard } from './deployment-failure-card'
 import { DeploymentLogsViewer } from './deployment-logs-viewer'
 
 export interface DetailDeployment {
@@ -69,15 +85,52 @@ export function DeploymentDetail({
     projectId,
     serviceId,
     now,
+    previousLiveNote,
+    laneUrl,
 }: {
     deployment: DetailDeployment
     replicas: readonly DetailReplica[]
     projectId: string
     serviceId: string
     now: number
+    /** The "previous successful run stays live" sentence, when it is true. */
+    previousLiveNote?: string | null
+    /** The service's lane-derived URL, used when this run recorded none. */
+    laneUrl?: ServiceUrlState
 }) {
     const healthy = replicas.filter((r) => r.health === 'healthy').length
-    const url = deployment.domainUrl ?? deployment.healthCheckUrl
+    const urlState: ServiceUrlState = deployment.domainUrl
+        ? serviceUrl({ domainUrl: deployment.domainUrl })
+        : (laneUrl ?? serviceUrl({}))
+
+    // Same query key as the viewer below, so both read one fetch.
+    const logsQuery = useDeploymentLogs(deployment.id, {
+        limit: 500,
+        offset: 0,
+    })
+    const logs = logsQuery.isSuccess ? logsQuery.data.logs : null
+    const progress = deploymentProgressCopy({
+        status: deployment.status,
+        logs: logs ?? [],
+    })
+    const retry = useRetryDeployment()
+
+    const handleRetry = async () => {
+        try {
+            await retry.mutateAsync({ params: { id: deployment.id } })
+            toast.success('Retry queued', {
+                description:
+                    'A new run started from the same source. The failed run stays in the list.',
+            })
+        } catch (err) {
+            toast.error('Could not retry this deployment', {
+                description: isDefinedORPCError(err)
+                    ? getErrorMessage(err)
+                    : UNKNOWN_ORPC_ERROR_MESSAGE,
+            })
+        }
+    }
+
     return (
         <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -95,7 +148,24 @@ export function DeploymentDetail({
                 </Button>
             </div>
 
-            {deployment.errorMessage ? (
+            <DeploymentFailureCard
+                status={deployment.status}
+                errorMessage={deployment.errorMessage}
+                logs={logs}
+                logsHref="#deployment-logs"
+                logsFailed={logsQuery.isError}
+                note={previousLiveNote}
+                onRetry={() => void handleRetry()}
+                retrying={retry.isPending}
+            />
+
+            {progress ? (
+                <p role="status" className="text-muted-foreground text-sm">
+                    {progress}
+                </p>
+            ) : null}
+
+            {deployment.errorMessage && deployment.status !== 'failed' ? (
                 <p
                     role="alert"
                     className="border-destructive/40 bg-destructive/5 text-destructive rounded-md border px-3 py-2 text-sm"
@@ -151,23 +221,16 @@ export function DeploymentDetail({
                 </dd>
                 <dt className="text-muted-foreground">URL</dt>
                 <dd>
-                    {url ? (
-                        <a
-                            href={url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-primary inline-flex items-center gap-1 font-mono text-xs hover:underline"
-                        >
-                            {url.replace(/^https?:\/\//, '')}
-                            <ExternalLink className="size-3" aria-hidden />
-                            <span className="sr-only">
-                                (opens in a new tab)
-                            </span>
-                        </a>
-                    ) : (
-                        '—'
-                    )}
+                    <ServiceUrl state={urlState} />
                 </dd>
+                {deployment.healthCheckUrl ? (
+                    <>
+                        <dt className="text-muted-foreground">Health probe</dt>
+                        <dd className="font-mono text-xs break-all">
+                            {deployment.healthCheckUrl}
+                        </dd>
+                    </>
+                ) : null}
             </dl>
 
             <section aria-label="Containers" className="space-y-2">
@@ -227,7 +290,11 @@ export function DeploymentDetail({
                 )}
             </section>
 
-            <section aria-label="Logs" className="space-y-2">
+            <section
+                aria-label="Logs"
+                id="deployment-logs"
+                className="scroll-mt-20 space-y-2"
+            >
                 <h3 className="text-sm font-semibold">
                     Build and deploy output
                 </h3>

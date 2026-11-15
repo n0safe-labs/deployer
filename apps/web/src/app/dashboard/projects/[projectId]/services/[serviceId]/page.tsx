@@ -24,6 +24,7 @@ import {
     useProject,
     useProjectServiceEnvironmentLinks,
 } from '@/domains/project/hooks'
+import { useIngress } from '@/domains/reachability/hooks'
 import { useService, useServiceDependencies } from '@/domains/service/hooks'
 import {
     AuthDashboardProjectsProjectIdServicesServiceId,
@@ -32,9 +33,11 @@ import {
 } from '@/routes'
 
 import { RelativeTime } from '../../../_components/workload/RelativeTime'
+import { ServiceUrl } from '../../../_components/workload/ServiceUrl'
 import { InlineError } from '../../../_components/workload/WorkloadStates'
 import { DEPLOYMENT_COPY } from '../../../_utils/deployment-states'
 import { deriveServiceStatus } from '../../../_utils/service-status'
+import { NO_PUBLIC_URL, serviceUrl } from '../../../_utils/service-url'
 
 /** Known fields we read from the service entity + its effective config. */
 interface ServiceFields {
@@ -61,6 +64,9 @@ interface ServiceFields {
             retries?: number | null
         } | null
         customDomains?: string[] | null
+    } | null
+    network?: {
+        visibility?: 'private' | 'public'
     } | null
     updatedAt?: string
 }
@@ -101,6 +107,7 @@ export default function DashboardServiceOverviewPage() {
         useService(serviceId)
     const { data: envLinksData } = useProjectServiceEnvironmentLinks(projectId)
     const { data: depsData } = useServiceDependencies(serviceId)
+    const { data: ingressData } = useIngress()
     const {
         data: deploymentsData,
         isLoading: deploymentsLoading,
@@ -159,6 +166,7 @@ export default function DashboardServiceOverviewPage() {
                       status?: string
                       environment?: string
                       createdAt?: string
+                      domainUrl?: string | null
                   }[]
               }
             | undefined
@@ -216,6 +224,30 @@ export default function DashboardServiceOverviewPage() {
         deploymentsLoaded: !deploymentsLoading,
         serviceActive: s.isActive,
     })
+    const projectName = (
+        projectData as unknown as { name?: string } | undefined
+    )?.name
+    /**
+     * The URL of the newest run: its recorded `domainUrl`, else the lane host
+     * derived from the ingress read model. `getIngress` is admin-scoped on some
+     * deployments, so an unloaded read model yields the explicit no-URL state.
+     */
+    const laneUrl = serviceUrl({
+        serviceName: s.name,
+        projectName,
+        visibility: s.network?.visibility,
+        lanes: ingressData?.domains,
+    })
+    const newestDomainUrl = recentDeployments[0]?.domainUrl
+    const noRunsYet = !deploymentsLoading && recentDeployments.length === 0
+    const publicUrl = newestDomainUrl
+        ? serviceUrl({ domainUrl: newestDomainUrl })
+        : noRunsYet
+          ? {
+                url: null,
+                reason: `${NO_PUBLIC_URL} — this service has not been deployed yet.`,
+            }
+          : laneUrl
 
     return (
         <div className="space-y-6">
@@ -294,6 +326,10 @@ export default function DashboardServiceOverviewPage() {
                             No health check configured.
                         </p>
                     )}
+                    <p className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="text-muted-foreground">URL</span>
+                        <ServiceUrl state={publicUrl} />
+                    </p>
                 </CardContent>
             </Card>
 

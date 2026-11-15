@@ -40,11 +40,16 @@ import {
 } from '../../_components/team/MembersTable'
 import { InlineError } from '../../_components/workload/WorkloadStates'
 import {
+    UNDO_WINDOW_MS,
     countOwners,
+    inviteRevokeUndo,
     memberIdentities,
     memberIdentity,
     memberState,
     memberSummary,
+    roleChangeUndo,
+    undoExpiresAt,
+    undoWindowOpen,
 } from '../_utils/team'
 
 const errDescription = (err: unknown): string =>
@@ -171,17 +176,78 @@ export default function ProjectTeamPage() {
                         setChanging(null)
                     }}
                     onConfirm={() => {
+                        const target = changing.member
+                        const name = memberIdentity(
+                            target.userId,
+                            profiles
+                        ).name
+                        const nextRole = changing.role
+                        const before = target.role
                         void update
                             .mutateAsync({
                                 params: {
                                     id: projectId,
-                                    userId: changing.member.userId,
+                                    userId: target.userId,
                                 },
-                                body: { role: changing.role },
+                                body: { role: nextRole },
                             })
                             .then(() => {
-                                toast.success('Role updated')
+                                const undo = roleChangeUndo(before, nextRole)
+                                const expiresAt = undoExpiresAt(Date.now())
                                 setChanging(null)
+                                toast.success(
+                                    `Role changed: ${name} is now ${nextRole}`,
+                                    {
+                                        description: undo.canUndo
+                                            ? undo.explanation
+                                            : undefined,
+                                        duration: UNDO_WINDOW_MS,
+                                        action: undo.canUndo
+                                            ? {
+                                                  label: 'Undo',
+                                                  onClick: () => {
+                                                      if (
+                                                          !undoWindowOpen(
+                                                              expiresAt,
+                                                              Date.now()
+                                                          )
+                                                      )
+                                                          return
+                                                      void update
+                                                          .mutateAsync({
+                                                              params: {
+                                                                  id: projectId,
+                                                                  userId: target.userId,
+                                                              },
+                                                              body: {
+                                                                  role: before as ProjectRole,
+                                                              },
+                                                          })
+                                                          .then(() => {
+                                                              toast.success(
+                                                                  `Role restored: ${name} is ${before} again`
+                                                              )
+                                                          })
+                                                          .catch(
+                                                              (
+                                                                  err: unknown
+                                                              ) => {
+                                                                  toast.error(
+                                                                      'Could not undo the role change',
+                                                                      {
+                                                                          description:
+                                                                              errDescription(
+                                                                                  err
+                                                                              ),
+                                                                      }
+                                                                  )
+                                                              }
+                                                          )
+                                                  },
+                                              }
+                                            : undefined,
+                                    }
+                                )
                             })
                             .catch((err: unknown) => {
                                 toast.error('Failed to update role', {
@@ -198,9 +264,7 @@ export default function ProjectTeamPage() {
                             ? 'Revoke invitation'
                             : 'Remove member'
                     }
-                    objectName={
-                        memberIdentity(removing.userId, profiles).name
-                    }
+                    objectName={memberIdentity(removing.userId, profiles).name}
                     consequence={
                         memberState(removing) === 'pending'
                             ? 'the pending invitation is withdrawn and they are removed from this list. They can be invited again later.'
@@ -216,21 +280,86 @@ export default function ProjectTeamPage() {
                         setRemoving(null)
                     }}
                     onConfirm={() => {
-                        const pending = memberState(removing) === 'pending'
+                        const member = removing
+                        const pending = memberState(member) === 'pending'
+                        const identity = memberIdentity(member.userId, profiles)
                         void remove
                             .mutateAsync({
                                 params: {
                                     id: projectId,
-                                    userId: removing.userId,
+                                    userId: member.userId,
                                 },
                             })
                             .then(() => {
-                                toast.success(
-                                    pending
-                                        ? 'Invitation revoked'
-                                        : 'Member removed'
-                                )
                                 setRemoving(null)
+                                if (!pending) {
+                                    toast.success('Member removed', {
+                                        description: `${identity.name} no longer has access to this project.`,
+                                    })
+                                    return
+                                }
+
+                                const undo = inviteRevokeUndo({
+                                    email: identity.email,
+                                    role: member.role,
+                                })
+                                if (!undo.canUndo) {
+                                    toast.success(
+                                        `Invitation revoked: ${identity.name} cannot join with that invite`,
+                                        {
+                                            description: undo.explanation,
+                                            duration: UNDO_WINDOW_MS,
+                                        }
+                                    )
+                                    return
+                                }
+
+                                const expiresAt = undoExpiresAt(Date.now())
+                                toast.success(
+                                    `Invitation revoked: ${identity.name} cannot join with that invite`,
+                                    {
+                                        description: undo.explanation,
+                                        duration: UNDO_WINDOW_MS,
+                                        action: {
+                                            label: 'Undo',
+                                            onClick: () => {
+                                                if (
+                                                    !undoWindowOpen(
+                                                        expiresAt,
+                                                        Date.now()
+                                                    )
+                                                )
+                                                    return
+                                                void invite
+                                                    .mutateAsync({
+                                                        params: {
+                                                            id: projectId,
+                                                        },
+                                                        body: {
+                                                            email: identity.email as string,
+                                                            role: member.role as ProjectRole,
+                                                        },
+                                                    })
+                                                    .then(() => {
+                                                        toast.success(
+                                                            `Invitation restored: ${identity.name} can join as ${member.role}`
+                                                        )
+                                                    })
+                                                    .catch((err: unknown) => {
+                                                        toast.error(
+                                                            'Could not restore the invitation',
+                                                            {
+                                                                description:
+                                                                    errDescription(
+                                                                        err
+                                                                    ),
+                                                            }
+                                                        )
+                                                    })
+                                            },
+                                        },
+                                    }
+                                )
                             })
                             .catch((err: unknown) => {
                                 toast.error(

@@ -18,8 +18,8 @@ import { RoleDescription } from '@/components/auth/role-matrix'
 /**
  * Role changes are consequential and hard to notice in a table, so the change
  * is named before it happens: name, before → after, and what the new role may
- * do. The undo window is not offered — the same dialog can set the old role
- * back, and a timer that silently reverts a permission change is worse.
+ * do. After it succeeds the page offers a 10 s Undo that writes the previous
+ * role back (`roleChangeUndo`).
  */
 export function ChangeRoleDialog({
     memberName,
@@ -47,7 +47,9 @@ export function ChangeRoleDialog({
                 <DialogHeader>
                     <DialogTitle>Change role</DialogTitle>
                     <DialogDescription>
-                        <strong className="text-foreground">{memberName}</strong>{' '}
+                        <strong className="text-foreground">
+                            {memberName}
+                        </strong>{' '}
                         moves from{' '}
                         <Badge variant="outline" className="capitalize">
                             {from}

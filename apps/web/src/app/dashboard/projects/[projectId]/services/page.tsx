@@ -48,14 +48,9 @@ import {
     StatStripItem,
 } from '@/components/dashboard'
 import { useDeploymentList } from '@/domains/deployment/hooks'
-import { useAddServiceDomain } from '@/domains/domain/hooks'
 import { useProjectServiceEnvironmentLinks } from '@/domains/project/hooks'
 import { filterProjectTopLevelServices } from '@/domains/service/hierarchy'
-import {
-    useServiceList,
-    useCreateService,
-    useDeleteService,
-} from '@/domains/service/hooks'
+import { useServiceList, useDeleteService } from '@/domains/service/hooks'
 import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
@@ -72,12 +67,13 @@ import {
     InlineError,
     SectionHeading,
 } from '../../_components/workload/WorkloadStates'
-import {
-    buildCreateServiceInput,
-    type CreateWizardPayload,
-} from '../../_utils/build-create-service-input'
-import { enabledEnvironmentNamesByService } from '../../_utils/environment-link'
 import { latestBy } from '../../_utils/workload'
+import { enabledEnvironmentNamesByService } from '../../_utils/environment-link'
+
+import {
+    useCreateServiceFlow,
+    type CreateServiceOptions,
+} from '../../_components/CreateService.flow'
 
 type ActivityFilter = 'all' | 'active' | 'inactive'
 
@@ -99,12 +95,11 @@ export default function DashboardProjectServicesPage() {
             offset: 0,
         },
     })
-    const createService = useCreateService()
     const deleteService = useDeleteService()
-    const addServiceDomain = useAddServiceDomain()
+    const { submit: submitCreateService, creating } =
+        useCreateServiceFlow(projectId)
 
     const [createDialogOpen, setCreateDialogOpen] = useState(false)
-    const [creating, setCreating] = useState(false)
     const [searchQuery, setSearchQuery] = useState('')
     const [statusFilter, setStatusFilter] = useState<ActivityFilter>('all')
     const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
@@ -156,58 +151,13 @@ export default function DashboardProjectServicesPage() {
         [environmentLinksQuery.data]
     )
 
-    const handleCreateService = async (formData: unknown) => {
-        setCreating(true)
-        try {
-            const data = formData as CreateWizardPayload
-            const created = await createService.mutateAsync(
-                buildCreateServiceInput(data, projectId)
-            )
-            const serviceId = (created as { id?: string }).id
-
-            const entries = data.network?.domainEntries ?? []
-            if (serviceId && entries.length > 0) {
-                let attached = 0
-                for (const entry of entries) {
-                    try {
-                        await addServiceDomain.mutateAsync({
-                            params: { serviceId },
-                            body: {
-                                projectDomainId: entry.projectDomainId,
-                                subdomain: entry.subdomain,
-                                basePath: entry.basePath,
-                                isPrimary: entry.isPrimary,
-                                sslEnabled: entry.sslEnabled,
-                                sslProvider: 'letsencrypt',
-                            },
-                        })
-                        attached += 1
-                    } catch (err) {
-                        toast.error('Failed to attach one domain', {
-                            description: isDefinedORPCError(err)
-                                ? getErrorMessage(err, 'Unknown error')
-                                : UNKNOWN_ORPC_ERROR_MESSAGE,
-                        })
-                    }
-                }
-                toast.success(
-                    attached > 0
-                        ? `Service created with ${String(attached)} domain${attached > 1 ? 's' : ''}`
-                        : 'Service created'
-                )
-            } else {
-                toast.success('Service created successfully')
-            }
-            setCreateDialogOpen(false)
-        } catch (err) {
-            toast.error('Failed to create service', {
-                description: isDefinedORPCError(err)
-                    ? getErrorMessage(err, 'Unknown error')
-                    : UNKNOWN_ORPC_ERROR_MESSAGE,
-            })
-        } finally {
-            setCreating(false)
-        }
+    const handleCreateService = async (
+        formData: unknown,
+        options: CreateServiceOptions
+    ): Promise<boolean> => {
+        const created = await submitCreateService(formData, options)
+        if (created) setCreateDialogOpen(false)
+        return created
     }
 
     const handleDeleteService = async () => {

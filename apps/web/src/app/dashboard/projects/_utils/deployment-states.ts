@@ -26,7 +26,7 @@ export const DEPLOYMENT_COPY = {
     nothingDeployed: {
         title: 'Nothing deployed yet',
         description:
-            'No deployment has run for this service. Deploy it once to make it live.',
+            'This service has never been deployed. The first deploy builds from the configured source, starts its container in the environment you pick, and streams the build and deploy output here while it runs. If it fails, this page names the stage and the recorded cause.',
         action: 'Deploy this service',
     },
     previews: {
@@ -70,8 +70,7 @@ export function splitDeploymentGroups<T extends DeploymentStateRow>(
 ): { standard: T[]; previews: T[] } {
     const standard: T[] = []
     const previews: T[] = []
-    for (const d of list)
-        (isPreviewDeployment(d) ? previews : standard).push(d)
+    for (const d of list) (isPreviewDeployment(d) ? previews : standard).push(d)
     return { standard, previews }
 }
 
@@ -171,10 +170,7 @@ export function failureNotice(
                   shortId(previous.id),
                   environment
               )
-            : DEPLOYMENT_COPY.failure.nothingLive(
-                  shortId(d.id),
-                  environment
-              ),
+            : DEPLOYMENT_COPY.failure.nothingLive(shortId(d.id), environment),
     }
 }
 

@@ -1,7 +1,7 @@
 'use client'
 
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -13,6 +13,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/dialog'
 
 import { useCreateServiceForm } from './CreateService.hook'
+import type { CreateServiceOptions } from './CreateService.flow'
 import { RunnerDetectionProvider } from './steps/runner-detection-context'
 import { validateStep } from './steps/step-validation'
 import { StepAdvanced } from './steps/StepAdvanced'
@@ -139,7 +140,11 @@ interface CreateServiceWizardProps {
     open: boolean
     onOpenChange: (open: boolean) => void
     projectId: string
-    onConfirm: (data: unknown) => Promise<void>
+    /** Returns false when nothing was created, so the form keeps its input. */
+    onConfirm: (
+        data: unknown,
+        options: CreateServiceOptions
+    ) => Promise<boolean>
     creating: boolean
 }
 
@@ -153,16 +158,23 @@ function WizardDialog({
 }: {
     onOpenChange: (open: boolean) => void
     projectId: string
-    onConfirm: (data: unknown) => Promise<void>
+    onConfirm: CreateServiceWizardProps['onConfirm']
     creating: boolean
 }) {
+    /** Which final action was chosen — starts as "deploy", the journey's default. */
+    const deployAfterCreate = useRef(true)
+    /** Set by `onConfirm`, so a failed create does not wipe the form. */
+    const created = useRef(false)
     const form = useCreateServiceForm(async (data) => {
-        await onConfirm(data)
+        created.current = await onConfirm(data, {
+            deployAfterCreate: deployAfterCreate.current,
+        })
     })
     const [step, setStep] = useState(0)
 
     const handleReset = () => {
         setStep(0)
+        deployAfterCreate.current = true
         form.reset()
     }
     const handleClose = () => {
@@ -170,8 +182,9 @@ function WizardDialog({
         handleReset()
     }
     const handleConfirm = async () => {
+        created.current = false
         await form.handleSubmit()
-        handleReset()
+        if (created.current) handleReset()
     }
 
     return (
@@ -320,17 +333,38 @@ function WizardDialog({
                                                 <ChevronRight className="ml-1 size-4" />
                                             </Button>
                                         ) : (
-                                            <Button
-                                                type="submit"
-                                                size="sm"
-                                                disabled={
-                                                    creating || nextDisabled
-                                                }
-                                            >
-                                                {creating
-                                                    ? 'Creating…'
-                                                    : 'Create service'}
-                                            </Button>
+                                            <>
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    disabled={
+                                                        creating || nextDisabled
+                                                    }
+                                                    onClick={() => {
+                                                        deployAfterCreate.current =
+                                                            false
+                                                        void handleConfirm()
+                                                    }}
+                                                >
+                                                    Create only
+                                                </Button>
+                                                <Button
+                                                    type="submit"
+                                                    size="sm"
+                                                    disabled={
+                                                        creating || nextDisabled
+                                                    }
+                                                    onClick={() => {
+                                                        deployAfterCreate.current =
+                                                            true
+                                                    }}
+                                                >
+                                                    {creating
+                                                        ? 'Creating…'
+                                                        : 'Create and deploy'}
+                                                </Button>
+                                            </>
                                         )}
                                     </div>
                                 </div>

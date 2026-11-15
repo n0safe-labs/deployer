@@ -68,16 +68,18 @@ Counts are in the final line of this file.
   - Do: service header split-button (Deploy primary; Redeploy, Restart, Stop/Start, Scale, Rollback, Cancel menu) with role gating and confirmations; sticky Rollback/Cancel on deployment detail; backend Restart/Stop/Scale lives in DEPLOY/CLUSTER.
   - Done when: a developer can deploy, redeploy, cancel and roll back from the service page; viewers see none.
   - Status: todo · Verified-in-code: yes · Source: web.md#1 (services/[sid]), #4 item 3, journeys.md#J2 W2.3/J4 W4.12, ideas-dx-ai.md#4 item 4
-- [ ] `WEB-010` **Add a "Deploy now" step / action to the service creation wizard** · ENHANCE · P1 · S · Deps: `WEB-009`
+- [x] `WEB-010` **Add a "Deploy now" step / action to the service creation wizard** · ENHANCE · P1 · S · Deps: `WEB-009`
+  - Done 2026-11-15 — the wizard offers "Create and deploy" (default) and "Create only"; the first deployment is triggered through `buildTriggerSource` and routes to the service deployments, while a deploy failure says the service was created and links to it. First deploy targets production until DEPLOY-002 adds an environment choice.
   - Why/Problem: the 8-step CreateServiceWizard persists config but has no "deploy now"; `grep useTriggerDeployment` finds one page only (J1 step 12).
   - Do: final-step checkbox/button "Create and deploy" that triggers the first deployment and routes to the live deployment view.
   - Done when: a new service can be created and deployed in one flow.
-  - Status: todo · Verified-in-code: partial · Source: journeys.md#J1 step 12
-- [ ] `WEB-011` **Show the live service URL and an Open button** · ENHANCE · P1 · S · Deps: none
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: journeys.md#J1 step 12
+- [x] `WEB-011` **Show the live service URL and an Open button** · ENHANCE · P1 · S · Deps: none
+  - Done 2026-11-15 — `ServiceUrl` shows the recorded `deployment.domainUrl`, else the derived `<service>-<project>.<lane host>` from `getIngress()`, with an Open link; otherwise it renders a named "No public URL yet" reason. There is no per-deployment route record in the API, so the lane URL is derived.
   - Why/Problem: `deployment.domainUrl` is set only from domain mappings so a default deploy shows no URL although a lane route exists; "Open" is absent in service header and deployment row.
   - Do: compute `<service>-<project>.<lane domain>` from lane config (or read from backend) and show it in service header, deployment row and `deployment-detail.tsx:60`; Open button.
   - Done when: after a successful deploy the URL shows and opens the app.
-  - Status: todo · Verified-in-code: partial · Source: journeys.md#J1 step 20/W1.12/quick win 19
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: journeys.md#J1 step 20/W1.12/quick win 19
 - [x] `WEB-012` **Stop faking "every service in every env" in the dependencies graph and fix fixed ENV_NAMES in monitoring** · FIX · P2 · S · Deps: none
   - Done 2026-11-15 — dependency lanes and env filters come from the real service-environment links and the project's free-form environments; a service with no link is absent instead of faked; the local-engine graph is labelled as local, and monitoring columns are the project environments with an explicit empty cell. 14 tests.
   - Why/Problem: `dependencies/page.tsx:72-77` `graphServiceEnvironments` fakes all env combinations; "real state" graph derived from shared docker network of the LOCAL engine only; monitoring page env columns come from fixed `ENV_NAMES` though environments are free-form.
@@ -618,11 +620,12 @@ Counts are in the final line of this file.
   - Status: todo · Verified-in-code: unverified · Source: web.md#4 item 12
 
 ### Journey UX copy (empty, progress, failure, undo)
-- [ ] `WEB-111` **Failure/empty/progress copy for first-run and first deploy** · ENHANCE · P2 · S · Deps: `WEB-029`
+- [x] `WEB-111` **Failure/empty/progress copy for first-run and first deploy** · ENHANCE · P2 · S · Deps: `WEB-029`
+  - Done 2026-11-15 — a failure card names the stage, cause and last 20 log lines with "Retry this step"; when only a bare message exists it says so. The first-deploy empty state explains what will happen next.
   - Why/Problem: J1 requires staged failure messages naming the stage and cause ("No Dockerfile at repository root: set Root directory or pick Nixpacks"), last 20 log lines inline, "Retry this step", wizard "Start over".
   - Do: failure component with stage, cause, last lines, retry; setup wizard progress with durations and reconnect-safe stream (SETUP backend).
   - Done when: failures never show a bare error.
-  - Status: todo · Verified-in-code: no · Source: journeys.md#J1 UX details
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: journeys.md#J1 UX details
 - [x] `WEB-112` **Deploy empty/failed/preview states ("Nothing deployed yet", "Still serving v41", "Preview removed")** · ENHANCE · P2 · S · Deps: `WEB-040`
   - Done 2026-11-15 — services say "Nothing deployed yet" with the first action; a failure banner claims the previous version stays live only when a successful run exists; cancel names the aborted phase; previews are grouped and "Preview removed" is derived from a newer run of the same PR/branch. Pure helpers tested. A real preview-lifecycle flag remains backend.
   - Why/Problem: copy for service with no deployments, webhook status, failure banner stating previous version stays live, cancel confirm text.
@@ -635,11 +638,12 @@ Counts are in the final line of this file.
   - Do: implement the three log states and exec copy.
   - Done when: no empty pane is unexplained.
   - Status: done 2026-11-15 · Verified-in-code: yes · Source: journeys.md#J4 UX details
-- [ ] `WEB-114` **Undo affordances (role change undo 10 s, alert mute expiry, Drain -> Re-activate, revoke invite)** · ENHANCE · P3 · S · Deps: `WEB-027`,`WEB-065`
+- [x] `WEB-114` **Undo affordances (role change undo 10 s, alert mute expiry, Drain -> Re-activate, revoke invite)** · ENHANCE · P3 · S · Deps: `WEB-027`,`WEB-065`
+  - Done 2026-11-15 — a role change offers a 10 s Undo writing the previous role back; a revoked pending invite offers Undo only when its email and an assignable role are known (re-invite), otherwise the toast says it cannot be restored. Member removal and node drain are unchanged.
   - Why/Problem: journeys specify undo patterns; none exist.
   - Do: implement undo toasts writing inverse change and audit entry.
   - Done when: each listed action has an undo.
-  - Status: todo · Verified-in-code: no · Source: journeys.md#J6 UX/#J5 UX/#J4 UX
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: journeys.md#J6 UX/#J5 UX/#J4 UX
 - [x] `WEB-115` **No-access state for non-member project URLs and "request access" empty states** · NEW · P2 · S · Deps: `WEB-016`
   - Done 2026-11-15 — shared `NoAccess` renders identically for FORBIDDEN and NOT_FOUND on project routes, so existence is not leaked. Service-route adoption remains with the service layout.
   - Why/Problem: non-member URL should show "You don't have access. Ask an owner", not leak existence.

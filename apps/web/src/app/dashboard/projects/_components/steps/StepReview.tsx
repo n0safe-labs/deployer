@@ -200,7 +200,9 @@ export function StepReview({
                     <div className="space-y-3">
                         <p className="text-muted-foreground text-sm">
                             Check what will be created. Use Back to change
-                            anything; nothing is deployed until you confirm.
+                            anything. Create and deploy starts the first
+                            deployment right away; Create only leaves the
+                            service undeployed until you trigger it.
                         </p>
 
                         {/* ── Header ── */}
