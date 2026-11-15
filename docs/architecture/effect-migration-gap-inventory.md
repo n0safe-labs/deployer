@@ -479,7 +479,7 @@ Also `content/docs/architecture/internal-packages-monorepo.mdx:21,41-45,69` pres
 `@deployer/nest-{database-core,database-local,docker,nodes,supervisor-core}` packages as current.
 That page is the single worst offender in the published docs.
 
-**Progress 2026-11-15** — 10 published pages rewritten: `internal-packages-monorepo`, `dev/orpc`, `dev/orpc-auth-patterns`, `dev/api-service-adapter`, `architecture/mesh-consumer-boundary-pattern`, `architecture/platform-capabilities-graphs`, `deployment/swarm-orchestration`, `dev/auth-access-control`, `dev/client-data-layer`, `index`. Still stale: the startup-architecture pages, `reference/glossary`, and the deployment planning specs (in flight).
+**Progress 2026-11-15** — 10 published pages rewritten: `internal-packages-monorepo`, `dev/orpc`, `dev/orpc-auth-patterns`, `dev/api-service-adapter`, `architecture/mesh-consumer-boundary-pattern`, `architecture/platform-capabilities-graphs`, `deployment/swarm-orchestration`, `dev/auth-access-control`, `dev/client-data-layer`, `index`. Still stale: the deployment planning specs only; every published architecture/dev page now uses the current form.
 
 ---
 

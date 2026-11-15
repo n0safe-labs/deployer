@@ -9,6 +9,18 @@ order: 12
     scope="canonical"
 />
 
+<DocCallout title="Migrated" tone="info">
+    The samples below have been migrated to the current primitives: a service is an Effect
+    tag (`Context.Service`) whose `static live` is its implementation class, a controller
+    handler is `procedure(contract).effect(...)` from `@deployer/nest-effect`, and shared
+    code lives under `apps/api/shared`. The sub-app trigger chain itself never shipped in
+    this shape — today `apps/api/shared/src/server/bootstrap.ts` boots one Nest graph per
+    app in a fixed order (see [How Startup Works Now](#how-startup-works-now)). The
+    ordering reasoning is kept because it is why that order is what it is. Service form:
+    [Services and `.live`](/docs/effect/services); handler form:
+    [Effect Procedures](/docs/effect/procedures).
+</DocCallout>
+
 <DocCallout title="Superseded — kept as a design record" tone="danger">
 **This document describes a design that has since been REPLACED.** The sub-app
 trigger chain it specifies was built and then removed: onboarding moved to its own
@@ -27,6 +39,55 @@ see:
 # Startup Architecture v2 — Sub-App Trigger Chain
 
 > **This is a from-scratch redesign.** It breaks existing code deliberately. Nothing here is backward-compatible with v1. The v1 `StartupOrchestratorService`, `CoreStartupService` interface, and all per-module `*StartupService` implementations are superseded.
+
+---
+
+## How Startup Works Now
+
+Every app (`apps/api/bff`, each `apps/api/services/*`) calls ONE function from
+`apps/api/shared/src/server/bootstrap.ts`. The ORDER is the contract, and it is the
+distilled result of the redesign below: isolation per app, a typed declaration of what an
+app needs, and a fast, honest failure.
+
+```typescript
+// apps/api/shared/src/server/bootstrap.ts
+export async function bootstrapApiServer(options: {
+    rootModule: Type<unknown>
+    port: number
+    name: string
+    dependencies?: readonly PreflightDependency[]
+}): Promise<INestApplication> {
+    // 1. Build the graph and init() it: DI resolved, providers alive.
+    const app = await createApiServerApp(options.rootModule, {
+        edge: options.edge,
+        accessAudit: options.accessAudit,
+    })
+
+    // 2. Bind the port BEFORE the checks. An orchestrator probing a port that does not
+    //    exist yet restarts a process that is merely waiting for its database.
+    await app.listen(options.port, options.host ?? '0.0.0.0')
+
+    // 3. Prove the dependencies the app declared.
+    const preflight = app.get(PreflightService, { strict: false })
+    if (preflight !== null) {
+        const report = await Effect.runPromise(preflight.run())
+
+        // 4. A missing dependency closes the listener and exits 5 — a known condition,
+        //    not an unhandled boot crash.
+        if (!report.ready) {
+            await app.close()
+            throw new DependencyNotReadyError(options.name, report)
+        }
+    }
+
+    return app
+}
+```
+
+`/health` is registered on the Express instance before Nest boots, so liveness answers
+from the moment the port is bound; `/health/ready` stays 503 until preflight passes. That
+split — liveness 200, readiness 503 during startup — is the runtime expression of the
+"zero leftovers" goal this document argues for.
 
 ---
 
@@ -196,7 +257,7 @@ flowchart LR
 The foundation of the architecture is the **trigger** — a typed signal that transitions from "unresolved" to "resolved" exactly once, carrying a typed payload.
 
 ```typescript
-// core/modules/triggers/trigger.ts
+// apps/api/shared/src/core/modules/triggers/trigger.ts
 import { Subject, firstValueFrom, type Observable } from 'rxjs'
 
 export class Trigger<T extends object = object> {
@@ -251,17 +312,22 @@ export class Trigger<T extends object = object> {
 All triggers are registered in a single place and accessible via dependency injection:
 
 ```typescript
-// core/modules/triggers/trigger-registry.ts
-import { Injectable } from '@nestjs/common'
+// apps/api/shared/src/core/modules/triggers/trigger-registry.ts
+import { Module } from '@nestjs/common'
+import { Context } from 'effect'
+
+import { declareModule } from '@deployer/nest-effect'
+
 import { Trigger } from './trigger'
-import type { ConfigService } from '@/config/env/config.service'
+
 import type { Pool } from 'pg'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import type * as globalSchema from '@/config/drizzle/global/schema'
+import type { EnvService } from '../../../config/env/env.service'
+import type * as globalSchema from '../../../config/drizzle/global/schema'
 
 /** Payload types for each trigger */
 export interface ConfigTriggerPayload {
-    config: ConfigService
+    config: EnvService
 }
 
 export interface DatabaseTriggerPayload {
@@ -271,32 +337,33 @@ export interface DatabaseTriggerPayload {
 }
 
 export interface AuthTriggerPayload {
-    authInstance: any
-    authCoreService: any
+    authInstance: unknown
+    authCoreService: unknown
     adminCreated: boolean
 }
 
 export interface MeshTriggerPayload {
-    meshClient: any
+    meshClient: unknown
     nodeId: string
 }
 
 export interface EventsTriggerPayload {
-    eventBus: any
+    eventBus: unknown
 }
 
 export interface DockerTriggerPayload {
-    dockerode: any
+    dockerode: unknown
     socketAvailable: boolean
 }
 
 /**
  * Registry of all triggers.
- * Injected as a single provider so sub-apps can access the triggers
- * they need to fire, and modules can await the triggers they need.
+ *
+ * One instance per app, provided as an Effect service so sub-apps can fire the trigger
+ * they need and modules can await the ones they need — no constructor plumbing, no
+ * decorator on the class.
  */
-@Injectable()
-export class TriggerRegistry {
+class TriggerRegistryImpl {
     readonly config = new Trigger<ConfigTriggerPayload>()
     readonly database = new Trigger<DatabaseTriggerPayload>()
     readonly auth = new Trigger<AuthTriggerPayload>()
@@ -304,6 +371,31 @@ export class TriggerRegistry {
     readonly events = new Trigger<EventsTriggerPayload>()
     readonly docker = new Trigger<DockerTriggerPayload>()
 }
+
+/** The shape IS the implementation class, derived rather than restated. */
+export type TriggerRegistryShape = TriggerRegistryImpl
+
+export class TriggerRegistry extends Context.Service<
+    TriggerRegistry,
+    TriggerRegistryShape
+>()('shared/TriggerRegistry') {
+    static readonly live = TriggerRegistryImpl
+}
+
+/** Module wiring: no arguments, so the tag's own `live` is the provider. */
+@Module({})
+class TriggersModuleClass {}
+
+export const TriggersModule = declareModule(
+    {
+        module: TriggersModuleClass,
+        providers: [
+            { provide: TriggerRegistry, useClass: TriggerRegistry.live },
+        ],
+        exports: [TriggerRegistry],
+    },
+    { provides: [TriggerRegistry], global: true }
+)
 ```
 
 ### How a Sub-App Fires a Trigger
@@ -311,7 +403,7 @@ export class TriggerRegistry {
 The `SubAppRunner` gives the sub-app access to the trigger it needs to fire:
 
 ```typescript
-// core/modules/sub-app-runner/sub-app-runner.ts
+// apps/api/shared/src/core/modules/sub-app-runner/sub-app-runner.ts
 export interface SubAppContext<TTriggerPayload extends object> {
     /** The trigger this sub-app must fire when its work is done */
     trigger: Trigger<TTriggerPayload>
@@ -358,9 +450,9 @@ stateDiagram-v2
 ### The SubApp Interface
 
 ```typescript
-// core/modules/sub-app-runner/sub-app.interface.ts
+// apps/api/shared/src/core/modules/sub-app-runner/sub-app.interface.ts
 import type { Type } from '@nestjs/common'
-import type { Trigger } from '@/core/modules/triggers/trigger'
+import type { Trigger } from '../triggers/trigger'
 
 export interface SubApp<TTriggerPayload extends object = object> {
     /** Unique name for this sub-app (used in logs and error messages) */
@@ -412,19 +504,30 @@ The `SubAppOrchestrator` lives in the **main app**. It:
 ### Implementation
 
 ```typescript
-// core/modules/sub-app-orchestrator/sub-app-orchestrator.service.ts
-import { Injectable, Logger } from '@nestjs/common'
+// apps/api/shared/src/core/modules/sub-app-orchestrator/sub-app-orchestrator.service.ts
+import { Logger, Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
-import type { INestApplicationContext } from '@nestjs/common'
-import { TriggerRegistry } from '@/core/modules/triggers/trigger-registry'
-import type { SubApp } from '@/core/modules/sub-app-runner/sub-app.interface'
+import { Context } from 'effect'
 
-@Injectable()
-export class SubAppOrchestrator {
-    private readonly logger = new Logger(SubAppOrchestrator.name)
+import { declareModule } from '@deployer/nest-effect'
+
+import {
+    TriggerRegistry,
+    type TriggerRegistryShape,
+} from '../triggers/trigger-registry'
+
+import type { SubApp } from '../sub-app-runner/sub-app.interface'
+import type { INestApplicationContext } from '@nestjs/common'
+
+/**
+ * An Effect service, not a Nest provider. The constructor takes the SHAPE, never the tag;
+ * the module builds it with `new SubAppOrchestrator.live(triggers)`.
+ */
+class SubAppOrchestratorImpl {
+    private readonly logger = new Logger('SubAppOrchestrator')
     private readonly activeSubApps = new Map<string, INestApplicationContext>()
 
-    constructor(private readonly triggers: TriggerRegistry) {}
+    constructor(private readonly triggers: TriggerRegistryShape) {}
 
     /**
      * Run all registered sub-apps in dependency order.
@@ -533,6 +636,36 @@ export class SubAppOrchestrator {
         return sorted
     }
 }
+
+/** The shape IS the implementation class. */
+export type SubAppOrchestratorShape = SubAppOrchestratorImpl
+
+export class SubAppOrchestrator extends Context.Service<
+    SubAppOrchestrator,
+    SubAppOrchestratorShape
+>()('shared/SubAppOrchestrator') {
+    static readonly live = SubAppOrchestratorImpl
+}
+
+// The module builds it from the collaborators Nest already has.
+@Module({})
+class StartupModuleClass {}
+
+export const StartupModule = declareModule(
+    {
+        module: StartupModuleClass,
+        providers: [
+            {
+                provide: SubAppOrchestrator,
+                useFactory: (triggers: TriggerRegistryShape) =>
+                    new SubAppOrchestrator.live(triggers),
+                inject: [TriggerRegistry],
+            },
+        ],
+        exports: [SubAppOrchestrator],
+    },
+    { provides: [SubAppOrchestrator] }
+)
 ```
 
 ### SubAppContextModule
@@ -540,7 +673,7 @@ export class SubAppOrchestrator {
 Each sub-app imports a `SubAppContextModule` that provides its trigger:
 
 ```typescript
-// core/modules/sub-app-runner/sub-app-context.module.ts
+// apps/api/shared/src/core/modules/sub-app-runner/sub-app-context.module.ts
 import { DynamicModule, Module } from '@nestjs/common'
 import { SUB_APP_CONTEXT } from './tokens'
 
@@ -567,7 +700,7 @@ export class SubAppContextModule {
 **Token**:
 
 ```typescript
-// core/modules/sub-app-runner/tokens.ts
+// apps/api/shared/src/core/modules/sub-app-runner/tokens.ts
 export const SUB_APP_CONTEXT = Symbol('SUB_APP_CONTEXT')
 ```
 
@@ -578,14 +711,14 @@ export const SUB_APP_CONTEXT = Symbol('SUB_APP_CONTEXT')
 Each sub-app is:
 
 1. A NestJS module (e.g., `DatabaseSubAppModule`)
-2. A root service that injects `SUB_APP_CONTEXT` and fires the trigger when ready
+2. A root service that reads `SUB_APP_CONTEXT` and fires the trigger when ready
 3. All providers needed for initialization
-4. `OnModuleDestroy` on every provider for clean teardown
+4. A lifecycle declared in the service's shape (`ServiceLifecycleShape`), bound with `serviceLifecycle(Tag)`
 
 ### Sub-App 1: Config SubApp
 
 ```typescript
-// sub-apps/config/config.sub-app.ts
+// apps/api/shared/src/sub-apps/config/config.sub-app.ts
 export const configSubApp: SubApp<ConfigTriggerPayload> = {
     name: 'config',
     module: ConfigSubAppModule,
@@ -596,43 +729,79 @@ export const configSubApp: SubApp<ConfigTriggerPayload> = {
 ```
 
 ```typescript
-// sub-apps/config/config.sub-app.module.ts
-@Module({
-    imports: [SubAppContextModule.forRoot(configSubAppContext)],
-    providers: [ConfigSubAppService, EnvService],
-})
-export class ConfigSubAppModule {}
+// apps/api/shared/src/sub-apps/config/config.sub-app.module.ts
+@Module({})
+class ConfigSubAppModuleClass {}
+
+export const ConfigSubAppModule = declareModule(
+    {
+        module: ConfigSubAppModuleClass,
+        imports: [SubAppContextModule.forRoot(configSubAppContext)],
+        providers: [
+            {
+                provide: ConfigSubAppService,
+                useFactory: (
+                    ctx: SubAppContext<ConfigTriggerPayload>,
+                    env: EnvService
+                ) => new ConfigSubAppService.live(ctx, env),
+                inject: [SUB_APP_CONTEXT, EnvService],
+            },
+            // The shape declares `onModuleInit`; one generic runner binds it.
+            serviceLifecycle(ConfigSubAppService),
+        ],
+        exports: [ConfigSubAppService],
+    },
+    { provides: [ConfigSubAppService] }
+)
 ```
 
 ```typescript
-// sub-apps/config/config.sub-app.service.ts
-@Injectable()
-export class ConfigSubAppService implements OnModuleInit {
+// apps/api/shared/src/sub-apps/config/config.sub-app.service.ts
+import { Context, Effect } from 'effect'
+
+import type { ServiceLifecycleShape } from '@deployer/nest-effect'
+
+export type ConfigSubAppServiceShape = ServiceLifecycleShape & {
+    /** Validate the env, then fire the trigger that resolves ConfigModule in the main app. */
+    readonly onModuleInit: () => Effect.Effect<void>
+}
+
+class ConfigSubAppServiceImpl implements ConfigSubAppServiceShape {
     constructor(
-        @Inject(SUB_APP_CONTEXT)
         private readonly ctx: SubAppContext<ConfigTriggerPayload>,
-        private readonly envService: EnvService
+        private readonly env: EnvService
     ) {}
 
-    async onModuleInit(): Promise<void> {
-        // Validate all required env vars
-        const required = ['NODE_ENV', 'API_PORT', 'DATABASE_URL'] as const
-        for (const key of required) {
-            if (!this.envService.get(key)) {
-                throw new Error(`Required env var '${key}' is not set`)
+    onModuleInit() {
+        return Effect.gen({ self: this }, function* () {
+            const required = ['NODE_ENV', 'API_PORT', 'DATABASE_URL'] as const
+            for (const key of required) {
+                if (this.env.get(key) === undefined) {
+                    return yield* Effect.fail(
+                        new Error(`Required env var '${key}' is not set`)
+                    )
+                }
             }
-        }
 
-        // Fire the trigger — this resolves ConfigModule in the main app
-        this.ctx.trigger.fire({ config: this.envService })
+            // Fire the trigger — this resolves ConfigModule in the main app.
+            this.ctx.trigger.fire({ config: this.env })
+        })
     }
+}
+
+/** The shape IS the contract; the implementation class is the service's `live`. */
+export class ConfigSubAppService extends Context.Service<
+    ConfigSubAppService,
+    ConfigSubAppServiceShape
+>()('shared/ConfigSubAppService') {
+    static readonly live = ConfigSubAppServiceImpl
 }
 ```
 
 ### Sub-App 2: Database SubApp
 
 ```typescript
-// sub-apps/database/database.sub-app.ts
+// apps/api/shared/src/sub-apps/database/database.sub-app.ts
 export const databaseSubApp: SubApp<DatabaseTriggerPayload> = {
     name: 'database',
     module: DatabaseSubAppModule,
@@ -643,75 +812,128 @@ export const databaseSubApp: SubApp<DatabaseTriggerPayload> = {
 ```
 
 ```typescript
-// sub-apps/database/database.sub-app.module.ts
-@Module({
-    imports: [
-        SubAppContextModule.forRoot(databaseSubAppContext),
-        CoreInitializationModule,
-    ],
-    providers: [
-        DatabaseSubAppService,
-        {
-            provide: GLOBAL_DATABASE_POOL,
-            useFactory: (svc: DatabaseSubAppService) => svc.pool,
-            inject: [DatabaseSubAppService],
-        },
-        {
-            provide: GLOBAL_DATABASE_CONNECTION,
-            useFactory: (svc: DatabaseSubAppService) => svc.drizzle,
-            inject: [DatabaseSubAppService],
-        },
-    ],
-    exports: [GLOBAL_DATABASE_POOL, GLOBAL_DATABASE_CONNECTION],
-})
-export class DatabaseSubAppModule {}
+// apps/api/shared/src/sub-apps/database/database.sub-app.module.ts
+@Module({})
+class DatabaseSubAppModuleClass {}
+
+export const DatabaseSubAppModule = declareModule(
+    {
+        module: DatabaseSubAppModuleClass,
+        imports: [
+            SubAppContextModule.forRoot(databaseSubAppContext),
+            CoreInitializationModule,
+        ],
+        providers: [
+            {
+                provide: DatabaseSubAppService,
+                useFactory: (
+                    ctx: SubAppContext<DatabaseTriggerPayload>,
+                    initialization: InitializationServiceShape
+                ) => new DatabaseSubAppService.live(ctx, initialization),
+                inject: [SUB_APP_CONTEXT, InitializationService],
+            },
+            serviceLifecycle(DatabaseSubAppService),
+            {
+                provide: GLOBAL_DATABASE_POOL,
+                useFactory: (svc: DatabaseSubAppServiceShape) => svc.pool,
+                inject: [DatabaseSubAppService],
+            },
+            {
+                provide: GLOBAL_DATABASE_CONNECTION,
+                useFactory: (svc: DatabaseSubAppServiceShape) => svc.drizzle,
+                inject: [DatabaseSubAppService],
+            },
+        ],
+        exports: [GLOBAL_DATABASE_POOL, GLOBAL_DATABASE_CONNECTION],
+    },
+    { provides: [DatabaseSubAppService] }
+)
 ```
 
 ```typescript
-// sub-apps/database/database.sub-app.service.ts
-@Injectable()
-export class DatabaseSubAppService implements OnModuleDestroy {
+// apps/api/shared/src/sub-apps/database/database.sub-app.service.ts
+import { Context, Effect } from 'effect'
+
+import type { ServiceLifecycleShape } from '@deployer/nest-effect'
+
+export type DatabaseSubAppServiceShape = ServiceLifecycleShape & {
+    readonly pool: Pool
+    readonly drizzle: DrizzleClient
+    readonly onModuleInit: () => Effect.Effect<void>
+    readonly onModuleDestroy: () => Effect.Effect<void>
+}
+
+class DatabaseSubAppServiceImpl implements DatabaseSubAppServiceShape {
     private _pool: Pool | null = null
     private _drizzle: DrizzleClient | null = null
 
     constructor(
-        @Inject(SUB_APP_CONTEXT)
         private readonly ctx: SubAppContext<DatabaseTriggerPayload>,
-        private readonly initializationService: InitializationService
+        private readonly initialization: InitializationServiceShape
     ) {}
 
-    async onModuleInit(): Promise<void> {
-        this.initializationService.checkConfigAndEmit()
-        const { databaseUrl, strategy } =
-            await this.initializationService.waitForSetup()
-
-        if (!databaseUrl) {
-            throw new Error('Database URL could not be resolved')
+    get pool(): Pool {
+        if (this._pool === null) {
+            throw new Error('Database sub-app is not initialised')
         }
+        return this._pool
+    }
 
-        this._pool = new Pool({ connectionString: databaseUrl })
-        this._drizzle = drizzle(this._pool, { schema: globalSchema })
+    get drizzle(): DrizzleClient {
+        if (this._drizzle === null) {
+            throw new Error('Database sub-app is not initialised')
+        }
+        return this._drizzle
+    }
 
-        // Fire trigger — resolves DatabaseModule in the main app
-        this.ctx.trigger.fire({
-            pool: this._pool,
-            drizzle: this._drizzle,
-            isMigrated: false,
+    onModuleInit() {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.initialization.checkConfigAndEmit()
+            const { databaseUrl } = yield* this.initialization.waitForSetup()
+
+            if (!databaseUrl) {
+                return yield* Effect.fail(
+                    new Error('Database URL could not be resolved')
+                )
+            }
+
+            this._pool = new Pool({ connectionString: databaseUrl })
+            this._drizzle = drizzle(this._pool, { schema: globalSchema })
+
+            // Fire the trigger — resolves DatabaseModule in the main app.
+            this.ctx.trigger.fire({
+                pool: this._pool,
+                drizzle: this._drizzle,
+                isMigrated: false,
+            })
         })
     }
 
-    async onModuleDestroy(): Promise<void> {
-        await this._pool?.end()
-        this._pool = null
-        this._drizzle = null
+    onModuleDestroy() {
+        return Effect.gen({ self: this }, function* () {
+            yield* Effect.tryPromise({
+                try: () => Promise.resolve(this._pool?.end()),
+                catch: (cause) =>
+                    cause instanceof Error ? cause : new Error(String(cause)),
+            })
+            this._pool = null
+            this._drizzle = null
+        })
     }
+}
+
+export class DatabaseSubAppService extends Context.Service<
+    DatabaseSubAppService,
+    DatabaseSubAppServiceShape
+>()('shared/DatabaseSubAppService') {
+    static readonly live = DatabaseSubAppServiceImpl
 }
 ```
 
 ### Sub-App 3: Auth SubApp
 
 ```typescript
-// sub-apps/auth/auth.sub-app.ts
+// apps/api/shared/src/sub-apps/auth/auth.sub-app.ts
 export const authSubApp: SubApp<AuthTriggerPayload> = {
     name: 'auth',
     module: AuthSubAppModule,
@@ -722,33 +944,50 @@ export const authSubApp: SubApp<AuthTriggerPayload> = {
 ```
 
 ```typescript
-// sub-apps/auth/auth.sub-app.service.ts
-@Injectable()
-export class AuthSubAppService implements OnModuleInit {
+// apps/api/shared/src/sub-apps/auth/auth.sub-app.service.ts
+import { Context, Effect } from 'effect'
+
+import type { ServiceLifecycleShape } from '@deployer/nest-effect'
+
+export type AuthSubAppServiceShape = ServiceLifecycleShape & {
+    readonly onModuleInit: () => Effect.Effect<void>
+}
+
+class AuthSubAppServiceImpl implements AuthSubAppServiceShape {
     constructor(
-        @Inject(SUB_APP_CONTEXT)
         private readonly ctx: SubAppContext<AuthTriggerPayload>,
-        private readonly authCoreService: AuthCoreService
+        private readonly authCore: AuthCoreServiceShape
     ) {}
 
-    async onModuleInit(): Promise<void> {
-        if (!this.authCoreService.instance) {
-            throw new Error('Auth instance not initialized')
-        }
+    onModuleInit() {
+        return Effect.gen({ self: this }, function* () {
+            if (!this.authCore.instance) {
+                return yield* Effect.fail(
+                    new Error('Auth instance not initialized')
+                )
+            }
 
-        this.ctx.trigger.fire({
-            authInstance: this.authCoreService.instance,
-            authCoreService: this.authCoreService,
-            adminCreated: true,
+            this.ctx.trigger.fire({
+                authInstance: this.authCore.instance,
+                authCoreService: this.authCore,
+                adminCreated: true,
+            })
         })
     }
+}
+
+export class AuthSubAppService extends Context.Service<
+    AuthSubAppService,
+    AuthSubAppServiceShape
+>()('shared/AuthSubAppService') {
+    static readonly live = AuthSubAppServiceImpl
 }
 ```
 
 ### Sub-App 4: Mesh SubApp
 
 ```typescript
-// sub-apps/mesh/mesh.sub-app.ts
+// apps/api/shared/src/sub-apps/mesh/mesh.sub-app.ts
 export const meshSubApp: SubApp<MeshTriggerPayload> = {
     name: 'mesh',
     module: MeshSubAppModule,
@@ -761,7 +1000,7 @@ export const meshSubApp: SubApp<MeshTriggerPayload> = {
 ### Sub-App 5: Events SubApp
 
 ```typescript
-// sub-apps/events/events.sub-app.ts
+// apps/api/shared/src/sub-apps/events/events.sub-app.ts
 export const eventsSubApp: SubApp<EventsTriggerPayload> = {
     name: 'events',
     module: EventsSubAppModule,
@@ -774,7 +1013,7 @@ export const eventsSubApp: SubApp<EventsTriggerPayload> = {
 ### Sub-App 6: Docker SubApp
 
 ```typescript
-// sub-apps/docker/docker.sub-app.ts
+// apps/api/shared/src/sub-apps/docker/docker.sub-app.ts
 export const dockerSubApp: SubApp<DockerTriggerPayload> = {
     name: 'docker',
     module: DockerSubAppModule,
@@ -787,7 +1026,7 @@ export const dockerSubApp: SubApp<DockerTriggerPayload> = {
 ### The Full Sub-App List
 
 ```typescript
-// sub-apps/registry.ts
+// apps/api/shared/src/sub-apps/registry.ts
 export const ALL_SUB_APPS = [
     configSubApp,
     databaseSubApp,
@@ -1064,47 +1303,86 @@ export const setupWizardSubApp: SubApp<SetupWizardTriggerPayload> = {
 ```
 
 ```typescript
-@Injectable()
-export class SetupWizardSubAppService implements OnModuleInit, OnModuleDestroy {
+// apps/api/shared/src/sub-apps/setup-wizard/setup-wizard.sub-app.service.ts
+import { Context, Effect } from 'effect'
+
+import type { ServiceLifecycleShape } from '@deployer/nest-effect'
+
+export type SetupWizardSubAppServiceShape = ServiceLifecycleShape & {
+    readonly onModuleInit: () => Effect.Effect<void>
+    readonly onModuleDestroy: () => Effect.Effect<void>
+}
+
+class SetupWizardSubAppServiceImpl implements SetupWizardSubAppServiceShape {
+    private serving = false
+
     constructor(
-        @Inject(SUB_APP_CONTEXT)
         private readonly ctx: SubAppContext<SetupWizardTriggerPayload>,
-        private readonly initializationService: InitializationService,
+        private readonly initialization: InitializationServiceShape,
         private readonly httpServer: EphemeralHttpServer
     ) {}
 
-    async onModuleInit(): Promise<void> {
-        const config = this.initializationService.getCurrentState()
+    onModuleInit() {
+        return Effect.gen({ self: this }, function* () {
+            const status = yield* this.initialization.getNodeStatus()
 
-        if (config.configuredAt) {
-            // Already configured — fire immediately
+            if (!status.isConfigured) {
+                // The wizard is a real HTTP surface only while the node is unconfigured.
+                yield* Effect.tryPromise({
+                    try: () => this.httpServer.start(),
+                    catch: asError,
+                })
+                this.serving = true
+                yield* Effect.tryPromise({
+                    try: () => this.registerProxy(),
+                    catch: asError,
+                })
+            }
+
+            // Resolves at once for a node that is already configured; otherwise waits for
+            // the operator to finish the wizard.
+            const completion = yield* this.initialization.waitForSetup()
+
+            yield* this.stop()
+
+            if (completion.databaseUrl === null) {
+                return yield* Effect.fail(
+                    new Error('Setup completed without a database URL')
+                )
+            }
+
             this.ctx.trigger.fire({
-                databaseUrl: config.databaseUrl!,
-                strategy: config.strategy!,
+                databaseUrl: completion.databaseUrl,
+                strategy: completion.strategy,
             })
-            return
-        }
-
-        // Start HTTP server for setup wizard
-        const port = await this.httpServer.start()
-        await this.registerProxy(port)
-
-        // Wait for setup completion
-        const completion = await firstValueFrom(
-            this.initializationService.getInitializeStream().pipe(
-                filter((e) => e.type === 'complete'),
-                take(1)
-            )
-        )
-
-        await this.httpServer.stop()
-        await this.removeProxy()
-
-        this.ctx.trigger.fire({
-            databaseUrl: completion.databaseUrl!,
-            strategy: completion.strategy!,
         })
     }
+
+    onModuleDestroy() {
+        return this.stop()
+    }
+
+    private stop() {
+        return Effect.gen({ self: this }, function* () {
+            if (!this.serving) return
+            this.serving = false
+            yield* Effect.tryPromise({
+                try: () => this.httpServer.stop(),
+                catch: asError,
+            })
+            yield* Effect.tryPromise({
+                try: () => this.removeProxy(),
+                catch: asError,
+            })
+        })
+    }
+}
+
+export class SetupWizardSubAppService extends Context.Service<
+    SetupWizardSubAppService,
+    SetupWizardSubAppServiceShape
+>()('shared/SetupWizardSubAppService') {
+    static readonly live = SetupWizardSubAppServiceImpl
 }
 ```
 
@@ -1141,24 +1419,29 @@ flowchart TD
 
 ### File Manifest
 
+Paths are normalized to today's layout (`apps/api/shared`); the sub-app tree was designed
+here but never shipped. What exists today is the result: `bootstrapApiServer` plus the
+per-app `PreflightModule`, not a sub-app runner.
+
 | File                                                                    | Purpose                                                |
 | ----------------------------------------------------------------------- | ------------------------------------------------------ |
-| `src/core/modules/triggers/trigger.ts`                                  | `Trigger&lt;T&gt;` class                               |
-| `src/core/modules/triggers/trigger-registry.ts`                         | `TriggerRegistry` with all trigger instances           |
-| `src/core/modules/triggers/triggers.module.ts`                          | NestJS module providing `TriggerRegistry`              |
-| `src/core/modules/sub-app-runner/sub-app.interface.ts`                  | `SubApp&lt;T&gt;`, `SubAppContext&lt;T&gt;` interfaces |
-| `src/core/modules/sub-app-runner/sub-app-context.module.ts`             | `SubAppContextModule.forRoot()`                        |
-| `src/core/modules/sub-app-runner/tokens.ts`                             | `SUB_APP_CONTEXT` token                                |
-| `src/core/modules/sub-app-orchestrator/sub-app-orchestrator.service.ts` | `SubAppOrchestrator`                                   |
-| `src/sub-apps/registry.ts`                                              | `ALL_SUB_APPS` list                                    |
-| `src/sub-apps/config/*.ts`                                              | Config sub-app                                         |
-| `src/sub-apps/database/*.ts`                                            | Database sub-app                                       |
-| `src/sub-apps/auth/*.ts`                                                | Auth sub-app                                           |
-| `src/sub-apps/mesh/*.ts`                                                | Mesh sub-app                                           |
-| `src/sub-apps/events/*.ts`                                              | Events sub-app                                         |
-| `src/sub-apps/docker/*.ts`                                              | Docker sub-app                                         |
-| `src/sub-apps/setup-wizard/*.ts`                                        | Setup wizard sub-app                                   |
+| `apps/api/shared/src/core/modules/triggers/trigger.ts`                  | `Trigger&lt;T&gt;` class                               |
+| `apps/api/shared/src/core/modules/triggers/trigger-registry.ts`         | `TriggerRegistry` with all trigger instances           |
+| `apps/api/shared/src/core/modules/triggers/triggers.module.ts`          | NestJS module providing `TriggerRegistry`              |
+| `apps/api/shared/src/core/modules/sub-app-runner/sub-app.interface.ts`  | `SubApp&lt;T&gt;`, `SubAppContext&lt;T&gt;` interfaces |
+| `apps/api/shared/src/core/modules/sub-app-runner/sub-app-context.module.ts` | `SubAppContextModule.forRoot()`                    |
+| `apps/api/shared/src/core/modules/sub-app-runner/tokens.ts`             | `SUB_APP_CONTEXT` token                                |
+| `apps/api/shared/src/core/modules/sub-app-orchestrator/sub-app-orchestrator.service.ts` | `SubAppOrchestrator`                   |
+| `apps/api/shared/src/sub-apps/registry.ts`                              | `ALL_SUB_APPS` list                                    |
+| `apps/api/shared/src/sub-apps/config/*.ts`                              | Config sub-app                                         |
+| `apps/api/shared/src/sub-apps/database/*.ts`                            | Database sub-app                                       |
+| `apps/api/shared/src/sub-apps/auth/*.ts`                                | Auth sub-app                                           |
+| `apps/api/shared/src/sub-apps/mesh/*.ts`                                | Mesh sub-app                                           |
+| `apps/api/shared/src/sub-apps/events/*.ts`                              | Events sub-app                                         |
+| `apps/api/shared/src/sub-apps/docker/*.ts`                              | Docker sub-app                                         |
+| `apps/api/shared/src/sub-apps/setup-wizard/*.ts`                        | Setup wizard sub-app                                   |
 
 ---
 
-_This document is the authoritative specification for v2 startup architecture using the Sub-App Trigger Chain model. All implementation work must follow this design._
+_Historical design record. The shipped model is `bootstrapApiServer` in
+`apps/api/shared/src/server/bootstrap.ts`; see [How Startup Works Now](#how-startup-works-now)._
