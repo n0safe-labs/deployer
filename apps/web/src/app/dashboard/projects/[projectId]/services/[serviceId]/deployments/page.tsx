@@ -46,6 +46,7 @@ import { cn } from '@/lib/utils'
 import { AuthDashboardProjectsProjectIdDeployments } from '@/routes'
 
 import { IdChip } from '../../../../_components/workload/CopyButton'
+import { RedeployNeededBadge } from '../../../../_components/workload/RedeployNeededBadge'
 import { RelativeTime } from '../../../../_components/workload/RelativeTime'
 import { ServiceUrl } from '../../../../_components/workload/ServiceUrl'
 import {
@@ -70,6 +71,7 @@ import {
     PAUSED_ENVIRONMENT,
     isEnvironmentPaused,
 } from '../../../../_utils/environment-deployability'
+import { deriveRedeployNeed } from '../../../../_utils/redeploy-needed'
 import {
     NO_PUBLIC_URL,
     serviceUrl,
@@ -165,6 +167,11 @@ export default function DashboardServiceDeploymentsPage() {
         () => Array.from(new Set(deployments.map((d) => d.environment))).sort(),
         [deployments]
     )
+    const redeploy = deriveRedeployNeed({
+        service: serviceData,
+        deployments,
+        deploymentsLoaded: !deploymentsQuery.isLoading,
+    })
 
     /** Pause state by the legacy environment name each deployment records. */
     const envByName = useMemo(
@@ -267,8 +274,9 @@ export default function DashboardServiceDeploymentsPage() {
                     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
                         <Card>
                             <CardHeader>
-                                <CardTitle className="text-base">
+                                <CardTitle className="flex flex-wrap items-center gap-2 text-base">
                                     Runs
+                                    <RedeployNeededBadge report={redeploy} />
                                 </CardTitle>
                                 <CardDescription>
                                     {rows.length} of {deployments.length} shown

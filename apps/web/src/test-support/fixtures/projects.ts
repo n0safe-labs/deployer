@@ -147,6 +147,10 @@ export const collaborator = (over: Record<string, unknown> = {}) => ({
 })
 
 export const projectsFixtures: FixtureMap = {
+    useServicePreviews: {
+        empty: { previews: [] },
+        populated: { previews: [] },
+    },
     useProjectList: {
         empty: listOf([]),
         populated: listOf([

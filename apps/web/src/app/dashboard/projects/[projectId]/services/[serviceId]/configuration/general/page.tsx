@@ -1,11 +1,12 @@
 'use client'
 
-import { Save, Hash, Boxes, CalendarClock } from 'lucide-react'
+import { Save, Hash, Boxes, CalendarClock, HeartPulse } from 'lucide-react'
 import { useParams } from 'next/navigation'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { SERVICE_TYPES } from '@deployer/contracts-common'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
@@ -30,8 +31,36 @@ import {
 } from '@/lib/orpc/typed-errors'
 
 import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
+import {
+    NOT_ENFORCED_LABEL,
+    runtimeFieldRow,
+} from './_utils/runtime-enforcement'
+
+import type { RuntimeFieldId } from './_utils/runtime-enforcement'
 
 type ServiceData = NonNullable<ReturnType<typeof useService>['data']>
+
+/** A stored-but-inert field: the badge never appears on an enforced one. */
+function EnforcementBadge({ field }: { field: RuntimeFieldId }) {
+    const row = runtimeFieldRow(field)
+    if (row.enforced) return null
+    return (
+        <Badge
+            variant="outline"
+            className="shrink-0 text-[10px] font-normal"
+            title={row.reason}
+        >
+            {NOT_ENFORCED_LABEL}
+        </Badge>
+    )
+}
+
+function numberOrNull(value: string): number | null {
+    const trimmed = value.trim()
+    if (!trimmed) return null
+    const parsed = Number(trimmed)
+    return Number.isFinite(parsed) ? parsed : null
+}
 
 export default function DashboardServiceConfigurationGeneralPage() {
     const { projectId, serviceId } = useParams<{
@@ -98,6 +127,20 @@ function GeneralForm({
     const [storage, setStorage] = useState(
         service.resourceLimits?.storage ?? ''
     )
+    // Health check values are the service's own; a sub-service inherits the
+    // parent's resolved values when these are empty (shown on the overview).
+    const [healthCheckPath, setHealthCheckPath] = useState(
+        service.healthCheckPath ?? ''
+    )
+    const [healthCheckInterval, setHealthCheckInterval] = useState(
+        String(service.healthCheckInterval ?? '')
+    )
+    const [healthCheckTimeout, setHealthCheckTimeout] = useState(
+        String(service.healthCheckTimeout ?? '')
+    )
+    const [healthCheckRetries, setHealthCheckRetries] = useState(
+        String(service.healthCheckRetries ?? '')
+    )
     // `deploymentRetention` is nullable and its flags optional, so "unset" is a
     // real state. Defaulting to `true` would write an affirmative value the user
     // never chose, so unset shows as off.
@@ -124,6 +167,10 @@ function GeneralForm({
                     cpu: cpu.trim() || undefined,
                     storage: storage.trim() || undefined,
                 },
+                healthCheckPath: healthCheckPath.trim() || null,
+                healthCheckInterval: numberOrNull(healthCheckInterval),
+                healthCheckTimeout: numberOrNull(healthCheckTimeout),
+                healthCheckRetries: numberOrNull(healthCheckRetries),
                 deploymentRetention: {
                     maxSuccessfulDeployments: maxDeployments.trim()
                         ? Number(maxDeployments)
@@ -232,13 +279,17 @@ function GeneralForm({
                         Resources
                     </CardTitle>
                     <CardDescription className="text-xs">
-                        CPU, memory and storage limits.
+                        CPU, memory and storage limits. Stored on the service;
+                        no runner applies them to the container yet.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                         <div className="space-y-1.5">
-                            <Label>Memory</Label>
+                            <Label className="flex items-center justify-between gap-2">
+                                Memory
+                                <EnforcementBadge field="memory" />
+                            </Label>
                             <AutocompleteField
                                 value={memory}
                                 onChange={setMemory}
@@ -255,7 +306,10 @@ function GeneralForm({
                             />
                         </div>
                         <div className="space-y-1.5">
-                            <Label>CPU</Label>
+                            <Label className="flex items-center justify-between gap-2">
+                                CPU
+                                <EnforcementBadge field="cpu" />
+                            </Label>
                             <AutocompleteField
                                 value={cpu}
                                 onChange={setCpu}
@@ -264,7 +318,10 @@ function GeneralForm({
                             />
                         </div>
                         <div className="space-y-1.5">
-                            <Label>Storage</Label>
+                            <Label className="flex items-center justify-between gap-2">
+                                Storage
+                                <EnforcementBadge field="storage" />
+                            </Label>
                             <AutocompleteField
                                 value={storage}
                                 onChange={setStorage}
@@ -273,6 +330,96 @@ function GeneralForm({
                             />
                         </div>
                     </div>
+                </CardContent>
+            </Card>
+
+            {/* ── Health check ── */}
+            <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2 text-sm">
+                        <HeartPulse className="text-muted-foreground size-4" />{' '}
+                        Health check
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                        Path and probe timings stored on the service. The
+                        deployment page reports the probe URL the run recorded,
+                        not these values.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                            <Label className="flex items-center justify-between gap-2">
+                                Path
+                                <EnforcementBadge field="healthCheckPath" />
+                            </Label>
+                            <Input
+                                value={healthCheckPath}
+                                onChange={(e) => {
+                                    setHealthCheckPath(e.target.value)
+                                }}
+                                placeholder="/health"
+                            />
+                            <p className="text-muted-foreground text-xs">
+                                Relative to the container port.
+                            </p>
+                        </div>
+                        <div className="space-y-1.5">
+                            <Label className="flex items-center justify-between gap-2">
+                                Interval (seconds)
+                                <EnforcementBadge field="healthCheckInterval" />
+                            </Label>
+                            <Input
+                                type="number"
+                                min={1}
+                                value={healthCheckInterval}
+                                onChange={(e) => {
+                                    setHealthCheckInterval(e.target.value)
+                                }}
+                                placeholder="30"
+                            />
+                        </div>
+                        <div className="space-y-1.5">
+                            <Label className="flex items-center justify-between gap-2">
+                                Timeout (seconds)
+                                <EnforcementBadge field="healthCheckTimeout" />
+                            </Label>
+                            <Input
+                                type="number"
+                                min={1}
+                                value={healthCheckTimeout}
+                                onChange={(e) => {
+                                    setHealthCheckTimeout(e.target.value)
+                                }}
+                                placeholder="10"
+                            />
+                        </div>
+                        <div className="space-y-1.5">
+                            <Label className="flex items-center justify-between gap-2">
+                                Retries
+                                <EnforcementBadge field="healthCheckRetries" />
+                            </Label>
+                            <Input
+                                type="number"
+                                min={0}
+                                value={healthCheckRetries}
+                                onChange={(e) => {
+                                    setHealthCheckRetries(e.target.value)
+                                }}
+                                placeholder="3"
+                            />
+                        </div>
+                    </div>
+                    <Button
+                        size="sm"
+                        onClick={() => {
+                            void handleSave()
+                        }}
+                        disabled={updateService.isPending}
+                    >
+                        <Save className="mr-1.5 size-3.5" />{' '}
+                        {updateService.isPending ? 'Saving…' : 'Save'}
+                    </Button>
                 </CardContent>
             </Card>
 

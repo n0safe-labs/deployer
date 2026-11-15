@@ -14,6 +14,7 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
 
 import { PageHeader } from '@/components/dashboard'
+import { useDeploymentList } from '@/domains/deployment/hooks'
 import { useProject } from '@/domains/project/hooks'
 import { useService, useToggleServiceActive } from '@/domains/service/hooks'
 import {
@@ -27,9 +28,11 @@ import {
     AuthDashboardProjectsProjectIdServicesServiceId,
 } from '@/routes'
 
+import { RedeployNeededBadge } from '../../../../_components/workload/RedeployNeededBadge'
+import { deriveRedeployNeed } from '../../../../_utils/redeploy-needed'
 import { statusBadgeVariant } from '../../../_utils/helpers'
-
 import { serviceSectionFromSegment } from '../_utils/service-section'
+
 import { ServiceDetailSkeleton } from './service-detail-skeleton'
 import { ServiceSectionNav } from './service-section-nav'
 
@@ -65,6 +68,20 @@ export function ServiceDetailLayoutInner({
         refetch: refetchService,
     } = useService(serviceId)
     const toggleActive = useToggleServiceActive()
+    /**
+     * The newest runs only: a success older than this window stays invisible,
+     * which hides the badge rather than guessing. See `redeploy-needed.ts`.
+     */
+    const { data: deploymentsData, isLoading: deploymentsLoading } =
+        useDeploymentList({
+            query: {
+                filter: {
+                    serviceId: { operator: 'eq' as const, value: serviceId },
+                },
+                limit: 20,
+                offset: 0,
+            },
+        })
 
     // Breadcrumb: the service's parent (if any) — sub-services are first-class
     // pages linked to their parent, so show the trail Projects › Project ›
@@ -155,6 +172,11 @@ export function ServiceDetailLayoutInner({
     // non-destructive reading of "we do not know".
     const isActive = service.isActive ?? false
     const isSubService = Boolean(service.parentId)
+    const redeploy = deriveRedeployNeed({
+        service: serviceData,
+        deployments: deploymentsData?.data,
+        deploymentsLoaded: !deploymentsLoading,
+    })
 
     const handleToggleActive = async () => {
         try {
@@ -263,6 +285,7 @@ export function ServiceDetailLayoutInner({
                                     >
                                         {isActive ? 'Active' : 'Inactive'}
                                     </Badge>
+                                    <RedeployNeededBadge report={redeploy} />
                                 </>
                             }
                             description={service.description ?? undefined}

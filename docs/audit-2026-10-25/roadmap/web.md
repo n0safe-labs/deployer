@@ -252,11 +252,12 @@ Counts are in the final line of this file.
   - Do: plan panel in deploy dialog and service header; risk-tagged diff (breaking vs safe); apply sends `planHash` and refuses when stale.
   - Done when: Deploy shows plan/diff and apply is bound to the shown plan.
   - Status: todo · Verified-in-code: no · Source: ideas-deploy.md#1 idea 2/#4 items 1-2
-- [ ] `WEB-042` **"Redeploy needed" badge** · NEW · P1 · S · Deps: `IDEA-002` · See also: `DEPLOY-083`,`PROJ-030`
+- [x] `WEB-042` **"Redeploy needed" badge** · NEW · P1 · S · Deps: `IDEA-002` · See also: `DEPLOY-083`,`PROJ-030`
+  - Done 2026-11-15 — a "Redeploy needed" badge compares the newest successful deployment with the service `updatedAt`, suppresses while a newer run is in progress, and says in the tooltip that it is a timestamp proxy. No config revision/hash exists on the service DTO.
   - Why/Problem: env/port/health/domain edits give no signal that the running deployment is stale (Coolify `ConfigurationChecker` pattern).
   - Do: compare resolved config hash with the in-force manifest; banner/badge on service header and env page.
   - Done when: editing an env var shows the badge until redeploy.
-  - Status: todo · Verified-in-code: no · Source: ideas-deploy.md#4 item 7, bench-coolify.md#4 item 3, journeys.md#J2 W2.11
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: ideas-deploy.md#4 item 7, bench-coolify.md#4 item 3, journeys.md#J2 W2.11
 - [ ] `WEB-043` **Queue visibility and control in the UI** · NEW · P2 · M · Deps: `WEB-009` · See also: `DEPLOY-115`
   - Why/Problem: no queue position, running job or per-service lock shown; cancel semantics unclear; "retry from failed phase" absent.
   - Do: queue/awaiting position chip, what cancel aborts (confirm text), retry from failed phase using stored plan; global deployments indicator and live deployment slide-in (Coolify `ActivityMonitor`/`DeploymentsIndicator`).
@@ -429,11 +430,12 @@ Counts are in the final line of this file.
   - Do: typed advanced form + YAML tab per service; swarm overview.
   - Done when: swarm settings are editable in UI.
   - Status: todo · Verified-in-code: no · Source: bench-dokploy-dockhand.md#1 (swarm tuning/cluster)
-- [ ] `WEB-075` **Resource limits, restart policy and health-check config UI wired to honest backend** · ENHANCE · P2 · S · Deps: `WEB-014`
+- [x] `WEB-075` **Resource limits, restart policy and health-check config UI wired to honest backend** · ENHANCE · P2 · S · Deps: `WEB-014`
+  - Done 2026-11-15 — memory/CPU/storage/path/interval/timeout/retries are persisted and labelled "Not enforced yet" (no consumer in the runner); a Health check card writes the four contract fields. No restart-policy field exists on the service contract.
   - Why/Problem: service health fields (`healthCheckPath/interval/timeout/retries`) and cpu/mem limits are stored but ignored; Coolify UI covers cpus, memory, swap, reservation, GPU, stop grace, max restarts.
   - Do: add restart policy/max restarts, reservations, health config section with inline helper text; mark "not enforced" until wired.
   - Done when: UI covers these fields and shows enforcement state.
-  - Status: todo · Verified-in-code: partial · Source: bench-coolify.md#2 item 13/#4 item 2
+  - Status: done 2026-11-15· Verified-in-code: yes · Source: bench-coolify.md#2 item 13/#4 item 2
 
 ### Observability, alerts and notification UI
 - [ ] `WEB-076` **Notification inbox (header bell) and notification settings as channel x event toggle grid with working "Send test"** · NEW · P1 · L · Deps: `IDEA-003` · See also: `OBS-025`
