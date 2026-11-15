@@ -11,6 +11,7 @@ import {
 import { healthContract } from '@deployer/health-contracts'
 import { procedure } from '@deployer/nest-effect'
 import {
+    publicAccess,
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
@@ -63,10 +64,18 @@ export class HealthController {
      * Liveness + the indicator summary.
      *
      * Runs a real pass so the answer is a fact, not a cached opinion.
+     *
+     * ── THE STANCE IS DECLARED HERE, NOT INHERITED ──────────────────────────
+     * `publicAccess()` is the explicit opt-out: this is the endpoint a compose probe and the
+     * web dev middleware call without a session, so an anonymous caller is allowed — and when
+     * a session IS present, `context.auth` is it (the same actor a protected route would see),
+     * rather than a silently empty one.
      */
     @Implement(healthContract.check)
     check() {
-        return procedure(healthContract.check).effect(function* ({ context }) {
+        return procedure(healthContract.check)
+            .use(publicAccess())
+            .effect(function* ({ context }) {
             const { status, timestamp, service, indicators } =
                 yield* report(context)
 

@@ -1,13 +1,13 @@
 ---
 title: Layers for Packages
-description: A package exports one `defineEffectLayer` value; the host provides the edges.
+description: How a package exports a layer, how one service's Tag and `Live` are authored, and where a service's files live.
 order: 4
 ---
 
 <DocCallout title="The rule" tone="success">
-    A package that owns a resource exports one `defineEffectLayer` value. The host registers it
-    and supplies what it `requires`; it never assembles the package's internals with
-    `useFactory`.
+    A package that owns a resource exports one `defineEffectLayer` value. The
+    host registers it and supplies what it `requires`; it never assembles the
+    package's internals with `useFactory`.
 </DocCallout>
 
 ## The shape
@@ -60,12 +60,12 @@ a lifecycle provider.
 
 ## What each package exports
 
-| Package | Definition | Requires |
-|---|---|---|
-| `@deployer/swarm` | `SwarmLayer` | `DockerEngine`, node-state repositories, swarm config |
-| `@deployer/docker` | `DockerLayer`, `DockerEngineLayer` | `DockerClient`, scanner config + engine access |
-| `@deployer/node-state` | `NodeStateLayer`, `NodeStateClusterLayer` | `LocalDatabase` |
-| `@deployer/system-metrics` | `SystemMetricsLayer` | — (defaults) |
+| Package                    | Definition                                | Requires                                              |
+| -------------------------- | ----------------------------------------- | ----------------------------------------------------- |
+| `@deployer/swarm`          | `SwarmLayer`                              | `DockerEngine`, node-state repositories, swarm config |
+| `@deployer/docker`         | `DockerLayer`, `DockerEngineLayer`        | `DockerClient`, scanner config + engine access        |
+| `@deployer/node-state`     | `NodeStateLayer`, `NodeStateClusterLayer` | `LocalDatabase`                                       |
+| `@deployer/system-metrics` | `SystemMetricsLayer`                      | — (defaults)                                          |
 
 Two definitions in one package are fine when the hosts genuinely need different subsets:
 the setup app drives Docker but never scans or provisions, so it registers `DockerEngineLayer`;
@@ -83,3 +83,91 @@ Some layers take a **parameter the app decides**, and a definition cannot invent
 
 Both say why at their definition site. The host calls the factory and registers the result; the
 same shape a definition carries.
+
+## Authoring one service (`EFF-183`)
+
+A service is a `Context.Service` tag **and** its `Live` layer in one file. No `Impl` class, no
+`make…()` factory, no separate `.layer.ts` for a single service: every one of those is a second
+place for the tag, the shape and the construction to disagree.
+
+```ts
+// packages/docker/src/engine/docker-engine.ts
+export class DockerEngine extends Context.Service<
+    DockerEngine,
+    DockerEngineShape
+>()('docker/DockerEngine') {
+    static readonly Live: Layer.Layer<DockerEngine, never, DockerClient> =
+        Layer.effect(
+            DockerEngine,
+            Effect.gen(function* () {
+                return makeDockerEngine(yield* DockerClient)
+            })
+        )
+}
+```
+
+| Rule                                                                    | Why                                                                                                                                                                                                                                                                  |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tag and `Live` in one file, one class                                   | The id, the shape and the construction cannot drift into three files that disagree. One class per file still holds; a tag + its `Live` pair is the documented exception (`DEC-EFF-8`).                                                                               |
+| `Live` leaves its dependencies **open**                                 | Its type is `Layer.Layer<Tag, never, Deps>`. `Layer.provide` inside the service's own file would decide the host's graph for it — compose in the feature layer (`DockerLayer`) instead.                                                                              |
+| Construct lazily with `Layer.effect` (or `Layer.sync` for a pure value) | `Layer.succeed(Tag, new X())` runs the constructor at module import, cannot `yield*` a dependency, and hides a side effect in an import. `SwarmFleet.layer` and `SwarmJoinGrant.layer` still do this; convert them when touched.                                     |
+| Every public member is `Effect.fn("Service.member")`                    | The name is the span. `Effect.fn('PostgresProvisioner.ensure')` and `Effect.fn('DockerSwarmCluster.info')` make a trace say which method ran; a bare `Effect.gen` shows a line number.                                                                               |
+| The id is `<service>/<Feature>/<Name>`                                  | It is what traces, logs and a "service not found" message print, so it must be unique and searchable. Existing tags carry two segments (`docker/DockerEngine`, `health/HealthService`); the three-segment form is the convention for new tags, and none uses it yet. |
+| A test layer is `XTest`, in `*.test-layer.ts`                           | `DockerEngineTest` lives beside `DockerEngine.Live` and is imported **only** from specs, so production code cannot reach a fake. It is a `Layer.Layer<Tag>` the spec provides instead of `Live`; nothing replaces a port with `vi.fn()` and calls it a layer.        |
+| Names say the scope                                                     | `XLive` / `XTest` for one service; `<Feature>Live` for a feature's composed group; `InfraLive`, `DomainLive`, `AppLive` for the strata; `XLayer` for the `defineEffectLayer` value a host registers.                                                                 |
+
+Composition operators follow from `Live` being open: `Layer.mergeAll` to put siblings in one value,
+`Layer.provideMerge` when the provider must also stay visible (one engine shared by the provisioner,
+the pool and the result), `Layer.provide` only when the dependency is an internal detail.
+
+`svc-health` is the interim form: `HealthService` declares the tag and `static readonly live` as a
+class implementing its shape, and the module registers `{ provide: HealthService, useClass:
+HealthService.live }`. That is the Nest transition, not the target — a file converted to the form
+above is registered as a layer definition, and `effect-layer-providers.ts` expands it into one holder
+plus one Nest provider per `provides` (`EffectRuntime` plus every `requires` service are injected into
+the holder, so `@Inject(Tag)` and `yield* Tag` are the same object).
+
+## A service's layout (`EFF-184`)
+
+Target layout, feature-first. `apps/api/services/health` is still the Nest shape; a ported service
+uses this instead:
+
+```
+apps/api/services/<name>/src/
+    main.ts                  process entry: port, boot, shutdown
+    config.ts                the app's Config (schema + defaults it owns)
+    app.layer.ts             AppLive — the composition root: InfraLive + DomainLive + HttpLive
+    http/
+        api.ts               the transport host: interceptors, per-request context
+        router.ts            the composed router (contracts -> handlers)
+        <feature>.handlers.ts
+    <feature>/
+        domain/              types, rules, tagged errors — no I/O, no runtime
+        application/         use cases; the ports they need are DECLARED here
+        infrastructure/      implementations of those ports (Drizzle, HTTP, Docker, mesh)
+        <feature>.feature.ts <Feature>Live = application + infrastructure
+    test/
+        harness.ts           builds the test app from layers, never from module overrides
+```
+
+Direction is **`http -> application -> domain`**, and `infrastructure` implements ports that
+`application`/`domain` declare — never the reverse. `domain` imports nothing from `application`,
+`http` or `infrastructure`; `application` never touches Drizzle, a socket or a `Request`.
+
+| Today (`svc-health`)                                  | Target                                      |
+| ----------------------------------------------------- | ------------------------------------------- |
+| `src/main.ts` — `bootstrapApiServer({ rootModule })`  | `src/main.ts` — runs `AppLive`              |
+| `src/app.module.ts` — imports only                    | `src/app.layer.ts` — `AppLive`              |
+| `src/modules/health/health.module.ts`                 | `src/health/health.feature.ts`              |
+| `src/modules/health/controllers/health.controller.ts` | `src/http/health.handlers.ts`               |
+| `src/modules/health/services/health.service.ts`       | `src/health/application/health.service.ts`  |
+| `src/modules/health/testing/health.fixtures.ts`       | `src/test/harness.ts` + `<x>.test-layer.ts` |
+
+## Before you commit a layer
+
+- The file has one tag, its `Live`, and no `Impl` class or `make…` factory.
+- `Live`'s type names its dependencies and `Layer.provide` does not appear in it.
+- Every public member is `Effect.fn("Service.member")`; the id is `<service>/<Feature>/<Name>`.
+- No `Layer.succeed` of a class instance; no `*.test-layer.ts` import outside a spec.
+- `bun run check:module-claims` passes: a `declareModule` return is not annotated `: DynamicModule`,
+  every call names `provides` and/or `exports`, and no plain `@Module` lists a `Context.Service`.

@@ -20,7 +20,11 @@ import { HealthController } from './health.controller'
 vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares', async () => {
     const { os } = await import('@orpc/server')
     const passThrough = () => os.$context().middleware(({ next }) => next())
-    return { requireAuth: passThrough, requirePlatformRole: passThrough }
+    return {
+        publicAccess: passThrough,
+        requireAuth: passThrough,
+        requirePlatformRole: passThrough,
+    }
 })
 
 /**

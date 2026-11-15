@@ -71,10 +71,14 @@ export class HealthStreamController {
     stream(): Observable<{ data: HealthSnapshot | { heartbeat: true } }> {
         // A heartbeat every 15s so a proxy does not close an idle connection, and
         // so the client can tell "nothing changed" from "the stream died".
+        //
+        // `fromEffectSchedule` runs its effect once IMMEDIATELY, before the first interval. That
+        // first value is dropped: the subscriber's first event must be the current snapshot, and a
+        // heartbeat means "I have been quiet for a while", which is only true after an interval.
         const heartbeats = Stream.fromEffectSchedule(
             Effect.sync(() => ({ data: { heartbeat: true as const } })),
             Schedule.spaced(Duration.millis(15_000))
-        )
+        ).pipe(Stream.drop(1))
         // `changes` replays the latest snapshot (the PubSub keeps one), so a client that
         // connects while the platform is DEGRADED sees that immediately — the `startWith`
         // + `switchMap` the RxJS version needed.

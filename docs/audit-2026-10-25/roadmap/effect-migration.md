@@ -355,11 +355,12 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Done when: the field is populated by a documented path or removed from the contract.
   - Status: todo (unblocked 2026-10-26: DEC-EFF-14 resolved) · Verified-in-code: yes · Source: effect-health-identity.md#1 row 14, #6 N-3
   - Design-impact (2026-10-26): unblocked by DEC-EFF-14: drop the field from the `svc-health` contract; supervisors stay in the BFF (scoped fibers at step 8, `EFF-205`).
-- [ ] `EFF-057` **Fix `HealthStreamController` SSE: dead 15 s heartbeat (`heartbeats` defined at `health.module.ts:58`, never merged) and duplicate first emit** · FIX · P1 · S · Deps: none · See also: `EFF-058`, `EFF-061`
+- [x] `EFF-057` **Fix `HealthStreamController` SSE: dead 15 s heartbeat (`heartbeats` defined at `health.module.ts:58`, never merged) and duplicate first emit** · FIX · P1 · S · Deps: none · See also: `EFF-058`, `EFF-061`
+  - Done 2026-11-16 — the immediate first heartbeat is dropped (`fromEffectSchedule` emits once before the interval); a fake-timer spec proves exactly one snapshot first, then one heartbeat per 15 s, ordered with changes.
   - Why/Problem: D-2: the comment promises a heartbeat so proxies do not close idle connections, none is sent; D-3: the snapshot is emitted twice on subscribe (from `snapshots$` then replayed `changes$`) and `switchMap` tears down the first branch.
   - Do: merge the heartbeat into the returned stream, emit the snapshot once, comment the intended behaviour; test with fake timers.
   - Done when: an idle SSE connection receives heartbeats; first subscribe emits once.
-  - Status: todo · Verified-in-code: partial · Source: effect-health-identity.md#1 rows 12, defects D-2/D-3, #6 N-2
+  - Status: done 2026-11-16 · Verified-in-code: partial · Source: effect-health-identity.md#1 rows 12, defects D-2/D-3, #6 N-2
   - Design-impact (2026-10-26): fixed by construction in `HttpEdge`/`Readiness` (`Stream.concat(Stream.make(current), changes)` merged with an edge heartbeat, `EFF-187`, `EFF-251`); keep the test.
 - [ ] `EFF-058` **Remove or wire the inert refresh API: `HealthRegistry.requestRefresh()`, `pushRefreshRequests()`, `refreshStream()` have no callers, nothing subscribes to `refreshRequests`** · FIX · P2 · S · Deps: none · See also: `EFF-057`
   - Why/Problem: D-1: the "ask for a pass now" API is inert and documented as a feature.
@@ -368,10 +369,11 @@ Counts: 306 items = P0 9 / P1 159 / P2 105 / P3 33; FIX 45 / ENHANCE 77 / NEW 18
   - Status: todo · Verified-in-code: partial · Source: effect-health-identity.md#1 defects D-1, #6 N-2
   - Design-impact (2026-10-26): disappears with `Probes`/`Readiness` (`EFF-251`): the refresh API is not ported.
 - [ ] `EFF-059` **Explicit authz stance per health procedure (`check` public + rate limit parity with the monolith's 300/min; `detailed` `requireAuth()`/role) and an access test** · FIX · P1 · S · Deps: `EFF-031` · See also: `SEC-011`, `OBS-052`, `OBS-083`
+  - Progress (2026-11-16) — `check` declares `publicAccess()` and `detailed` requires auth + superAdmin/admin/operator, with a 7-case access spec. The 300/min rate limit is blocked: `@deployer/rate-limit` is not a health dependency (needs bun.lock) and `TOO_MANY_REQUESTS` is not in the health contract.
   - Why/Problem: N-5: neither `check` nor `detailed` declares `requireAuth()`/`publicAccess()` (confirmed no match in `health.controller.ts`); the global `APP_GUARD` probably session-gates both while the BFF delegation header claims "service enforces `requireAuth()` where needed"; web dev middleware (`WithHealthCheck.tsx`, `/api/server/health/route.ts`) relies on cookie pass-through; monolith had `check` explicitly public with `rateLimit(300/min)` and `detailed` `requireAuth()`. Also the reference lacks an authz idiom, which SUB-A needs.
   - Do: declare the stance on each procedure, port the rate limit, add anonymous/authenticated tests through the middleware-inclusive helper; verify at runtime (unverified).
   - Done when: tests prove anonymous accept/reject as designed.
-  - Status: todo · Verified-in-code: partial · Source: effect-health-identity.md#1 rows 3-4, #6 N-5, #7.2, #5 OBS-NEW-E
+  - Status: in progress · Verified-in-code: partial · Source: effect-health-identity.md#1 rows 3-4, #6 N-5, #7.2, #5 OBS-NEW-E
   - Design-impact (2026-10-26): re-scoped. The stance is declared as contract `meta.authz` (`check` = `public({reason})` with `RateLimiter` 300/min `EFF-230`; `detailed` = an authenticated `node:read`-class permission) and enforced by `authzFromMeta` (`EFF-188`).
 - [ ] `EFF-060` **Fix the BFF delegation generator header that claims services enforce `requireAuth()` where needed (false for svc-health `detailed`)** · FIX · P2 · S · Deps: `EFF-059` · See also: `ARCH-090`
   - Why/Problem: generated `health.delegation.ts` header misleads reviewers; generated files must be fixed in the generator (`scripts/gen-bff-delegation.py`), never edited directly.
