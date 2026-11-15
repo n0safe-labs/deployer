@@ -223,10 +223,11 @@ Counts are in the final line of this file.
   - Done when: every dashboard route group has loading/error boundaries.
   - Status: todo · Verified-in-code: partial · Source: web.md#1, parity.md#2.2
 - [ ] `WEB-038` **Per-page freshness indicator ("updated 12 s ago") and SSE reconnect state** · ENHANCE · P2 · S · Deps: `WEB-031`
+  - Progress (2026-11-15) — shared `Freshness` chip + `StreamReconnectBanner` added and wired on deployment detail (poll freshness) and the service logs page (mesh SSE reconnect). Remaining live pages still use the global chip; adopt the component there.
   - Why/Problem: one global chip is the only liveness signal; no reconnect indication on streams.
   - Do: shared `<Freshness>` component with auto-refresh toggle; reconnect banner ("reconnecting... last line 12:04:11") on stream views.
   - Done when: each live page shows freshness and stream state.
-  - Status: todo · Verified-in-code: unverified · Source: web.md#5, journeys.md#J4 UX details, ideas-dx-ai.md#4 item 7
+  - Status: in progress · Verified-in-code: yes · Source: web.md#5, journeys.md#J4 UX details, ideas-dx-ai.md#4 item 7
 - [ ] `WEB-039` **Move Leaflet CSS out of the root layout** · ENHANCE · P3 · S · Deps: none
   - Why/Problem: 4 Leaflet CSS files imported globally (`app/layout.tsx:3-6`), shipped on login/landing.
   - Do: import only in the topology/map components.
@@ -624,11 +625,12 @@ Counts are in the final line of this file.
   - Do: implement these states and group previews in deployment list.
   - Done when: states exist per J2 UX.
   - Status: todo · Verified-in-code: no · Source: journeys.md#J2 UX details
-- [ ] `WEB-113` **Log viewer state copy and exec "Requires maintainer" copy** · ENHANCE · P2 · S · Deps: `WEB-001`
+- [x] `WEB-113` **Log viewer state copy and exec "Requires maintainer" copy** · ENHANCE · P2 · S · Deps: `WEB-001`
+  - Done 2026-11-15 — deployment logs distinguish still-building / no-output / stream-ended; the service logs page distinguishes no-activity from no-filter-match and shows a reconnect banner from the mesh SSE state; the terminal shows "Requires maintainer" with the reason (and role when known) instead of a generic failure.
   - Why/Problem: empty panes without explanation; J4 lists distinct states.
   - Do: implement the three log states and exec copy.
   - Done when: no empty pane is unexplained.
-  - Status: todo · Verified-in-code: no · Source: journeys.md#J4 UX details
+  - Status: done 2026-11-15 · Verified-in-code: yes · Source: journeys.md#J4 UX details
 - [ ] `WEB-114` **Undo affordances (role change undo 10 s, alert mute expiry, Drain -> Re-activate, revoke invite)** · ENHANCE · P3 · S · Deps: `WEB-027`,`WEB-065`
   - Why/Problem: journeys specify undo patterns; none exist.
   - Do: implement undo toasts writing inverse change and audit entry.

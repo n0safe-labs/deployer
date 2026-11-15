@@ -10,6 +10,7 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Toggle } from '@n0safe-labs/ui/components/shadcn/toggle'
 
 import { DockerSelectionToggle } from '@/app/dashboard/docker/_components/docker-page-utilities'
+import { StreamReconnectBanner } from '@/components/dashboard'
 import { PageSkeleton } from '@/components/dashboard/Skeletons'
 import {
     useDockerContainerList,
@@ -75,7 +76,11 @@ export default function DashboardServiceLogsPage() {
     } = useDockerDeploymentList(LIST_INPUT)
     const { data: containerData, isLoading: containerLoading } =
         useDockerContainerList(LIST_INPUT)
-    const { state: meshState, status: meshSseStatus } = useMeshSseState()
+    const {
+        state: meshState,
+        status: meshSseStatus,
+        lastError: meshSseError,
+    } = useMeshSseState()
 
     // ── Derived state (ALL hooks MUST run unconditionally — no early returns
     //    before them, or React throws "Rendered more hooks than during the
@@ -171,6 +176,15 @@ export default function DashboardServiceLogsPage() {
     const displayedLogs = isPaused
         ? (pausedSnapshot ?? filteredLogs)
         : filteredLogs
+
+    const lastEventAt = useMemo(() => {
+        const newest = logs.reduce<number | null>((latest, log) => {
+            const parsed = new Date(log.timestamp).getTime()
+            if (Number.isNaN(parsed)) return latest
+            return latest === null || parsed > latest ? parsed : latest
+        }, null)
+        return newest === null ? null : new Date(newest).toISOString()
+    }, [logs])
 
     useEffect(() => {
         if (!isAutoScroll || !logsViewportRef.current) return
@@ -428,6 +442,15 @@ export default function DashboardServiceLogsPage() {
                         </div>
                     </div>
 
+                    {meshSseStatus === 'connected' ? null : (
+                        <StreamReconnectBanner
+                            status={meshSseStatus}
+                            lastEventAt={lastEventAt}
+                            lastError={meshSseError}
+                            className="mx-4 mt-2"
+                        />
+                    )}
+
                     <div className="border-border/60 flex flex-wrap items-center gap-2 border-b px-4 py-2 text-xs">
                         <Badge variant="outline">
                             {replicaNames.length} replicas
@@ -487,7 +510,9 @@ export default function DashboardServiceLogsPage() {
                         ))}
                         {displayedLogs.length === 0 ? (
                             <p className="text-slate-300">
-                                No events match the current filters.
+                                {logs.length === 0
+                                    ? 'No activity for this service yet. Deployment results, replica state changes and mesh events appear here after the first deploy.'
+                                    : 'No events match the current filters.'}
                             </p>
                         ) : null}
                     </div>

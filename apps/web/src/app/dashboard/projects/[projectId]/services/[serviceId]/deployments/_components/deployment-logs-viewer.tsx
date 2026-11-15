@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Toggle } from '@n0safe-labs/ui/components/shadcn/toggle'
 
-import { EmptyState } from '@/components/dashboard'
+import { EmptyState, Freshness } from '@/components/dashboard'
 import { useDeploymentLogs } from '@/domains/deployment/hooks'
 import { formatDateTime } from '@/lib/format/date'
 
@@ -187,13 +187,25 @@ export function DeploymentLogsViewer({
                     Refresh
                 </Button>
                 <span
-                    className="text-muted-foreground ml-auto text-sm"
+                    className="text-muted-foreground ml-auto flex items-center gap-2 text-sm"
                     role="status"
                 >
                     {query.isLoading
                         ? 'Loading…'
                         : `${String(logs.length)} line${logs.length === 1 ? '' : 's'}${query.data?.hasMore ? ' (first 500)' : ''}`}
                 </span>
+                {running && !paused ? (
+                    <Freshness
+                        dataUpdatedAt={query.dataUpdatedAt}
+                        staleAfterMs={10_000}
+                    />
+                ) : null}
+                {!running && logs.length > 0 ? (
+                    <span className="text-muted-foreground text-xs">
+                        Stream ended — this run is finished and its output is
+                        final.
+                    </span>
+                ) : null}
             </div>
 
             {!query.isLoading && logs.length === 0 ? (
@@ -201,13 +213,13 @@ export function DeploymentLogsViewer({
                     icon={ScrollText}
                     title={
                         running
-                            ? 'No output yet'
-                            : 'No output was recorded for this run'
+                            ? 'Still building — no output yet'
+                            : 'No logs for this deployment yet'
                     }
                     description={
                         running
-                            ? 'The run has started but has not written any log line yet. This view refreshes on its own.'
-                            : 'The build and deploy steps of this run did not write any log line.'
+                            ? 'The run has started but has not written a log line yet. This view refreshes every 4 seconds unless you pause it.'
+                            : 'This run ended without writing a build or deploy line. Output is kept only for runs that produced some.'
                     }
                     compact
                 />

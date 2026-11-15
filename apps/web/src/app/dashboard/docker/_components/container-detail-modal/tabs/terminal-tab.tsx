@@ -1,4 +1,4 @@
-import { Plus, TerminalSquare, X } from 'lucide-react'
+import { Plus, ShieldAlert, TerminalSquare, X } from 'lucide-react'
 
 import type { DockerTerminalProfile } from '@deployer/contracts-entities'
 import {
@@ -10,6 +10,9 @@ import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { TerminalViewer } from '@/components/atomics/organisms/terminal'
+import { useCan } from '@/lib/access/permissions'
+import { usePlatformRoleValue } from '@/lib/access/platform-role'
+import { getDomainErrorPayload } from '@/lib/orpc/typed-errors'
 
 import type { TerminalConnectionState } from '../../../_utils/container-terminal'
 
@@ -32,6 +35,23 @@ const CONNECTION_LABEL: Record<
     opening: { text: 'Connecting…', variant: 'secondary' },
     connected: { text: 'Connected', variant: 'default' },
     closed: { text: 'Session closed', variant: 'destructive' },
+}
+
+/** The API answers a refused exec with 403/FORBIDDEN — not a broken container. */
+function isPermissionDenied(error: unknown): boolean {
+    const payload = getDomainErrorPayload(error)
+    if (payload) {
+        return payload.statusCode === 403 || payload.code === 'FORBIDDEN'
+    }
+    return false
+}
+
+function execRequirement(platformRole: string | null): string {
+    const base =
+        'Opening a shell needs the maintainer project role (or a platform operator). Ask a project owner to grant it.'
+    return platformRole
+        ? `${base} Your platform role is "${platformRole}", which does not include container:exec.`
+        : base
 }
 
 interface DockerContainerTerminalTabProps {
@@ -65,6 +85,22 @@ export function DockerContainerTerminalTab({
     onClearOutput,
     onSendControlInput,
 }: DockerContainerTerminalTabProps) {
+    const canExec = useCan('container:exec')
+    const platformRole = usePlatformRoleValue()
+    const permissionDenied = isPermissionDenied(openError)
+
+    if (!canExec) {
+        return (
+            <Alert role="alert" className="max-w-2xl">
+                <ShieldAlert className="size-4" />
+                <AlertTitle>Requires maintainer</AlertTitle>
+                <AlertDescription>
+                    {execRequirement(platformRole)}
+                </AlertDescription>
+            </Alert>
+        )
+    }
+
     const activeSession = activeTerminalSessionId
         ? (terminalSessions.find(
               (session) => session.sessionId === activeTerminalSessionId
@@ -101,24 +137,30 @@ export function DockerContainerTerminalTab({
             {openErrorMessage ? (
                 <Alert variant="destructive">
                     <AlertTitle>
-                        Could not open a shell in {containerName}
+                        {permissionDenied
+                            ? 'Requires maintainer'
+                            : `Could not open a shell in ${containerName}`}
                     </AlertTitle>
                     <AlertDescription className="space-y-2">
                         <p>
-                            The container may be stopped or have no shell.
+                            {permissionDenied
+                                ? execRequirement(platformRole)
+                                : 'The container may be stopped or have no shell.'}{' '}
                             Reason:{' '}
                             <span className="font-mono text-xs">
                                 {openErrorMessage}
                             </span>
                         </p>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={onCreateTerminalSession}
-                        >
-                            Retry
-                        </Button>
+                        {permissionDenied ? null : (
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={onCreateTerminalSession}
+                            >
+                                Retry
+                            </Button>
+                        )}
                     </AlertDescription>
                 </Alert>
             ) : null}
