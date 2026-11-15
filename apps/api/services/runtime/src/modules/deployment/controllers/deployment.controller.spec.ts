@@ -80,7 +80,9 @@ function runHandler(
 describe('DeploymentController', () => {
     let controller: DeploymentController
     let mockDeploymentService: {
+        assertReadAccess: ReturnType<typeof vi.fn>
         listDeployments: ReturnType<typeof vi.fn>
+        listServicePreviews: ReturnType<typeof vi.fn>
         getDeploymentById: ReturnType<typeof vi.fn>
         triggerDeployment: ReturnType<typeof vi.fn>
         cancelDeployment: ReturnType<typeof vi.fn>
@@ -101,7 +103,9 @@ describe('DeploymentController', () => {
 
     beforeEach(() => {
         mockDeploymentService = {
+            assertReadAccess: vi.fn(() => Effect.void),
             listDeployments: vi.fn(),
+            listServicePreviews: vi.fn(),
             getDeploymentById: vi.fn(),
             triggerDeployment: vi.fn(),
             cancelDeployment: vi.fn(),
@@ -235,6 +239,10 @@ describe('DeploymentController', () => {
                 Effect.provideService(
                     DeploymentStreamOrchestratorService,
                     mockDeploymentStreamOrchestratorService as never
+                ),
+                Effect.provideService(
+                    DeploymentService,
+                    mockDeploymentService as never
                 )
             )
         )
@@ -269,7 +277,13 @@ describe('DeploymentController', () => {
                         replayLimit: 10,
                     },
                 },
-                context: {},
+                context: {
+                    auth: {
+                        isLoggedIn: true,
+                        session: { id: 's1' },
+                        user: { id: 'u1', role: 'admin' },
+                    },
+                },
             },
             { deployments: mockDeploymentService }
         )

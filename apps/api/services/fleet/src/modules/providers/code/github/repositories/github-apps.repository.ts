@@ -215,13 +215,39 @@ export class GithubAppsStoreImpl {
     }
 
     /**
-     * Load the runtime webhook secret for the `github_webhook` config key. Answers null when it is
-     * not configured, or when the database is not available yet: the webhook guard fails closed on it.
+     * Load the webhook secret an App delivery was signed with.
+     *
+     * `githubApps.webhookSecret` is written when the app is registered (manifest
+     * or PAT flow) and is encrypted at rest, so it is the authority. The
+     * `x-github-hook-installation-target-id` header (GitHub's App id) selects the
+     * row; when the header is absent or unknown we fall back to the single active
+     * app, then to the legacy global `github_webhook` config key.
+     *
+     * Answers null when none is configured, or when the database is not available
+     * yet: the webhook guard fails closed on it.
      */
-    getWebhookSecret() {
+    getWebhookSecret(targetAppId?: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
             return yield* database.use(async (db): Promise<string | null> => {
+                if (targetAppId) {
+                    const [app] = await db
+                        .select({ secret: githubApps.webhookSecret })
+                        .from(githubApps)
+                        .where(eq(githubApps.appId, targetAppId))
+                        .limit(1)
+                    if (app?.secret) return app.secret
+                }
+
+                const active = await db
+                    .select({ secret: githubApps.webhookSecret })
+                    .from(githubApps)
+                    .where(eq(githubApps.isActive, true))
+                    .limit(2)
+                if (active.length === 1 && active[0]?.secret) {
+                    return active[0].secret
+                }
+
                 const rows = await db
                     .select()
                     .from(appConfig)

@@ -7,8 +7,21 @@ import type { NextFunction, Request, Response } from 'express'
  * configured basePath.
  */
 export function SkipBodyParsingMiddleware(basePath = '/api/auth') {
-    // Create the parsers once, outside the middleware function
-    const jsonParser = express.json()
+    // Create the parsers once, outside the middleware function.
+    //
+    // Webhook deliveries are signed over the EXACT bytes GitHub sent, so the
+    // parser keeps those bytes on the request before decoding them. Only
+    // deliveries that carry a signature are retained: every other request
+    // would pay for a second copy of its body.
+    const jsonParser = express.json({
+        verify: (req, _res, buf) => {
+            if (req.headers['x-hub-signature-256'] !== undefined) {
+                ;(
+                    req as express.Request & { rawBody?: Buffer }
+                ).rawBody = buf
+            }
+        },
+    })
     const urlencodedParser = express.urlencoded({ extended: true })
 
     return (req: Request, res: Response, next: NextFunction): void => {

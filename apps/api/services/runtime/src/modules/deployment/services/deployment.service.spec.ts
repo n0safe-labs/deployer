@@ -1873,7 +1873,9 @@ describe('DeploymentService', () => {
                 )
             ).rejects.toMatchObject({
                 _tag: 'RuntimeInvalid',
-                reason: expect.stringContaining('Rollback is not supported yet'),
+                reason: expect.stringContaining(
+                    'Rollback is not supported yet'
+                ),
             })
 
             // The old path created a row, queued the deploy path with no artifact and
@@ -1885,9 +1887,9 @@ describe('DeploymentService', () => {
                 limit: 100,
                 offset: 0,
             })
-            expect(
-                jobs.items.some((job) => job.type === 'rollback')
-            ).toBe(false)
+            expect(jobs.items.some((job) => job.type === 'rollback')).toBe(
+                false
+            )
         })
 
         it('should throw RuntimeNotFound when from-deployment not found', async () => {

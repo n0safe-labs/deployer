@@ -87,8 +87,25 @@ describe('GithubAppsStore', () => {
     })
 
     describe('getWebhookSecret', () => {
-        it('reads the secret from the github_webhook config', async () => {
+        it('selects the secret of the app named by the target-id header', async () => {
+            const { run } = fakeDb([[{ secret: 'app-secret' }]])
+
+            expect(
+                await run(GithubAppsStore.live.getWebhookSecret('42'))
+            ).toBe('app-secret')
+        })
+
+        it('falls back to the single active app when the header is absent', async () => {
+            const { run } = fakeDb([[{ secret: 'app-secret' }]])
+
+            expect(await run(GithubAppsStore.live.getWebhookSecret())).toBe(
+                'app-secret'
+            )
+        })
+
+        it('falls back to the legacy github_webhook config', async () => {
             const { run } = fakeDb([
+                [],
                 [
                     {
                         key: 'github_webhook',
@@ -104,17 +121,21 @@ describe('GithubAppsStore', () => {
 
         it('is null when the config is absent, has no secret, or is not JSON', async () => {
             expect(
-                await fakeDb([[]]).run(GithubAppsStore.live.getWebhookSecret())
-            ).toBeNull()
-            expect(
-                await fakeDb([[{ value: JSON.stringify({}) }]]).run(
+                await fakeDb([[], []]).run(
                     GithubAppsStore.live.getWebhookSecret()
                 )
             ).toBeNull()
             expect(
-                await fakeDb([[{ value: '{not json' }]]).run(
-                    GithubAppsStore.live.getWebhookSecret()
-                )
+                await fakeDb([
+                    [],
+                    [{ value: JSON.stringify({}) }],
+                ]).run(GithubAppsStore.live.getWebhookSecret())
+            ).toBeNull()
+            expect(
+                await fakeDb([
+                    [],
+                    [{ value: '{not json' }],
+                ]).run(GithubAppsStore.live.getWebhookSecret())
             ).toBeNull()
         })
 

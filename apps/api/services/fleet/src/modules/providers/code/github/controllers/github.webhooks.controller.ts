@@ -177,10 +177,15 @@ export class GithubWebhooksController {
     @Implement(providersContract.code.github.webhook)
     receive() {
         return procedure(providersContract.code.github.webhook).effect(
-            function* ({ input }) {
+            function* ({ input, context }) {
                 return yield* Effect.gen(function* () {
+                    // The body parser kept the signed bytes on the request; the
+                    // HMAC is computed over exactly those.
+                    const rawBody = (
+                        context.request as unknown as { rawBody?: Buffer }
+                    ).rawBody
                     const { eventType, deliveryId, skippedReason } =
-                        yield* guardGithubWebhook(input)
+                        yield* guardGithubWebhook(input, rawBody)
 
                     // T036: duplicate delivery — the guard short-circuited
                     if (skippedReason) {

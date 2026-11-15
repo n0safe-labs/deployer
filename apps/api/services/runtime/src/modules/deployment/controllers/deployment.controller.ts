@@ -62,9 +62,13 @@ export class DeploymentController {
     list() {
         return procedure(deploymentContract.list)
             .use(requireAuth())
-            .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    listReadScope(input.query),
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.listDeployments(input.query)
             })
     }
@@ -73,8 +77,13 @@ export class DeploymentController {
     listServicePreviews() {
         return procedure(deploymentContract.listServicePreviews)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { serviceId: input.params.serviceId },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.listServicePreviews(
                     input.params.serviceId
                 )
@@ -100,9 +109,13 @@ export class DeploymentController {
     findById() {
         return procedure(deploymentContract.findById)
             .use(requireAuth())
-            .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.getDeploymentById(input.params.id)
             })
     }
@@ -184,9 +197,13 @@ export class DeploymentController {
     getLogs() {
         return procedure(deploymentContract.getLogs)
             .use(requireAuth())
-            .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.getDeploymentLogs(
                     input.params.id,
                     input.query.limit,
@@ -225,8 +242,13 @@ export class DeploymentController {
     getRollbackHistory() {
         return procedure(deploymentContract.getRollbackHistory)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.getRollbackHistory(input.params.id)
             })
     }
@@ -235,8 +257,13 @@ export class DeploymentController {
     stream() {
         return procedure(deploymentContract.stream)
             .use(requireAuth())
-            .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 const orchestrator = yield* DeploymentStreamOrchestratorService
                 return yield* orchestrator.openDeploymentStream({
                     deploymentId: input.params.id,
@@ -250,9 +277,13 @@ export class DeploymentController {
     streamService() {
         return procedure(deploymentContract.streamService)
             .use(requireAuth())
-            .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { serviceId: input.params.serviceId },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return deployments.streamServiceEvents({
                     serviceId: input.params.serviceId,
                     replay: input.query.replay,
@@ -265,9 +296,17 @@ export class DeploymentController {
     streamQuery() {
         return procedure(deploymentContract.streamQuery)
             .use(requireAuth())
-            .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    {
+                        deploymentId: input.query.deploymentId,
+                        serviceId: input.query.serviceId,
+                        projectId: input.query.projectId,
+                    },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return deployments.streamQueryEvents({
                     deploymentId: input.query.deploymentId,
                     serviceId: input.query.serviceId,
@@ -286,8 +325,13 @@ export class DeploymentController {
     streamsList() {
         return procedure(deploymentContract.streamsList)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    listReadScope(input.query),
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.listStreamDefinitions(input.query)
             })
     }
@@ -296,8 +340,13 @@ export class DeploymentController {
     streamFindById() {
         return procedure(deploymentContract.streamFindById)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { streamId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.getStreamDefinitionById(
                     input.params.id
                 )
@@ -308,8 +357,13 @@ export class DeploymentController {
     getTemplateProvenance() {
         return procedure(deploymentContract.getTemplateProvenance)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.getTemplateProvenance(input.params.id)
             })
     }
@@ -331,8 +385,13 @@ export class DeploymentController {
     getTemplateProvenanceByRun() {
         return procedure(deploymentContract.getTemplateProvenanceByRun)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { runId: input.params.runId },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.getTemplateProvenanceByRun(
                     input.params.runId
                 )
@@ -343,8 +402,13 @@ export class DeploymentController {
     createCompiledPlanSnapshot() {
         return procedure(deploymentContract.createCompiledPlanSnapshot)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.createCompiledPlanSnapshot(
                     input.params.id,
                     input.body
@@ -356,8 +420,13 @@ export class DeploymentController {
     listCompiledPlanSnapshots() {
         return procedure(deploymentContract.listCompiledPlanSnapshots)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.listCompiledPlanSnapshots(
                     input.params.id
                 )
@@ -368,8 +437,13 @@ export class DeploymentController {
     getCompiledPlanSnapshot() {
         return procedure(deploymentContract.getCompiledPlanSnapshot)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { snapshotId: input.params.snapshotId },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.getCompiledPlanSnapshot(
                     input.params.snapshotId
                 )
@@ -380,8 +454,13 @@ export class DeploymentController {
     getCompiledPlanSnapshotByRun() {
         return procedure(deploymentContract.getCompiledPlanSnapshotByRun)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { runId: input.params.runId },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.getCompiledPlanSnapshotByRun(
                     input.params.runId
                 )
@@ -392,8 +471,13 @@ export class DeploymentController {
     compilePlan() {
         return procedure(deploymentContract.compilePlan)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { serviceId: input.serviceId, projectId: input.projectId },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.compilePlan(input)
             })
     }
@@ -402,8 +486,13 @@ export class DeploymentController {
     compilePlanPreview() {
         return procedure(deploymentContract.compilePlanPreview)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { serviceId: input.serviceId, projectId: input.projectId },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.compilePlan(input)
             })
     }
@@ -486,8 +575,13 @@ export class DeploymentController {
     queueFindJobById() {
         return procedure(deploymentContract.queueFindJobById)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { jobId: input.params.jobId },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.findQueueJobById(input.params.jobId)
             })
     }
@@ -496,8 +590,17 @@ export class DeploymentController {
     queueListJobs() {
         return procedure(deploymentContract.queueListJobs)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    {
+                        deploymentId: input.query.deploymentId,
+                        serviceId: input.query.serviceId,
+                        projectId: input.query.projectId,
+                    },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.listQueueJobs(input.query)
             })
     }
@@ -506,6 +609,7 @@ export class DeploymentController {
     queueListDeadLetterJobs() {
         return procedure(deploymentContract.queueListDeadLetterJobs)
             .use(requireAuth())
+            .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.listDeadLetterJobs(input.query)
@@ -516,8 +620,13 @@ export class DeploymentController {
     queueFindDeadLetterJobById() {
         return procedure(deploymentContract.queueFindDeadLetterJobById)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deadLetterJobId: input.params.deadLetterJobId },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.findDeadLetterJobById(
                     input.params.deadLetterJobId
                 )
@@ -587,8 +696,13 @@ export class DeploymentController {
     getExecutionCheckpoint() {
         return procedure(deploymentContract.getExecutionCheckpoint)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.getExecutionCheckpoint(
                     input.params.id
                 )
@@ -599,8 +713,13 @@ export class DeploymentController {
     getExecutionCheckpointByRun() {
         return procedure(deploymentContract.getExecutionCheckpointByRun)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { runId: input.params.runId },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.getExecutionCheckpointByRun(
                     input.params.runId
                 )
@@ -625,8 +744,13 @@ export class DeploymentController {
     listNodeLifecycleEvents() {
         return procedure(deploymentContract.listNodeLifecycleEvents)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { runId: input.params.runId },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return yield* deployments.listNodeLifecycleEvents(
                     input.params.runId,
                     input.query
@@ -638,8 +762,13 @@ export class DeploymentController {
     streamNodeLifecycleEvents() {
         return procedure(deploymentContract.streamNodeLifecycleEvents)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { runId: input.params.runId },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
                 return deployments.streamNodeLifecycleEvents({
                     runId: input.params.runId,
                     fromSequence: input.query.fromSequence,
@@ -698,6 +827,28 @@ export class DeploymentController {
                 )
                 return { success: true }
             })
+    }
+}
+
+/**
+ * The project/service/deployment a list query is scoped to, when the caller
+ * filtered by one. Built from the computed filter shape shared by the
+ * deployment and stream list inputs.
+ */
+function listReadScope(input: { filter?: object } | undefined) {
+    const filters = input?.filter as
+        | Record<string, { operator?: string; value?: unknown } | undefined>
+        | undefined
+    const eq = (key: string): string | undefined => {
+        const filter = filters?.[key]
+        return filter?.operator === 'eq' && typeof filter.value === 'string'
+            ? filter.value
+            : undefined
+    }
+    return {
+        projectId: eq('projectId'),
+        serviceId: eq('serviceId'),
+        deploymentId: eq('deploymentId'),
     }
 }
 

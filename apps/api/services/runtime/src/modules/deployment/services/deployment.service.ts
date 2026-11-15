@@ -552,10 +552,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 projectId
             )
         )
-        if (
-            !collaborator ||
-            !READ_PROJECT_ROLES.includes(collaborator.role)
-        ) {
+        if (!collaborator || !READ_PROJECT_ROLES.includes(collaborator.role)) {
             throw new RuntimeForbidden({
                 reason: 'You do not have permission to perform this action',
             })
@@ -603,13 +600,16 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
     ): Promise<void> {
         if (isPlatformOperator(requesterPlatformRole)) return
 
+        // Every scope the caller named must pass: a caller who belongs to
+        // project A must not reach service B by ALSO passing project A.
+        let resolved = false
         if (scope.projectId) {
             await assertProjectReadAccess(
                 scope.projectId,
                 requesterId,
                 requesterPlatformRole
             )
-            return
+            resolved = true
         }
         if (scope.serviceId) {
             await assertServiceReadAccess(
@@ -617,7 +617,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 requesterId,
                 requesterPlatformRole
             )
-            return
+            resolved = true
         }
         if (scope.deploymentId) {
             const deployment = await getDeploymentById(scope.deploymentId)
@@ -626,8 +626,9 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 requesterId,
                 requesterPlatformRole
             )
-            return
+            resolved = true
         }
+        if (resolved) return
         if (scope.jobId) {
             const job = await host.runUnwrapped(
                 queue.findQueueJobById(scope.jobId)
@@ -2414,14 +2415,11 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         // The `defer` + `mergeMap` pair: read the deployment, then BECOME the merged stream
         // of its event sources. `flatMap` over the read already does both, so there is no
         // outer `unwrap` — the effect yields the EVENTS, and the flatMap yields the stream.
-        const live$: Stream.Stream<DeploymentProgressEvent> =
-            Stream.fromEffect(
-                Effect.promise(() =>
-                    getDeploymentById(input.deploymentId)
-                )
-            ).pipe(
-                Stream.flatMap((deployment) =>
-                    mergeEventStreams<DeploymentProgressEvent>([
+        const live$: Stream.Stream<DeploymentProgressEvent> = Stream.fromEffect(
+            Effect.promise(() => getDeploymentById(input.deploymentId))
+        ).pipe(
+            Stream.flatMap((deployment) =>
+                mergeEventStreams<DeploymentProgressEvent>([
                     mapEventStream(
                         deploymentEventService.subscribe$('statusChanged', {
                             deploymentId: input.deploymentId,
@@ -2498,9 +2496,9 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                             }
                         }
                     ),
-                    ])
-                )
+                ])
             )
+        )
 
         return toSequencedObservable({
             replay$: input.replay
@@ -2512,9 +2510,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                           )
                       )
                   ).pipe(
-                      Stream.flatMap((events) =>
-                          Stream.fromIterable(events)
-                      )
+                      Stream.flatMap((events) => Stream.fromIterable(events))
                   )
                 : Stream.empty,
             live$,
@@ -2568,9 +2564,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                           )
                       )
                   ).pipe(
-                      Stream.flatMap((events) =>
-                          Stream.fromIterable(events)
-                      )
+                      Stream.flatMap((events) => Stream.fromIterable(events))
                   )
                 : Stream.empty,
             live$,
@@ -2592,20 +2586,20 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         // are resolved, and the result is the merged stream of their event sources.
         const live$: Stream.Stream<DeploymentQueryEvent> = Stream.fromEffect(
             Effect.promise(async () => {
-            const serviceIds: string[] = []
-            if (input.serviceId) {
-                serviceIds.push(input.serviceId)
-            }
-            if (input.projectId) {
-                const projectServiceIds = await getProjectServiceIds(
-                    input.projectId
-                )
-                for (const id of projectServiceIds) {
-                    if (!serviceIds.includes(id)) {
-                        serviceIds.push(id)
+                const serviceIds: string[] = []
+                if (input.serviceId) {
+                    serviceIds.push(input.serviceId)
+                }
+                if (input.projectId) {
+                    const projectServiceIds = await getProjectServiceIds(
+                        input.projectId
+                    )
+                    for (const id of projectServiceIds) {
+                        if (!serviceIds.includes(id)) {
+                            serviceIds.push(id)
+                        }
                     }
                 }
-            }
                 return serviceIds
             })
         ).pipe(
@@ -2815,9 +2809,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                           )
                       )
                   ).pipe(
-                      Stream.flatMap((events) =>
-                          Stream.fromIterable(events)
-                      )
+                      Stream.flatMap((events) => Stream.fromIterable(events))
                   )
                 : Stream.empty,
             live$: filteredLive$,
@@ -3137,14 +3129,12 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         },
         replay: boolean,
         replayLimit: number
-    ): Stream.Stream<
-        {
-            eventName: string
-            payload: unknown
-            replayed?: boolean
-            emittedAt?: string
-        }
-    > {
+    ): Stream.Stream<{
+        eventName: string
+        payload: unknown
+        replayed?: boolean
+        emittedAt?: string
+    }> {
         const filters = definition.filters ?? {}
 
         const scopedDeploymentId =
@@ -3225,33 +3215,6 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     resolvedRuntimeConfiguration.effective.deployment.strategy,
             },
         }
-    }
-
-    async function resolveStateMachineScopeConfigForService(input: {
-        serviceId: string
-        environment: 'production' | 'staging' | 'preview' | 'development'
-        sourceType: string
-    }): Promise<DeploymentStateMachineScopeConfigInput | undefined> {
-        const runtimeConfigurationSeed =
-            await deploymentRepository.getRuntimeConfigurationSeed(
-                input.serviceId
-            )
-        if (!runtimeConfigurationSeed) {
-            return undefined
-        }
-
-        const resolvedRuntimeConfiguration = await host.runUnwrapped(
-            runtimeConfigurationAccessor.resolveForDeployment({
-                serviceId: input.serviceId,
-                projectId: runtimeConfigurationSeed.projectId,
-                environment: input.environment,
-                sourceType: input.sourceType,
-                projectSettings: runtimeConfigurationSeed.projectSettings,
-                serviceRecord: runtimeConfigurationSeed.service,
-            })
-        )
-
-        return buildStateMachineScopeConfig(resolvedRuntimeConfiguration)
     }
 
     function extractStateMachinePolicyPatch(

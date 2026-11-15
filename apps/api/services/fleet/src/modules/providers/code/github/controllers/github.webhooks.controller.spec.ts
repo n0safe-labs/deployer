@@ -53,6 +53,10 @@ const makeDispatch = () => ({
 const makeIdempotency = () => ({
     isDuplicate: vi.fn((_deliveryId: string) => Effect.succeed(false)),
     markSeen: vi.fn((_deliveryId: string) => Effect.void),
+    claim: vi.fn(
+        (_deliveryId: string, _event: string, _payload: unknown) =>
+            Effect.succeed(true)
+    ),
 })
 
 const makeStore = () => ({
@@ -152,7 +156,19 @@ describe('GithubWebhooksController', () => {
         }
         const controller = new GithubWebhooksController()
         call = <T>(input: unknown) =>
-            callProcedure<T>(controller.receive(), input, context)
+            callProcedure<T>(controller.receive(), input, {
+                ...context,
+                request: {
+                    headers: { 'x-correlation-id': 'c-1' },
+                    // The bytes GitHub signed: the compact JSON the delivery
+                    // helper built, NOT a re-serialization of the decoded input.
+                    rawBody: Buffer.from(
+                        JSON.stringify(
+                            (input as { body?: unknown } | undefined)?.body
+                        )
+                    ),
+                },
+            })
     })
 
     it('returns received=true for a valid pull_request event', async () => {
@@ -162,11 +178,15 @@ describe('GithubWebhooksController', () => {
         expect(result.received).toBe(true)
         expect(result.deliveryId).toBe('delivery-1')
         expect(result.action).toBe('created')
-        expect(idempotency.markSeen).toHaveBeenCalledWith('delivery-1')
+        expect(idempotency.claim).toHaveBeenCalledWith(
+            'delivery-1',
+            'pull_request',
+            prPayload
+        )
     })
 
     it('skips duplicate deliveries (guard short-circuit) without re-dispatching', async () => {
-        idempotency.isDuplicate.mockReturnValue(Effect.succeed(true))
+        idempotency.claim.mockReturnValue(Effect.succeed(false))
         const result = await call(
             delivery('pull_request', 'delivery-dupe', prPayload)
         )
@@ -320,8 +340,11 @@ describe('guardGithubWebhook', () => {
         store = makeStore()
     })
 
-    const guard = (input: unknown) =>
-        guardGithubWebhook(input as GithubWebhookInput).pipe(
+    const guard = (input: unknown, rawBody?: Buffer) =>
+        guardGithubWebhook(
+            input as GithubWebhookInput,
+            rawBody
+        ).pipe(
             Effect.provideService(
                 GithubAppsStore,
                 store as unknown as GithubAppsStoreShape
@@ -334,8 +357,16 @@ describe('guardGithubWebhook', () => {
         ) as Effect.Effect<GithubWebhookContext, unknown>
 
     /** Run the guard and reject with the ORIGINAL failure, so a test can assert on the tagged error. */
-    const run = async (input: unknown) => {
-        const exit = await Effect.runPromiseExit(guard(input))
+    const run = async (input: unknown, rawBody?: Buffer) => {
+        const exit = await Effect.runPromiseExit(
+            guard(
+                input,
+                rawBody ??
+                    Buffer.from(
+                        JSON.stringify((input as { body?: unknown }).body)
+                    )
+            )
+        )
         if (Exit.isSuccess(exit)) return exit.value
         throw Cause.squash(exit.cause)
     }
@@ -346,25 +377,21 @@ describe('guardGithubWebhook', () => {
             eventType: 'pull_request',
             deliveryId: 'd-1',
         })
-        expect(idempotency.markSeen).toHaveBeenCalledWith('d-1')
+        expect(idempotency.claim).toHaveBeenCalledWith(
+            'd-1',
+            'pull_request',
+            prPayload
+        )
     })
 
-    it('short-circuits duplicate deliveries with skippedReason', async () => {
-        idempotency.isDuplicate.mockReturnValue(Effect.succeed(true))
-        const input = {
-            body: prPayload,
-            headers: {
-                'x-github-event': 'pull_request',
-                'x-github-delivery': 'd-2',
-            },
-        }
-        expect(await run(input)).toEqual({
+    it('short-circuits a duplicate the database already holds', async () => {
+        idempotency.claim.mockReturnValue(Effect.succeed(false))
+        expect(await run(delivery('pull_request', 'd-2', prPayload))).toEqual({
             eventType: 'pull_request',
             deliveryId: 'd-2',
             skippedReason: 'duplicate_delivery',
         })
-        expect(idempotency.markSeen).not.toHaveBeenCalled()
-        expect(store.getWebhookSecret).not.toHaveBeenCalled()
+        expect(idempotency.claim).toHaveBeenCalledTimes(1)
     })
 
     it('rejects when the signature is missing but a secret is configured', async () => {
@@ -376,7 +403,7 @@ describe('guardGithubWebhook', () => {
             },
         }
         await expect(run(input)).rejects.toBeInstanceOf(FleetUnauthorized)
-        expect(idempotency.markSeen).not.toHaveBeenCalled()
+        expect(idempotency.claim).not.toHaveBeenCalled()
     })
 
     it('rejects when signature verification fails', async () => {
@@ -389,7 +416,7 @@ describe('guardGithubWebhook', () => {
             },
         }
         await expect(run(input)).rejects.toBeInstanceOf(FleetUnauthorized)
-        expect(idempotency.markSeen).not.toHaveBeenCalled()
+        expect(idempotency.claim).not.toHaveBeenCalled()
     })
 
     it('rejects a signature made with another secret', async () => {
@@ -411,7 +438,7 @@ describe('guardGithubWebhook', () => {
         ).rejects.toMatchObject({
             reason: 'Webhook secret is not configured',
         })
-        expect(idempotency.markSeen).not.toHaveBeenCalled()
+        expect(idempotency.claim).not.toHaveBeenCalled()
     })
 
     it('accepts a valid signature', async () => {
@@ -419,5 +446,59 @@ describe('guardGithubWebhook', () => {
             eventType: 'pull_request',
             deliveryId: 'd-5',
         })
+    })
+
+    it('selects the per-app secret by the installation target id', async () => {
+        const base = delivery('pull_request', 'd-app', prPayload)
+        const input = {
+            ...base,
+            headers: {
+                ...base.headers,
+                'x-github-hook-installation-target-id': '42',
+            },
+        }
+
+        await expect(run(input)).resolves.toEqual({
+            eventType: 'pull_request',
+            deliveryId: 'd-app',
+        })
+        expect(store.getWebhookSecret).toHaveBeenCalledWith('42')
+    })
+
+    it('verifies the HMAC over the raw bytes, not a re-serialization of the body', async () => {
+        // GitHub signs whatever bytes it sends; pretty-printed JSON is legal and
+        // JSON.stringify(JSON.parse(raw)) does not reproduce it.
+        const raw = `{\n  "action": "opened",\n  "pull_request": ${JSON.stringify(
+            prPayload.pull_request
+        )},\n  "repository": ${JSON.stringify(prPayload.repository)}\n}`
+        const body = JSON.parse(raw) as typeof prPayload
+        const input = {
+            body,
+            headers: {
+                'x-github-event': 'pull_request',
+                'x-github-delivery': 'd-raw',
+                'x-hub-signature-256': `sha256=${createHmac('sha256', SECRET)
+                    .update(raw)
+                    .digest('hex')}`,
+            },
+        }
+
+        await expect(run(input, Buffer.from(raw))).resolves.toEqual({
+            eventType: 'pull_request',
+            deliveryId: 'd-raw',
+        })
+        // The decoded body re-serialized by JSON.stringify is a different byte
+        // string, so it must NOT verify against GitHub's signature.
+        await expect(
+            run(input, Buffer.from(JSON.stringify(body)))
+        ).rejects.toBeInstanceOf(FleetUnauthorized)
+    })
+
+    it('fails closed when the raw body was not captured', async () => {
+        await expect(
+            Effect.runPromise(
+                guard(delivery('pull_request', 'd-noraw', prPayload), undefined)
+            )
+        ).rejects.toBeInstanceOf(FleetUnauthorized)
     })
 })

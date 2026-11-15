@@ -14,17 +14,20 @@
  * The guard is an Effect the handler runs first, over the module's Effect context:
  *   1. Reads the event type / delivery id / signature from `input.headers`.
  *   2. Runs the idempotency guard (T036) — duplicate deliveries short-circuit.
- *   3. Verifies the HMAC signature with the official Octokit SDK
- *      (`verify` from `@octokit/webhooks-methods`) when a webhook secret is
- *      configured, failing `FleetUnauthorized` (401) when missing/mismatched (the challenge).
- *   4. Marks the delivery as seen so concurrent duplicates are ignored.
+ *   3. Resolves the app's secret (per-app `githubApps.webhookSecret`, selected
+ *      by `x-github-hook-installation-target-id`, with the legacy global key as
+ *      fallback) and verifies the HMAC over the RAW request bytes with the
+ *      official Octokit SDK (`verify` from `@octokit/webhooks-methods`), failing
+ *      `FleetUnauthorized` (401) when missing/mismatched (the challenge).
+ *   4. Claims the delivery durably (`WebhookIdempotencyService.claim`), so a
+ *      redelivery after a restart is a duplicate and is skipped.
  *   5. Answers `{ eventType, deliveryId, skippedReason? }` so the handler can dispatch
  *      without re-reading the input.
  *
  * Usage (controllers):
  * ```ts
  * .effect(function* ({ input }) {
- *   const webhook = yield* guardGithubWebhook(input);
+ *   const webhook = yield* guardGithubWebhook(input, context.request.rawBody);
  *   ...
  * });
  * ```
@@ -57,7 +60,7 @@ export type GithubWebhookContext = {
  */
 const verifySignature = Effect.fn('githubWebhookAuth.verifySignature')(
     function* (
-        input: GithubWebhookInput,
+        rawBody: Buffer | string | undefined,
         signature: string | undefined,
         secret: string,
         deliveryId: string
@@ -71,10 +74,24 @@ const verifySignature = Effect.fn('githubWebhookAuth.verifySignature')(
             })
         }
 
-        // GitHub signs the RAW body string. The ORPC codec parsed the body into
-        // `input.body`; re-serializing it reproduces the canonical compact JSON
-        // GitHub sends, which is what the HMAC was computed over.
-        const payload = JSON.stringify(input.body)
+        // GitHub signs the EXACT bytes it sent. The parser keeps them on the
+        // request (`rawBody`) before decoding JSON; re-serializing `input.body`
+        // loses key order, whitespace and escapes and would reject valid
+        // deliveries (or accept bodies GitHub never signed).
+        if (rawBody === undefined) {
+            yield* Effect.logWarning(
+                `Webhook delivery ${deliveryId} has no raw body; rejecting`
+            )
+            return yield* new FleetUnauthorized({
+                reason: 'Raw webhook body is unavailable',
+            })
+        }
+
+        // GitHub payloads are UTF-8 JSON; the SDK takes a string. Decoding the
+        // captured bytes (not re-serializing the parsed body) is what keeps the
+        // signed whitespace, key order and escapes intact.
+        const payload =
+            typeof rawBody === 'string' ? rawBody : rawBody.toString('utf8')
 
         const valid = yield* attempt(() => verify(secret, payload, signature))
         if (!valid) {
@@ -97,7 +114,8 @@ const verifySignature = Effect.fn('githubWebhookAuth.verifySignature')(
  * Fails `FleetUnauthorized` on a missing/invalid signature or a missing secret.
  */
 export const guardGithubWebhook = Effect.fn('githubWebhookAuth')(function* (
-    input: GithubWebhookInput
+    input: GithubWebhookInput,
+    rawBody: Buffer | string | undefined
 ) {
     const idempotency = yield* WebhookIdempotencyService
     const apps = yield* GithubAppsStore
@@ -108,24 +126,14 @@ export const guardGithubWebhook = Effect.fn('githubWebhookAuth')(function* (
     const eventType = input.headers?.['x-github-event'] ?? ''
     const deliveryId = input.headers?.['x-github-delivery'] ?? ''
     const signature = input.headers?.['x-hub-signature-256']
+    const targetAppId =
+        input.headers?.['x-github-hook-installation-target-id']
 
-    // T036: idempotency guard — reject already-seen deliveries
-    if (deliveryId && (yield* idempotency.isDuplicate(deliveryId))) {
-        yield* Effect.logWarning(
-            `Duplicate webhook delivery ignored: ${deliveryId}`
-        )
-        return {
-            eventType,
-            deliveryId,
-            skippedReason: 'duplicate_delivery',
-        } satisfies GithubWebhookContext
-    }
-
-    // Verify the GitHub challenge (HMAC-SHA256 over the raw body) with the
+    // Verify the GitHub challenge (HMAC-SHA256 over the RAW body) with the
     // official Octokit SDK. FAIL CLOSED: when no webhook secret is available
     // (missing config OR any DB error), the delivery is REJECTED — never
     // silently accepted without a signature check.
-    const secret = yield* apps.getWebhookSecret()
+    const secret = yield* apps.getWebhookSecret(targetAppId)
     if (!secret) {
         yield* Effect.logWarning(
             `Webhook delivery ${deliveryId || '<unknown>'} rejected: no webhook secret configured (fail closed)`
@@ -134,10 +142,27 @@ export const guardGithubWebhook = Effect.fn('githubWebhookAuth')(function* (
             reason: 'Webhook secret is not configured',
         })
     }
-    yield* verifySignature(input, signature, secret, deliveryId)
+    yield* verifySignature(rawBody, signature, secret, deliveryId)
 
+    // T036/DEPLOY-093: the database is the idempotency authority. `claim` is the
+    // atomic insert on `delivery_id`, so a redelivery after a restart conflicts
+    // and answers false; the in-process cache is only a fast path inside it.
     if (deliveryId) {
-        yield* idempotency.markSeen(deliveryId)
+        const claimed = yield* idempotency.claim(
+            deliveryId,
+            eventType,
+            input.body
+        )
+        if (!claimed) {
+            yield* Effect.logWarning(
+                `Duplicate webhook delivery ignored: ${deliveryId}`
+            )
+            return {
+                eventType,
+                deliveryId,
+                skippedReason: 'duplicate_delivery',
+            } satisfies GithubWebhookContext
+        }
     }
 
     return { eventType, deliveryId } satisfies GithubWebhookContext

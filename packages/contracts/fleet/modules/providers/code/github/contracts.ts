@@ -513,6 +513,12 @@ export const githubWebhookHeadersSchema = z.object({
     'x-github-event': z.string().optional(),
     'x-github-delivery': z.string().optional(),
     'x-hub-signature-256': z.string().optional(),
+    /**
+     * The GitHub App id the delivery targets. GitHub sends it on every App
+     * webhook, and it is how the guard selects that app's own webhook secret
+     * instead of one global key.
+     */
+    'x-github-hook-installation-target-id': z.string().optional(),
 })
 
 // ─── Webhook type guards ───────────────────────────────────────────────────

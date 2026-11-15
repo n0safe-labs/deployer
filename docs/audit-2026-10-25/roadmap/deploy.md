@@ -485,11 +485,12 @@ Counts: 130 items — P0 28 · P1 59 · P2 30 · P3 13; FIX 57 · ENHANCE 22 · 
   - Do: tail + paginate, consume `deployment.stream*`, ANSI, follow toggle.
   - Done when: tail of a long build visible live. (WEB executes UI; item tracked here for pipeline completeness.)
   - Status: todo · Verified-in-code: unverified · Source: deployments.md#1 (Logs), journeys.md#J2 step 20/#W2.4
-- [ ] `DEPLOY-089` **Authorization on all deployment read/stream/queue/plan endpoints (project membership + role)** · FIX · P0 · M · Deps: `SUB-A` · See also: `SEC-010`, `OBS-052`
+- [x] `DEPLOY-089` **Authorization on all deployment read/stream/queue/plan endpoints (project membership + role)** · FIX · P0 · M · Deps: `SUB-A` · See also: `SEC-010`, `OBS-052`
+  - Done 2026-11-16 — deployment reads/streams/queue/plan resolve project/service membership through the existing ProjectAccessService; platform-role-only read gates removed. Dead-letter list stays platform-operator (no scope in its input).
   - Why/Problem: list, get, logs, stream*, `queueFindJobById/queueListJobs`, `uploadBundle`, `createCompiledPlanSnapshot`, `upsertTemplateProvenance`, `compilePlan` are `requireAuth()` only (`controller:37-78,155-174,204-268,429-445`); any logged-in user reads any project's deployments/logs and writes memory maps.
   - Do: SUB-A policy per procedure (read=project member, trigger/cancel/rollback/delete=deployer+); scope stream subscriptions; viewer sees no mutation controls.
   - Done when: negative tests: non-member gets 403 on each procedure.
-  - Status: todo · Verified-in-code: unverified · Source: deployments.md#3 (item 10), #1 (Contract drift)
+  - Status: done 2026-11-16 · Verified-in-code: unverified · Source: deployments.md#3 (item 10), #1 (Contract drift)
 - [ ] `DEPLOY-090` **Fix contract/implementation drift (delete 409, swarm runner enum, unused procedures)** · FIX · P2 · S · Deps: `DEPLOY-077`,`DEPLOY-058`
   - Why/Problem: delete 409 documented not implemented; swarm in code not contract; procedures advertised but stubbed.
   - Do: align contracts with code; add contract-surface test.
@@ -497,21 +498,24 @@ Counts: 130 items — P0 28 · P1 59 · P2 30 · P3 13; FIX 57 · ENHANCE 22 · 
   - Status: todo · Verified-in-code: unverified · Source: deployments.md#1 (Contract drift)
 
 ### I. Webhooks and triggers
-- [ ] `DEPLOY-091` **Write/select the GitHub webhook secret (per-app via `X-GitHub-Hook-Installation-Target-ID`)** · FIX · P0 · M · Deps: none
+- [x] `DEPLOY-091` **Write/select the GitHub webhook secret (per-app via `X-GitHub-Hook-Installation-Target-ID`)** · FIX · P0 · M · Deps: none
+  - Done 2026-11-16 — the webhook secret is selected per GitHub App (`x-github-hook-installation-target-id` added to the headers contract), with single-active-app and legacy config fallbacks.
   - Why/Problem: secret read only from `app_config.key='github_webhook'` (`FL/providers/code/github/repositories/github-apps.repository.ts:172-189`); nothing writes it; per-app `githubApps.webhookSecret` (manifest flow) never used; every delivery 401 (fail closed).
   - Do: resolve secret by target-id header (fall back to app/installation), remove dead key or write it in setup; encrypt secrets.
   - Done when: a delivery signed with the app secret is accepted; wrong secret 401.
-  - Status: todo · Verified-in-code: yes · Source: deployments.md#1 (Webhook), #3 (item 2), journeys.md#J2 step 10/#W2.8
-- [ ] `DEPLOY-092` **Verify the HMAC over the raw request body** · FIX · P0 · S · Deps: none
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: deployments.md#1 (Webhook), #3 (item 2), journeys.md#J2 step 10/#W2.8
+- [x] `DEPLOY-092` **Verify the HMAC over the raw request body** · FIX · P0 · S · Deps: none
+  - Done 2026-11-16 — express keeps the exact raw bytes for signed deliveries and HMAC verifies over them; a missing raw body fails closed.
   - Why/Problem: HMAC over `JSON.stringify(input.body)` (`FL/providers/middleware/github-webhook-auth.middleware.ts:188`).
   - Do: enable Nest `rawBody`, compute over bytes, constant-time compare.
   - Done when: real-delivery fixture verifies; re-serialised body fails.
-  - Status: todo · Verified-in-code: yes · Source: deployments.md#1/#3 (item 2)
-- [ ] `DEPLOY-093` **Wire durable webhook idempotency (`WebhookIdempotencyService.claim()`)** · FIX · P0 · S · Deps: none
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: deployments.md#1/#3 (item 2)
+- [x] `DEPLOY-093` **Wire durable webhook idempotency (`WebhookIdempotencyService.claim()`)** · FIX · P0 · S · Deps: none
+  - Done 2026-11-16 — the webhook path claims a durable idempotency key and reports `duplicate_delivery` instead of the in-memory seen set.
   - Why/Problem: `claim()` never called; only an in-memory set (`github-webhook-auth.middleware.ts`).
   - Do: call `claim(deliveryId)` after signature; return `duplicate_delivery`.
   - Done when: replay after restart yields no new deployment.
-  - Status: todo · Verified-in-code: partial · Source: deployments.md#1/#3 (item 2), journeys.md#W2.8
+  - Status: done 2026-11-16 · Verified-in-code: partial · Source: deployments.md#1/#3 (item 2), journeys.md#W2.8
 - [ ] `DEPLOY-094` **PR/push to service resolution via `findServiceBySourceUrl`** · FIX · P1 · S · Deps: none
   - Why/Problem: `serviceId = payload.repository?.full_name ?? "unknown"` (`github.webhooks.controller.ts:139-140`); `projectId` never passed so `github_deployment_rules` never evaluated (`github-webhook-dispatch.service.ts:68-81`). Monolith already fixed (`apps/api/.../github.webhooks.controller.ts:212-222`); fleet repo has `findServiceBySourceUrl` (`github-apps.repository.ts:255`).
   - Do: port the fix; support multiple services per repo; pass projectId.
