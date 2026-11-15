@@ -64,6 +64,13 @@ export const bffServiceClientOptions: ServiceClientOptions = {
  *
  * Injection is unchanged: a client injects the package's registry token and receives
  * this, because it extends it.
+ *
+ * ── WHY THIS CLASS STAYS A PLAIN PROVIDER ───────────────────────────────────
+ * It is built WITH options (`bffServiceClientOptions`), so it cannot be a
+ * `Context.Service`'s `.live` (which takes no constructor argument). Effect code
+ * reaches the same instance through the `ServiceClients` tag, which
+ * `ServiceClientModule` provides with a factory over this class — the transport is
+ * one object, with two faces.
  */
 export class ServiceClientRegistry extends PackageRegistry {
     constructor() {

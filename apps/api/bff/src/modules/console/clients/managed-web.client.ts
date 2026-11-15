@@ -5,7 +5,7 @@ import {
     type ManagedWebState,
 } from '@deployer/fleet-contracts'
 
-import { ServiceClientRegistry } from '../../../clients/service-registry'
+import { ServiceClients } from '../../../clients/service-clients'
 
 /**
  * The managed web app's state and actions, read from the service that owns them.
@@ -43,18 +43,34 @@ import { ServiceClientRegistry } from '../../../clients/service-registry'
  * all five (`managedWebActionOutputSchema`, `setManagedWebOriginOutputSchema`,
  * `enableManagedWebTunnelOutputSchema`), and the console contract mirrors it. Naming it once here is what
  * lets `.effect()` check the handler's return — the check `.handler()` never performed.
+ *
+ * `ServiceClients` is in the requirement channel because the platform client is now read from the
+ * registry tag at call time rather than held in a constructor. `ServiceClientModule` provides it
+ * globally, so no caller has to supply it.
  */
 export type ManagedWebClientShape = {
-    readonly state: () => Effect.Effect<ManagedWebState, Error>
-    readonly toggle: () => Effect.Effect<ManagedWebAction, Error>
-    readonly restart: () => Effect.Effect<ManagedWebAction, Error>
+    readonly state: () => Effect.Effect<ManagedWebState, Error, ServiceClients>
+    readonly toggle: () => Effect.Effect<
+        ManagedWebAction,
+        Error,
+        ServiceClients
+    >
+    readonly restart: () => Effect.Effect<
+        ManagedWebAction,
+        Error,
+        ServiceClients
+    >
     readonly setOrigin: (input: {
         origin: string | null
-    }) => Effect.Effect<ManagedWebAction, Error>
+    }) => Effect.Effect<ManagedWebAction, Error, ServiceClients>
     readonly enableTunnel: (input: {
         hostname: string
-    }) => Effect.Effect<ManagedWebAction, Error>
-    readonly disableTunnel: () => Effect.Effect<ManagedWebAction, Error>
+    }) => Effect.Effect<ManagedWebAction, Error, ServiceClients>
+    readonly disableTunnel: () => Effect.Effect<
+        ManagedWebAction,
+        Error,
+        ServiceClients
+    >
 }
 
 /**
@@ -74,35 +90,52 @@ export class ManagedWebClient extends Context.Service<
     ManagedWebClientShape
 >()('bff/ManagedWebClient') {
     static readonly live = class implements ManagedWebClientShape {
-        constructor(private readonly clients: ServiceClientRegistry) {}
-
-        /** The platform client, bound with the caller's credentials by the registry. */
-        private get platform() {
-            return this.clients.effectFor('fleet', platformContract)
+        /**
+         * The platform client, bound with the caller's credentials by the registry.
+         *
+         * An Effect rather than a getter: the registry is a tag the method `yield*`s, so
+         * the client can only be read inside the generator that holds the context.
+         */
+        private platformClient() {
+            return Effect.map(ServiceClients, (clients) =>
+                clients.effectFor('fleet', platformContract)
+            )
         }
 
-    state() {
-        return this.platform.getManagedWebState({})
-    }
+        state() {
+            return Effect.flatMap(this.platformClient(), (platform) =>
+                platform.getManagedWebState({})
+            )
+        }
 
-    toggle() {
-        return this.platform.toggleManagedWeb({})
-    }
+        toggle() {
+            return Effect.flatMap(this.platformClient(), (platform) =>
+                platform.toggleManagedWeb({})
+            )
+        }
 
-    restart() {
-        return this.platform.restartManagedWeb({})
-    }
+        restart() {
+            return Effect.flatMap(this.platformClient(), (platform) =>
+                platform.restartManagedWeb({})
+            )
+        }
 
-    setOrigin(input: { origin: string | null }) {
-        return this.platform.setManagedWebOrigin(input)
-    }
+        setOrigin(input: { origin: string | null }) {
+            return Effect.flatMap(this.platformClient(), (platform) =>
+                platform.setManagedWebOrigin(input)
+            )
+        }
 
-    enableTunnel(input: { hostname: string }) {
-        return this.platform.enableManagedWebTunnel(input)
-    }
+        enableTunnel(input: { hostname: string }) {
+            return Effect.flatMap(this.platformClient(), (platform) =>
+                platform.enableManagedWebTunnel(input)
+            )
+        }
 
-    disableTunnel() {
-        return this.platform.disableManagedWebTunnel({})
-    }
+        disableTunnel() {
+            return Effect.flatMap(this.platformClient(), (platform) =>
+                platform.disableManagedWebTunnel({})
+            )
+        }
     }
 }

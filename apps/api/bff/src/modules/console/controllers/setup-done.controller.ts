@@ -1,6 +1,6 @@
 import { Controller, Get, Logger } from '@nestjs/common'
 import { Cause, Effect } from 'effect'
-import { EffectHost } from '@deployer/nest-effect'
+import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
 import { Render as SsrRender } from '@nestjs-ssr/react'
 
 import { HostnameService } from '@/core/modules/platform-ingress/services/hostname.service'
@@ -29,7 +29,7 @@ export class SetupDoneController {
 
     constructor(
         // The client is a `Context.Service`; an SSR render yields it through the runtime.
-        private readonly host: EffectHost,
+        private readonly host: EffectHostShape,
         private readonly hostnames: HostnameService
     ) {}
 

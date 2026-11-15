@@ -1,6 +1,5 @@
 import { createModuleContext } from '@deployer/nest-effect'
 
-import { ServiceClientRegistry } from '@/clients/service-registry'
 import { EnvModule } from '@/config/env/env.module'
 import { CorePlatformIngressModule } from '@/core/modules/platform-ingress/platform-ingress.module'
 
@@ -32,12 +31,8 @@ export class PlatformConsoleModule extends createModuleContext({
         ConsoleControlController,
     ],
     providers: [
-        // A `Context.Service` now, so a procedure `yield*`s it instead of taking it in a constructor.
-        {
-            provide: ManagedWebClient,
-            useFactory: (registry: ServiceClientRegistry) =>
-                new ManagedWebClient.live(registry),
-            inject: [ServiceClientRegistry],
-        },
+        // A `Context.Service` now, so a procedure `yield*`s it instead of taking it in a
+        // constructor. Its only collaborator is the clients tag, yielded per call.
+        { provide: ManagedWebClient, useClass: ManagedWebClient.live },
     ],
 }) {}

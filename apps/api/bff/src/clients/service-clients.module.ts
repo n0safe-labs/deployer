@@ -6,6 +6,11 @@ import { IdentityClient } from './identity/identity.client'
 import { ProjectClient } from './project/project.client'
 import { RuntimeClient } from './runtime/runtime.client'
 import { ServiceClientRegistry } from './service-registry'
+import {
+    IdentityReadsPort,
+    ProjectReadsPort,
+    RuntimeReadsPort,
+} from './service-clients.ports'
 
 /** A client is a plain class over the registry, so the module builds it; no decorator, no constructor metadata. */
 function clientOf(Client: new (registry: ServiceClientRegistry) => object) {
@@ -38,6 +43,12 @@ export const ServiceClientsModule = createGlobalModule({
         clientOf(ProjectClient),
         clientOf(RuntimeClient),
         clientOf(FleetClient),
+        // The same instances under Effect keys, so a `Context.Service` read `yield*`s the
+        // client it calls. `useExisting`, not `useFactory`: one client per service, built
+        // from the one registry.
+        { provide: IdentityReadsPort, useExisting: IdentityClient },
+        { provide: ProjectReadsPort, useExisting: ProjectClient },
+        { provide: RuntimeReadsPort, useExisting: RuntimeClient },
     ],
     exports: [
         IdentityClient,
@@ -45,5 +56,8 @@ export const ServiceClientsModule = createGlobalModule({
         ProjectClient,
         RuntimeClient,
         FleetClient,
+        IdentityReadsPort,
+        ProjectReadsPort,
+        RuntimeReadsPort,
     ],
 })

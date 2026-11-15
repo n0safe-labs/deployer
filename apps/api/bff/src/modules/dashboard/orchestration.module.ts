@@ -1,15 +1,7 @@
 import { createModuleContext } from '@deployer/nest-effect'
 
-import { IdentityClient } from '@/clients/identity/identity.client'
-import { ProjectClient } from '@/clients/project/project.client'
-import { RuntimeClient } from '@/clients/runtime/runtime.client'
-import { ServiceClientRegistry } from '@/clients/service-registry'
-
 import { OverviewComposerService } from '../shared/services/overview-composer.service'
-import {
-    ScreenReadService,
-    type ScreenReadServiceShape,
-} from '../shared/services/screen-read.service'
+import { ScreenReadService } from '../shared/services/screen-read.service'
 
 import { OrchestrationController } from './controllers/orchestration.controller'
 import { AnalyticsReadService } from './services/analytics-read.service'
@@ -23,36 +15,24 @@ import { AnalyticsReadService } from './services/analytics-read.service'
  * module the BFF imports — scope they do not need — and would hide the fact that this
  * module is the only thing depending on the service topology.
  *
- * `ServiceClientRegistry` is NOT declared here: it is `@Global()` (see
- * `ServiceClientModule`), and the reason is documented there.
+ * `ServiceClientRegistry`, the typed clients and their read ports are NOT declared
+ * here: they are `@Global()` (see `ServiceClientModule`), and the reason is documented
+ * there. This module only binds its three readers.
  */
 export class OrchestrationModule extends createModuleContext({
     controllers: [OrchestrationController],
     // Every reader is a `Context.Service` tag, so each provider binds the TAG to an
     // instance of its `.live` implementation. The tag is what a procedure `yield*`s; the
-    // instance is what that tag resolves to. Nothing here has a lifetime or a Nest role.
+    // instance is what that tag resolves to. Nothing here has a lifetime or a Nest role,
+    // and nothing takes a constructor argument: collaborators are yielded from the Effect
+    // context inside each method.
     providers: [
-        {
-            provide: ScreenReadService,
-            useFactory: (
-                identity: IdentityClient,
-                projects: ProjectClient,
-                runtime: RuntimeClient
-            ) => new ScreenReadService.live(identity, projects, runtime),
-            inject: [IdentityClient, ProjectClient, RuntimeClient],
-        },
+        { provide: ScreenReadService, useClass: ScreenReadService.live },
         {
             provide: OverviewComposerService,
-            useFactory: (reads: ScreenReadServiceShape) =>
-                new OverviewComposerService.live(reads),
-            inject: [ScreenReadService],
+            useClass: OverviewComposerService.live,
         },
-        {
-            provide: AnalyticsReadService,
-            useFactory: (registry: ServiceClientRegistry) =>
-                new AnalyticsReadService.live(registry),
-            inject: [ServiceClientRegistry],
-        },
+        { provide: AnalyticsReadService, useClass: AnalyticsReadService.live },
     ],
     exports: [OverviewComposerService],
 }) {}

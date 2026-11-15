@@ -4,7 +4,7 @@ import { serviceNotFound } from '../errors/service-not-found.error'
 
 import {
     optional,
-    type ScreenReadServiceShape,
+    ScreenReadService,
     type Section,
 } from './screen-read.service'
 
@@ -41,8 +41,6 @@ const STAT_LABELS: Record<string, string> = {
  * PARALLEL and scoped to the page rather than per row.
  */
 class OverviewComposerServiceImpl {
-    constructor(private readonly reads: ScreenReadServiceShape) {}
-
     /**
      * One page of projects, each with its service and deployment roll-up.
      *
@@ -58,7 +56,7 @@ class OverviewComposerServiceImpl {
         search?: string
     }) {
         return Effect.gen({ self: this }, function* () {
-            const reads = this.reads
+            const reads = yield* ScreenReadService
             const page = yield* reads.listProjects(input)
             if (page.data.length === 0) {
                 return {
@@ -97,8 +95,8 @@ class OverviewComposerServiceImpl {
      * platform-wide outage rather than a single unreadable service.
      */
     private rollUpProject(project: ProjectRow, sections: Section[]) {
-        return Effect.gen({ self: this }, function* () {
-            const reads = this.reads
+        return Effect.gen(function* () {
+            const reads = yield* ScreenReadService
             const [services, deployments] = yield* Effect.all([
                 settle('services', sections, () =>
                     reads.listProjectServices(project.id)
@@ -139,7 +137,7 @@ class OverviewComposerServiceImpl {
      */
     serviceRollUps(projectId: string) {
         return Effect.gen({ self: this }, function* () {
-            const reads = this.reads
+            const reads = yield* ScreenReadService
             const sections: Section[] = []
 
             const [servicesPage, domains] = yield* Effect.all([
@@ -167,8 +165,8 @@ class OverviewComposerServiceImpl {
 
     /** One service's status: its latest deployment and its hostname. */
     private rollUpService(service: ServiceRow) {
-        return Effect.gen({ self: this }, function* () {
-            const reads = this.reads
+        return Effect.gen(function* () {
+            const reads = yield* ScreenReadService
             // Discarded: a service row that could not be enriched is still a real service and
             // must appear, so this reports the gaps as nulls instead of failing the screen.
             const ignored: Section[] = []
@@ -209,7 +207,7 @@ class OverviewComposerServiceImpl {
      */
     serviceDetail(serviceId: string) {
         return Effect.gen({ self: this }, function* () {
-            const reads = this.reads
+            const reads = yield* ScreenReadService
             const sections: Section[] = []
 
             const service = yield* reads.findService(serviceId)

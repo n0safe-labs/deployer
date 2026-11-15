@@ -1,8 +1,10 @@
 import { Context, Effect } from 'effect'
 
-import { IdentityClient } from '@/clients/identity/identity.client'
-import { ProjectClient } from '@/clients/project/project.client'
-import { RuntimeClient } from '@/clients/runtime/runtime.client'
+import {
+    IdentityReadsPort,
+    ProjectReadsPort,
+    RuntimeReadsPort,
+} from '@/clients/service-clients.ports'
 
 /** A per-source outcome, so one dead dependency degrades instead of failing. */
 export type Section = {
@@ -75,60 +77,65 @@ export function optional<A, E, R>(
  * separate type is one more place for the two to drift.
  */
 class ScreenReadServiceImpl {
-    constructor(
-            private readonly identity: IdentityClient,
-            private readonly projects: ProjectClient,
-            private readonly runtime: RuntimeClient
-        ) {}
-
     /** Projects, paginated. `meta` carries `total` and `hasMore`. */
-    listProjects(input: {
-        limit: number
-        offset: number
-        search?: string
-    }) {
-        return this.projects.effect.project.list({
-            query: {
-                limit: input.limit,
-                offset: input.offset,
-                ...(input.search === undefined
-                    ? {}
-                    : {
-                          filter: {
-                              name: {
-                                  operator: 'ilike' as const,
-                                  value: input.search,
+    listProjects(input: { limit: number; offset: number; search?: string }) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.list({
+                query: {
+                    limit: input.limit,
+                    offset: input.offset,
+                    ...(input.search === undefined
+                        ? {}
+                        : {
+                              filter: {
+                                  name: {
+                                      operator: 'ilike' as const,
+                                      value: input.search,
+                                  },
                               },
-                          },
-                      }),
-            },
+                          }),
+                },
+            })
         })
     }
 
     /** One project with its stats, or null when it does not exist. */
     findProject(projectId: string) {
-        return this.projects.effect.project.findById({
-            params: { id: projectId },
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.findById({
+                params: { id: projectId },
+            })
         })
     }
 
     /** Every service of a project. `service` is its own router. */
     listProjectServices(projectId: string) {
-        return this.projects.effect.service.crud.list({
-            query: {
-                limit: 100,
-                offset: 0,
-                filter: {
-                    projectId: { operator: 'eq' as const, value: projectId },
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.service.crud.list({
+                query: {
+                    limit: 100,
+                    offset: 0,
+                    filter: {
+                        projectId: {
+                            operator: 'eq' as const,
+                            value: projectId,
+                        },
+                    },
                 },
-            },
+            })
         })
     }
 
     /** One service by id. */
     findService(serviceId: string) {
-        return this.projects.effect.service.crud.findById({
-            params: { id: serviceId },
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.service.crud.findById({
+                params: { id: serviceId },
+            })
         })
     }
 
@@ -137,42 +144,56 @@ class ScreenReadServiceImpl {
         filter: { projectId?: string; serviceId?: string },
         limit: number
     ) {
-        const field =
-            filter.projectId !== undefined ? 'projectId' : 'serviceId'
-        const value = filter.projectId ?? filter.serviceId
+        return Effect.gen(function* () {
+            const runtime = yield* RuntimeReadsPort
+            const field =
+                filter.projectId !== undefined ? 'projectId' : 'serviceId'
+            const value = filter.projectId ?? filter.serviceId
 
-        return this.runtime.effect.deployment.list({
-            query: {
-                limit,
-                offset: 0,
-                ...(value === undefined
-                    ? {}
-                    : {
-                          filter: {
-                              [field]: { operator: 'eq' as const, value },
-                          },
-                      }),
-            },
+            return yield* runtime.effect.deployment.list({
+                query: {
+                    limit,
+                    offset: 0,
+                    ...(value === undefined
+                        ? {}
+                        : {
+                              filter: {
+                                  [field]: { operator: 'eq' as const, value },
+                              },
+                          }),
+                },
+            })
         })
     }
 
     /** The domains attached to a project. */
     listProjectDomains(projectId: string) {
-        return this.projects.effect.domain.listProjectDomains({
-            params: { projectId },
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.domain.listProjectDomains({
+                params: { projectId },
+            })
         })
     }
 
     /** The domains attached to one service, which is where its hostname lives. */
     listServiceDomains(serviceId: string) {
-        return this.projects.effect.domain.listServiceDomains({
-            params: { serviceId },
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.domain.listServiceDomains({
+                params: { serviceId },
+            })
         })
     }
 
     /** The operator's own record, for the shell and the dashboard header. */
     findOperator(userId: string) {
-        return this.identity.effect.user.findById({ params: { id: userId } })
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.user.findById({
+                params: { id: userId },
+            })
+        })
     }
 }
 

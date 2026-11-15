@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 
 import { analyticsContract } from '@deployer/identity-contracts'
 
-import { ServiceClientRegistry } from '../../../clients/service-registry'
+import { ServiceClients } from '../../../clients/service-clients'
 
 /**
  * Reads a service's own contract, so the BFF never re-implements a query it can call.
@@ -13,8 +13,6 @@ import { ServiceClientRegistry } from '../../../clients/service-registry'
  * and with it the chance of naming the wrong contract for a service.
  */
 class AnalyticsReadServiceImpl {
-    constructor(private readonly clients: ServiceClientRegistry) {}
-
     /**
      * The eight metric families the analytics page charts, read in parallel.
      *
@@ -25,11 +23,9 @@ class AnalyticsReadServiceImpl {
      * declare, so each call carries the window its own contract accepts.
      */
     overview(timeRange: string) {
-        return Effect.gen({ self: this }, function* () {
-            const analytics = this.clients.effectFor(
-                'identity',
-                analyticsContract
-            )
+        return Effect.gen(function* () {
+            const clients = yield* ServiceClients
+            const analytics = clients.effectFor('identity', analyticsContract)
             const window = { timeRange: timeRange as never }
 
             const [
