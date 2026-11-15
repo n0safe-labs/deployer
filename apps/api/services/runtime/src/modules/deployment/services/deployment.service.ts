@@ -96,6 +96,7 @@ import type { UploadBundleRegistryShape } from '../../providers/code/upload/serv
 import type { DeploymentRepositoryPort } from '../deployment.ports'
 import type { DeploymentEventService } from '../events/deployment-event.service'
 import type { DeploymentQueueLifecycleShape } from '../queue/deployment-queue-lifecycle.service'
+import type { DeploymentRow } from '../repositories/deployment.repository'
 import type { StoragePolicyResolverRegistryShape } from '../storage/policy/storage-policy-resolver-registry.service'
 import type { StorageProviderRegistryShape } from '../storage/storage-provider-registry.service'
 
@@ -512,6 +513,202 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         }
     }
 
+    const READ_PROJECT_ROLES: readonly ProjectRole[] = [
+        'owner',
+        'maintainer',
+        'deployer',
+        'member',
+    ]
+
+    function isPlatformOperator(
+        requesterPlatformRole: PlatformRole | null
+    ): boolean {
+        return (
+            requesterPlatformRole !== null &&
+            DEPLOYMENT_MUTATION_PLATFORM_ROLES.includes(requesterPlatformRole)
+        )
+    }
+
+    async function assertProjectReadAccess(
+        projectId: string,
+        requesterId: string,
+        requesterPlatformRole: PlatformRole | null
+    ): Promise<void> {
+        if (isPlatformOperator(requesterPlatformRole)) return
+
+        const project = await host.runUnwrapped(
+            projectAccessService.findProjectById(projectId)
+        )
+        if (!project) {
+            throw new RuntimeNotFound({
+                reason: `Project '${projectId}' not found`,
+            })
+        }
+        if (project.ownerId === requesterId) return
+
+        const collaborator = await host.runUnwrapped(
+            projectAccessService.findCollaboratorByUserAndProject(
+                requesterId,
+                projectId
+            )
+        )
+        if (
+            !collaborator ||
+            !READ_PROJECT_ROLES.includes(collaborator.role)
+        ) {
+            throw new RuntimeForbidden({
+                reason: 'You do not have permission to perform this action',
+            })
+        }
+    }
+
+    async function assertServiceReadAccess(
+        serviceId: string,
+        requesterId: string,
+        requesterPlatformRole: PlatformRole | null
+    ): Promise<void> {
+        if (isPlatformOperator(requesterPlatformRole)) return
+        const projectId =
+            await deploymentRepository.getServiceProjectId(serviceId)
+        if (!projectId) {
+            throw new RuntimeNotFound({
+                reason: `Service '${serviceId}' not found`,
+            })
+        }
+        await assertProjectReadAccess(
+            projectId,
+            requesterId,
+            requesterPlatformRole
+        )
+    }
+
+    /**
+     * Project membership + role for every deployment read, stream, queue and
+     * plan endpoint. One resolution ladder because callers know the resource by
+     * different ids; a missing scope is refused rather than answered globally.
+     */
+    async function assertReadAccess(
+        scope: {
+            deploymentId?: string
+            serviceId?: string
+            projectId?: string
+            runId?: string
+            jobId?: string
+            deadLetterJobId?: string
+            streamId?: string
+            snapshotId?: string
+        },
+        requesterId: string,
+        requesterPlatformRole: PlatformRole | null
+    ): Promise<void> {
+        if (isPlatformOperator(requesterPlatformRole)) return
+
+        if (scope.projectId) {
+            await assertProjectReadAccess(
+                scope.projectId,
+                requesterId,
+                requesterPlatformRole
+            )
+            return
+        }
+        if (scope.serviceId) {
+            await assertServiceReadAccess(
+                scope.serviceId,
+                requesterId,
+                requesterPlatformRole
+            )
+            return
+        }
+        if (scope.deploymentId) {
+            const deployment = await getDeploymentById(scope.deploymentId)
+            await assertServiceReadAccess(
+                deployment.serviceId,
+                requesterId,
+                requesterPlatformRole
+            )
+            return
+        }
+        if (scope.jobId) {
+            const job = await host.runUnwrapped(
+                queue.findQueueJobById(scope.jobId)
+            )
+            await assertReadAccess(
+                {
+                    projectId: job?.payload.projectId,
+                    serviceId: job?.payload.serviceId,
+                    deploymentId: job?.payload.deploymentId,
+                },
+                requesterId,
+                requesterPlatformRole
+            )
+            return
+        }
+        if (scope.deadLetterJobId) {
+            const job = await host.runUnwrapped(
+                queue.findDeadLetterJobById(scope.deadLetterJobId)
+            )
+            await assertReadAccess(
+                {
+                    projectId: job?.payload.projectId,
+                    serviceId: job?.payload.serviceId,
+                    deploymentId: job?.payload.deploymentId,
+                },
+                requesterId,
+                requesterPlatformRole
+            )
+            return
+        }
+        if (scope.streamId) {
+            const stream = await deploymentRepository.findStreamById(
+                scope.streamId
+            )
+            if (!stream) return
+            await assertReadAccess(
+                {
+                    projectId: stream.projectId ?? undefined,
+                    serviceId: stream.serviceId ?? undefined,
+                    deploymentId: stream.deploymentId ?? undefined,
+                },
+                requesterId,
+                requesterPlatformRole
+            )
+            return
+        }
+        if (scope.snapshotId) {
+            const snapshot = compiledSnapshotsById.get(scope.snapshotId)
+            // Nothing recorded: there is no data to disclose.
+            if (!snapshot) return
+            const deployment = await getDeploymentById(snapshot.deploymentId)
+            await assertServiceReadAccess(
+                deployment.serviceId,
+                requesterId,
+                requesterPlatformRole
+            )
+            return
+        }
+        if (scope.runId) {
+            const deploymentId =
+                executionCheckpointsByRun.get(scope.runId)?.deploymentId ??
+                compiledSnapshotsByRun.get(scope.runId)?.deploymentId ??
+                templateProvenanceByRun.get(scope.runId)?.[0]?.deploymentId ??
+                nodeLifecycleByRun.get(scope.runId)?.[0]?.deploymentId
+            // Nothing has been recorded for this run yet: there is no data to
+            // disclose, so the read answers empty.
+            if (!deploymentId) return
+            const deployment = await getDeploymentById(deploymentId)
+            await assertServiceReadAccess(
+                deployment.serviceId,
+                requesterId,
+                requesterPlatformRole
+            )
+            return
+        }
+
+        throw new RuntimeForbidden({
+            reason: 'A project, service or deployment scope is required',
+        })
+    }
+
     async function triggerDeployment(
         input: DeploymentTriggerInput,
         userId: string,
@@ -879,7 +1076,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         userId: string,
         reason?: string,
         actorPlatformRole: PlatformRole | null = null
-    ) {
+    ): Promise<DeploymentRow> {
         const [fromDeployment, targetDeployment] = await Promise.all([
             getDeploymentById(fromDeploymentId),
             getDeploymentById(targetDeploymentId),
@@ -903,177 +1100,16 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             })
         }
 
-        const rollbackStateMachineScopeConfig =
-            await resolveStateMachineScopeConfigForService({
-                serviceId: fromDeployment.serviceId,
-                environment: fromDeployment.environment,
-                sourceType: targetDeployment.sourceType,
-            })
-        const rollbackTransition =
-            deploymentStateMachineService.evaluateRollbackTransition(
-                {
-                    sourceStatus: fromDeployment.status,
-                    targetStatus: targetDeployment.status,
-                    sourceEnvironment: fromDeployment.environment,
-                    targetEnvironment: targetDeployment.environment,
-                },
-                rollbackStateMachineScopeConfig
-            )
-
-        if (!rollbackTransition.canProceed) {
-            throw new RuntimeInvalid({
-                reason: rollbackTransition.violations
-                    .map((violation) => violation.message)
-                    .join(' '),
-            })
-        }
-
-        const rollback = await deploymentRepository.create({
-            serviceId: fromDeployment.serviceId,
-            triggeredBy: userId,
-            environment: fromDeployment.environment,
-            sourceType: targetDeployment.sourceType,
-            sourceConfig: targetDeployment.sourceConfig ?? undefined,
-            metadata: {
-                rollbackFrom: fromDeploymentId,
-                targetDeploymentId,
-                ...(reason ? { rollbackReason: reason } : {}),
-            },
+        // DEPLOY-075: the runtime tier has no rollback executor. It used to create a
+        // rollback row, run the deploy path with no artifact and persist `success` —
+        // green with nothing reverted. Until a real revert exists (DEPLOY-074), fail
+        // with a typed error instead of lying.
+        throw new RuntimeInvalid({
+            reason:
+                `Rollback is not supported yet${reason ? ` (requested: ${reason})` : ''}: ` +
+                'this runtime cannot redeploy a previous artifact. ' +
+                'Use "Redeploy latest" (retry) until rollback lands.',
         })
-        const rollbackRecord = await deploymentRepository.createRollback({
-            fromDeploymentId,
-            toDeploymentId: rollback.id,
-            triggeredBy: userId,
-            reason: reason ?? null,
-            metadata: {
-                targetDeploymentId,
-            },
-        })
-
-        const rollbackProjectId =
-            await deploymentRepository.getServiceProjectId(rollback.serviceId)
-
-        await emitLifecycleQueued(
-            rollback,
-            fromDeployment.status,
-            'Rollback deployment queued'
-        )
-
-        await enqueueQueueJob({
-            type: 'rollback',
-            idempotencyKey: `rollback:${rollbackRecord.id}`,
-            payload: {
-                deploymentId: rollback.id,
-                serviceId: rollback.serviceId,
-                ...(rollbackProjectId ? { projectId: rollbackProjectId } : {}),
-                environment: rollback.environment,
-                observability: {
-                    correlationId: randomUUID(),
-                    source: 'deployment.rollback',
-                },
-                context: {
-                    rollbackId: rollbackRecord.id,
-                    fromDeploymentId,
-                    targetDeploymentId,
-                },
-            },
-            maxAttempts: 5,
-            metadata: {
-                reason: 'deployment_rollback',
-                source: 'deployment.rollback',
-            },
-        })
-
-        const rollbackLog = await deploymentRepository.insertLog(rollback.id, {
-            level: 'info',
-            message: 'Rollback deployment queued',
-            phase: 'queued',
-            stage: 'rollback',
-            metadata: {
-                rollbackId: rollbackRecord.id,
-                rollbackFrom: fromDeploymentId,
-                targetDeploymentId,
-                ...(reason ? { reason } : {}),
-            },
-        })
-        const now = new Date().toISOString()
-        deploymentEventService.emit(
-            'deploymentTriggered',
-            { serviceId: rollback.serviceId },
-            {
-                serviceId: rollback.serviceId,
-                deployment: rollback,
-                timestamp: now,
-            }
-        )
-        deploymentEventService.emit(
-            'rollbackStarted',
-            { serviceId: fromDeployment.serviceId },
-            {
-                serviceId: fromDeployment.serviceId,
-                fromDeploymentId,
-                toDeploymentId: rollback.id,
-                timestamp: now,
-            }
-        )
-        deploymentEventService.emit(
-            'serviceStatusChanged',
-            { serviceId: rollback.serviceId },
-            {
-                serviceId: rollback.serviceId,
-                deploymentId: rollback.id,
-                status: rollback.status,
-                timestamp: now,
-            }
-        )
-        deploymentEventService.emit(
-            'statusChanged',
-            { deploymentId: rollback.id },
-            {
-                deploymentId: rollback.id,
-                status: rollback.status,
-                previousStatus: null,
-                timestamp: now,
-            }
-        )
-        deploymentEventService.emit(
-            'phaseUpdated',
-            { deploymentId: rollback.id },
-            {
-                deploymentId: rollback.id,
-                phase: 'queued',
-                progress: 0,
-                timestamp: now,
-            }
-        )
-        deploymentEventService.emit(
-            'orchestrationPhaseTransition',
-            { deploymentId: rollback.id },
-            {
-                deploymentId: rollback.id,
-                toPhase: 'queued',
-                progress: 0,
-                timestamp: now,
-            }
-        )
-        deploymentEventService.emit(
-            'metricsSnapshot',
-            { deploymentId: rollback.id },
-            {
-                deploymentId: rollback.id,
-                cpuPercent: 0,
-                memoryMb: 0,
-                networkRxBytes: 0,
-                networkTxBytes: 0,
-                timestamp: now,
-            }
-        )
-        deploymentEventService.emit(
-            'logAppended',
-            { deploymentId: rollback.id },
-            rollbackLog
-        )
-        return rollback
     }
 
     async function getDeploymentLogs(
@@ -1176,6 +1212,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             serviceId: deployment.serviceId,
             triggeredBy: userId,
             environment: deployment.environment,
+            environmentId: deployment.environmentId,
             sourceType: deployment.sourceType,
             sourceConfig: deployment.sourceConfig ?? undefined,
         })
@@ -1186,9 +1223,21 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         // fresh deploy; its context carries the original deployment's source
         // (re-resolved to a checkout so the builder can rebuild without
         // re-triggering provider discovery).
+        //
+        // DEPLOY-004: the ORIGINAL job's persisted context is the durable
+        // plan — executionPlan, runtimeConfiguration (env), storageBinding,
+        // dependencyGraph and its checkout. Without it a retry rebuilt with
+        // no builder and no env. The freshly resolved checkout overrides the
+        // persisted one; everything else is copied verbatim.
         const projectId = await deploymentRepository.getServiceProjectId(
             deployment.serviceId
         )
+        const originalJob = (
+            await host.runUnwrapped(
+                queue.listQueueJobs({ deploymentId: id, limit: 1, offset: 0 })
+            )
+        ).items[0]
+        const persistedContext = originalJob?.payload.context ?? {}
         const correlationId = randomUUID()
 
         const retrySource = deployment.sourceConfig
@@ -1209,13 +1258,15 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             payload: {
                 deploymentId: retry.id,
                 serviceId: deployment.serviceId,
-                projectId: projectId ?? undefined,
+                projectId:
+                    originalJob?.payload.projectId ?? projectId ?? undefined,
                 environment: deployment.environment,
                 observability: {
                     correlationId,
                     source: 'deployment.retry',
                 },
                 context: {
+                    ...persistedContext,
                     sourceType: deployment.sourceType,
                     sourceConfig: deployment.sourceConfig ?? null,
                     retryOf: id,
@@ -3220,6 +3271,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             listDeployments,
             listServicePreviews,
             getDeploymentById,
+            assertReadAccess,
             promoteServicePreview,
             triggerDeployment,
             triggerDeploymentAsSystem,

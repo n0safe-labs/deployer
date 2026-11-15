@@ -284,6 +284,7 @@ describe('DeploymentService', () => {
         mockContainers = {
             stopByDeployment: vi.fn(() => Effect.void),
             listByDeployment: vi.fn(),
+            list: vi.fn(() => Effect.succeed([])),
             remove: vi.fn(() => Effect.void),
             create: vi.fn(),
             start: vi.fn(),
@@ -1855,65 +1856,38 @@ describe('DeploymentService', () => {
     // ========================================
 
     describe('rollbackDeployment', () => {
-        it('should create a rollback deployment', async () => {
-            const rollbackResult = {
-                ...mockDeployment,
-                id: 'deploy-3',
-                metadata: {
-                    rollbackFrom: 'deploy-1',
-                    targetDeploymentId: 'deploy-2',
-                },
-            }
+        it('refuses rollback with a typed error until a real executor exists (DEPLOY-075)', async () => {
             mockRepository.findById.mockImplementation((id: string) => {
                 if (id === 'deploy-1') return Promise.resolve(mockDeployment)
                 if (id === 'deploy-2')
                     return Promise.resolve(mockSuccessDeployment)
                 return Promise.resolve(null)
             })
-            mockRepository.create.mockResolvedValue(rollbackResult)
 
-            const result = await service.rollbackDeployment(
-                'deploy-1',
-                'deploy-2',
-                'user-1'
-            )
-
-            expect(result.id).toBe('deploy-3')
-            expect(mockRepository.create).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    metadata: expect.objectContaining({
-                        rollbackFrom: 'deploy-1',
-                        targetDeploymentId: 'deploy-2',
-                    }),
-                })
-            )
-            expect(mockRepository.createRollback).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    fromDeploymentId: 'deploy-1',
-                    toDeploymentId: 'deploy-3',
-                })
-            )
-
-            type QueueJobLike = {
-                type: string
-                payload: {
-                    deploymentId?: string
-                    projectId?: string
-                }
-            }
-
-            const jobs = (
-                await service.listQueueJobs({ limit: 100, offset: 0 })
-            ).items as unknown as QueueJobLike[]
-            expect(
-                jobs.some(
-                    (job) =>
-                        job.type === 'rollback' &&
-                        job.payload.deploymentId === 'deploy-3'
+            await expect(
+                service.rollbackDeployment(
+                    'deploy-1',
+                    'deploy-2',
+                    'user-1',
+                    'operator asked'
                 )
-            ).toBe(true)
-            const rollbackJob = jobs.find((job) => job.type === 'rollback')
-            expect(rollbackJob?.payload?.projectId).toBe('proj-1')
+            ).rejects.toMatchObject({
+                _tag: 'RuntimeInvalid',
+                reason: expect.stringContaining('Rollback is not supported yet'),
+            })
+
+            // The old path created a row, queued the deploy path with no artifact and
+            // reported success. Nothing may be created until the revert is real.
+            expect(mockRepository.create).not.toHaveBeenCalled()
+            expect(mockRepository.createRollback).not.toHaveBeenCalled()
+
+            const jobs = await service.listQueueJobs({
+                limit: 100,
+                offset: 0,
+            })
+            expect(
+                jobs.items.some((job) => job.type === 'rollback')
+            ).toBe(false)
         })
 
         it('should throw RuntimeNotFound when from-deployment not found', async () => {
@@ -2361,6 +2335,99 @@ describe('DeploymentService', () => {
                 service.retryDeployment('deploy-failed', 'other-user')
             ).rejects.toThrow(RuntimeForbidden)
         })
+
+        it('carries the persisted execution plan and runtime configuration of the original deployment (DEPLOY-004)', async () => {
+            enableRetryCheckout()
+            const retryDeployment = { ...mockDeployment, id: 'deploy-retry' }
+            mockRepository.findById.mockResolvedValue(mockFailedDeployment)
+            mockRepository.create.mockResolvedValue(retryDeployment)
+            mockRepository.getServiceProjectId.mockResolvedValue('proj-1')
+
+            // The original deploy's job is the durable record of its plan + env.
+            await service.enqueueQueueJob({
+                type: 'deploy',
+                idempotencyKey: 'deploy:deploy-failed:trigger',
+                payload: {
+                    deploymentId: mockFailedDeployment.id,
+                    serviceId: mockFailedDeployment.serviceId,
+                    projectId: 'proj-1',
+                    environment: mockFailedDeployment.environment,
+                    context: {
+                        executionPlan: {
+                            builder: 'dockerfile',
+                            runner: 'docker',
+                            customCommands: { buildCommand: 'bun run build' },
+                        },
+                        runtimeConfiguration: {
+                            environment: {
+                                DATABASE_URL: 'postgres://db/app',
+                                FEATURE_FLAG: 'on',
+                            },
+                        },
+                        storageBinding: {
+                            storageType: 'volume',
+                            mountPath: '/data',
+                        },
+                        dependencyGraph: {
+                            serviceId: 'svc-1',
+                            dependencies: [],
+                            requiredServiceIds: [],
+                        },
+                    },
+                },
+                maxAttempts: 5,
+            })
+
+            await service.retryDeployment('deploy-failed', 'user-1')
+
+            const jobs = (
+                await service.listQueueJobs({ limit: 100, offset: 0 })
+            ).items
+            const retryJob = jobs.find(
+                (job) => job.idempotencyKey === 'retry:deploy-retry'
+            )
+
+            expect(retryJob?.payload.context).toMatchObject({
+                executionPlan: {
+                    builder: 'dockerfile',
+                    runner: 'docker',
+                    customCommands: { buildCommand: 'bun run build' },
+                },
+                runtimeConfiguration: {
+                    environment: {
+                        DATABASE_URL: 'postgres://db/app',
+                        FEATURE_FLAG: 'on',
+                    },
+                },
+                storageBinding: {
+                    storageType: 'volume',
+                    mountPath: '/data',
+                },
+                dependencyGraph: {
+                    serviceId: 'svc-1',
+                    dependencies: [],
+                    requiredServiceIds: [],
+                },
+                retryOf: 'deploy-failed',
+            })
+        })
+
+        it('retries a cancelled deployment (DEPLOY-004)', async () => {
+            enableRetryCheckout()
+            mockRepository.findById.mockResolvedValue({
+                ...mockFailedDeployment,
+                status: 'cancelled',
+            })
+            mockRepository.create.mockResolvedValue({
+                ...mockDeployment,
+                id: 'deploy-retry',
+            })
+            mockRepository.getServiceProjectId.mockResolvedValue('proj-1')
+
+            await expect(
+                service.retryDeployment('deploy-failed', 'user-1')
+            ).resolves.toMatchObject({ id: 'deploy-retry' })
+        })
     })
 
     // ========================================
@@ -2711,6 +2778,116 @@ describe('DeploymentService', () => {
                 cursor: '10',
                 replayed: false,
             })
+        })
+    })
+
+    describe('DEPLOY-089 read authorization', () => {
+        it('lets a platform operator read any scope', async () => {
+            await expect(
+                service.assertReadAccess(
+                    { deploymentId: 'unknown-deployment' },
+                    'stranger',
+                    'operator'
+                )
+            ).resolves.toBeUndefined()
+            expect(mockRepository.findById).not.toHaveBeenCalled()
+        })
+
+        it('lets the project owner read a deployment', async () => {
+            mockRepository.findById.mockResolvedValue(mockDeployment)
+
+            await expect(
+                service.assertReadAccess(
+                    { deploymentId: 'deploy-1' },
+                    'user-1',
+                    null
+                )
+            ).resolves.toBeUndefined()
+        })
+
+        it('lets a project collaborator with a read role read a service', async () => {
+            mockProjectAccessService.findProjectById.mockReturnValue(
+                Effect.succeed({ id: 'proj-1', ownerId: 'someone-else' })
+            )
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'deployer' })
+            )
+
+            await expect(
+                service.assertReadAccess(
+                    { serviceId: 'service-1' },
+                    'user-1',
+                    null
+                )
+            ).resolves.toBeUndefined()
+        })
+
+        it('refuses a non-member on a deployment', async () => {
+            mockRepository.findById.mockResolvedValue(mockDeployment)
+            mockProjectAccessService.findProjectById.mockReturnValue(
+                Effect.succeed({ id: 'proj-1', ownerId: 'someone-else' })
+            )
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed(null)
+            )
+
+            await expect(
+                service.assertReadAccess(
+                    { deploymentId: 'deploy-1' },
+                    'stranger',
+                    null
+                )
+            ).rejects.toThrow(RuntimeForbidden)
+        })
+
+        it('lets a project member read the project', async () => {
+            mockProjectAccessService.findProjectById.mockReturnValue(
+                Effect.succeed({ id: 'proj-1', ownerId: 'someone-else' })
+            )
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'member' })
+            )
+
+            await expect(
+                service.assertReadAccess(
+                    { projectId: 'proj-1' },
+                    'stranger',
+                    null
+                )
+            ).resolves.toBeUndefined()
+        })
+
+        it('refuses a view-only collaborator role that is not a project role', async () => {
+            mockProjectAccessService.findProjectById.mockReturnValue(
+                Effect.succeed({ id: 'proj-1', ownerId: 'someone-else' })
+            )
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'viewer' })
+            )
+
+            await expect(
+                service.assertReadAccess(
+                    { projectId: 'proj-1' },
+                    'stranger',
+                    null
+                )
+            ).rejects.toThrow(RuntimeForbidden)
+        })
+
+        it('refuses an unscoped list for a non-operator', async () => {
+            await expect(
+                service.assertReadAccess({}, 'user-1', null)
+            ).rejects.toThrow(RuntimeForbidden)
+        })
+
+        it('answers empty for a run with no recorded plan', async () => {
+            await expect(
+                service.assertReadAccess(
+                    { runId: '00000000-0000-0000-0000-000000000099' },
+                    'stranger',
+                    null
+                )
+            ).resolves.toBeUndefined()
         })
     })
 })

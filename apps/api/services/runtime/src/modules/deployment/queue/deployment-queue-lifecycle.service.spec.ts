@@ -211,7 +211,11 @@ describe('DeploymentQueueLifecycleService', () => {
         expect(seen.map((item) => item.id)).toEqual([])
     })
 
-    it('reaps an expired lease back to the pool and reports it as a non-dead-letter failure', async () => {
+    it('reaps an expired lease back to the pool, reports it, and re-announces it for re-execution', async () => {
+        vi.useFakeTimers()
+        const queue = collect(service.jobQueued)
+        await queue.ready()
+        const seen = queue.seen
         const { job } = await enqueue('k-reap')
         await run(service.claimQueueJobByIdempotencyKey('k-reap', claimInput))
 
@@ -227,6 +231,15 @@ describe('DeploymentQueueLifecycleService', () => {
             movedToDeadLetter: false,
             error: expect.stringContaining('lease expired'),
         })
+
+        // DEPLOY-015: the reaped job must be announced again once it is claimable,
+        // or no worker ever picks it up after its holder died.
+        expect(seen.map((item) => item.id)).toEqual([job.id])
+        await vi.advanceTimersByTimeAsync(121_000)
+        expect(seen.map((item) => item.id)).toEqual([job.id, job.id])
+        expect(
+            await run(service.claimQueueJobByIdempotencyKey('k-reap', claimInput))
+        ).not.toBeNull()
     })
 
     it('the sweep re-announces jobs that were enqueued before a restart', async () => {

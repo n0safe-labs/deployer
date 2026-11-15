@@ -30,11 +30,12 @@ Counts: 130 items — P0 28 · P1 59 · P2 30 · P3 13; FIX 57 · ENHANCE 22 · 
   - Done when: restart between trigger and execution does not lose the plan; a deployment row alone is enough to re-run or roll back; manifest contains no secret value (test greps for plaintext).
   - Status: todo · Verified-in-code: partial · Source: ideas-deploy.md#0 (2), #1 idea 1, journeys.md#J2 step 6, bench-coolify.md#1 (configuration_snapshot)
   - Effect-impact (2026-10-26): store the manifest as JSON on the row; decode with zod at the edge and pass plain types to the worker (zod at contracts, Effect Schema only inside Effect-only code per `effect-ecosystem-research.md` §2.3). Foundation unchanged (SUB-B).
-- [ ] `DEPLOY-004` **Retry must carry the persisted plan and runtime configuration (env vars)** · FIX · P0 · S · Deps: `DEPLOY-003`
+- [x] `DEPLOY-004` **Retry must carry the persisted plan and runtime configuration (env vars)** · FIX · P0 · S · Deps: `DEPLOY-003`
+  - Done 2026-11-16 — retry copies the original queue job context (plan, runtime config, storage binding, dependency graph) and overlays fresh source/actor/correlation; failed and cancelled are both retryable.
   - Why/Problem: retry builds a new row + job whose payload drops `executionPlan` and `runtimeConfiguration` (`deployment.service.ts:875-944`, `:932-950`), hitting the nginx trap and losing env; upload retry fails after restart.
   - Do: copy manifest/plan/config from the original row (falls out of DEPLOY-003); allow retry for `failed` and `cancelled` in API and UI.
   - Done when: retry of a failed deploy builds from the same plan and env; test asserts payload equality.
-  - Status: todo · Verified-in-code: no · Source: deployments.md#1 (Retry), journeys.md#W2.12/#9 new finding 4
+  - Status: done 2026-11-16 · Verified-in-code: no · Source: deployments.md#1 (Retry), journeys.md#W2.12/#9 new finding 4
 - [ ] `DEPLOY-005` **Persist image digest and pin deployments by digest** · NEW · P1 · M · Deps: `DEPLOY-003`
   - Why/Problem: `deployments` has `containerImage` (local tag) and no digest although `BuildArtifactResult.artifactDigest` exists (`RT/runners/runtime-runner.interface.ts:7`, workflow `:963`); required for deterministic rollback, CVE mapping, image GC pinning.
   - Do: `image_digest` column (+ migration), set after build/push, runners pull/run by digest.
@@ -91,17 +92,19 @@ Counts: 130 items — P0 28 · P1 59 · P2 30 · P3 13; FIX 57 · ENHANCE 22 · 
   - Done when: kill the process mid-queue and every queued job still runs after restart; restart e2e (DEPLOY-117).
   - Status: todo · Verified-in-code: yes · Source: deployments.md#1 (Queue), #4 (item 7), journeys.md#W2.6
   - Effect-impact (2026-10-26): approach set (SUB-B): SQL `deployment_jobs` (claim `FOR UPDATE SKIP LOCKED`, lease, heartbeat) with the worker as an Effect program: one `Scope` + fiber per claimed job, `Schedule` retries, heartbeat via `Effect.repeat` forked in the job scope. Prototype `effect/workflow` + `SingleRunner` on Postgres side by side (unstable, no production reports found), do not commit to it. Runtime is Nest with 4 transaction sites in `deployment.repository.ts:399,456,588,738`: introduce the worker as a new module beside the Nest runtime (mixed idiom) or wait for the runtime migration (decide). Effort L unchanged, +2-3d prototype. Deps: `EFF-122`, `EFF-018`. Evidence: `effect-ecosystem-research.md` §2.7, §6.
-- [ ] `DEPLOY-015` **Lease reaper must re-emit reaped jobs** · FIX · P0 · S · Deps: none
+- [x] `DEPLOY-015` **Lease reaper must re-emit reaped jobs** · FIX · P0 · S · Deps: none
+  - Done 2026-11-16 — the reaper already re-emitted; the missing piece was coverage. The spec now asserts the job is re-announced after the lease is reaped.
   - Why/Problem: `reapExpiredLeases` (`deployment-queue-lifecycle.service.ts:595-649`) resets expired jobs to `queued` but never calls `jobQueued$.next` (only `:148` and the retry path `:673` emit), so a reaped job is never executed again.
   - Do: emit on `jobQueued$` (or via DEPLOY-014 polling) for each reaped job; test.
   - Done when: a job whose worker dies is re-executed once the lease expires.
-  - Status: todo · Verified-in-code: yes · Source: deployments.md#1 (Lease reaper), #3 (item 4)
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: deployments.md#1 (Lease reaper), #3 (item 4)
   - Effect-impact (2026-10-26): reaping + re-emit falls out of the lease design in DEPLOY-014; implement inside the worker (claim expired leases) rather than a separate reaper. Deps: `EFF-122`.
-- [ ] `DEPLOY-016` **Reconcile `queued`/`deploying` rows at boot; health-check adopted swarm services** · FIX · P0 · M · Deps: `DEPLOY-014`
+- [x] `DEPLOY-016` **Reconcile `queued`/`deploying` rows at boot; health-check adopted swarm services** · FIX · P0 · M · Deps: `DEPLOY-014`
+  - Done 2026-11-16 — boot reconciliation scans pending/queued/building/deploying, adopts a surviving swarm service only after a 2xx health probe, and fails unhealthy/orphan rows with a named reason. A periodic stuck-state timeout remains DEPLOY-021.
   - Why/Problem: `deployment-queue-reconciliation.service.ts:71-165` handles only `building`; `queued`/`deploying` rows stay forever; swarm adoption marks `success` without a health check.
   - Do: reconcile every non-terminal status at boot (re-enqueue or fail with reason), run the health gate before adopting, add timeouts for stuck states.
   - Done when: restart test leaves no non-terminal row older than the lease window.
-  - Status: todo · Verified-in-code: partial · Source: deployments.md#1 (Crash reconciliation), #3 (item 4)
+  - Status: done 2026-11-16 · Verified-in-code: partial · Source: deployments.md#1 (Crash reconciliation), #3 (item 4)
   - Effect-impact (2026-10-26): boot reconcile = worker reclaiming expired leases plus health-checking adopted swarm services; lease-expiry tests with `TestClock`. Deps: `EFF-122`, `EFF-030`, `EFF-038`.
 - [ ] `DEPLOY-017` **Real cancel: abort queued and in-flight builds/deploys** · FIX · P0 · M · Deps: `DEPLOY-018`
   - Why/Problem: `cancel` only sets DB `cancelled` and emits events (`deployment.service.ts:567-624`); a queued job is later claimed and flipped back to `building`; a running job ends `success`; the controls and `cancelExecution` are fake.
@@ -109,11 +112,12 @@ Counts: 130 items — P0 28 · P1 59 · P2 30 · P3 13; FIX 57 · ENHANCE 22 · 
   - Done when: cancel during build ends `cancelled`, stays `cancelled`, builder process/container is gone within 10 s (journeys acceptance 7).
   - Status: todo · Verified-in-code: yes (no `cancelled` handling in queue/workflow/repository) · Source: deployments.md#1 (Cancel), #3 (item 3), journeys.md#W2.5
   - Effect-impact (2026-10-26): approach set: cancel = set `cancel_requested`, worker `Fiber.interrupt`s the job fiber, `Effect.onExit` writes the terminal state, scoped child processes are killed on interrupt via a `CommandRunner` service (`effect/process` is unstable; wrap in one file). Caveats: `Effect.tryPromise` in current code ignores the `AbortSignal` (`user.repository.ts:184-189`, `health.service.ts:41-49`), so cancellation does not reach leaf work without a `fromAbortable` helper; kill-on-interrupt of the Bun spawner is unverified. Effort M -> M/L. Deps: `EFF-122`, `EFF-123`, `EFF-018`.
-- [ ] `DEPLOY-018` **Never overwrite a terminal state (guarded UPDATEs)** · FIX · P0 · S · Deps: none
+- [x] `DEPLOY-018` **Never overwrite a terminal state (guarded UPDATEs)** · FIX · P0 · S · Deps: none
+  - Done 2026-11-16 — `updateStatus` and `persistBuildArtifacts` carry a `deploymentNotTerminal()` guard; a refused write is a no-op returning null.
   - Why/Problem: `persistBuildArtifacts(status:'success')` is an unconditional UPDATE (`RT/deployment/repositories/deployment.repository.ts:524-591`); `markBuildExecutionStarted` resurrects cancelled rows.
   - Do: `WHERE status NOT IN ('cancelled','success','failed')` on every status write (state-machine table); return 0-rows as a handled outcome.
   - Done when: property test: no transition out of a terminal state is possible via repository.
-  - Status: todo · Verified-in-code: partial · Source: deployments.md#3 (item 3), journeys.md#W2.5
+  - Status: done 2026-11-16 · Verified-in-code: partial · Source: deployments.md#3 (item 3), journeys.md#W2.5
   - Effect-impact (2026-10-26): guarded UPDATEs stay SQL; with `Effect.onExit` writing the terminal state the guard (`WHERE status NOT IN terminal`) is what prevents the cancel-vs-complete race. Deps: `EFF-122`.
 - [ ] `DEPLOY-019` **Failure persistence races the retry's `building` update** · FIX · P1 · S · Deps: `DEPLOY-018`
   - Why/Problem: `void persistDeploymentExecutionFailure` runs even for retryable failures and races the retry (`worker` / workflow).

@@ -12,33 +12,41 @@ import type { DeploymentRow } from '../repositories/deployment.repository'
 
 const RECONCILE_START_DELAY = '3 seconds'
 const ORPHAN_SCAN_LIMIT = 500
+const HEALTH_PROBE_TIMEOUT_MS = 5_000
 
 /**
- * W-Queue (Q3) — startup reconciliation of orphaned in-flight deployments.
+ * DEPLOY-016: every status a restarted process can strand. `success`/`failed`/`cancelled` are terminal and are
+ * never touched; a row in any of these four has no live queue job after a crash.
+ */
+const NON_TERMINAL_STATUSES = [
+    'pending',
+    'queued',
+    'building',
+    'deploying',
+] as const
+
+/**
+ * W-Queue (Q3) — startup reconciliation of orphaned non-terminal deployments.
  *
- * The queue is fully in-process (typed in-memory lifecycle store; Bull removed):
- * a process crash wipes the queue while the DB deployment row stays at
- * `status = "building"` forever (no sweeper existed). On boot, this service
- * finds every `building` row and marks it `failed` with a clear reason + log.
+ * On boot, every `pending`/`queued`/`building`/`deploying` row with no live queue job is settled:
  *
- * Decision (documented in provider-e2e-first-deploy-plan.mdx, W-Queue item 3):
- *   - RE-EXECUTION on startup is NOT attempted because the deployment row does
- *     NOT persist the full queue-job payload (executionPlan / storageBinding /
- *     runtimeConfiguration live only in the in-memory job). Re-enqueuing from
- *     the row would produce a silently degraded build — forbidden by doctrine.
- *   - `retryDeployment` (deployment.service) re-enqueues a COMPLETE payload
- *     from the persisted source config, so operators resume via the existing
- *     retry path instead of a half-informed auto-resume.
- *   - This keeps the system truthful: no zombie `building` rows, failed state
- *     is user-visible, and nothing degrades silently.
+ *   - a row whose Swarm service is still alive is ADOPTED as `success`, but only after the health gate passes
+ *     (an HTTP probe of its `healthCheckUrl` when one is recorded). A surviving service that fails the probe is
+ *     `failed`, never silently adopted.
+ *   - every other row is marked `failed` with a reason naming its status and a log row.
+ *
+ * Re-execution is NOT attempted: the deployment row does not persist the queue-job payload on its own, so a
+ * `queued` row with no job has no plan left to re-enqueue. Failing truthfully beats a silently degraded rerun;
+ * the operator resumes through `retryDeployment`, which now copies the original job's persisted plan and env
+ * configuration (DEPLOY-004).
  */
 // The reconciliation asks the swarm whether a deployment's service survived, and the swarm shape
 // yields `DockerEngine`, so the lifecycle and the public member both carry it.
 export type DeploymentQueueReconciliationShape =
     ServiceLifecycleShape<DockerEngine> & {
         /**
-         * Mark every `building` deployment row as failed (or adopted, when its Swarm service survived).
-         * Resolves to the ids of reconciled deployments; fails with whatever the repository refused with.
+         * Settle every orphaned non-terminal deployment row (failed, or adopted when its Swarm service is alive
+         * and healthy). Resolves to the ids of reconciled deployments; fails with whatever the repository refused.
          */
         readonly reconcileOrphanedInFlightDeployments: () => Effect.Effect<
             string[],
@@ -68,6 +76,20 @@ export type DeploymentQueueReconciliationPorts = {
         | undefined
 }
 
+/** The health gate: a 2xx answer, an empty URL (nothing recorded to probe) counts as healthy. */
+const probesHealthy = (url: string | null): Effect.Effect<boolean> =>
+    Effect.promise(async () => {
+        if (!url) return true
+        try {
+            const response = await fetch(url, {
+                signal: AbortSignal.timeout(HEALTH_PROBE_TIMEOUT_MS),
+            })
+            return response.status >= 200 && response.status < 300
+        } catch {
+            return false
+        }
+    })
+
 export function makeDeploymentQueueReconciliation(
     ports: DeploymentQueueReconciliationPorts
 ): DeploymentQueueReconciliationShape {
@@ -89,26 +111,36 @@ export function makeDeploymentQueueReconciliation(
                   return services.length > 0
               }).pipe(Effect.catch(() => Effect.succeed(false)))
 
+    /** DEPLOY-016: only the four non-terminal statuses are scanned; one query per status keeps the port simple. */
+    const findNonTerminal = (): Effect.Effect<DeploymentRow[], unknown> =>
+        Effect.gen(function* () {
+            const rows: DeploymentRow[] = []
+            for (const status of NON_TERMINAL_STATUSES) {
+                const page = yield* attempt(() =>
+                    deployments.findMany({
+                        limit: ORPHAN_SCAN_LIMIT,
+                        offset: 0,
+                        sortBy: 'createdAt',
+                        sortDirection: 'asc',
+                        filter: {
+                            status: { operator: 'eq', value: status },
+                        },
+                    })
+                )
+                rows.push(...(page.data as unknown as DeploymentRow[]))
+            }
+            return rows
+        })
+
     const reconcileOrphanedInFlightDeployments = (): Effect.Effect<
         string[],
         unknown,
         DockerEngine
     > =>
         Effect.gen(function* () {
-            const page = yield* attempt(() =>
-                deployments.findMany({
-                    limit: ORPHAN_SCAN_LIMIT,
-                    offset: 0,
-                    sortBy: 'createdAt',
-                    sortDirection: 'asc',
-                    filter: {
-                        status: { operator: 'eq', value: 'building' },
-                    },
-                })
-            )
-
             const reconciled: string[] = []
-            for (const deployment of page.data) {
+
+            for (const deployment of yield* findNonTerminal()) {
                 // Skip if a queue job for this deployment is somehow still alive
                 // (e.g. test harnesses or a sibling process) — only reconcile rows
                 // with NO live queue job, so we never fail an actively-running build.
@@ -116,69 +148,113 @@ export function makeDeploymentQueueReconciliation(
                     continue
                 }
 
-                // SW-026: adopt deployments whose Swarm service survived the crash
-                // (engine owns the desired state — the platform only lost the job,
-                // not the service). Never fail a still-running swarm service.
+                // SW-026 + DEPLOY-016: adopt deployments whose Swarm service survived
+                // the crash (engine owns the desired state — the platform only lost the
+                // job, not the service), but only after the health gate passes.
                 if (yield* hasLiveSwarmService(deployment.id)) {
+                    if (yield* probesHealthy(deployment.healthCheckUrl)) {
+                        yield* attempt(() =>
+                            deployments.updateStatus(deployment.id, 'success', {
+                                ...(deployment.metadata ?? {}),
+                                swarmAdoptedAt: new Date().toISOString(),
+                                swarmAdoptedReason:
+                                    'Swarm service discovered alive and healthy after restart; deployment adopted rather than failed.',
+                            } as DeploymentRow['metadata'])
+                        )
+
+                        yield* attempt(() =>
+                            deployments.insertLog(deployment.id, {
+                                level: 'info',
+                                message:
+                                    'Deployment adopted: Swarm service still running and healthy after restart; engine owns the convergence.',
+                                phase: 'success',
+                                step: 'startup_reconcile',
+                                stage: 'deploy',
+                                correlationId: deployment.id,
+                                metadata: {
+                                    structured: true,
+                                    reason: 'startup_reconcile_adopt',
+                                    healthCheckUrl: deployment.healthCheckUrl,
+                                },
+                            })
+                        )
+
+                        yield* Effect.logInfo(
+                            `Reconciled orphaned deployment '${deployment.id}' (status ${deployment.status} → success, swarm service alive and healthy)`
+                        )
+                        reconciled.push(deployment.id)
+                        continue
+                    }
+
                     yield* attempt(() =>
-                        deployments.updateStatus(deployment.id, 'success', {
+                        deployments.updateStatus(deployment.id, 'failed', {
                             ...(deployment.metadata ?? {}),
-                            swarmAdoptedAt: new Date().toISOString(),
-                            swarmAdoptedReason:
-                                'Swarm service discovered alive after restart; deployment adopted rather than failed.',
+                            crashReconciledAt: new Date().toISOString(),
+                            crashReconciledReason:
+                                'Swarm service survived the restart but failed its health gate; not adopted.',
                         } as DeploymentRow['metadata'])
                     )
 
                     yield* attempt(() =>
                         deployments.insertLog(deployment.id, {
-                            level: 'info',
+                            level: 'error',
                             message:
-                                'Deployment adopted: Swarm service still running after restart; engine owns the convergence.',
-                            phase: 'success',
+                                'Deployment reconciled as failed: its Swarm service survived the restart but did not pass the health gate.',
+                            phase: 'failed',
                             step: 'startup_reconcile',
-                            stage: 'deploy',
+                            stage: 'health',
                             correlationId: deployment.id,
                             metadata: {
                                 structured: true,
-                                reason: 'startup_reconcile_adopt',
+                                reason: 'startup_reconcile_unhealthy',
+                                healthCheckUrl: deployment.healthCheckUrl,
                             },
                         })
                     )
 
-                    yield* Effect.logInfo(
-                        `Reconciled orphaned deployment '${deployment.id}' (status building → success, swarm service alive)`
+                    yield* Effect.logWarning(
+                        `Reconciled orphaned deployment '${deployment.id}' (status ${deployment.status} → failed, swarm service alive but unhealthy)`
                     )
                     reconciled.push(deployment.id)
                     continue
                 }
 
+                const reason =
+                    deployment.status === 'pending' ||
+                    deployment.status === 'queued'
+                        ? `API restarted while the deployment was '${deployment.status}' and no queue job exists for it; there is no persisted plan left to re-enqueue. Retry to re-run with a complete payload.`
+                        : `API restarted while the deployment was '${deployment.status}'; the in-flight execution was lost. Use retry to re-run with a complete payload.`
+
                 yield* attempt(() =>
                     deployments.updateStatus(deployment.id, 'failed', {
                         ...(deployment.metadata ?? {}),
                         crashReconciledAt: new Date().toISOString(),
-                        crashReconciledReason:
-                            'API restarted while the deployment was building; the in-flight execution was lost. Use retry to re-run with a complete payload.',
+                        crashReconciledReason: reason,
                     } as DeploymentRow['metadata'])
                 )
 
                 yield* attempt(() =>
                     deployments.insertLog(deployment.id, {
                         level: 'error',
-                        message:
-                            'Deployment reconciled as failed: API restarted while building and the in-flight queue execution was lost. Retry to re-run.',
+                        message: `Deployment reconciled as failed: ${reason}`,
                         phase: 'failed',
                         step: 'startup_reconcile',
-                        stage: 'build',
+                        stage:
+                            deployment.status === 'queued' ||
+                            deployment.status === 'pending'
+                                ? 'queue'
+                                : 'deploy',
                         correlationId: deployment.id,
                         metadata: {
                             structured: true,
                             reason: 'startup_reconcile_crash',
+                            reconciledStatus: deployment.status,
                         },
                     })
                 )
 
                 yield* Effect.logWarning(
-                    `Reconciled orphaned deployment '${deployment.id}' (status building → failed after crash)`
+                    `Reconciled orphaned deployment '${deployment.id}' (status ${deployment.status} → failed after crash)`
                 )
                 reconciled.push(deployment.id)
             }

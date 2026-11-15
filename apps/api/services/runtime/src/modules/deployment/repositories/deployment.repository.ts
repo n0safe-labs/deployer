@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto'
 
-import { and, asc, count, desc, eq, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, notInArray, sql, type SQL } from 'drizzle-orm'
 import { Cause, Effect, Exit } from 'effect'
 
 import {
@@ -47,6 +47,22 @@ type DeploymentStreamRow = typeof deploymentStreams.$inferSelect
 
 type DeploymentStatus = DeploymentRow['status']
 type DeploymentPhase = DeploymentRow['phase']
+
+/**
+ * DEPLOY-018: a status write may only leave a live row for a terminal state. Every status UPDATE carries this
+ * predicate, so a cancel-vs-complete race can never resurrect `cancelled` and a stale worker cannot overwrite
+ * `success`. The write returns null (0 rows) when it is refused — callers treat that as a handled no-op.
+ */
+export const TERMINAL_DEPLOYMENT_STATUSES = [
+    'success',
+    'failed',
+    'cancelled',
+] as const
+
+/** The `WHERE` fragment that refuses any write to a deployment already in a terminal state. */
+export function deploymentNotTerminal(): SQL {
+    return notInArray(deployments.status, [...TERMINAL_DEPLOYMENT_STATUSES])
+}
 
 type DeploymentCreateInput = {
     serviceId: string
@@ -584,7 +600,7 @@ export class DeploymentRepository {
             const [updated] = await tx
                 .update(deployments)
                 .set(updates)
-                .where(eq(deployments.id, id))
+                .where(and(eq(deployments.id, id), deploymentNotTerminal()))
                 .returning()
 
             if (!updated) {
@@ -704,7 +720,11 @@ export class DeploymentRepository {
         const [row] = await db
             .update(deployments)
             .set(updates)
-            .where(eq(deployments.id, id))
+            .where(
+                data.status === undefined
+                    ? eq(deployments.id, id)
+                    : and(eq(deployments.id, id), deploymentNotTerminal())
+            )
             .returning()
 
         return row ? toDto(row) : null
