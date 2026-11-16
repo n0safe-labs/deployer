@@ -19,8 +19,6 @@ import CloudflareDetailLoading from './loading'
  * route is prerendered; the boundary lets the shell commit behind the same
  * skeleton `loading.tsx` renders.
  */
-export const instant = false
-
 export default AuthDashboardAdminProvidersDnsCloudflareProviderId.Route(
     page(
         {

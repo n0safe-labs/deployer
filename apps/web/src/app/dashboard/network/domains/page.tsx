@@ -22,8 +22,6 @@ import { DomainsView } from './domains-view'
 
 const PROJECT_LIST_INPUT = { query: { limit: 100, offset: 0 } } as const
 
-export const instant = false
-
 export default AuthDashboardNetworkDomains.Route(
     page<typeof AuthDashboardNetworkDomains.$Infer.Props>(
         {

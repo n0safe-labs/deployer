@@ -20,8 +20,6 @@ const CONTAINER_INPUT = {
  * hooks use.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdServicesServiceIdMonitoring.Route(
     page(
         {

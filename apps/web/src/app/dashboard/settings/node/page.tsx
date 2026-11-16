@@ -27,8 +27,6 @@ import { SettingsNodeView } from './node-view'
  */
 const NODE_STATUS_KEY = ['setup', 'nodeStatus'] as const
 
-export const instant = false
-
 export default AuthDashboardSettingsNode.Route(
     page(
         {

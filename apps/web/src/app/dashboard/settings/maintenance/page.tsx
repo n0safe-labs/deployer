@@ -19,8 +19,6 @@ import { SettingsMaintenanceView } from './maintenance-view'
  * Session- and permission-scoped (platform administrators only): the session is
  * hydrated per request by `dashboard/layout.tsx` for the whole subtree.
  */
-export const instant = false
-
 export default AuthDashboardSettingsMaintenance.Route(
     page(
         {

@@ -30,8 +30,6 @@ import type { Metadata } from 'next'
  * per request for the whole subtree, and doing it again would hit the auth API
  * twice.
  */
-export const instant = false
-
 export default AuthDashboard.Route(
     page(
         {

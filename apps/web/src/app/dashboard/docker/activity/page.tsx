@@ -17,8 +17,6 @@ import { DockerActivityView } from './activity-view'
  * default, so the loader runs per request; only the CLIENT cache is fresh.
  */
 
-export const instant = false
-
 export default AuthDashboardDockerActivity.Route(
     page(
         {

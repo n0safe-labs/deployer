@@ -12,8 +12,6 @@ import { SettingsRolesView } from './roles-view'
  * of four skeletons. The view's `useManagedRoles` keeps its own 60s freshness,
  * and reads the same `{ query: {} }` input, so it hits the hydrated entry.
  */
-export const instant = false
-
 export default AuthDashboardSettingsRoles.Route(
     page(
         {

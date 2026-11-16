@@ -18,8 +18,6 @@ import { DashboardProjectEnvironmentsView } from './environments-view'
  * request; only the CLIENT cache is fresh.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdEnvironments.Route(
     page(
         {

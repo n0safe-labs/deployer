@@ -19,8 +19,6 @@ import { ProjectDeploymentsView } from './deployments-view'
  * graph on the Dependencies tab, not this page, so they are left to the client.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdDeployments.Route(
     page(
         {

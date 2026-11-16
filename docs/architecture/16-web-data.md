@@ -59,55 +59,42 @@ Two variants exist because a plain prefetch cannot express them:
 | `prefetchAndGet<T>(queryClient, options)` | a chained read: the next input needs this value |
 | `prefetchInfinite(queryClient, options)` | an `useInfiniteQuery`'s first page — under the infinite key, never `query()` |
 
-## 16.2.2 Two ways a loaded page can render
+## 16.2.2 Every loaded page streams
 
-**Blocking** — the default. The page awaits the loader, emits one document, and
-must declare it:
-
-```tsx
-export const instant = false
-```
-
-Without that, `cacheComponents` rejects the render with "Next.js encountered
-uncached data during prerendering or a navigation". The trade: the first byte
-waits for the data, so header, nav and frame wait too. Right for a page whose
-every pixel is data (a detail view).
-
-**Streaming** — `page({ stream: true })`. The loader is STARTED, not awaited:
+There is no blocking mode and no `instant = false` anywhere in the app. `page()`
+awaits `connection()` — which is what marks the route dynamic under
+`cacheComponents`, and is cheap — then STARTS the loader and returns:
 
 ```tsx
 page(
     { stream: true, loader: ({ queryClient }) => { void prefetchAll(queryClient, [ … ]) } },
-    () => (
-        <Suspense fallback={<NodesSkeleton />}>
-            <NodesView />
-        </Suspense>
-    )
+    (props) => <View {...props} />
 )
 ```
 
-`dehydrate` then serializes the **pending** queries — promises included — into the
-RSC stream, and `NodesView` reads its primary query with a suspense hook
-(`useFleetServersSuspense` → `useSuspenseQuery`). The shell paints immediately,
-the boundary shows its fallback, and the component resolves from the streamed
-promise without a second request. No `instant = false` is needed.
+`dehydrate` runs with `shouldDehydrateQuery: q => q.status !== 'error'`, so the
+queries are serialized **pending, promises included**, into the RSC stream. The
+page shell paints immediately; the data arrives over the same response.
 
-Requirements:
+The client consumes it in one of two ways, and both are correct:
 
-| Requirement | Why |
+| The view reads with | What the operator sees |
 |---|---|
-| a suspense hook for the awaited read | `useQuery` renders `isPending` instead of suspending |
-| a `<Suspense>` with a real fallback | that fallback is what the shell shows |
-| an error boundary around it | a rejected streamed promise throws where it was awaited |
-| `prefetch` for the reads | it removes a failed query, so the client retries |
+| a suspense hook (`use…Suspense` → `useSuspenseQuery`) | the boundary's fallback until the streamed promise settles |
+| a plain `useQuery` | the component's own `isPending` skeleton, resolving from the same streamed promise — **no second request** |
 
-Chained reads (`prefetchAndGet`) still await their first value server-side, so a
-page using one stays blocking until the chain moves into the client.
+Suspense is opt-in per query because TanStack excludes `suspense` from
+`defaultOptions`: a query hook cannot decide that every caller has a boundary. The
+hubs opt in for their primary read; everything else keeps its own skeleton.
 
+Boundaries are layered so a suspension never blanks the shell: the dashboard
+layout has one around the content, and a streamed hub has its own with the
+skeleton it used to render for loading.
 
-That is the deliberate trade: the first byte waits for the data, and the operator
-sees the real page instead of a skeleton. A read slow enough to hurt gets a
-`<Suspense fallback>` around the part that needs it, and only that part stream.
+Chained reads (`prefetchAndGet`) register their first query before the first
+`await`, so the first value streams and the read built from it is fetched by the
+client. A page that needs the whole chain server-side would have to move the chain
+into the client.
 
 ## 16.2.3 State that survives a refresh lives in the URL
 

@@ -25,7 +25,6 @@ export default AuthDashboardDeployments.Route(
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             // Streamed: the page suspends on the run window; service names arrive
             // behind it.
-            stream: true,
             loader: ({ queryClient }) => {
                 void prefetchAll(queryClient, [
                     deploymentEndpoints.list.queryOptions({

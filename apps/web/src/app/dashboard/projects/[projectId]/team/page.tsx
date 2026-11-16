@@ -17,8 +17,6 @@ import { ProjectTeamView } from './team-view'
  * by default, so the loader runs per request; only the CLIENT cache is fresh.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdTeam.Route(
     page(
         {

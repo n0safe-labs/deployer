@@ -22,7 +22,6 @@ export default AuthDashboardCluster.Route(
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             // Streamed: the view suspends on the snapshot; the inventory and
             // master fill in behind it.
-            stream: true,
             loader: ({ queryClient }) => {
                 void prefetchAll(queryClient, [
                     clusterEndpoints.getSnapshot.queryOptions({

@@ -20,8 +20,6 @@ import { DashboardServiceOverviewView } from './service-overview-view'
  * request; only the CLIENT cache is fresh.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdServicesServiceId.Route(
     page(
         {

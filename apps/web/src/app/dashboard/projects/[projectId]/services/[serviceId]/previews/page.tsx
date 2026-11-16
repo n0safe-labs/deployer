@@ -16,8 +16,6 @@ import { DashboardServicePreviewsView } from './previews-view'
  * `queryOptions({ input })` the view's hooks use.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdServicesServiceIdPreviews.Route(
     page(
         {

@@ -19,8 +19,6 @@ import { DashboardServiceConfigurationNetworkView } from './network-view'
  * operator picks a provider override in the form, which is client-only state.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwork.Route(
     page(
         {

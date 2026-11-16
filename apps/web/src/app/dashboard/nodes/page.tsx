@@ -24,7 +24,6 @@ export default AuthDashboardNodes.Route(
             // Streamed: the shell renders now, the registry's promise is serialized
             // into the stream, and `NodesView` suspends on it. No blocking route and
             // no second request.
-            stream: true,
             loader: ({ queryClient }) => {
                 // Started, not awaited: `page()` dehydrates the pending queries.
                 void prefetchAll(queryClient, [

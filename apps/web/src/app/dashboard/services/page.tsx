@@ -13,8 +13,6 @@ import { SERVICES_INPUT, ServicesView } from './services-view'
  * The project names and latest deployments only fill in columns and keep their
  * own loading states.
  */
-export const instant = false
-
 export default AuthDashboardServices.Route(
     page(
         {

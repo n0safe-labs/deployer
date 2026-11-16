@@ -70,27 +70,18 @@ export interface PageOptions<Props extends object = object> {
     /** Fill `queryClient` with the same query options the client hooks use. */
     readonly loader?: ServerLoader<Props>
     readonly cache?: LoaderCachePolicy
-    /**
-     * Do not await the loader: start its reads, serialize their PENDING promises,
-     * and let the client's suspense hooks await them.
-     *
-     * The page then has a shell that renders immediately, and each client boundary
-     * shows its fallback until the server's promise resolves — one streamed
-     * payload, no second request, no blocking route. The view must read with a
-     * suspense hook (`useSuspenseQuery` or `suspense: true`), otherwise it renders
-     * its own `isPending` state instead of suspending.
-     */
-    readonly stream?: boolean
 }
 
 /**
  * Wrap a page component so its loader runs on the server and its cache is
  * hydrated into the client.
  *
- * In `stream` mode the loader is STARTED, not awaited. `dehydrate` then serializes
- * the pending queries' promises into the RSC stream; the browser's suspense hooks
- * resolve them without issuing a request. Blocking mode awaits first, which is the
- * right choice when the page cannot render anything useful without the data.
+ * The loader is STARTED, never awaited: `dehydrate` serializes the pending
+ * queries' promises into the RSC stream, and the browser resolves them without
+ * issuing a request. There is no blocking mode — a page that awaited its data
+ * would hold the whole document (header, nav, frame) for the slowest read, and
+ * under `cacheComponents` it would need `export const instant = false`, which this
+ * app does not use.
  */
 export function page<Props extends object>(
     options: PageOptions<Props>,
@@ -116,35 +107,26 @@ export function page<Props extends object>(
             // exists precisely because this page's data belongs to the request, so
             // say so instead of letting Next try to prerender it and fail.
             await connection()
+            // Started, deliberately not awaited: the pending query's promise is
+            // what the client resolves. `prefetch` already removes a failed read and
+            // warns, so a streamed failure degrades to a client fetch.
             const running = options.loader({ queryClient, props })
-            if (options.stream === true) {
-                // Started, deliberately not awaited: the pending query's promise is
-                // what the client suspends on. `prefetch` already removes a failed
-                // read and warns, so a streamed failure degrades to a client fetch.
-                void Promise.resolve(running).catch((error: unknown) => {
-                    console.warn(
-                        '[web] streamed server loader failed; the client will fetch',
-                        error instanceof Error ? error.message : error
-                    )
-                })
-            } else {
-                await running
-            }
+            void Promise.resolve(running).catch((error: unknown) => {
+                console.warn(
+                    '[web] server loader failed; the client will fetch',
+                    error instanceof Error ? error.message : error
+                )
+            })
         }
 
         return (
             <HydrationBoundary
-                state={dehydrate(
-                    queryClient,
-                    options.stream === true
-                        ? {
-                              // The default predicate dehydrates only `success`;
-                              // including pending is what ships the promise.
-                              shouldDehydrateQuery: (query) =>
-                                  query.state.status !== 'error',
-                          }
-                        : undefined
-                )}
+                state={dehydrate(queryClient, {
+                    // The default predicate dehydrates only `success`; including
+                    // pending is what ships the promise.
+                    shouldDehydrateQuery: (query) =>
+                        query.state.status !== 'error',
+                })}
             >
                 <Component {...props} />
             </HydrationBoundary>

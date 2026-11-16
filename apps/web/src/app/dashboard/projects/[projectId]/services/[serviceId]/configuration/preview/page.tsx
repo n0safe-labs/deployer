@@ -16,8 +16,6 @@ import { DashboardServiceConfigurationPreviewView } from './preview-view'
  * default, so the loader runs per request; only the CLIENT cache is fresh.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationPreview.Route(
     page(
         {

@@ -18,8 +18,6 @@ import { SettingsAuditView } from './audit-view'
  * per request for the whole subtree, and `useCan('audit:read')` reads it to
  * decide whether the filters and rows render at all.
  */
-export const instant = false
-
 export default AuthDashboardSettingsAudit.Route(
     page(
         {

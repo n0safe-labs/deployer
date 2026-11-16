@@ -18,8 +18,6 @@ import { AnalyticsView } from './analytics-view'
 
 const DEFAULT_QUERY = { timeRange: '1d', granularity: 'hour' } as const
 
-export const instant = false
-
 export default DashboardAnalytics.Route(
     page<typeof DashboardAnalytics.$Infer.Props>(
         {

@@ -18,8 +18,6 @@ import { NodeDetailView } from './node-detail-view'
  * All reads are node/permission scoped: per request, never server-cached.
  */
 
-export const instant = false
-
 export default AuthDashboardNodesNodeId.Route(
     page<typeof AuthDashboardNodesNodeId.$Infer.Props>(
         {

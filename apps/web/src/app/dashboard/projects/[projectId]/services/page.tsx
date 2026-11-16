@@ -20,8 +20,6 @@ import { DashboardProjectServicesView } from './services-view'
  * state that does not exist at request time.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdServices.Route(
     page(
         {

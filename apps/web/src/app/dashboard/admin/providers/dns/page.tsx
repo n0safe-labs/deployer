@@ -13,8 +13,6 @@ import { DnsIntegrationsView } from './dns-view'
  * client's `useDNSProviders()` repaints from the hydrated cache (same query
  * options, same key).
  */
-export const instant = false
-
 export default AuthDashboardAdminProvidersDns.Route(
     page(
         {

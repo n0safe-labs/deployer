@@ -22,8 +22,6 @@ import { SettingsUsersView } from './users-view'
  * hydrated per request by `dashboard/layout.tsx`; `useSession()`'s id marks the
  * "You" row and `useCan(...)` hides actions.
  */
-export const instant = false
-
 export default AuthDashboardSettingsUsers.Route(
     page(
         {

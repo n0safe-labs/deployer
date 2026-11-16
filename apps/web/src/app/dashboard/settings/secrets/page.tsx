@@ -17,8 +17,6 @@ import { SettingsSecretsView } from './secrets-view'
  * per request for the whole subtree, and `useCan('platform.secret:read')` reads
  * it to decide between the inventory and the "not for this account" notice.
  */
-export const instant = false
-
 export default AuthDashboardSettingsSecrets.Route(
     page(
         {

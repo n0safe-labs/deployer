@@ -22,7 +22,6 @@ export default AuthDashboardNodesCapacity.Route(
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             // Streamed: the view suspends on the fleet registry; allocations and
             // the admission queue fill in behind it.
-            stream: true,
             loader: ({ queryClient }) => {
                 void prefetchAll(queryClient, [
                     fleetEndpoints.listServers.queryOptions({

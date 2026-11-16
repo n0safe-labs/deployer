@@ -25,8 +25,6 @@ const session = createSessionQueryOptions({
     fetchSession: getSessionFromCookie,
 })
 
-export const instant = false
-
 export default ManageWebApp.Route(
     page(
         {

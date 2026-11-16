@@ -15,8 +15,6 @@ import { DashboardServiceConfigurationEnvironmentView } from './environment-view
  * hooks use.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationEnvironment.Route(
     page(
         {

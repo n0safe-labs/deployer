@@ -13,8 +13,6 @@ import { GitlabIntegrationView } from './gitlab-view'
  * client's `useGitlabApps()` repaints from the hydrated cache (same query
  * options, same key).
  */
-export const instant = false
-
 export default AuthDashboardAdminProvidersCodeGitlab.Route(
     page(
         {

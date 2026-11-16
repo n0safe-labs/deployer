@@ -24,7 +24,6 @@ export default AuthDashboardDocker.Route(
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             // Streamed: the shell renders now, the pending reads are serialized
             // into the stream and the view suspends on the container list.
-            stream: true,
             loader: ({ queryClient }) => {
                 void prefetchAll(queryClient, [
                     dockerEndpoints.containers.list.queryOptions({

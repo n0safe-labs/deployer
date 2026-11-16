@@ -21,8 +21,6 @@ import {
  * same `queryOptions({ input })` the view's hooks use.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Route(
     page(
         {

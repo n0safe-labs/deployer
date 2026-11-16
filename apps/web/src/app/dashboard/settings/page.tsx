@@ -18,8 +18,6 @@ import { SettingsView } from './settings-view'
  * The session is not prefetched here: `dashboard/layout.tsx` already hydrates it
  * per request for the whole subtree, which is what `useIsPlatformAdmin` reads.
  */
-export const instant = false
-
 export default AuthDashboardSettings.Route(
     page(
         {

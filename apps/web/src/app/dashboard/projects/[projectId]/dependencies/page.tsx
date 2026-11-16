@@ -31,8 +31,6 @@ const CONTAINER_INPUT = {
  * reads depend on the service list, so they run in a second wave.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdDependencies.Route(
     page(
         {

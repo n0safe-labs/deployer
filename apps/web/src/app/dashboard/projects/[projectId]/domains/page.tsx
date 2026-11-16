@@ -14,8 +14,6 @@ import { ProjectDomainsView } from './domains-view'
  * `queryOptions({ input })` the view's `useProjectDomains` / `useProject` use.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdDomains.Route(
     page(
         {

@@ -13,8 +13,6 @@ import { DashboardProjectEnvironmentView } from './environment-view'
  * `useProjectEnvironment` / `useProject` use.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Route(
     page(
         {

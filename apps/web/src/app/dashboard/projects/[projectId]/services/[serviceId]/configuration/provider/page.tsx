@@ -18,8 +18,6 @@ import { DashboardServiceConfigurationProviderView } from './provider-view'
  * provider, which is client-only state.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationProvider.Route(
     page(
         {

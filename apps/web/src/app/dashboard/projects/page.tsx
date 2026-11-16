@@ -31,7 +31,6 @@ export default AuthDashboardProjects.Route(
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             // Streamed: the view suspends on the project list; services and
             // deployments fill the per-row columns behind it.
-            stream: true,
             loader: ({ queryClient }) => {
                 void prefetchAll(queryClient, [
                     projectEndpoints.list.queryOptions({

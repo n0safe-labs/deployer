@@ -22,7 +22,6 @@ export default AuthDashboardDockerImages.Route(
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             // Streamed: the inventory suspends on the image list; the deployment
             // window fills in behind it.
-            stream: true,
             loader: ({ queryClient }) => {
                 void prefetchAll(queryClient, [
                     deploymentEndpoints.list.queryOptions({

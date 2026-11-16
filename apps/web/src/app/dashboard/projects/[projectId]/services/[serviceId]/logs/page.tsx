@@ -18,8 +18,6 @@ import { DashboardServiceLogsView, LIST_INPUT } from './logs-view'
  * request-time read.
  */
 
-export const instant = false
-
 export default AuthDashboardProjectsProjectIdServicesServiceIdLogs.Route(
     page(
         {

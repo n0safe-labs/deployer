@@ -16,8 +16,6 @@ import { SettingsApprovalsView } from './approvals-view'
  * per request for the whole subtree, and `useCan('approval:read')` reads it to
  * decide between the queue and the "not for this account" notice.
  */
-export const instant = false
-
 export default AuthDashboardSettingsApprovals.Route(
     page(
         {

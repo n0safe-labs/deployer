@@ -17,8 +17,6 @@ import { DockerNetworksView } from './networks-view'
  * default, so the loader runs per request; only the CLIENT cache is fresh.
  */
 
-export const instant = false
-
 export default AuthDashboardDockerNetworks.Route(
     page(
         {
