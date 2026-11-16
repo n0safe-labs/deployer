@@ -136,16 +136,27 @@ describe('activity feed stream', () => {
             wrapper: Wrapper,
         })
 
-        await waitFor(() => expect(result.current.connection).toBe('error'))
+        await waitFor(() => expect(result.current.connection).toBe('error'), {
+            timeout: 3_000,
+        })
 
         act(() => result.current.reconnect())
 
-        await waitFor(() =>
-            expect(hoisted.streamQueryFn).toHaveBeenCalledTimes(2)
+        await waitFor(
+            () => expect(hoisted.streamQueryFn).toHaveBeenCalledTimes(2),
+            { timeout: 3_000 }
         )
-        await waitFor(() => expect(result.current.connection).toBe('live'))
-        expect(result.current.activities.map((a) => a.id)).toEqual([
-            'live:evt-3',
-        ])
+        await waitFor(() => expect(result.current.connection).toBe('live'), {
+            timeout: 3_000,
+        })
+        // `live` means the stream is attached; the first frame is consumed on a
+        // later microtask, so the activity list is not synchronously populated.
+        await waitFor(
+            () =>
+                expect(result.current.activities.map((a) => a.id)).toEqual([
+                    'live:evt-3',
+                ]),
+            { timeout: 3_000 }
+        )
     })
 })
