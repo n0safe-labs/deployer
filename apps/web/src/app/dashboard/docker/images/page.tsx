@@ -1,6 +1,8 @@
 'use client'
 
 import { Boxes } from 'lucide-react'
+import type { ColumnDef } from '@tanstack/react-table'
+
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -170,6 +172,10 @@ export default AuthDashboardDockerImages.Route(
         )
         const tableSortBy = mapImageSortByToTableSort(sortBy)
 
+// The UI package types getSubRowColumns with the PARENT row type, while the
+// renderer passes the sub-row; this assertion keeps the call site working.
+const subRowColumns = imageSubRowColumns as unknown as ColumnDef<ImageGroupRow>[]
+
         const failedImages = filteredGroups.filter(
             (group) => group.failed > 0
         ).length
@@ -268,7 +274,7 @@ export default AuthDashboardDockerImages.Route(
                                 <DataTable
                                     key={`images-table-${tableSortBy}-${sortDirection}`}
                                     getColumns={() => imageColumns}
-                                    getSubRowColumns={() => imageSubRowColumns}
+                                    getSubRowColumns={() => subRowColumns}
                                     fetchDataFn={imageTableFetchData}
                                     fetchByIdsFn={() =>
                                         Promise.resolve<ImageGroupRow[]>([])
