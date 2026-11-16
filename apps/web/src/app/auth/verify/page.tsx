@@ -18,7 +18,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 
 import { authClient } from '@/lib/auth'
-import { AuthSignin, AuthVerifyEmail } from '@/routes'
+import { AuthSignin } from '@/routes'
 
 /** The verification token, read once from the URL (no prerender-time suspension). */
 function readToken(): string {
@@ -136,4 +136,8 @@ function VerifyEmailPage() {
     )
 }
 
-export default AuthVerifyEmail.Route(VerifyEmailPage)
+// NOT wrapped in the route builder: this page has no params and no search schema,
+// so the wrapper would add nothing but a `useSearchParams` read — which suspends
+// during SSR and emptied the static HTML, taking the "no token" message with it.
+// A plain client page renders its initial state on the server and hydrates.
+export default VerifyEmailPage

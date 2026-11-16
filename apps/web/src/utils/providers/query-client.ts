@@ -52,6 +52,13 @@ export function createQueryClient(): QueryClient {
                 retry: shouldRetry,
                 refetchOnWindowFocus: true,
                 refetchOnReconnect: true,
+                // ── SUSPENSE IS PER QUERY, NOT A DEFAULT ───────────────────────
+                // TanStack deliberately omits `suspense` from `defaultOptions`
+                // (`OmitKeyof<…, 'suspense'>`), so a page that wants to await the
+                // promise its server loader streamed opts in at the call site —
+                // `useSuspenseQuery`, via the `use…Suspense` companion hook next to
+                // the plain one. A global switch would also make every unguarded
+                // component suspend, which is not what a query hook should decide.
             },
             mutations: {
                 // A mutation is an operator's action: replaying it silently is worse than showing the error.

@@ -17,6 +17,7 @@ import {
     KeyboardShortcutsProvider,
 } from '@/components/dashboard'
 import { DashboardBreadcrumbs } from '@/components/dashboard/DashboardBreadcrumbs'
+import { PageSkeleton } from '@/components/dashboard/Skeletons'
 import { ImpersonationBanner } from '@/components/dashboard/impersonation-banner'
 import { NodeScopePicker } from '@/components/dashboard/node-scope-picker'
 import { QueryErrorBoundary } from '@/components/error'
@@ -98,9 +99,15 @@ export default createSessionLayout(
                                     className="flex-1 overflow-y-auto"
                                 >
                                     <QueryErrorBoundary context="Dashboard">
-                                        <div className="mx-auto w-full max-w-screen-2xl px-4 py-7 xl:px-6">
-                                            {children}
-                                        </div>
+                                        {/* Content boundary, separate from the shell's:
+                                            a streamed page suspends here, so the
+                                            sidebar, header and nav stay painted while
+                                            the page's own data arrives. */}
+                                        <Suspense fallback={<PageSkeleton />}>
+                                            <div className="mx-auto w-full max-w-screen-2xl px-4 py-7 xl:px-6">
+                                                {children}
+                                            </div>
+                                        </Suspense>
                                     </QueryErrorBoundary>
                                 </main>
                             </SidebarInset>
