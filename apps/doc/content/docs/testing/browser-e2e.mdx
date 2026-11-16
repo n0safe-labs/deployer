@@ -1,0 +1,86 @@
+---
+title: Browser E2E (Playwright)
+description: Harness layout, journey tags, fixtures and the blockers that keep the journey specs skipped.
+order: 31
+---
+
+## Status
+
+The Playwright harness is **scaffolded but not runnable**: `@playwright/test` is
+not a declared dependency and the journey fixtures (installer, Gitea, ACME,
+Mailpit, mock Cloudflare) do not exist yet. The Vitest e2e suite
+(`src/**/*.e2e.spec.ts`) is the runnable tier today; it serves the production
+build over HTTP and needs no browser.
+
+Harness location: `apps/web/src/e2e/playwright/`.
+
+## Layout
+
+```
+apps/web/src/e2e/playwright/
+  playwright.config.ts             one project per journey + smoke/web
+  fixtures/stack.ts                stack URL, health wait, support endpoints
+  journeys/smoke.pw.ts             smoke spec (@smoke @pr)
+  journeys/a11y-responsive.pw.ts   axe + 375 px checks (@web @pr, WEB-124)
+```
+
+Spec files use `*.pw.ts`, never `*.spec.ts`: the Vitest unit project collects
+`*.spec.ts` files, and a Playwright spec imported there has no runner.
+
+## Enabling it
+
+```bash
+bun add -d @playwright/test --filter @deployer/web
+bun add -d @axe-core/playwright --filter @deployer/web   # optional
+bunx playwright install --with-deps chromium
+
+E2E_BASE_URL=http://localhost:3000 \
+  bunx playwright test -c src/e2e/playwright/playwright.config.ts
+```
+
+Every spec skips itself when `E2E_BASE_URL` is unset, so an incomplete stack
+never produces a red build for the wrong reason.
+
+## Tags and CI grouping
+
+| Tag | Journeys | Tier |
+| --- | --- | --- |
+| `@pr` | J2 deploy/ship, J3 domains, J4 debugging, J6 team, `@web` a11y | pull request |
+| `@nightly` | J1 install, J5 node lifecycle | nightly (VM or Docker-in-Docker) |
+| `@smoke` | harness/app smoke | pull request |
+
+CI runs the projects by name (`--project j2 --project j3 ...`), which is also how
+`JRN-002` gates deploy on the `@pr` set.
+
+## Rules
+
+- Select by role or label (`getByRole`, `getByLabel`), not CSS classes.
+- `trace: on-first-retry`, `video: retain-on-failure`, screenshot on failure —
+  configured once, not per spec.
+- Each journey asserts its own time budget as a test (J1 no slower than 5 min).
+- One worker: every journey mutates the same stack.
+- No real GitHub, Cloudflare or Let's Encrypt in CI — mocks only.
+
+## Blockers
+
+| Fixture / journey | Needs |
+| --- | --- |
+| `stack` (boot + setup through the API) | installer (`OPS-006`), published images (`OPS-004`), claim token (`SETUP-003`) |
+| J1 `first-run.pw.ts` | installer; clean VM or DinD |
+| J2 `deploy-and-ship.pw.ts` | Gitea, webhook HMAC fix, real rollback/previews/env encryption |
+| J3 `custom-domain.pw.ts` | Pebble + challenge server, scriptable DNS, `mock-cloudflare` |
+| J4 `debug-failing-service.pw.ts` | real logs, status model, webhook sink, six-node mesh compose |
+| J5 `node-lifecycle.pw.ts` | Add-node dialog, drain/remove contracts, `mesh-6` compose |
+| J6 `team-collaboration.pw.ts` | invites + mail transport (Mailpit), membership scoping, approvals |
+
+Each spec lists its hard blockers in its header before it moves from
+`test.fixme`/skip to a required check (`JRN-009`).
+
+## Accessibility tier
+
+`apps/web/src/e2e/a11y.e2e.spec.ts` (Vitest) checks the static HTML: `lang`,
+title, viewport, description, labelled controls, image `alt`, positive
+`tabindex`, and headings/landmarks. Known violations are recorded with
+`it.fails(...)` so they cannot disappear silently. The browser tier
+(`playwright/journeys/a11y-responsive.pw.ts`) adds axe and the 375 px overflow
+check once Playwright is installed (`WEB-124`).

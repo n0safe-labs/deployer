@@ -1,0 +1,122 @@
+---
+title: Production Hardening Guide
+description: Checklist for secrets, network exposure, TLS, roles and recovery before a Deployer install is exposed to the internet.
+order: 21
+---
+
+<DocCallout title="Scope" tone="warning">
+    This guide covers the controls that exist in the code today. Items that are
+    still open in the roadmap are marked **not built** — do not assume them.
+</DocCallout>
+
+## 1. Secrets and identity
+
+- **Platform secret.** The auth secret is generated on the node's first boot and
+  shared through the join (`SEC-100`); it is not read from `AUTH_SECRET` on a
+  fresh install. Never commit `.env`, and never copy a secret between unrelated
+  clusters. Rotation is supported by the auth factory through
+  `BETTER_AUTH_SECRETS` (current secret first), so a rotation does not sign
+  everyone out.
+- **Admin account.** The wizard creates the first admin; there is no default
+  password path to trust. Avoid setting `DEFAULT_ADMIN_EMAIL` /
+  `DEFAULT_ADMIN_PASSWORD` on a real deployment.
+- **Sign-up is closed.** `disableSignUp: true` is set in the auth factory:
+  accounts arrive by invitation only. Verify this after every auth change.
+- **Dev-only doors.** Leave `DEV_AUTH_KEY` and `ENABLE_MASTER_TOKEN` unset in
+  production. The auth factory refuses to register the master-token and
+  login-as plugins when `NODE_ENV=production`, regardless of the flag — but an
+  unset variable removes the question.
+- **API keys and sessions.** Prefer scoped, expiring API keys over static
+  tokens. Revoke sessions and keys on offboarding; bans/demotions are expected
+  to terminate sessions within seconds (J6 acceptance, tracked separately).
+- **Mail.** Outbound mail needs `MAIL_WEBHOOK_URL`; without it nothing is sent,
+  including invites and alerts.
+
+## 2. Network exposure
+
+| Port | Protocol | Where | Rule |
+| --- | --- | --- | --- |
+| 80, 443 | TCP | Node public interface | Only with the `direct` edge provider. A tunnel provider needs **no** inbound ports. |
+| 2377 | TCP | Mesh interface only | Swarm control plane. Never publish publicly. |
+| 7946 | TCP/UDP | Mesh interface only | Swarm gossip. Never publish publicly. |
+| 4789 | UDP | Mesh interface only | VXLAN, carried inside WireGuard. Never publish publicly. |
+| 51820 | UDP | Mesh interface | WireGuard peers. Restrict by source address if the host firewall supports it. |
+| 5432, 6379 | TCP | Overlay only | Global Postgres and Redis are not published. |
+
+- Setup publishes **no** ports: it is reachable only through Traefik. Keep it
+  that way.
+- Do not add `ports:` to the Postgres, Redis or service containers. Reach them
+  by alias on the overlay (`global-db`, `redis`).
+- The mesh is peer-equal and outbound-first: a node needs no public IP and no
+  inbound rule unless you deliberately choose `direct`.
+
+## 3. Host and Docker access
+
+- Setup and the API mount the Docker socket (`/var/run/docker.sock` in
+  `infra/docker/compose/common/{setup,api}/docker-compose.config.yml`). That is
+  host-root-equivalent. There is **no socket proxy** today: treat console access
+  as root access and limit it to the platform administrators.
+- Platform viewers must not gain `container:exec`, `container:write` or
+  `cluster:join-token:reveal`. The authz matrix is generated — check
+  [Authorization matrix](/docs/architecture/authz-matrix) before granting a role.
+- Keep the host patched and do not run the platform on a machine you also use
+  for unrelated root workloads.
+
+## 4. TLS and ingress
+
+- Use Traefik **v3.6 or newer**. v3.5 and older hardcode Docker API 1.24 and
+  hang against Docker Engine 25+ — the symptom is every request timing out with
+  no routing error.
+- Public TLS uses the ACME resolver configured by the Traefik supervisor. The
+  ACME contact email currently comes from `DEFAULT_ADMIN_EMAIL`; a dedicated
+  ACME-email setting is not built yet (`JRN-026`). Without a valid email, public
+  certificate issuance fails.
+- A pending or failed domain must never appear in the generated Traefik config.
+  Domain verification is an authorization boundary, not a UI hint.
+- Prefer the `cloudflare-tunnel` edge provider when you cannot accept inbound
+  ports; use `direct` only when `:80`/`:443` being public is intended.
+
+## 5. Least privilege
+
+Roles are two-layered — a platform role grants nothing at project level, and
+vice versa.
+
+- **Platform:** `superAdmin` (3), `admin` (2), `operator` (1), `viewer` (0),
+  `user` (-1). Join-token reveal, destructive deployment actions and user
+  administration belong to the top ranks only.
+- **Project:** `owner` (3), `maintainer` (2), `deployer` (1), `member` (0).
+  Viewers of the platform are not project members by default.
+- Enable “require approval for production” for teams where a deploy is a
+  privileged action; approvals are enforced by the deployment path, not the UI.
+
+## 6. Backup and recovery
+
+- There is **no automated backup job yet** (`OPS-013`, runbooks in `DOC-033`).
+  Until it exists, take volume-level snapshots yourself:
+    - the global Postgres volume (all platform state);
+    - each node's `deployer-mesh-state` volume (node keys and roster copy).
+- Losing one mesh member loses no data — the roster is replicated and signed.
+  Losing the Postgres volume loses the platform's state; that is the backup that
+  matters.
+- Store backups off the node and test a restore before you need it.
+
+## 7. Audit and monitoring
+
+- Mutations are audited through the auth `after` hook and the audit log; export
+  is available to administrators. This is the record to check after a suspected
+  compromise.
+- Notifications require a webhook channel. Crash-loop detection and delivery
+  guarantees are roadmap work (`OBS-012`, `OBS-014`) — do not treat the absence
+  of an alert as health.
+
+## 8. Pre-exposure checklist
+
+- [ ] No `.env` with secrets is committed or copied between clusters.
+- [ ] `DEV_AUTH_KEY` and `ENABLE_MASTER_TOKEN` are unset.
+- [ ] Sign-up still returns 4xx on `POST /api/auth/sign-up/email`.
+- [ ] Only the ports your edge provider needs are reachable from the internet.
+- [ ] 2377/7946/4789 are bound to the mesh interface, not the public one.
+- [ ] Traefik >= 3.6 and a valid ACME email are configured.
+- [ ] At least one admin and one backup admin exist; join tokens are not shared.
+- [ ] A Postgres backup exists and a restore was tested.
+- [ ] Console/host access is limited to platform administrators.

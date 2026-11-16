@@ -14,10 +14,11 @@
 
 ### Playwright harness (F8)
 - [ ] `JRN-001` **Create the Playwright e2e harness workspace `apps/e2e` and its support containers** · NEW · P1 · M · Deps: `DEPLOY-001` (so a deploy fixture can pass), `IDEA-001` (for viewer-403 assertions later); See also: `OPS-040` (same harness, tracked in OPS), `WEB-123`
+  - Progress (2026-11-16): harness scaffolded at `apps/web/src/e2e/playwright/` (config with one project per journey + `smoke`/`web`, stack + support-service fixture, smoke spec, a11y/375 px spec, README) and documented at `apps/doc/content/docs/testing/browser-e2e.mdx`. Files are `*.pw.ts` so the Vitest unit/e2e projects do not collect them. **Still open:** `@playwright/test` is not a declared dependency (adding it needs `package.json` + `bun.lock`, outside this change set), the support compose (Gitea, Pebble, DNS, Mailpit, mock Cloudflare, webhook sink) does not exist, and the location is `apps/web` rather than `apps/e2e` (DEC-JRN-8). Smoke spec skips without `E2E_BASE_URL`; nothing in this item ran here.
   - Why/Problem: No Playwright or browser e2e exists anywhere (no `playwright` dependency in any `package.json`, re-checked); only Vitest + testcontainers API e2e (`apps/api/src/e2e`, `apps/api-services/bff/src/e2e`). Every journey acceptance criterion below is currently unverifiable. Journeys F8.
   - Do: Add workspace `apps/e2e` (Playwright Test), one project per journey, tags `@nightly` (J1, J5: need VM or DinD) and `@pr` (J2, J3, J4, J6). `stack` fixture drives `bun scripts/compose.ts --file docker-compose.services.dev-supervised.yml` (tier profile) and completes setup through the API so non-J1 specs start signed in; J1 uses the real installer. One support compose with `gitea` (git host + webhooks), `pebble` + challenge test server (ACME), scriptable authoritative DNS, `mailpit` (SMTP + API), `mock-cloudflare` (zones/dns_records/tunnels subset used by `cloudflare.controller.ts`), `webhook-sink`. J5 reuses `infra/docker/compose/docker-compose.mesh-6.dev-supervised.yml` + `apps/mesh-agent/scripts/e2e-netns.sh` patterns. Rules: selectors by role/label (web already has 451 `aria-*` usages), trace on first retry, per-journey time budget asserted as a test (J1 <= 5 min), video only on failure. No real GitHub/Cloudflare/Let's Encrypt in CI.
   - Done when: `bun run e2e` (or equivalent script) boots the stack and the support containers, runs one smoke spec green locally and in CI (nightly job at minimum), and the harness is documented in `apps/doc`.
-  - Status: todo · Verified-in-code: yes (absence of Playwright) · Source: journeys.md#10, #9 new finding 10
+  - Status: in progress 2026-11-16 — harness + docs scaffolded; runner dependency and support compose still missing, smoke not run · Verified-in-code: yes (absence of Playwright) · Source: journeys.md#10, #9 new finding 10
 
 - [ ] `JRN-002` **Wire the e2e harness into CI as a non-blocking then blocking gate** · NEW · P2 · S · Deps: `JRN-001`, `OPS-024` (green quality gate), `OPS-023` (CI gating deploy.yml)
   - Why/Problem: Browser e2e is listed as missing in ops.md (item 19) and README P2; journeys tag specs `@pr` / `@nightly`.
@@ -437,11 +438,12 @@
   - Done when: no claim without a code reference.
   - Status: todo · Verified-in-code: partial · Source: architecture.md#15, #29, #67, monolith-cutover.md
 
-- [ ] `DOC-025` **Fix `apps/doc` `production-deployment.mdx` and `infra/infra/...` paths in docs and deploy.yml summary** · FIX · P1 · S · Deps: `OPS-023`, `OPS-038`; See also: `OPS-038`
+- [x] `DOC-025` **Fix `apps/doc` `production-deployment.mdx` and `infra/infra/...` paths in docs and deploy.yml summary** · FIX · P1 · S · Deps: `OPS-023`, `OPS-038`; See also: `OPS-038`
+  - Progress (2026-11-16): `apps/doc/content/docs/deployment/production-deployment.mdx` now uses `infra/docker/compose/`, describes the setup-driven install (setup-prod schedules the API tier; Traefik node-local GLOBAL; shared platform services mesh-wide), and lists the real root scripts. No `infra/infra` remains in the page. **Note:** `deploy.yml` was out of scope for this change set (`OPS-038` owns it).
   - Why/Problem: Says platform services are "NOT scheduled on Swarm" while setup schedules api/bff/services/Postgres/Redis/Traefik as swarm services; uses `infra/infra/...` paths (also printed by `deploy.yml`).
   - Do: Rewrite to the setup-driven flow and fix paths.
   - Done when: page matches `apps/setup` behavior; no `infra/infra`.
-  - Status: todo · Verified-in-code: no (per ops.md) · Source: ops.md#R-19, #docs site
+  - Status: done 2026-11-16 (page); `deploy.yml` summary pending in `OPS-038` · Verified-in-code: yes · Source: ops.md#R-19, #docs site
 
 - [ ] `DOC-026` **Mark plan/design docs as design specs and archive them out of the published site** · ENHANCE · P2 · M · Deps: none
   - Why/Problem: `apps/doc` has 91 MDX pages, mostly design specs/plans, none operator-facing (ops.md); `deployment-trust-gate.mdx` is docs-only with zero TS references (ideas-security-resilience.md:21); `E2E_FINDINGS.md` is a March 2026 design note, not a defect list; `docs/providers-runners-unification.md` outdated (lists fake GitLab/Docker-Hub pages).
@@ -474,11 +476,11 @@
   - Done when: `docs/qa/setup/` exists with the standard files and each setup decision is recorded.
   - Status: todo · Verified-in-code: yes · Source: setup.md#41, root AGENTS Pre-Implementation Q&A
 
-- [ ] `DOC-031` **Write a production hardening guide** · NEW · P1 · M · Deps: `SEC-023`, `SETUP-001`, `SETUP-002`, `AUTH-001`
+- [x] `DOC-031` **Write a production hardening guide** · NEW · P1 · M · Deps: `SEC-023`, `SETUP-001`, `SETUP-002`, `AUTH-001`
   - Why/Problem: Missing (ops.md docs site; bench-market.md:167,244 shows Dokploy ships one, "cheap trust signal").
   - Do: Cover required secrets (`AUTH_SECRET` >= 32 random bytes), sign-up/invite policy, firewall ports (80/443/2377/7946/4789/UDP 51820), socket-proxy, TLS/ACME email, backup, rotation, role least privilege.
   - Done when: guide published in `apps/doc` and linked from README and wizard.
-  - Status: todo · Verified-in-code: yes (absence) · Source: ops.md#docs site, bench-market.md#244
+  - Status: done 2026-11-16 — `apps/doc/content/docs/deployment/production-hardening.mdx`; linked from README/wizard still pending (`OPS-036`) · Verified-in-code: yes (secrets, ports, roles, ACME email read in code) · Source: ops.md#docs site, bench-market.md#244
 
 - [ ] `DOC-032` **Write the install guide (clean VPS to first deploy) matching the real installer** · NEW · P1 · M · Deps: `OPS-006`, `OPS-004`, `JRN-003`
   - Why/Problem: Only install doc is root `README` quick start (`bun run init`) and `deploy.sh` for "The Gossip Club" (journeys J1 step 1).
@@ -549,11 +551,11 @@
   - Done when: doc states the chosen home of network state/secrets/audit.
   - Status: todo · Verified-in-code: no · Source: ROADMAP-AND-IDEAS.md#6
 
-- [ ] `DOC-041` **Document the project's real topology and layout (BFF + 5 services, contracts split, auth plugins) in one architecture page** · NEW · P1 · M · Deps: `ARCH-001`
+- [x] `DOC-041` **Document the project's real topology and layout (BFF + 5 services, contracts split, auth plugins) in one architecture page** · NEW · P1 · M · Deps: `ARCH-001`
   - Why/Problem: Contracts are `packages/contracts/{bff,common,entities,fleet,health,identity,project,runtime}`; auth plugins list in `packages/auth/src/server/auth.ts` (admin, apiKey, multiSession, masterToken, loginAs, openAPI, invite, push, passkey, twoFactor, deviceAuthorization, lastLoginMethod); BFF 7 screen procedures + 315 forwarders; no one doc states this (parity.md structural facts; architecture.md).
   - Do: Rewrite `apps/doc/.../architecture/architecture.mdx` and `internal-packages-monorepo.mdx` (referenced by root AGENTS) to match.
   - Done when: the three docs listed in root AGENTS "Documentation" match the tree.
-  - Status: todo · Verified-in-code: yes · Source: parity.md#structural, architecture.md
+  - Status: done 2026-11-16 — `architecture.mdx` (topology, data flow, auth plugin registration incl. `agentAuth` unregistered, setup-driven Docker layout) and `internal-packages-monorepo.mdx` (contracts split, effect/mesh paths, `pkg-build`). Effect idiom paragraph still missing (`EFF-035`, D11) · Verified-in-code: yes · Source: parity.md#structural, architecture.md
   - Effect-impact (2026-10-26): the topology/layout page must also describe the service idiom (Effect `.effect()` handlers + Nest construction + oRPC contracts) and which services are on it (health, identity `user` only) and the mixed-mode rule (D11). Deps: `EFF-035`, `EFF-039`, `EFF-035`.
 
 - [ ] `DOC-042` **Document known inert settings and unbuilt features until fixed ("stored but ignored")** · NEW · P2 · S · Deps: none; See also: `WEB-014`, `PROJ-080`, `FEAT-141`

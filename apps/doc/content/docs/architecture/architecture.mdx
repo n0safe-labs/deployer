@@ -8,58 +8,94 @@ order: 2
 
 ## Monorepo topology
 
-- `apps/api`: the API tier, a BFF plus five NestJS services (ORPC implementation + auth + DB access)
-- `apps/web`: Next.js App Router frontend
-- `apps/doc`: Fumadocs-powered documentation app
-- `packages/contracts/<service>`: per-service ORPC contracts (`bff`, `fleet`, `health`, `identity`, `node-agent`, `project`, `runtime`); `packages/contracts/entities` holds the shared Zod schemas
-- `packages/utils/*`: shared runtime/tooling utilities
-- `packages/ui/base`: shared UI components
-- `packages/configs/*`: linting/build/test configuration packages
+- `apps/api`: the API tier — a BFF (`apps/api/bff`) plus the bounded-context
+  services under `apps/api/services/{health,identity,project,runtime,fleet,node-agent}`
+  and the shared platform package `apps/api/shared` (`@deployer/shared`). The BFF
+  is the **only public HTTP surface**; services are internal.
+- `apps/setup`: onboarding and the setup gate (founds or joins the Swarm, runs
+  the wizard, schedules the API tier).
+- `apps/web`: Next.js App Router frontend.
+- `apps/doc`: Fumadocs-powered documentation app (static export).
+- `packages/contracts/*`: per-service ORPC contracts — `bff`, `fleet`, `health`,
+  `identity`, `node-agent`, `project`, `runtime` — plus the shared
+  `common` and `entities` schema packages.
+- `packages/*`: platform primitives: `docker`, `database`, `node-state`, `swarm`,
+  `events`, `environment`, `supervision`, `platform-supervisors`,
+  `service-client`, `system-metrics`, `rate-limit`, `auth`, `ui`.
+- `packages/effect/{infra,orpc,platform,reachability}`, `packages/mesh/{client,server,service}`,
+  `packages/nest/{effect,mesh,schema}`: Effect and mesh building blocks and their
+  NestJS bindings.
+- `packages/config/env` (`@deployer/env`): environment schema; `tooling/*` holds
+  the shared lint, format and Vitest presets.
 
 ## Data Flow
 
 1. Client UI invokes typed ORPC query/mutation hooks.
-2. ORPC client routes requests to API endpoints.
-3. API controllers implement shared contracts using NestJS + ORPC.
-4. Service layer coordinates authorization, business logic, and persistence.
+2. ORPC client routes requests to the **BFF** — the only public HTTP surface.
+3. BFF controllers authenticate, then compose one screen payload from one or
+   more service calls (a one-to-one forwarder is a design smell).
+4. A service owns its entities: business rules, invariants and persistence.
 5. Drizzle handles PostgreSQL query/mutation execution.
-
-## Request path diagram
 
 ```mermaid
 flowchart LR
 	UI[Web UI\napps/web] --> HK[Domain Hooks\napps/web/src/domains]
 	HK --> ORPC[ORPC Client]
-	ORPC --> API[API tier\napps/api]
-	API --> SV[Service Layer]
-	SV --> DB[(PostgreSQL\nDrizzle ORM)]
-	API --> AUTH[Auth + Permission Guards]
+	ORPC --> BFF[BFF\napps/api/bff]
+	BFF --> SVC[Services\nhealth · identity · project · runtime · fleet · node-agent]
+	SVC --> DB[(PostgreSQL\nDrizzle ORM)]
+	BFF --> AUTH[Auth + Permission Guards]
 ```
 
 ## Authentication flow
 
-- Better Auth handles identity/session primitives.
-- API applies auth-aware guards and permission checks.
-- Web reads session state via auth client and domain hooks.
-- Role/permission conditions gate route and UI access.
+- Better Auth handles identity and session primitives; the factory lives in
+  `packages/auth/src/server/auth.ts` and receives its secret from the app (never
+  from `process.env` inside the package).
+- Registered plugins: `deployerUserSchema` (the platform's `user` columns),
+  `apiKey`, `multiSession`, `invite`, `pushNotifications`, `passkey`,
+  `twoFactor`, `deviceAuthorization`, `lastLoginMethod`, `openAPI`, and — only
+  when the ports are supplied — `stepUp` and `impersonation`. Dev-only
+  `masterToken` / `loginAs` never register in production.
+- `agentAuth` is **exported but not registered**: no request can use it until it
+  is wired into that list (tracked as `AUTH-*`/`SUB-A`).
+- Two role layers, never mixed: platform (`superAdmin`, `admin`, `operator`,
+  `viewer`, `user`) and project (`owner`, `maintainer`, `deployer`, `member`).
+  See [Authorization matrix](/docs/architecture/authz-matrix).
+- The BFF applies auth-aware guards and permission checks; the web reads session
+  state through the auth client and domain hooks and hides controls it cannot
+  use (the API remains the enforcement point).
 
 <DocCallout title="Boundary rule" tone="warning">
-    Keep contract definitions in shared packages, implementations in API, and UI
-    data orchestration in web domain hooks.
+    Keep contract definitions in shared packages, implementations in the owning
+    service, screen composition in the BFF, and UI data orchestration in web
+    domain hooks.
 </DocCallout>
 
-## Docker topology — Swarm baseline
+## Docker topology — setup-driven Swarm
 
-The v3 runtime baseline is a Docker Swarm cluster with manager/worker roles (implemented — see `docs/swarm-orchestration/README.md`).
+The runtime is a Docker Swarm cluster with manager/worker roles, driven through
+the dockerode SDK (zero CLI). The install is setup-driven.
 
-- **Manager node(s)**: orchestrator control plane (Raft), service scheduling, stack/service updates.
-- **Control-plane services** (`traefik`, `api`, `web`): deployed as Swarm services and managed from managers.
-- **Worker node(s)**: execute scheduled service tasks/replicas.
+- **Setup** (`apps/setup`): the only long-running compose service in production
+  (`setup-prod`). It founds or joins the Swarm, runs the wizard, and then
+  schedules the API tier (BFF + services) as Swarm services from the published
+  image tags.
+- **API tier**: Swarm services. The BFF is the only public surface; services
+  stay on the overlay.
+- **Platform services**: supervised AS Swarm services — Traefik is `node-local`
+  (GLOBAL, one task per node), while global Postgres, Redis, the edge connector,
+  database-service instances and the managed web console are `mesh-wide`
+  (replicated 1). `MANAGED_<SERVICE>_ENABLED=true` hands one to compose/the
+  operator instead.
+- **Worker node(s)**: execute scheduled service tasks/replicas; the **shared-node
+  rule** means every node runs control-plane and user workloads.
 - **Shared PostgreSQL**: primary source of truth for platform state.
-- **Mesh (one mesh agent per node)**: service discovery, routing and persistent oRPC links between nodes. See [The Node Agent](/docs/architecture/node-agent).
+- **Mesh (one node agent per node)**: WireGuard mesh, discovery, routing and
+  persistent oRPC links between nodes. See [The Node Agent](/docs/architecture/node-agent).
 
 <DocCallout title="Implementation status" tone="success">
-    The Swarm execution backend, master election, node sharing, and cluster API
+    The Swarm execution backend, master election, node sharing and cluster API
     surface are implemented behind the dockerode SDK (zero CLI). See
     `docs/swarm-orchestration/` for design docs and the `IMPLEMENTATION_TODO.md`
     status checklist.
@@ -69,11 +105,12 @@ The v3 runtime baseline is a Docker Swarm cluster with manager/worker roles (imp
 
 In a multi-node Swarm cluster, nodes are connected by:
 
-1. **Swarm control plane** — manager quorum + worker membership.
-2. **Shared PostgreSQL** — users, orgs, projects, deployments, topology metadata.
+1. **Swarm control plane** — manager quorum + worker membership. Ports
+   2377/7946/4789 are bound on the mesh interface, never the public one.
+2. **Shared PostgreSQL** — users, projects, services, deployments, topology metadata.
 3. **Mesh** — the agents of the nodes: discovery of every service replica, locality-first routing, and the links between nodes ([The Node Agent](/docs/architecture/node-agent)).
-4. **Traefik ingress** — Swarm-aware routing and balancing for platform and deployed HTTP services.
-5. **Optional custom LB app** — only for advanced owner-aware routing/diagnostic scenarios.
+4. **Traefik ingress** — the sole reverse proxy, one GLOBAL task per node, polling routes from the API.
+5. **Edge provider** — one pluggable provider serves the public lane (`cloudflare-tunnel` or an acknowledged `direct`); there is no separate load balancer.
 
 ```mermaid
 graph LR

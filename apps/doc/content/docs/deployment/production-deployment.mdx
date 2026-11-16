@@ -8,27 +8,30 @@ order: 20
 
 ## Deployment topology in this repository
 
-This repository still contains compose-based production and prod-like files for local and transitional workflows.
+Production is **setup-driven**. `infra/docker/compose/docker-compose.prod.yml`
+is the entry point: the only long-running compose service is `setup-prod`,
+which founds or joins the Swarm and then schedules the API tier (BFF + five
+services) as Swarm services from `DEPLOYER_BFF_IMAGE` and the
+`DEPLOYER_SVC_*_IMAGE` tags. The `build-svc-*`, `web-prod` and `doc-prod`
+services in the same file produce image tags for that tier and exit; they are
+not the deployed runtime.
 
-Primary compose sets live under `infra/infra/docker/compose/`:
-
-- Full stack: `docker-compose.prod.yml`
-- Prod-like local workflow: `docker-compose.prod-like.yml`
-- Split services:
-    - API: `api/docker-compose.api.prod.yml`, `api/docker-compose.api.prod-like.yml`
-    - Web: `web/docker-compose.web.prod.yml`, `web/docker-compose.web.prod-like.yml`
-    - Docs: `doc/docker-compose.doc.prod.yml`, `doc/docker-compose.doc.prod-like.yml`
+- Full-stack entry point: `infra/docker/compose/docker-compose.prod.yml`
+- Supervised / compose-managed tiers: `docker-compose.services.dev-supervised.yml`, `docker-compose.services.dev.yml`
+- Shared fragments: `infra/docker/compose/common/`
 
 <DocCallout title="Production model for v3" tone="success">
-    The production model is Docker Swarm (manager + worker nodes), implemented
-    behind the dockerode SDK — no independent per-node compose islands in the
-    fleet runtime, and NO `docker stack deploy` / CLI scripts: the API converges
-    the engine into swarm mode (SwarmBootstrapService). **Layering:** Swarm
-    schedules the workload Deployer owns (user deployments/projects/services via
-    the `runners/swarm` backend); Deployer's own platform services (`api`,
-    `web`, `traefik`, DB) stay under supervisor / compose ownership — never
-    scheduled on Swarm. Compose files remain useful for local/dev/prod-like
-    flows. See `docs/swarm-orchestration/`.
+    The production model is Docker Swarm (manager + worker nodes), driven through
+    the dockerode SDK — no independent per-node compose islands and NO
+    `docker stack deploy` / CLI scripts. Setup owns the install: it founds or
+    joins the cluster, then schedules the API tier as Swarm services. The
+    platform's own services are supervised AS Swarm services too — Traefik is
+    `node-local` (one GLOBAL task per node), while global Postgres, Redis, the
+    edge connector, database-service instances and the managed web console are
+    `mesh-wide` (replicated 1). `MANAGED_<SERVICE>_ENABLED=true` hands that one
+    process to compose/the operator instead. Only user workloads are scheduled by
+    Deployer's `runners/swarm` backend. Compose remains the entry point for setup
+    and image builds. See `docs/swarm-orchestration/`.
 </DocCallout>
 
 ## Production topology (Swarm manager + worker nodes) — implemented
@@ -36,10 +39,10 @@ Primary compose sets live under `infra/infra/docker/compose/`:
 - One Swarm cluster per environment (prod/staging/etc.).
 - Manager node(s) own orchestration state and scheduling decisions.
 - Worker nodes join the cluster and execute scheduled workloads; **shared-node rule**: every node runs control-plane AND user workloads (no dedicated workers).
-- Control-plane services (`api`, `web`, `traefik`) are managed by the platform supervisors or Compose — NOT scheduled on Swarm. Only deployed user workloads (projects/services) become Swarm services via the `runners/swarm` backend.
+- The API tier (`bff` + services) is scheduled by setup as Swarm services. Traefik is a `node-local` Swarm `global` service; shared platform services (Postgres, Redis, edge connector, database-service, managed web) are `mesh-wide` replicated services reconciled by the platform supervisors. `MANAGED_<SERVICE>_ENABLED=true` hands a service to compose/the operator instead. User workloads (projects/services) become Swarm services via the `runners/swarm` backend.
 - The **controlling manager is elected by the mesh** (weighted score, quorum-aware, term-guarded CAS) — the platform master, distinct from Swarm's Raft leader.
 - For high availability, prefer an odd manager quorum (`3` managers) over a single manager.
-- Single-node installs run the SAME code path: the API idempotently `swarm init`s the host (manager == worker) to schedule Deployer-owned workloads; the platform ingress/infra (Traefik, DB, Redis) stays supervisor/compose-managed — no manual scripts.
+- Single-node installs run the SAME code path: setup idempotently founds/joins the Swarm (manager == worker), and the platform services are still supervised as Swarm services — no manual scripts.
 
 ## Replica policy (minimum 2 when possible)
 
@@ -100,16 +103,13 @@ explicitly if you supply your own ingress image.
 4. Validate API health and auth-critical endpoints.
 5. Run smoke checks for login, routing, and core flows.
 
-## Current repository scripts (compose/prod-like)
+## Current repository scripts
 
-- Full stack production compose:
-    - `bun run start`
-- Prod-like local stack:
-    - `bun run prod`
-    - `bun run prod:down`
-- Split prod-like:
-    - `bun run prod:api`, `bun run prod:api:down`, `bun run prod:logs:api`
-    - `bun run prod:web`, `bun run prod:web:down`, `bun run prod:logs:web`
+- Bring the production compose down, then build and start it: `bun run start`
+- Build and start (keeping the existing stack): `bun run prod`
+- Recreate: `bun run prod:new`; stop: `bun run prod:down`
+- Setup / tier logs: `bun run prod:api` (alias `prod:logs:api`)
+- Web image build/run helpers: `bun run prod:web`, `bun run prod:web:build`, `bun run prod:web:down`, `bun run prod:logs:web`
 
 ## Environment and readiness checks
 

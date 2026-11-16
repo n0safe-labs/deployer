@@ -19,13 +19,19 @@ Both are expected and intentionally different.
 ## Workspace structure
 
 - `apps/*`: runtime products (`api`, `setup`, `web`, `doc`). The API tier is one BFF
-  plus bounded-context services: `apps/api/{bff,services/*,shared}`.
+  plus bounded-context services: `apps/api/{bff,services/*,shared}`; `shared` is
+  the internal `@deployer/shared` package.
 - `packages/contracts/*`: one contract package per service (`bff`, `identity`,
-  `project`, `runtime`, `fleet`, `health`) plus the shared entity/common schemas.
+  `project`, `runtime`, `fleet`, `health`, `node-agent`) plus the shared
+  `common` and `entities` schema packages.
 - `packages/*`: the platform primitives (`docker`, `database`, `node-state`,
-  `swarm`, `events`, `environment`, `supervision`, `auth`, `ui`, …).
-- `packages/effect/*`, `packages/mesh/*`: Effect and mesh building blocks.
-- `packages/nest/*`: the NestJS integration layer (`effect`, `mesh`, `schema`).
+  `swarm`, `events`, `environment`, `supervision`, `platform-supervisors`,
+  `service-client`, `system-metrics`, `rate-limit`, `auth`, `ui`, …).
+- `packages/effect/{infra,orpc,platform,reachability}` and
+  `packages/mesh/{client,server,service}`: Effect and mesh building blocks.
+- `packages/nest/{effect,mesh,schema}`: the NestJS integration layer.
+- `packages/config/env` (`@deployer/env`) and `tooling/*`: environment schema,
+  shared lint/format/Vitest presets.
 
 ## High-value package examples
 
@@ -47,7 +53,16 @@ Both are expected and intentionally different.
 | `@deployer/swarm`               | `packages/swarm`               |
 | `@deployer/events`              | `packages/events`              |
 | `@deployer/supervision`         | `packages/supervision`         |
+| `@deployer/platform-supervisors` | `packages/platform-supervisors` |
+| `@deployer/service-client`      | `packages/service-client`      |
+| `@deployer/system-metrics`      | `packages/system-metrics`      |
+| `@deployer/rate-limit`          | `packages/rate-limit`          |
+| `@deployer/effect-orpc`         | `packages/effect/orpc`         |
+| `@deployer/mesh-client`         | `packages/mesh/client`         |
+| `@deployer/mesh-server`         | `packages/mesh/server`         |
+| `@deployer/mesh-service`        | `packages/mesh/service`        |
 | `@deployer/nest-effect`         | `packages/nest/effect`         |
+| `@deployer/nest-mesh`           | `packages/nest/mesh`           |
 | `@deployer/nest-schema`         | `packages/nest/schema`         |
 
 Each service's contract package follows the same rule: `@deployer/<service>-contracts`
@@ -99,7 +114,7 @@ be convenient.
 ## Package build & type pipeline
 
 Every package is consumed as built output, never as raw TypeScript. One builder,
-`tooling/bin-pkg-build`, drives both halves:
+the `pkg-build` binary from `@n0safe-labs/pkg-build`, drives both halves:
 
 - **JS**: bun bundles each source file to `dist/esm/**` (ESM) and `dist/cjs/**`
   (CJS); JSX packages additionally emit `development` + `production` variants.
@@ -148,16 +163,15 @@ validated against a Zod schema (unknown keys fail the build) and is part of the
 package's TS program, so a misspelled key fails `type-check` with a suggestion
 rather than being silently ignored. `@n0safe-labs/pkg-build/config` exports the
 `build()` entry point, the `defineConfig()` declarer, the `PkgBuildConfig` type,
-and the schema. See `tooling/bin-pkg-build/AGENTS.md` for the full key reference.
+and the schema. See the package's own docs for the full key reference.
 
-Two declaration-emit rules follow from the above, both documented in
-`tooling/bin-pkg-build/AGENTS.md`:
+Two declaration-emit rules follow from the above:
 
 - Recursive Zod schemas must use named recursive interfaces (`z.ZodType<…>`);
   anonymous self-references are emitted as `any`.
 - Values whose inferred type exceeds TypeScript's serialization limit (TS7056)
-  must be split or explicitly annotated. `@deployer/contracts-entities` exports each
-  module contract and lets each app compose the full router locally
+  must be split or explicitly annotated. Each app composes the full router
+  locally from the per-service contract packages
   (`apps/api/shared/src/core/orpc/app-contract.ts`).
 
 ## Change workflow for shared packages
