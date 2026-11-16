@@ -3,6 +3,8 @@ import * as crypto from 'node:crypto'
 import { and, eq, ilike, asc, isNull, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import { serviceNetworkConfigSchema } from '@deployer/contracts-entities'
 import {
     serviceProviderConfigUnionSchema,
@@ -24,7 +26,6 @@ import type { ServiceListInput } from '@deployer/project-contracts/modules/servi
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
 import { TraefikConfigBuilder } from '@deployer/shared/core/modules/traefik/config-builder/builders/index'
 import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import { ProjectConflict } from '@/modules/project/domain/project.errors'
 import { attempt } from '@/modules/project/project-effects'

@@ -36,9 +36,7 @@ describe('response contract — headers, 404 and discovery files @web', () => {
             for (const [name, value] of Object.entries(BASELINE_HEADERS)) {
                 expect(res.headers.get(name), `${name} on ${path}`).toBe(value)
             }
-            expect(res.headers.get('permissions-policy')).toContain(
-                'camera=()'
-            )
+            expect(res.headers.get('permissions-policy')).toContain('camera=()')
         })
     }
 

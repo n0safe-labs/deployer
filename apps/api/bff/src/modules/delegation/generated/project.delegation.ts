@@ -512,4 +512,52 @@ export class ProjectDelegationController {
                 .updateNetwork(input)
         })
     }
+
+    @Implement(projectContract.listDeploymentRules)
+    listDeploymentRules() {
+        return procedure(projectContract.listDeploymentRules).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .listDeploymentRules(input)
+            }
+        )
+    }
+
+    @Implement(projectContract.createDeploymentRule)
+    createDeploymentRule() {
+        return procedure(projectContract.createDeploymentRule).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .createDeploymentRule(input)
+            }
+        )
+    }
+
+    @Implement(projectContract.updateDeploymentRule)
+    updateDeploymentRule() {
+        return procedure(projectContract.updateDeploymentRule).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .updateDeploymentRule(input)
+            }
+        )
+    }
+
+    @Implement(projectContract.deleteDeploymentRule)
+    deleteDeploymentRule() {
+        return procedure(projectContract.deleteDeploymentRule).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .deleteDeploymentRule(input)
+            }
+        )
+    }
 }

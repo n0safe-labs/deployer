@@ -125,6 +125,11 @@
             "import": "./dist/esm/global/platform/github-provider.mjs",
             "require": "./dist/cjs/global/platform/github-provider.js"
         },
+        "./global/platform/notifications": {
+            "types": "./dist/types/global/platform/notifications.d.ts",
+            "import": "./dist/esm/global/platform/notifications.mjs",
+            "require": "./dist/cjs/global/platform/notifications.js"
+        },
         "./global/platform/index": {
             "types": "./dist/types/global/platform/index.d.ts",
             "import": "./dist/esm/global/platform/index.mjs",

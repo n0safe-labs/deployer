@@ -125,6 +125,90 @@ export class ClusterDelegationController {
         })
     }
 
+    @Implement(clusterContract.drainNode)
+    drainNode() {
+        return procedure(clusterContract.drainNode).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .drainNode(input)
+        })
+    }
+
+    @Implement(clusterContract.activateNode)
+    activateNode() {
+        return procedure(clusterContract.activateNode).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .activateNode(input)
+        })
+    }
+
+    @Implement(clusterContract.pauseNode)
+    pauseNode() {
+        return procedure(clusterContract.pauseNode).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .pauseNode(input)
+        })
+    }
+
+    @Implement(clusterContract.promoteNode)
+    promoteNode() {
+        return procedure(clusterContract.promoteNode).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .promoteNode(input)
+        })
+    }
+
+    @Implement(clusterContract.demoteNode)
+    demoteNode() {
+        return procedure(clusterContract.demoteNode).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .demoteNode(input)
+        })
+    }
+
+    @Implement(clusterContract.removeNode)
+    removeNode() {
+        return procedure(clusterContract.removeNode).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .removeNode(input)
+        })
+    }
+
+    @Implement(clusterContract.leaveSwarm)
+    leaveSwarm() {
+        return procedure(clusterContract.leaveSwarm).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .leaveSwarm(input)
+        })
+    }
+
     @Implement(clusterContract.listServices)
     listServices() {
         return procedure(clusterContract.listServices).effect(function* ({
@@ -146,6 +230,54 @@ export class ClusterDelegationController {
             return yield* clients
                 .effectFor('fleet', clusterContract)
                 .streamServices(input)
+        })
+    }
+
+    @Implement(clusterContract.scaleService)
+    scaleService() {
+        return procedure(clusterContract.scaleService).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .scaleService(input)
+        })
+    }
+
+    @Implement(clusterContract.removeService)
+    removeService() {
+        return procedure(clusterContract.removeService).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .removeService(input)
+        })
+    }
+
+    @Implement(clusterContract.rollbackService)
+    rollbackService() {
+        return procedure(clusterContract.rollbackService).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .rollbackService(input)
+        })
+    }
+
+    @Implement(clusterContract.pruneImages)
+    pruneImages() {
+        return procedure(clusterContract.pruneImages).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('fleet', clusterContract)
+                .pruneImages(input)
         })
     }
 

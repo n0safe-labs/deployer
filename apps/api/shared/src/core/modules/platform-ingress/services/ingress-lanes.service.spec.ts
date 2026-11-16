@@ -38,6 +38,10 @@ describe('IngressLanesService', () => {
         ).toEqual(defaultIngressLanes(8080))
     })
 
+    it('leaves the console PRIVATE on a fresh install (NET-008)', () => {
+        expect(defaultIngressLanes().consoleVisibility).toBe('private')
+    })
+
     it('reads the replicated lanes when they exist', async () => {
         const stored = {
             ...defaultIngressLanes(80),

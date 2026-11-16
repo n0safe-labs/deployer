@@ -150,14 +150,22 @@ describe('ReachabilityService', () => {
         })
 
         it('is the API host on the public domain over https when the edge terminates TLS (never the unrouted apex)', async () => {
-            lanes = { ...lanes, public: tunnelLane }
+            lanes = {
+                ...lanes,
+                consoleVisibility: 'public',
+                public: tunnelLane,
+            }
             expect(await service.getNodePublicUrl()).toBe(
                 'https://api.apps.example.com'
             )
         })
 
         it('follows the edge provider for plain HTTP', async () => {
-            lanes = { ...lanes, public: directLane(false) }
+            lanes = {
+                ...lanes,
+                consoleVisibility: 'public',
+                public: directLane(false),
+            }
             expect(await service.getNodePublicUrl()).toBe(
                 'http://api.apps.example.com'
             )
