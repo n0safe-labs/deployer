@@ -51,9 +51,10 @@ include:
   # `MANAGED_GLOBAL_DB_ENABLED=true` — "compose owns the global database, do not
   # supervise one". The flag is only honest if compose runs it.
   #
-  # Paired with `MANAGED_GLOBAL_DB_URL` on `setup-dev`: running the database is
-  # not enough, setup must also be TOLD it exists, or it provisions a second one
-  # (see the block on `setup-dev`).
+  # Paired with `MANAGED_GLOBAL_DB_URL` on `svc-orchestrator`: running the
+  # database is not enough, the process that persists `node_config` must also be
+  # TOLD it exists, or it provisions a second one (see the block on
+  # `svc-orchestrator`).
   - path: ./common/database/global/docker-compose.config.yml
 
 # ══ THE ONBOARDING GATE, DEFINED ONCE ══════════════════════════════════
@@ -141,13 +142,45 @@ services:
     depends_on:
       dependency-builder:
         condition: service_healthy
+      # The mesh agent's IMAGE. The orchestrator starts the agent container
+      # before it touches the cluster (the swarm binds the mesh address), so the
+      # tag it runs must exist first.
+      build-svc-node-agent:
+        condition: service_completed_successfully
     environment:
       # No onboarding gate: the gate IS this app. Pointing it at the BFF would make
       # the boot authority wait for something it has not released yet.
       WAIT_FOR_SETUP_URL: ""
+      # The wizard's server half. Setup forwards `/setup/*` here, and this process
+      # forwards the provisioning calls it does not answer itself to the API.
+      SETUP_MODE: ${SETUP_MODE:-dev}
+      SETUP_API_URL: http://bff:${API_PORT:-3005}
+      SETUP_API_PORT: ${API_PORT:-3005}
+      # ── TELL IT THE DATABASE ALREADY EXISTS ────────────────────────────
+      # Compose owns the global Postgres here, and nothing would otherwise
+      # persist its URL: the wizard would provision a SECOND database and the
+      # services would resolve the empty compose one.
+      #
+      # `managedDatabaseUrl()` is the ONE place that decides "the operator
+      # provided nothing, but the deployment did": with this set, the URL is
+      # persisted as the node's `databaseUrl` with
+      # `databaseProvisioning: "external"`.
+      MANAGED_GLOBAL_DB_URL: postgresql://${MANAGED_GLOBAL_DB_USER:-deployer}:${MANAGED_GLOBAL_DB_PASSWORD:-deployer}@${MANAGED_GLOBAL_DB_HOST:-global-db}:5432/${MANAGED_GLOBAL_DB_NAME:-deployer}
+      # Compose owns the ingress here (`traefik:` below publishes :80), so the
+      # handover only ROUTES through it — writing the dynamic files into the
+      # shared config volume — and must not start a second one.
+      MANAGED_TRAEFIK_ENABLED: "true"
+      NODE_AGENT_IMAGE: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
+    volumes:
+      # The ingress files this process writes; Traefik reads the same volume.
+      - deployer-traefik-config:/app/traefik-configs
+      # The mesh agent it starts, and the door it drives it through.
+      - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-agent-admin:/run/deployer-node-admin
     networks:
       - deployer_platform
       - app_network_dev
+
 
   # ── The BFF: the only public HTTP surface ──────────────────────────────
   bff:
@@ -253,7 +286,7 @@ services:
   # The overlay is a different DNS zone; joining it made the BFF resolve service
   # names to addresses nothing listens on. Compose services talk over the BRIDGE,
   # and this profile is compose-owned — so the bridge is correct, and the database
-  # question is settled by the connection URL instead (see the `setup-dev`
+  # question is settled by the connection URL instead (see the `svc-orchestrator`
   # `MANAGED_GLOBAL_DB_URL`, which is what pins the app pool to one database).
   #
   # ── WHY THEY DO NOT WAIT ON THE DATABASE ─────────────────────────────
@@ -374,19 +407,16 @@ services:
     networks:
       - deployer_platform
 
-  # ── Setup: THE GATE ────────────────────────────────────────────────────
+  # ── Setup: THE WIZARD'S PRESENTATION ───────────────────────────────────
   #
   # ── WHY THE SERVICES PROFILE CANNOT OMIT IT ─────────────────────────────
-  # Setup is what PROVISIONS the platform: it writes the `node_config` row (the
-  # database URL among it) and the Traefik dynamic config. Without it the
-  # services come up with an EMPTY database URL and sit in preflight forever:
+  # Setup renders the wizard the operator uses to onboard this node, and the
+  # `svc-*` wait on onboarding. It does none of the work: every `/setup/*` call
+  # is forwarded to `svc-orchestrator`, which persists the row the services read.
+  # Omitting setup would leave a platform nobody can onboard.
   #
-  #   ⚠️  No database URL yet — the pool will connect once onboarding provisions one
-  #   [preflight] preflight attempt 27 not ready — retrying in 2000ms
-  #
-  # `/health/ready` therefore never turns green, and the BFF — which gates on all
-  # five services — never starts. That is the "bff-dev stuck at Created" this
-  # profile produced. The monolith profile has this service for the same reason.
+  # It holds no privileged mount: no engine socket, no `node_config` volume, no
+  # ingress volume. Those belong to the process that acts.
   setup-dev:
     extends:
       file: ./common/setup/docker-compose.config.dev.yml
@@ -394,70 +424,21 @@ services:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-setup-dev
     profiles: ["all", "setup", "services", "api", "web"]
     depends_on:
-      redis:
-        condition: service_started
       dependency-builder:
         condition: service_healthy
-      # The node's mesh agent runs from this image; it must exist before any
-      # service tries to start the agent (see `build-svc-node-agent` below).
-      build-svc-node-agent:
-        condition: service_completed_successfully
-      # The wizard PROBES the database to build the URL it persists, so it must
-      # exist first. `service_healthy` and not `started`: Postgres accepts no
-      # connections while `initdb` runs, so a `started` gate would let the wizard
-      # probe a server that is not listening and record a URL it could not verify.
+      # The wizard's server half, and the authority setup asks at boot: a
+      # configured node is withdrawn by this process's gate, so setup must reach
+      # it before it can decide whether to serve at all.
+      svc-orchestrator:
+        condition: service_healthy
     environment:
-      # Compose owns the API in this profile, so the wizard's DRIVE phase talks
-      # to `bff` — the service that replaced the monolith's `api`.
-      SETUP_MODE: ${SETUP_MODE:-dev}
+      # Where `/setup/*` is forwarded. Explicit rather than inherited so this
+      # profile does not silently follow a change to another profile's name.
+      ORCHESTRATOR_URL: http://svc-orchestrator:3100
+      # The full API the wizard's `/api/auth/*` sign-in reaches through THIS
+      # host. Compose owns the API here, so the address is the BFF's.
       SETUP_API_URL: http://bff:${API_PORT:-3005}
-      SETUP_API_PORT: ${API_PORT:-3005}
-      # ── TELL SETUP THE DATABASE ALREADY EXISTS ─────────────────────────
-      # This is the half that is easy to miss, and omitting it is what made the
-      # platform query an EMPTY database.
-      #
-      # `SetupGateService.managedDatabaseUrl()` is the ONE place that decides
-      # "the operator provided nothing, but the deployment did": if
-      # `MANAGED_GLOBAL_DB_URL` is set it is persisted as the node's
-      # `databaseUrl` with `databaseProvisioning: "external"`, so the API targets
-      # that database instead of provisioning its own.
-      #
-      # With it unset, setup creates its own `deployer-postgres` swarm task and
-      # TWO databases answer to the alias `global-db`:
-      #
-      #   nextjs-nestjs-global-db    172.27.0.4   ← compose, 0 tables, WINS
-      #   deployer-postgres.1.<id>   10.0.1.2     ← swarm, migrated, unreachable
-      #
-      # Services then resolved the empty one and produced ~3.5k
-      # `relation "docker_runtime_activities" does not exist`. The compose
-      # database must exist AND be the one setup migrates — one fix, two halves.
-      MANAGED_GLOBAL_DB_URL: postgresql://${MANAGED_GLOBAL_DB_USER:-deployer}:${MANAGED_GLOBAL_DB_PASSWORD:-deployer}@${MANAGED_GLOBAL_DB_HOST:-global-db}:5432/${MANAGED_GLOBAL_DB_NAME:-deployer}
-      # ── THE DASHBOARD'S INGRESS ROUTE ──────────────────────────────────
-      # Setup publishes `web.<host>` into the shared Traefik config volume at
-      # boot, and it needs the target to write. Nothing else writes that file —
-      # `PlatformPaths.webConfigFile()` is declared and called from nowhere — so
-      # without this the dashboard is unreachable from a browser while serving
-      # 200 on its own port:
-      #
-      #   docker port web-dev          → (no published port)
-      #   Host: web.deployer.localhost → 404
-      #   Host: setup.deployer.localhost → 200
-      #
-      # `web-dev` is the compose SERVICE name, which is what resolves on the
-      # platform network. The BFF already gets this (via the api-service anchor,
-      # where the API's own config service uses it after handover); setup needs
-      # its own copy because it writes the route BEFORE any handover runs.
-      DEPLOYER_WEB_TARGET: ${DEPLOYER_WEB_TARGET:-web-dev}
-      # Compose owns the ingress here (`traefik:` above publishes :80), so setup
-      # must not start one of its own — the entry port is exclusively bound. It
-      # still ROUTES through it by writing `dynamic-setup.yml` into the shared
-      # config volume.
-      MANAGED_TRAEFIK_ENABLED: "true"
       DEPLOYER_PREFIX: ${DEPLOYER_PREFIX:-}
-    volumes:
-      # The SAME SQLite file the BFF and the services read: setup WRITES the node
-      # config, and they read it. A different file means they never see the row.
-      - api_local_db_data_dev:/app/data
     networks:
       app_network_dev:
         aliases:
@@ -470,8 +451,8 @@ services:
       shared: {}
 
   # ── The per-node mesh agent's IMAGE ────────────────────────────────────
-  # An IMAGE PRODUCER only: `NodeAgentBootstrapService` (every `svc-*`) and setup
-  # create the `deployer-node-agent` container at runtime from
+  # An IMAGE PRODUCER only: `NodeAgentBootstrapService` (every `svc-*`) and the
+  # orchestrator create the `deployer-node-agent` container at runtime from
   # `${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}`. Nothing in this profile
   # built that tag, so each service tried to PULL it, got a registry 404 after
   # three attempts, ran "without the mesh", and the dashboard showed

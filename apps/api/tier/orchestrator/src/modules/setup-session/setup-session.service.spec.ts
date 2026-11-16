@@ -1,0 +1,73 @@
+import { Effect } from 'effect'
+import { describe, expect, it, vi } from 'vitest'
+
+import { SetupSessionServiceImpl } from './setup-session.service'
+
+function harness(setupState: string | null) {
+    const ingress = { bootstrap: vi.fn(() => Promise.resolve()) }
+    const routes = { bootstrap: vi.fn(() => Promise.resolve()) }
+    const gate = { start: vi.fn() }
+    const handover = { start: vi.fn() }
+
+    const service = new SetupSessionServiceImpl(
+        ingress as never,
+        routes as never,
+        gate as never,
+        handover as never,
+        {
+            find: () =>
+                Effect.succeed(
+                    setupState === null ? null : ({ setupState } as never)
+                ),
+        }
+    )
+
+    return { service, ingress, routes, gate, handover }
+}
+
+describe('SetupSessionService', () => {
+    it('releases the wizard on a node that has never been configured', async () => {
+        const { service, ingress, routes, gate, handover } =
+            harness('not_started')
+
+        await service.start()
+
+        expect(ingress.bootstrap).toHaveBeenCalledOnce()
+        expect(routes.bootstrap).toHaveBeenCalledOnce()
+        expect(handover.start).toHaveBeenCalledOnce()
+        expect(gate.start).toHaveBeenCalledOnce()
+    })
+
+    /**
+     * The bootstrap ingress publishes the entry port. On a live platform the
+     * promoted ingress owns it, so re-releasing setup would fight for the socket.
+     */
+    it('touches nothing privileged on a configured node, but keeps retry reachable', async () => {
+        const { service, ingress, routes, gate, handover } =
+            harness('setup_done')
+
+        await service.start()
+
+        expect(ingress.bootstrap).not.toHaveBeenCalled()
+        expect(routes.bootstrap).not.toHaveBeenCalled()
+        expect(gate.start).not.toHaveBeenCalled()
+        expect(handover.start).toHaveBeenCalledOnce()
+    })
+
+    it('is idempotent', async () => {
+        const { service, handover } = harness('setup_done')
+
+        await service.start()
+        await service.start()
+
+        expect(handover.start).toHaveBeenCalledOnce()
+    })
+
+    it('treats an unreadable node_config as unconfigured', async () => {
+        const { service, ingress } = harness(null)
+
+        await service.start()
+
+        expect(ingress.bootstrap).toHaveBeenCalledOnce()
+    })
+})

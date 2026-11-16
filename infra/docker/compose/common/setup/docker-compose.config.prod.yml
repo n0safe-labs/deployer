@@ -1,16 +1,15 @@
 # =====================================================================
-# Setup PROD variant — INCLUDE-ONLY. Extends the setup base; carries the
-# prod build and the healthcheck that the prod compose gates on.
+# Setup PROD variant — INCLUDE-ONLY. Extends nothing; carries the prod build
+# and the healthcheck that the prod compose gates on.
 #
 # WHAT IS DIFFERENT FROM dev
-# `SETUP_MODE=prod` changes one thing and one thing only: instead of waiting for
-# a compose-managed BFF, setup CREATES the microservices tier as swarm services
-# from `DEPLOYER_BFF_IMAGE` and the `DEPLOYER_SVC_*_IMAGE` tags. Everything downstream — the readiness gate, the ingress
-# retarget, the exit — is identical, which is the point: the local path is a
-# faithful rehearsal of a real deployment.
+# Nothing about this app's job: it renders the wizard and forwards `/setup/*`
+# to the orchestrator. The orchestrator is the process that founds the swarm,
+# schedules the tier from the `DEPLOYER_*_IMAGE` tags, retargets the ingress and
+# withdraws setup. Setup holds none of that, so its environment is the same
+# handful of keys as everywhere else.
 #
-# NO `ports:` — reached through Traefik only (see the base config). Especially
-# true here: this container holds the docker socket so it can found a swarm.
+# NO `ports:` — reached through Traefik only (see the base config).
 # =====================================================================
 services:
   setup:
@@ -32,50 +31,18 @@ services:
     environment:
       NODE_ENV: production
       LOG_LEVEL: info
-      SETUP_MODE: "prod"
-      # The tags setup schedules. Produced by the `build-svc-*` services in
-      # docker-compose.prod.yml, or pulled from a registry in a real deploy —
-      # setup does not care which, it receives the references and schedules them.
-      # The SAME defaults as the producers, so "the image compose built" and "the
-      # image the platform schedules" cannot drift into two tags.
-      DEPLOYER_BFF_IMAGE: ${DEPLOYER_BFF_IMAGE:-deployer-svc-bff:local}
-      DEPLOYER_SVC_HEALTH_IMAGE: ${DEPLOYER_SVC_HEALTH_IMAGE:-deployer-svc-health:local}
-      DEPLOYER_SVC_IDENTITY_IMAGE: ${DEPLOYER_SVC_IDENTITY_IMAGE:-deployer-svc-identity:local}
-      DEPLOYER_SVC_PROJECT_IMAGE: ${DEPLOYER_SVC_PROJECT_IMAGE:-deployer-svc-project:local}
-      DEPLOYER_SVC_FLEET_IMAGE: ${DEPLOYER_SVC_FLEET_IMAGE:-deployer-svc-fleet:local}
-      DEPLOYER_SVC_RUNTIME_IMAGE: ${DEPLOYER_SVC_RUNTIME_IMAGE:-deployer-svc-runtime:local}
-      DEPLOYER_SVC_REPLICAS: ${DEPLOYER_SVC_REPLICAS:-1}
-      # The image setup runs the node's mesh agent from (a plain host-network
-      # container, started before the swarm is founded). This variant does not
-      # extend the setup base, so it is declared here as well.
-      NODE_AGENT_IMAGE: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:local}
-      # Production drives the real dataplane: a cluster cannot span nodes on a
-      # kernel-less mesh. Overridable so a smoke test can run without NET_ADMIN.
-      # The BFF's INTERNAL port (the tier's only public surface).
-      SETUP_API_PORT: ${API_PORT:-3005}
-      # NOTHING RUNS TRAEFIK IN THIS PROFILE — the API is a swarm task that setup
-      # itself schedules, so it cannot supervise the ingress before it exists. So
-      # SETUP runs the bootstrap ingress; without it this app is unreachable (it
-      # publishes no ports, and publishing them would expose the pre-auth wizard),
-      # the wizard can never be completed, and the gate never opens. The API's
-      # supervisor promotes the ingress to a swarm GLOBAL service after the gate.
-      MANAGED_TRAEFIK_ENABLED: "false"
-      # ── LEGACY AUTH SECRET IMPORT ──────────────────────────────────────
-      # The platform secret is generated on first boot and stored in node_config;
-      # setup forwards the resolved value into every task it schedules. This
-      # variable is only read to import an install that predates that, so it is
-      # deliberately optional — requiring it here would demand a secret the
-      # platform is about to generate for itself.
-      AUTH_SECRET: ${AUTH_SECRET:-}
+      # This variant does not extend the base, so the two keys the app requires
+      # are declared here as well.
+      APP_PORT: "3016"
+      ORCHESTRATOR_URL: ${ORCHESTRATOR_URL:-http://svc-orchestrator:3100}
+      # The full API the wizard's `/api/auth/*` sign-in reaches. In prod the
+      # service name is the overlay name the tier runs under; keeping the host
+      # is what makes "where setup dials" and "where the ingress routes" agree.
+      SETUP_API_URL: ${SETUP_API_URL:-http://svc-bff:${API_PORT:-3005}}
     healthcheck:
       # The compose gate for `web-prod`, which cannot observe a swarm task. 200
-      # only once setup has watched the API turn green AND handed the ingress
-      # over — so `service_healthy` here means "the platform is converged".
-      #
-      # NOTE this is a LATER gate than the one `api-dev` uses in dev: there, the
-      # gate means "the API may start" (compose starts the API itself). Here
-      # setup both opens the gate and schedules the task, so the same endpoint
-      # is also the final readiness signal.
+      # only once the wizard's server surface (proxied) says the platform may
+      # serve — so `service_healthy` here means "the platform is converged".
       test: wget --no-verbose --tries=1 --spider http://127.0.0.1:3016/setup/health || exit 1
       # Long: a prod boot founds a swarm, schedules the API task, waits for
       # migrations and admin bootstrap on a cold database, then hands over.

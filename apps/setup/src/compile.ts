@@ -29,6 +29,14 @@ import 'reflect-metadata'
  */
 process.env.NODE_ENV = 'test'
 
+// The app's schema requires these and has no defaults (a real boot must fail
+// loudly when they are missing). This check exercises the DI graph, not the
+// environment, and `bun run check` swizzles in the API's mock env only, so it
+// supplies its own.
+process.env.ORCHESTRATOR_URL ??= 'http://127.0.0.1:3100'
+process.env.APP_PORT ??= '3016'
+process.env.SETUP_API_URL ??= 'http://127.0.0.1:3005'
+
 async function main(): Promise<void> {
     // Imported AFTER NODE_ENV is set: the env schema is parsed at module load, so
     // the order here decides which environment the check runs as.

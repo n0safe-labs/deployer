@@ -25,8 +25,9 @@ import type { Request, Response } from 'express'
  *
  * ── WHY `ORCHESTRATOR_URL` IS REQUIRED ─────────────────────────────────────
  * The work this used to do in-process (gate, phase, cluster, handover) has
- * moved; there is no honest local fallback. An unset key answers 503 naming it,
- * which is a configuration error the operator can fix — not a fake success.
+ * moved; there is no honest local fallback. The key is REQUIRED by the app's
+ * schema, so it fails at boot rather than answering every request with a 503
+ * that reads as a transient outage.
  */
 @Controller('setup')
 export class SessionProxyController {
@@ -37,17 +38,8 @@ export class SessionProxyController {
     @All('*path')
     forward(@Req() req: Request, @Res() res: Response): void {
         const target = this.env.get('ORCHESTRATOR_URL')
-        if (target === undefined || target.length === 0) {
-            res.status(503).json({
-                message:
-                    'ORCHESTRATOR_URL is not configured — the setup UI has no wizard server to reach',
-            })
-            return
-        }
 
-        const url = new URL(
-            target.replace(/\/+$/, '') + req.originalUrl
-        )
+        const url = new URL(target.replace(/\/+$/, '') + req.originalUrl)
 
         const headers: Record<string, string | string[] | undefined> = {
             ...req.headers,

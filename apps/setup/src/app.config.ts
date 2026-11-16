@@ -34,8 +34,9 @@ import type { NestApplicationOptions } from '@nestjs/common'
 /**
  * Read config through the app's own schema rather than raw `process.env`.
  *
- * The schema still owns `NODE_ENV` and `ORCHESTRATOR_URL`; the rest of the
- * onboarding keys moved to the orchestrator's `apiEnvSchema`.
+ * The schema owns exactly what this process reads: `NODE_ENV`,
+ * `ORCHESTRATOR_URL`, `APP_PORT` and `SETUP_API_URL`. Every onboarding key
+ * lives in the orchestrator's `apiEnvSchema`.
  */
 export const setupEnv = setupEnvSchema.parse(process.env)
 
@@ -52,20 +53,11 @@ const SetupRootModule = assertRequirementsMet(SetupAppModule)
 /**
  * The port the setup app binds. Exported so `main.ts` can log it.
  *
- * `SETUP_APP_PORT` belongs to the orchestrator's contract (`apiEnvSchema`): its
- * ingress writes the wizard's backend URL with the same value. Duplicating the
- * key in both schemas is what this move avoids, so the one consumer left here
- * validates the single number it reads.
+ * Read from this app's own schema, with no default: compose sets `APP_PORT` and
+ * the orchestrator's ingress writes the wizard's backend URL with the same
+ * value, so a silently guessed port would be a second source of truth.
  */
-export const SETUP_PORT = (() => {
-    const port = Number(process.env.SETUP_APP_PORT ?? 3016)
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        throw new Error(
-            `SETUP_APP_PORT must be an integer between 1 and 65535 (got ${process.env.SETUP_APP_PORT ?? ''})`
-        )
-    }
-    return port
-})()
+export const SETUP_PORT = setupEnv.APP_PORT
 
 /**
  * `NestFactory` options, shared by every entry point.
@@ -109,19 +101,14 @@ export async function createSetupApp() {
     // Mounted BEFORE the Nest router for the same reason as the asset proxy: it is
     // not an app route, and the API does not exist yet when the first call arrives.
     //
-    // The API address is read from the environment rather than the app's schema:
-    // the key now belongs to the orchestrator's contract (`apiEnvSchema`), and
-    // duplicating it in both schemas is what this move avoids. `SETUP_API_URL`
-    // already names the service the deployment schedules, so the trailing-slash
-    // trim is the whole normalization needed by this proxy.
-    const configuredApiUrl = process.env.SETUP_API_URL
-    const apiBaseUrl =
-        configuredApiUrl === undefined || configuredApiUrl === ''
-            ? null
-            : configuredApiUrl.replace(/\/+$/, '')
-    if (apiBaseUrl !== null) {
-        server.use(createSetupAuthProxy(apiBaseUrl))
-    }
+    // The API address comes from this app's own schema (`SETUP_API_URL`) and
+    // STAYS here rather than moving with the wizard: the browser calls
+    // `/api/auth/*` on the setup origin during onboarding, and the orchestrator
+    // does not serve that surface. The key already names the service the
+    // deployment schedules, so the trailing-slash trim is the whole
+    // normalization this proxy needs.
+    const apiBaseUrl = setupEnv.SETUP_API_URL.replace(/\/+$/, '')
+    server.use(createSetupAuthProxy(apiBaseUrl))
 
     const app = await NestFactory.create(
         SetupRootModule,
@@ -154,8 +141,8 @@ export async function createCompileContext() {
 
 /** Where an operator should point a browser — the public host, not the port. */
 export function setupPublicUrl(): string {
-    // Not in this app's schema any more (the orchestrator owns it); the public
-    // hostname still has to match the prefix the deployment was created with.
+    // Read raw (not in the schema): it only shapes this log line, and the
+    // orchestrator owns the ingress rule that actually routes the host.
     const prefix = process.env.DEPLOYER_PREFIX ?? ''
     return prefix === ''
         ? 'setup.deployer.localhost'

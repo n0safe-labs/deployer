@@ -41,8 +41,8 @@ x-tier-build: &tier-build
     - turbo_api
 
 x-tier-producer: &tier-producer
-  # Every profile, because `setup-prod` gates on these services
-  # (`service_completed_successfully`) and `setup-prod` carries every profile —
+  # Every profile, because `svc-orchestrator` gates on these services
+  # (`service_completed_successfully`) and it carries every profile —
   # a `depends_on` to a service whose profile is inactive makes the whole
   # compose project invalid, so the dependency's profiles must be a superset of
   # its dependents'.
@@ -128,18 +128,35 @@ services:
     image: ${DEPLOYER_SVC_RUNTIME_IMAGE:-deployer-svc-runtime:local}
     command: ["echo", "runtime image built: ${DEPLOYER_SVC_RUNTIME_IMAGE:-deployer-svc-runtime:local}"]
 
-  # ── 2. Setup: founds the cluster, schedules the API, hands over, exits ────
-  setup-prod:
-    extends:
-      file: ./common/setup/docker-compose.config.prod.yml
-      service: setup
-    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-setup-prod
-    # Every profile: setup is the entry point, so a run that selected only an
-    # image producer would still have nothing to schedule that image onto.
+  # The boot authority's own image. It is not scheduled by anything — it is the
+  # process that schedules — so its producer is a sibling of the six above.
+  build-svc-orchestrator:
+    <<: *tier-producer
+    build:
+      <<: *tier-build
+      args:
+        PRUNE_SCOPE: "@deployer/svc-orchestrator"
+        APP_DIR: apps/api/tier/orchestrator
+        APP_PORT: "3100"
+    image: ${DEPLOYER_SVC_ORCHESTRATOR_IMAGE:-deployer-svc-orchestrator:local}
+    command: ["echo", "orchestrator image built: ${DEPLOYER_SVC_ORCHESTRATOR_IMAGE:-deployer-svc-orchestrator:local}"]
+
+  # ── 2. The boot authority: founds the cluster and schedules the tier ─────
+  #
+  # It is the process that ACTS, so it holds the engine socket, the node-state
+  # volume, the ingress config volume and the node-agent sockets. Setup does
+  # none of that any more: setup renders the wizard and forwards `/setup/*` here.
+  svc-orchestrator:
+    image: ${DEPLOYER_SVC_ORCHESTRATOR_IMAGE:-deployer-svc-orchestrator:local}
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-orchestrator
+    # Every profile, for the same reason as the producers above: it is the
+    # entry point's dependency and it must schedule whatever a run selected.
     profiles: ["all", "api", "web", "doc"]
     depends_on:
-      # Only the IMAGES are a prerequisite. Setup itself founds the swarm, so it
-      # cannot wait for anything cluster-related — that is the work.
+      # Its OWN image first, then every image IT schedules. These waits used to
+      # live on `setup-prod`; the scheduling moved here, so they moved too.
+      build-svc-orchestrator:
+        condition: service_completed_successfully
       build-svc-bff:
         condition: service_completed_successfully
       build-svc-health:
@@ -152,27 +169,92 @@ services:
         condition: service_completed_successfully
       build-svc-runtime:
         condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      APP_PORT: "3100"
+      # A handover lands at `ready` only after the tier is converged; in swarm
+      # mode the ingress and the tier are this process's own work.
+      ORCHESTRATOR_MODE: swarm
+      WAIT_FOR_SETUP_URL: ""
+      SETUP_MODE: "prod"
+      SETUP_API_URL: ${SETUP_API_URL:-http://svc-bff:${API_PORT:-3005}}
+      SETUP_API_PORT: ${API_PORT:-3005}
+      DEPLOYER_PREFIX: ${DEPLOYER_PREFIX:-}
+      # The tags it schedules. Produced by the `build-svc-*` services above, or
+      # pulled from a registry in a real deploy — it does not care which.
+      DEPLOYER_BFF_IMAGE: ${DEPLOYER_BFF_IMAGE:-deployer-svc-bff:local}
+      DEPLOYER_SVC_HEALTH_IMAGE: ${DEPLOYER_SVC_HEALTH_IMAGE:-deployer-svc-health:local}
+      DEPLOYER_SVC_IDENTITY_IMAGE: ${DEPLOYER_SVC_IDENTITY_IMAGE:-deployer-svc-identity:local}
+      DEPLOYER_SVC_PROJECT_IMAGE: ${DEPLOYER_SVC_PROJECT_IMAGE:-deployer-svc-project:local}
+      DEPLOYER_SVC_FLEET_IMAGE: ${DEPLOYER_SVC_FLEET_IMAGE:-deployer-svc-fleet:local}
+      DEPLOYER_SVC_RUNTIME_IMAGE: ${DEPLOYER_SVC_RUNTIME_IMAGE:-deployer-svc-runtime:local}
+      DEPLOYER_SVC_REPLICAS: ${DEPLOYER_SVC_REPLICAS:-1}
+      # The agent it starts before founding the swarm (the swarm binds the mesh
+      # address it brings up).
+      NODE_AGENT_IMAGE: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:local}
+      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
+      ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
+      # ── NOTHING RUNS TRAEFIK IN THIS PROFILE ────────────────────────────
+      # The tier is a swarm task this process schedules, so it cannot supervise
+      # the ingress before it exists. It runs the bootstrap ingress itself; the
+      # API's supervisor promotes it after the gate.
+      MANAGED_TRAEFIK_ENABLED: "false"
+      HOST_GATEWAY_ADDRESS: ${HOST_GATEWAY_ADDRESS:-host.docker.internal}
+      # The shared node-state volume, named exactly as compose created it: the
+      # tasks it schedules must mount the SAME file.
+      NODE_LOCAL_DB_VOLUME: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_api_local_db_data_prod
+      TRAEFIK_CONFIG_VOLUME: ${TRAEFIK_CONFIG_VOLUME:-deployer-traefik-config}
+      AUTH_SECRET: ${AUTH_SECRET:-}
     volumes:
       # The swarms it creates live on the host engine, so it drives the socket.
       - /var/run/docker.sock:/var/run/docker.sock
-      # The SAME SQLite file the API reads: setup writes the swarm participation
+      # The SAME SQLite file the API reads: it writes the swarm participation
       # decision and the database URL, and the API is their reader.
       - api_local_db_data_prod:/app/data
-      # The mesh agent's control socket (`/run/deployer-node/agent.sock`). Setup
-      # starts the agent before founding the swarm and drives it over this
-      # socket. Restated here because the prod setup variant does not extend
-      # the setup base, which is where the other profiles inherit it from.
+      # The bootstrap ingress + the handover write routing here; Traefik reads
+      # it from the same named volume.
+      - deployer-traefik-config:/app/traefik-configs
+      # The mesh agent it starts, and the door it drives it through.
       - deployer-node-agent-run:/run/deployer-node
-      # The admin door: setup joins the swarm and issues tokens over it, never over the services' socket.
       - deployer-node-agent-admin:/run/deployer-node-admin
+    # `host-gateway` is REQUIRED: the ingress publishes its entry port on the
+    # HOST, so reachability has to be checked through the host gateway.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      # LIVENESS, not readiness: readiness of this process is the GATE for every
+      # other app, so gating it on the tier would be a cycle.
+      test: wget --no-verbose --tries=1 --spider http://127.0.0.1:$${APP_PORT}/health || exit 1
+      start_period: 30s
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      deployer_platform:
+        aliases:
+          - svc-orchestrator
+      app_network_prod:
+        aliases:
+          - svc-orchestrator
+
+  # ── 3. Setup: the wizard's presentation, then withdrawn ─────────────────
+  setup-prod:
+    extends:
+      file: ./common/setup/docker-compose.config.prod.yml
+      service: setup
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-setup-prod
+    # Every profile: setup is what makes a run usable, so a run that selected
+    # only an image producer would still need somewhere to onboard.
+    profiles: ["all", "api", "web", "doc"]
+    depends_on:
+      # The only prerequisite. It owns the gate, the cluster and the tier, and
+      # setup asks it at boot whether this node is already configured.
+      svc-orchestrator:
+        condition: service_healthy
     environment:
-      # ── THE SHARED NODE-STATE VOLUME, NAMED EXACTLY AS COMPOSE CREATED IT ──
-      # Setup schedules the API and mounts this volume into that task, so it must
-      # name the SAME volume this container writes. Compose prefixes volumes with
-      # the project name, which setup cannot guess — so the resolved name is
-      # passed in rather than reconstructed. Without it the task mounts an empty
-      # volume and the API boots with no node state.
-      NODE_LOCAL_DB_VOLUME: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_api_local_db_data_prod
+      ORCHESTRATOR_URL: http://svc-orchestrator:3100
     networks:
       deployer_platform:
         aliases:

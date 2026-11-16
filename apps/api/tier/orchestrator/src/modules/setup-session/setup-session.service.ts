@@ -1,5 +1,7 @@
 import { Logger } from '@nestjs/common'
-import { Context } from 'effect'
+import { Context, Effect } from 'effect'
+
+import type { NodeConfigRepositoryShape } from '@deployer/node-state'
 
 import type { HandoverOrchestratorService } from '../setup-handover/services/handover-orchestrator.service'
 import type { IngressHandoverService } from '../setup-handover/services/ingress-handover.service'
@@ -35,7 +37,8 @@ export class SetupSessionServiceImpl {
         private readonly ingress: BootstrapIngressService['Service'],
         private readonly routes: IngressHandoverService['Service'],
         private readonly gate: SetupGateService['Service'],
-        private readonly handover: HandoverOrchestratorService['Service']
+        private readonly handover: HandoverOrchestratorService['Service'],
+        private readonly nodeConfig: Pick<NodeConfigRepositoryShape, 'find'>
     ) {}
 
     /** Release the setup surface. Idempotent: `main.ts` calls it once, a restart reuses it. */
@@ -43,11 +46,37 @@ export class SetupSessionServiceImpl {
         if (this.started) return
         this.started = true
 
+        // ── A CONFIGURED NODE GETS ONLY THE SUBSCRIPTION ──────────────────────
+        // The bootstrap ingress publishes the entry port, and on a live platform
+        // the promoted ingress owns it: starting it again is a failed pull at
+        // best and a fight over the socket at worst. `node_config` is the
+        // authority. Only the handover subscription is armed, which keeps the
+        // operator's retry reachable without re-opening a wizard.
+        if (this.configured()) {
+            this.logger.log(
+                'Node is configured — arming the handover subscription only'
+            )
+            this.handover.start()
+            return
+        }
+
         this.logger.log('Releasing the setup session')
         await this.ingress.bootstrap()
         await this.routes.bootstrap()
         this.handover.start()
         this.gate.start()
+    }
+
+    /** `setup_done` is the durable record; an unreadable row means "not configured". */
+    private configured(): boolean {
+        try {
+            return (
+                Effect.runSync(this.nodeConfig.find())?.setupState ===
+                'setup_done'
+            )
+        } catch {
+            return false
+        }
     }
 }
 

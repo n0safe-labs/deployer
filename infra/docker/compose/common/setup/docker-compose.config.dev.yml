@@ -40,11 +40,6 @@ services:
       APP_DIR: /app
       DEP_OUTPUT_ROOT: /app/dep-output
       WAIT_FOR_DEPS: ${WAIT_FOR_DEPS:-1}
-      # Dev: compose owns the API, so setup resolves the address compose fills
-      # in. It is stable and known, which is why prod is the mode that creates
-      # one instead.
-      SETUP_MODE: ${SETUP_MODE:-dev}
-      SETUP_API_URL: ${SETUP_API_URL:-http://api-dev:${API_PORT:-3005}}
       CHOKIDAR_USEPOLLING: "true"
     # ── NO `command:` OVERRIDE ────────────────────────────────────────────────
     # The image's CMD (infra/docker/builder/setup/Dockerfile.setup.dev) owns how this

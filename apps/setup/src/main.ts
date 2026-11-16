@@ -4,7 +4,12 @@ import { logger } from '@n0safe-labs/logger'
 
 import { GateTimeoutError, waitForGate } from '@deployer/orchestrator'
 
-import { createSetupApp, SETUP_PORT, setupPublicUrl } from './app.config'
+import {
+    createSetupApp,
+    SETUP_PORT,
+    setupEnv,
+    setupPublicUrl,
+} from './app.config'
 
 /**
  * The setup app's entry point.
@@ -27,24 +32,25 @@ import { createSetupApp, SETUP_PORT, setupPublicUrl } from './app.config'
 const log = logger.scope('SetupApp')
 
 async function bootstrap(): Promise<void> {
-    // Unset outside compose/swarm: the gate is a no-op there.
-    const gateUrl = process.env.ORCHESTRATOR_URL
-    if (gateUrl !== undefined) {
-        try {
-            await waitForGate({ baseUrl: gateUrl, service: 'setup' })
-        } catch (error) {
-            // A configured node keeps `svc-setup` in the compose file, so every
-            // restart asks the gate again. That refusal is terminal, not a fault:
-            // exit 0 (`restart: on-failure` then leaves it stopped) instead of
-            // looping on a two-minute timeout.
-            if (error instanceof GateTimeoutError && error.alreadyConfigured) {
-                log.info(
-                    'Platform already configured — the wizard is withdrawn; exiting.'
-                )
-                return
-            }
-            throw error
+    // Always set: the app's schema requires it, so there is no "gate is a no-op"
+    // branch to keep alive here.
+    try {
+        await waitForGate({
+            baseUrl: setupEnv.ORCHESTRATOR_URL,
+            service: 'setup',
+        })
+    } catch (error) {
+        // A configured node keeps `svc-setup` in the compose file, so every
+        // restart asks the gate again. That refusal is terminal, not a fault:
+        // exit 0 (`restart: on-failure` then leaves it stopped) instead of
+        // looping on a two-minute timeout.
+        if (error instanceof GateTimeoutError && error.alreadyConfigured) {
+            log.info(
+                'Platform already configured — the wizard is withdrawn; exiting.'
+            )
+            return
         }
+        throw error
     }
 
     const app = await createSetupApp()
@@ -60,9 +66,9 @@ async function bootstrap(): Promise<void> {
         '⏳ Awaiting setup — GET /setup/health is proxied to the orchestrator'
     )
 
-    // The UI stays up and proxies `/setup/*` to the orchestrator. Withdrawing
-    // this container (the `ready` phase) is wave B: the orchestrator owns that
-    // decision and the gate already refuses to release it on a configured node.
+    // The UI stays up and proxies `/setup/*` to the orchestrator. On a
+    // configured node the gate above refuses `setup` (`already-configured`),
+    // this process exits 0, and `restart: on-failure` leaves it stopped.
 }
 
 void bootstrap()

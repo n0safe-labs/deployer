@@ -161,8 +161,11 @@ orchestrator and is read back as a session snapshot plus events.
 
 Locally, setup runs as a compose container with the same restricted permissions
 as the hosted build: no Docker socket, no volumes, no `node_config`, no ingress
-files. The only difference between the two deployments is transport — the compose
-network locally, the relay in the cloud.
+files — enforced by every compose profile, not by convention. It is withdrawn,
+not stopped by hand: the gate refuses `setup` from `ready` on
+(`already-configured`) and the process exits 0. The only difference between the
+two deployments is transport — the compose network locally, the relay in the
+cloud.
 
 Transport is deliberately not part of the UI: the orchestrator serves its session
 over localhost HTTP (snapshot, apply, SSE events), the CLI adapts that to the

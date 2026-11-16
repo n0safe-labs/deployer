@@ -132,148 +132,21 @@ services:
         # app's build mode, so it is no licence to strip the wizard's toolchain.
         - APP_INSTALL_PRODUCTION=0
     depends_on:
-      # Only IMAGES are prerequisites. Setup itself founds the swarm, so it cannot
-      # wait for anything cluster-related — that IS the work.
-      #
-      # ALL SIX build services, and every one carries every profile for the same
-      # reason: `setup-dev` gates on them, so a profile selecting setup without one
-      # of its dependencies is a project compose rejects outright.
-      build-svc-bff:
-        condition: service_completed_successfully
-      build-svc-health:
-        condition: service_completed_successfully
-      # The boot authority: the tier app that gates every other app, so its image
-      # must exist before setup schedules the tier that includes it.
-      build-svc-orchestrator:
-        condition: service_completed_successfully
-      # And the process itself: the wizard displays ITS session, so a setup that
-      # started first would have nothing to talk to.
+      # The wizard's server half, and the boot authority setup asks at boot.
+      # Everything else in this profile is IMAGERY the orchestrator schedules —
+      # setup never waits for a build, because setup is not what schedules the
+      # tier.
       svc-orchestrator:
         condition: service_healthy
-      build-svc-identity:
-        condition: service_completed_successfully
-      build-svc-project:
-        condition: service_completed_successfully
-      build-svc-fleet:
-        condition: service_completed_successfully
-      build-svc-runtime:
-        condition: service_completed_successfully
-      # Setup starts the node's mesh agent BEFORE it founds the swarm (the swarm
-      # binds the mesh address), so the image it runs must exist first.
-      build-svc-node-agent:
-        condition: service_completed_successfully
     environment:
-      # ── PROD'S FLOW, RUNNING DEV IMAGES ────────────────────────────────
-      # `SETUP_MODE=prod` — NOT `dev`. It describes OWNERSHIP ("who starts the
-      # apps"), not the address source. Compose manages no app here, so setup must
-      # schedule them; `dev` would make it wait for a compose-managed API this
-      # profile never starts, and the flow would stall.
-      SETUP_MODE: "prod"
-      # The BFF is the public surface. The host is a PORT CARRIER: in prod mode the
-      # resolver replaces it with the swarm service name and keeps the port.
+      # Where `/setup/*` is forwarded.
+      ORCHESTRATOR_URL: http://svc-orchestrator:3100
+      # The full API the wizard's `/api/auth/*` sign-in reaches through THIS
+      # host. In this profile the tier is scheduled by the orchestrator onto the
+      # swarm, so the address is the BFF's service name.
       SETUP_API_URL: http://svc-bff:${API_PORT:-3005}
-      SETUP_API_PORT: ${API_PORT:-3005}
-      # ── THE SWITCH: ONE TAG SAYS "THIS NODE IS THE MICROSERVICES TIER" ──
-      # `ApiServiceProvisioner` refuses to hand over in prod without it, and
-      # delegates to `ServicesTierProvisioner`. Produced by `build-svc-bff` below and read by setup — the SAME variable in
-      # both places, so "the image compose built" and "the image the platform
-      # schedules" cannot drift into two tags.
-      DEPLOYER_BFF_IMAGE: ${DEPLOYER_BFF_IMAGE:-deployer-svc-bff:dev}
-      DEPLOYER_SVC_ORCHESTRATOR_IMAGE: ${DEPLOYER_SVC_ORCHESTRATOR_IMAGE:-deployer-svc-orchestrator:dev}
-      DEPLOYER_SVC_HEALTH_IMAGE: ${DEPLOYER_SVC_HEALTH_IMAGE:-deployer-svc-health:dev}
-      DEPLOYER_SVC_IDENTITY_IMAGE: ${DEPLOYER_SVC_IDENTITY_IMAGE:-deployer-svc-identity:dev}
-      DEPLOYER_SVC_PROJECT_IMAGE: ${DEPLOYER_SVC_PROJECT_IMAGE:-deployer-svc-project:dev}
-      DEPLOYER_SVC_FLEET_IMAGE: ${DEPLOYER_SVC_FLEET_IMAGE:-deployer-svc-fleet:dev}
-      DEPLOYER_SVC_RUNTIME_IMAGE: ${DEPLOYER_SVC_RUNTIME_IMAGE:-deployer-svc-runtime:dev}
-      DEPLOYER_SVC_REPLICAS: ${DEPLOYER_SVC_REPLICAS:-1}
-      # The agent (`@deployer/svc-node-agent`) setup and the API run the node's
-      # agent from. Built by `build-svc-node-agent` below, so the tag has to be
-      # the same in both places.
-      NODE_AGENT_IMAGE: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
-      # Tags setup FORWARDS to the tier it schedules. The apps' own fallbacks are
-      # `:latest`, which no dev producer tags.
-      MANAGED_WEB_APP_IMAGE: ${MANAGED_WEB_APP_IMAGE:-deployer-web:dev}
-      DEPLOYER_TRAEFIK_IMAGE: ${DEPLOYER_TRAEFIK_IMAGE:-traefik:v3.6.10}
-      DEPLOYER_REDIS_IMAGE: ${DEPLOYER_REDIS_IMAGE:-redis:7-alpine}
-      # ── THE WEB APP, SUPERVISED LIKE EVERYTHING ELSE ────────────────────
-      # Earlier this profile set ENABLED=false + EXTERNAL=true, on the theory that
-      # compose would run the dashboard itself. It does not: this file has no
-      # `web-dev` runtime service, only the `build-web` IMAGE PRODUCER. So the two
-      # flags together said "the dashboard is somebody else's job" while nobody had
-      # it, and `PlatformWebTargetService.resolveWebTarget()` returned null for
-      # exactly two reasons — EXTERNAL short-circuits first, and ENABLED would have
-      # been false anyway.
-      #
-      # `null` means no router is written, so `web.deployer.localhost` had no
-      # `platform-web` router AT ALL and Traefik answered its own 502. Measured on
-      # a completed run: dynamic-api.yml and dynamic-setup.yml existed, there was
-      # no dynamic-web.yml, api.<host> was 200 and web.<host> was 502.
-      #
-      # The whole point of this profile is that the PLATFORM supervises the apps,
-      # and the dashboard is no exception: the BFF's ManagedWebSupervisorService
-      # schedules `deployer-managed-web` onto the overlay with the right env and
-      # `dnsrr` on the service name the resolver returns. So ENABLED is on and
-      # EXTERNAL is off, which is the combination that makes the resolver answer.
-      #
-      # `MANAGED_WEB_APP_IMAGE` is already set above and forwarded by the tier
-      # provisioner, so the swarm service pulls `deployer-web:dev` rather than the
-      # `:latest` default that no dev producer tags.
-      MANAGED_WEB_APP_ENABLED: "true"
-      MANAGED_WEB_APP_EXTERNAL: "false"
-      # ── NOTHING RUNS TRAEFIK HERE ───────────────────────────────────────
-      # Compose manages no services in this profile, and the BFF that would
-      # supervise the ingress cannot start until setup's gate opens. So SETUP runs
-      # the bootstrap ingress; without it this app is unreachable (it publishes no
-      # ports), the wizard can never be completed, and the gate never opens.
-      MANAGED_TRAEFIK_ENABLED: "false"
       DEPLOYER_PREFIX: ${DEPLOYER_PREFIX:-}
-      # ── THE SHARED NODE-STATE VOLUME, NAMED AS COMPOSE CREATED IT ──────
-      # Setup schedules the tier and mounts this volume into those tasks, so it
-      # must name the SAME volume this container writes. Compose prefixes volumes
-      # with the project name, which setup cannot guess, so the resolved name is
-      # passed in rather than reconstructed.
-      #
-      # ── ITS OWN VOLUME, NOT THE COMPOSE-OWNED PROFILE'S ────────────────
-      # `node_config.database_url` is the ONE row that decides which database every
-      # app talks to, and it is written by whichever profile onboarded this node.
-      # Sharing it with `dev:services` therefore imports a URL that is WRONG here:
-      #
-      #   database_url = postgresql://…@nextjs-nestjs-global-db:5432/deployer
-      #   database_provisioning = external
-      #   setup_state = setup_done
-      #
-      # `nextjs-nestjs-global-db` is the COMPOSE container from the other profile.
-      # Nothing runs it here — this profile exists so the PLATFORM supervises the
-      # database — so the BFF booted, read that stale row, and crash-looped on
-      #
-      #   getaddrinfo ENOTFOUND nextjs-nestjs-global-db
-      #   task: non-zero exit (1)   (svc-bff 0/N, restarting forever)
-      #
-      # A separate volume makes the two profiles independent: switching between
-      # them on one workstation re-onboards instead of inheriting a foreign
-      # database URL, and `external` cannot mask the provisioning this profile
-      # is meant to exercise.
-      NODE_LOCAL_DB_VOLUME: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_supervised_local_db
-      # The ingress config volume, the same way — the input the tier publishes
-      # routes into and the output Traefik reads.
-      TRAEFIK_CONFIG_VOLUME: ${TRAEFIK_CONFIG_VOLUME:-deployer-traefik-config}
-      # ── LEGACY AUTH SECRET IMPORT ──────────────────────────────────────
-      # The platform secret is generated on first boot and stored in node_config;
-      # setup forwards it into every task. This variable is only read to import an
-      # install that predates that, so it is deliberately empty by default.
-      AUTH_SECRET: ${AUTH_SECRET:-}
-    volumes: !override
-      - supervised_local_db:/app/data
-      # The bootstrap ingress writes routing here and Traefik reads it from the
-      # same named volume. Omitting it makes every hostname a Traefik 404.
-      - deployer-traefik-config:/app/traefik-configs
-      # Setup starts the mesh agent and then talks to it over
-      # `/run/deployer-node/agent.sock`, which lives in this volume.
-      - deployer-node-agent-run:/run/deployer-node
-      # The admin door (0600 inside): setup joins the swarm and issues join tokens here.
-      - deployer-node-agent-admin:/run/deployer-node-admin
-      # The clusters it creates live on the host engine, so it drives the socket.
-      - /var/run/docker.sock:/var/run/docker.sock
+    volumes: !reset []
     networks:
       app_network_dev:
         aliases:
@@ -306,7 +179,25 @@ services:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-orchestrator
     profiles: ["all", "services", "web"]
     depends_on:
+      # ITS OWN IMAGE, then every image IT schedules. Setup used to gate on these
+      # because setup did the scheduling; that moved here, so the waits moved too.
       build-svc-orchestrator:
+        condition: service_completed_successfully
+      build-svc-bff:
+        condition: service_completed_successfully
+      build-svc-health:
+        condition: service_completed_successfully
+      build-svc-identity:
+        condition: service_completed_successfully
+      build-svc-project:
+        condition: service_completed_successfully
+      build-svc-fleet:
+        condition: service_completed_successfully
+      build-svc-runtime:
+        condition: service_completed_successfully
+      # The mesh agent it starts BEFORE founding the swarm (the swarm binds the
+      # mesh address), so the image it runs must exist first.
+      build-svc-node-agent:
         condition: service_completed_successfully
     environment:
       APP_PORT: "3100"
@@ -314,6 +205,15 @@ services:
       WAIT_FOR_SETUP_URL: ""
       NODE_LOCAL_DB_PATH: /app/data/local.db
       DEPLOYER_PREFIX: ${DEPLOYER_PREFIX:-}
+      # ── PROD'S FLOW, RUNNING DEV IMAGES ────────────────────────────────
+      # `SETUP_MODE=prod` — NOT `dev`. It describes OWNERSHIP ("who starts the
+      # apps"), not the address source. Compose manages no app here, so this
+      # process schedules them.
+      SETUP_MODE: "prod"
+      # The BFF is the public surface. In prod mode the resolver keeps the
+      # configured host and normalises only the port.
+      SETUP_API_URL: http://svc-bff:${API_PORT:-3005}
+      SETUP_API_PORT: ${API_PORT:-3005}
       # The tags it schedules, and the seed it forwards to the BFF.
       DEPLOYER_BFF_IMAGE: ${DEPLOYER_BFF_IMAGE:-deployer-svc-bff:dev}
       DEPLOYER_SVC_HEALTH_IMAGE: ${DEPLOYER_SVC_HEALTH_IMAGE:-deployer-svc-health:dev}
@@ -321,16 +221,67 @@ services:
       DEPLOYER_SVC_PROJECT_IMAGE: ${DEPLOYER_SVC_PROJECT_IMAGE:-deployer-svc-project:dev}
       DEPLOYER_SVC_FLEET_IMAGE: ${DEPLOYER_SVC_FLEET_IMAGE:-deployer-svc-fleet:dev}
       DEPLOYER_SVC_RUNTIME_IMAGE: ${DEPLOYER_SVC_RUNTIME_IMAGE:-deployer-svc-runtime:dev}
+      DEPLOYER_SVC_REPLICAS: ${DEPLOYER_SVC_REPLICAS:-1}
       NODE_AGENT_IMAGE: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
       DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
       ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
-      MANAGED_WEB_APP_EXTERNAL: ${MANAGED_WEB_APP_EXTERNAL:-true}
+      # Tags it forwards to the tier it schedules. The apps' own fallbacks are
+      # `:latest`, which no dev producer tags.
+      MANAGED_WEB_APP_IMAGE: ${MANAGED_WEB_APP_IMAGE:-deployer-web:dev}
+      DEPLOYER_TRAEFIK_IMAGE: ${DEPLOYER_TRAEFIK_IMAGE:-traefik:v3.6.10}
+      DEPLOYER_REDIS_IMAGE: ${DEPLOYER_REDIS_IMAGE:-redis:7-alpine}
+      # ── THE WEB APP, SUPERVISED LIKE EVERYTHING ELSE ────────────────────
+      # ENABLED + not EXTERNAL is the combination that makes the resolver
+      # answer: EXTERNAL short-circuits first, and ENABLED=false with nobody
+      # running the dashboard writes no router at all (a Traefik 502).
+      MANAGED_WEB_APP_ENABLED: "true"
+      MANAGED_WEB_APP_EXTERNAL: "false"
       DEPLOYER_WEB_TARGET: ${DEPLOYER_WEB_TARGET:-web-dev}
+      # ── NOTHING RUNS TRAEFIK HERE ───────────────────────────────────────
+      # Compose manages no services in this profile, so this process runs the
+      # bootstrap ingress; without it the wizard is unreachable (setup publishes
+      # no ports) and the gate never opens.
+      MANAGED_TRAEFIK_ENABLED: "false"
+      # Address that reaches PUBLISHED HOST PORTS from inside this container.
+      # The ingress publishes on the host, so a probe against loopback would
+      # test this container's own namespace and always fail.
+      HOST_GATEWAY_ADDRESS: ${HOST_GATEWAY_ADDRESS:-host.docker.internal}
+      # ── THE SHARED NODE-STATE VOLUME, NAMED AS COMPOSE CREATED IT ──────
+      # It schedules the tier and mounts this volume into those tasks, so it
+      # must name the SAME volume this container writes. Compose prefixes
+      # volumes with the project name, which it cannot guess, so the resolved
+      # name is passed in rather than reconstructed.
+      #
+      # ── ITS OWN VOLUME, NOT THE COMPOSE-OWNED PROFILE'S ────────────────
+      # `node_config.database_url` is the ONE row that decides which database
+      # every app talks to, and sharing the compose profile's volume imports a
+      # URL that nothing runs here — the BFF then crash-loops on
+      # `getaddrinfo ENOTFOUND nextjs-nestjs-global-db`.
+      NODE_LOCAL_DB_VOLUME: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_supervised_local_db
+      # The ingress config volume: the routes written here and the output
+      # Traefik reads.
+      TRAEFIK_CONFIG_VOLUME: ${TRAEFIK_CONFIG_VOLUME:-deployer-traefik-config}
+      # ── LEGACY AUTH SECRET IMPORT ──────────────────────────────────────
+      # The platform secret is generated on first boot and stored in node_config;
+      # this process forwards it into every task. This variable is only read to
+      # import an install that predates that, so it is deliberately empty.
       AUTH_SECRET: ${AUTH_SECRET:-}
     volumes:
       - supervised_local_db:/app/data
       - /var/run/docker.sock:/var/run/docker.sock
+      # The bootstrap ingress + the handover write routing here; Traefik reads
+      # it from the same named volume.
+      - deployer-traefik-config:/app/traefik-configs
+      # It starts the mesh agent and then talks to it over
+      # `/run/deployer-node/agent.sock`, which lives in this volume.
+      - deployer-node-agent-run:/run/deployer-node
+      # The admin door (0600 inside): it joins the swarm and issues join tokens here.
+      - deployer-node-agent-admin:/run/deployer-node-admin
+    # `host-gateway` is REQUIRED: the ingress publishes its entry port on the
+    # HOST, so reachability has to be checked through the host gateway.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
       test: wget --no-verbose --tries=1 --spider http://127.0.0.1:$${APP_PORT}/health || exit 1
       start_period: 30s

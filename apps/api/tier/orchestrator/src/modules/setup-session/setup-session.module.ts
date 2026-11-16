@@ -1,4 +1,6 @@
 import { createModuleContext } from '@deployer/nest-effect'
+import { NodeConfigRepository } from '@deployer/node-state'
+import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-state.module'
 
 import { HandoverModule } from '../setup-handover/handover.module'
 import { HandoverOrchestratorService } from '../setup-handover/services/handover-orchestrator.service'
@@ -21,7 +23,7 @@ import {
  * `start()` / `bootstrap()` entry points.
  */
 export class SetupSessionModule extends createModuleContext({
-    imports: [SetupIngressModule, WizardModule, HandoverModule],
+    imports: [NodeStateModule, SetupIngressModule, WizardModule, HandoverModule],
     providers: [
         {
             provide: SetupSessionService,
@@ -31,6 +33,7 @@ export class SetupSessionModule extends createModuleContext({
                 IngressHandoverService,
                 SetupGateService,
                 HandoverOrchestratorService,
+                NodeConfigRepository,
             ],
         },
     ],

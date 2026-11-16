@@ -152,9 +152,10 @@ a no-op, so dev and CI need no orchestrator.
 
 ## 14.9 Remaining
 
-- **The wizard's server half** is moving out of `apps/setup` into this app; setup
-  keeps the views and a thin session client ([15](./15-configurator.md)).
-- **Compose parity**: until the move lands, setup still holds the engine socket
-  and its volumes in the supervised profile. Both are removed with the move.
+- **Compose parity is physical, not aspirational.** `apps/setup` holds no engine
+  socket, no `node_config` volume, no ingress config volume and no node-agent
+  volumes in any compose profile; the orchestrator holds all of them, and the
+  `build-svc-*` waits moved with the tier scheduling. `docker compose config`
+  on the three profiles is the assertion.
 - **Swarm mode** converges the tier but does not yet reconcile drift on a running
   cluster (a service removed by hand stays removed until the next boot).

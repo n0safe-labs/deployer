@@ -79,6 +79,7 @@
     "API_SERVICE_PORTS",
     "API_SERVICE_URLS",
     "API_URL",
+    "APP_PORT",
     "APP_URL",
     "AUTH_BASE_DOMAIN",
     "AUTH_SECRET",
