@@ -1,5 +1,9 @@
 # Web dashboard audit (apps/web) — 2026-10-25
 
+> **Errata (2026-11-16):** [ERRATA.md](ERRATA.md) is authoritative where this file
+> and another audit report disagree. "What works end to end" predates the
+> rollback/webhook/domain fixes; those rows are regraded in parity.md §0.
+
 Scope: every route in `apps/web/src/app`, hooks/domains, navigation, shell, PWA, auth flow. Paths are relative to `v3/apps/web/src` unless noted. Method: files read directly; no scripts used to summarise code. Not every one of the ~450 tsx files was read line by line; the large Docker engine UI (container modal, create-container, image scan) was sampled (page, hooks, terminal/log hooks), not exhaustively read.
 
 Legend: REAL = wired to a real contract procedure and handles loading/error; PARTIAL = real but missing something material; FAKE = shows synthesized/placeholder data; DEAD = code present, never reached; MISSING = not built.

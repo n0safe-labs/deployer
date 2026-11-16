@@ -1,5 +1,9 @@
 # Networking audit (mesh, edge, lanes, domains, DNS, TLS, Traefik)
 
+> **Errata (2026-11-16):** [ERRATA.md](ERRATA.md) is authoritative where this file
+> and another audit report disagree. Domain verification now passes the real
+> actor and verified-only routing is enforced (see ERRATA §10-11).
+
 Scope: `apps/mesh-agent`, `packages/infrastructure/mesh-network`, `apps/api/src/core/modules/{edge,reachability,mesh-agent,platform-ingress,traefik,domain}`, `apps/api/src/modules/{domain,reachability,providers}`, `packages/nest/reachability`, `apps/web/src/app/dashboard/network`, `infra/docker`, plus the docs. All paths are relative to `/home/sebille/Bureau/projects/tests/deployer/v3`.
 
 Method: I read the source. Statuses come from what the code executes, not from docs or test names. I did not run anything; I only read the cached `.turbo` test logs. Those show mesh-agent 25/25, mesh-network 63/63 and nest-reachability 23/23 passing.

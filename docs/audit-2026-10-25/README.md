@@ -63,11 +63,11 @@ Legend: ✅ real & wired · 🟡 partial / happy-path only · 🔴 stub or broke
 |---|---|---|
 | Email/password, multi-session, sessions list/revoke | ✅ | |
 | Admin ban/role/remove | ✅ | but admin→superAdmin self-promotion possible |
-| Passkeys | 🟡 | `rpID` defaults to `api.` host, browser is on `web.` |
+| Passkeys | 🟡 | Registered (`usePasskey`); RP ID/coordinate overrides exist; ceremony not verified end to end |
 | Device-code flow | 🟡 | Approval page works; no client uses it |
 | Invites | 🔴 | **Any user can mint a superAdmin invite**; no UI; broken pending filter |
-| 2FA | 🔴 | Enrolment can't complete; no sign-in challenge |
-| API keys | 🔴 | Header mismatch (`x-api-key` vs `Authorization`); not forwarded by BFF |
+| 2FA | 🟡 | `useTwoFactor` registered; enrolment/challenge completion unverified |
+| API keys | 🟡 | Header mismatch fixed — BFF forwards `x-api-key` (`service-auth-context.ts:67-68`); scoped tokens/UI still open |
 | Password reset / email verify / change | ⬜ | No mail transport |
 | Organizations (Owner/Admin/Dev/Viewer) | ⬜ | Only platform roles + project roles exist |
 | Audit log | ⬜ | |
@@ -81,7 +81,7 @@ Legend: ✅ real & wired · 🟡 partial / happy-path only · 🔴 stub or broke
 | Service config (builder, port, health, volumes, start cmd, secrets) | 🔴 | Stored, **ignored at deploy** |
 | Project settings (quotas, retention, notifications, basic auth, IP allowlist…) | 🔴 | Nearly all inert |
 | Dependency graph / cascade deploy | 🔴 | Copied into job payload, never read; no UI to edit |
-| Preview environments | 🔴 | Creates DNS+route to *existing* container; webhook resolves service wrongly |
+| Preview environments | 🟡 | `preview-provisioning.service.ts` + TTL cleanup exist; no e2e proof of a real PR build |
 | Templates / one-click apps | ⬜ | Contract mounted (16 procs), no implementation |
 | Managed databases, cron jobs, backups, static sites | ⬜ | |
 | Private repo access | ⬜ | Clone has no credentials |
@@ -89,15 +89,15 @@ Legend: ✅ real & wired · 🟡 partial / happy-path only · 🔴 stub or broke
 ### Deployment pipeline
 | Feature | State | Notes |
 |---|---|---|
-| Trigger → queue → build → run → health gate → route flip | 🟡 | Only: explicit `dockerfile` builder, public GitHub / upload / prebuilt image |
-| Default builder | 🔴 | Missing builder ⇒ `nginx:alpine` marked **success** |
-| GitHub webhooks | 🔴 | Secret never written ⇒ always 401; signature over re-serialised JSON; push ignored |
+| Trigger → queue → build → run → health gate → route flip | 🟡 | Builder registry (dockerfile/compose/buildpack family); no e2e for each strategy |
+| Default builder | 🟡 | Missing builder fails with a named reason; the `nginx:alpine` fallback is gone from the builder path. The compose **runtime** still falls back to it (see Compose) |
+| GitHub webhooks | 🟡 | Per-app secret, raw-body HMAC, idempotency and push relay exist; not exercised on a stack |
 | GitLab | 🔴 | Checkout stub; no webhooks |
-| Nixpacks/buildpack/railpack | 🔴 | Run generic image with custom commands |
-| Compose | 🔴 | Builds then deploys `nginx:alpine` |
+| Nixpacks/buildpack/railpack | 🟡 | Real strategies in the builder registry; not e2e-verified |
+| Compose | 🔴 | Builds all compose images, then the runtime runner falls back to `nginx:alpine`; `SwarmComposeRealizer` is called by nothing |
 | Swarm runner | 🟡 | Well built but not selectable (excluded from enum) |
-| Rollback | 🟡 | Works in monolith; UI button omits target id; services fork "rolls back" without reverting |
-| Cancel | 🔴 | DB flip only; overwritten by running job |
+| Rollback | 🔴 | **Unsupported and honest**: UI sends `targetDeploymentId`, runtime refuses with "use Redeploy latest (retry) until rollback lands" |
+| Cancel | ✅ | Status + queued-job cancel + worker fiber interruption |
 | Queue durability | 🔴 | In-memory; reaped jobs stranded; only `building` reconciled on boot |
 | Build logs | 🔴 | Build output never captured; streams silent |
 | Image registry push | ⬜ | Multi-node swarm cannot pull |
@@ -125,7 +125,7 @@ Legend: ✅ real & wired · 🟡 partial / happy-path only · 🔴 stub or broke
 | Traefik-in-swarm, lanes, doors, rescue lane | ✅ | |
 | Pluggable edge (direct, cloudflare-tunnel) + Network UI | ✅ | Tunnel unverified against real Cloudflare |
 | Relay-over-session, operator CLI | 🔴 | Confirmed stubs; NAT-only peers never converge |
-| Domain verification | 🔴 | Passes `"verify"` as user id; challenge strings mismatched; **never enforced** at routing; project owner can claim platform hosts |
+| Domain verification | 🟡 | Real actor passed (`project-domain.controller.ts:93-104`); verified-only routing (`domain-service.service.ts:136`); both domain pages show the returned instructions and a Verify action. Challenge-string unification still open |
 | Per-mapping SSL / cert upload / wildcard DNS-01 | ⬜/🔴 | `provisionTlsCertificate` inserts a DB row only; default ACME email `admin@example.com` |
 | Legacy domain routing | 🔴 | Writes routes for entrypoints that don't exist |
 | DNS providers | 🟡 | Cloudflare only; Route53/Google are UI stubs; **no role check on DNS/tunnel/tunnel-token** |

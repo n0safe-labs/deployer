@@ -1,5 +1,9 @@
 # Audit: SETUP / BOOTSTRAP / FIRST-RUN
 
+> **Errata (2026-11-16):** [ERRATA.md](ERRATA.md) is authoritative where this file
+> and another audit report disagree. The two-BFF claim in §3.8 was false and is
+> corrected inline; the monolith path it describes is gone.
+
 Scope: `apps/setup`, API-side `/setup/*` (both `apps/api` monolith and `apps/api-services` BFF+shared), admin bootstrap, readiness, wizard UI (`packages/ui/base/src/components/setup`), `apps/web/src/app/{setup,device}`, setup contracts, compose/infra, deploy.sh, docs.
 Method: source read file by file. Runtime behaviour was NOT executed (I ran `apps/setup` `test:unit`; it exceeded my 170 s budget and was killed, so no pass/fail verdict). All paths below are relative to `/home/sebille/Bureau/projects/tests/deployer/v3`.
 
@@ -26,7 +30,7 @@ Important context discovered: the working tree is mid-restructure. `git status` 
 | 13 | Swarm found (mesh/interface address, DataPathAddr) | REAL | `swarm-bootstrap.service.ts:121-136, 177-212` |
 | 14 | Swarm JOIN from setup | PARTIAL / effectively dead from UI: needs `swarm.joinToken` + `swarm.joinAddrs` in payload; remote schema has no `joinAddrs`, founding schema has them but mode is `create` | `setup-gate.service.ts:277-297`, `packages/contracts/entities/src/entities/swarm/swarm-config.schema.ts` (join selection = `policy`+`joinToken` only) |
 | 15 | API scheduling as swarm service (monolith) | REAL | `modules/handover/services/api-service-provisioner.service.ts:171-374` |
-| 16 | Microservices-tier scheduling (BFF + 5 svc) | REAL code, but conflicts with BFF provisioning inside API flow (3.8) | `services-tier-provisioner.service.ts:36-140`; `apps/api-services/shared/.../local-initialization.service.ts` `provision_api` step |
+| 16 | Microservices-tier scheduling (BFF + 5 svc) | REAL, single topology | `apps/setup/src/modules/handover/services/services-tier-provisioner.service.ts`; reached through `api-service-provisioner.service.ts` (`svc-bff` only) |
 | 17 | Handover pipeline (retarget api route -> trigger -> wait ready -> release :80 -> prove ingress -> wait web -> setup=done page -> `ready`) | REAL | `handover-orchestrator.service.ts:212-410` |
 | 18 | Trigger delivery with retry (4xx not retried) | REAL | `handover-orchestrator.service.ts:589-641` |
 | 19 | Readiness watcher incl. tier roll-up `/health/platform/ready` | REAL | `api-readiness-watcher.service.ts:112-148` |
@@ -91,11 +95,31 @@ The wizard that mints the first super-admin and holds the Docker socket (`common
 ### 3.6 HIGH - production exposure: HTTP, `deployer.localhost` hardcoded
 Hostnames are built only as `<svc>.[<prefix>.]deployer.localhost` (`ingress-handover.service.ts:106-110`, `api-service-provisioner.service.ts:575-583, 598-600`); Traefik has only `--entrypoints.web.address=:80` (`bootstrap-ingress.service.ts:665-673`); no TLS/ACME, no public domain input in the wizard, `NEXT_PUBLIC_*`/`AUTH_BASE_DOMAIN`/`TRUSTED_ORIGINS` are forced to `http://*.deployer.localhost`. Real public domains, HTTPS, cookies and Better Auth trusted origins depend on later post-setup edge/domain features outside this area. `docs/architecture/09` Phase 3 plans to delete this scheme.
 
-### 3.7 HIGH - monolith handover target lacks `/setup/done`
-Handover points `setup.<host>` at `${apiBackend}/setup/done` (`ingress-handover.service.ts:300-315`) and the destination fallback also uses it (`wizard.controller.ts:253-257`). Only the BFF has that controller (`api-services/bff/.../setup-done.controller.ts:35`); `apps/api/src` has none. With `DEPLOYER_API_IMAGE` (monolith, which is what `docker-compose.prod.yml` builds) the bookmarked wizard URL lands on a 404 after handover. Also `apps/setup/src/views/layout.tsx:14` links to `/manage/web-app`, a path only served by the web app.
+### 3.7 HIGH — monolith handover target lacks `/setup/done` (obsolete: the monolith path is gone)
+**Corrected 2026-11-16 (`DOC-020`).** This finding applied to the deleted
+monolith tree. The handover target is now `svc-bff`, which serves
+`apps/api/bff/src/modules/console/controllers/setup-done.controller.ts`. The
+`/manage/web-app` link assertion below still applies to `apps/setup/src/views/layout.tsx:14`.
+Original text: Handover points `setup.<host>` at `${apiBackend}/setup/done` (`ingress-handover.service.ts:300-315`) and the destination fallback also uses it (`wizard.controller.ts:253-257`). Only the BFF had that controller; `apps/api/src` (monolith) had none, so with the monolith image the bookmarked wizard URL landed on a 404.
 
-### 3.8 MEDIUM-HIGH - three competing names/paths for "the API" in swarm
-Setup creates `deployer-api` (monolith, `api-service-provisioner.service.ts:107-110`) or `svc-bff` + `svc-*` (tier, `:95-98`, `services-tier-provisioner.service.ts`). The API-side `provision_api` step additionally creates `deployer-bff` on port 3005 with a minimal env (`apps/api-services/shared/.../local-initialization.service.ts` ~L386-398, L586-641, `platform-names.ts:57,94-96`), and the ingress backend defaults to the monolith unless `DEPLOYER_INGRESS_BACKEND=bff`, which no compose file sets. In tier mode this yields `svc-bff` AND `deployer-bff` both running, with the ingress pointing at `deployer-api` (not scheduled) unless setup's retarget wins. Image fallback `deployer-svc-bff:dev` / `${COMPOSE_PROJECT_NAME}-bff:latest` is dev-only. `resolveApiBaseUrl` for prod trusts `SETUP_API_URL` verbatim (`api-address.ts:69-106`), so a wrong value in compose silently mis-targets the handover.
+### 3.8 MEDIUM-HIGH - one API topology now, but the audit's old name triple lingers in docs
+**Corrected 2026-11-16 (`DOC-020`) — the two-BFF claim was false.** Setup provisions
+the tier only: `svc-bff` plus `svc-identity`, `svc-project`, `svc-fleet`,
+`svc-runtime`, `svc-health` (`apps/setup/src/modules/handover/services/services-tier-provisioner.service.ts`).
+There is no `provision_api` step, no `BffServiceProvisioner`, no `deployer-bff`
+and no `deployer-api` service: `api-service-provisioner.service.ts` returns
+`apiServiceName('bff', prefix)`, and in `SETUP_MODE=prod` it requires
+`DEPLOYER_BFF_IMAGE` and schedules the tier. The ingress switch is
+`DEPLOYER_API_TARGET=svc-bff`, written by the tier provisioner
+(`services-tier-provisioner.service.ts:390-393`) and read by the Traefik
+supervisor and platform self-resolver; the removed
+`DEPLOYER_INGRESS_BACKEND`/`platformIngressApiBackend` pair has no source hits.
+Decision: `docs/qa/api/topology.md`.
+
+What remains true: `resolveApiBaseUrl` for prod trusts `SETUP_API_URL` verbatim
+(`apps/setup/src/config/api-address.ts`), so a wrong value in compose silently
+mis-targets the handover; and dev compose owns the tier while prod schedules it,
+which is `SETUP_MODE` — not a topology choice.
 
 ### 3.9 MEDIUM - persisted choices incomplete and fabricated defaults
 `SetupGateService.persist` omits `swarmConfig`, forces `strategy` to `"local"` even for the remote strategy, and the cluster step uses `swarmInitOptions(mesh, nodeAddress)` ignoring the operator's `advertiseAddr`/`policy` (`setup-gate.service.ts:316-353`, `swarm-bootstrap.service.ts:52-63`). `participation.converge()` therefore runs on defaults until the API later writes the real choice. For a remote-join node in prod, setup first founds its own mesh + swarm (`mesh-agent-launcher.service.ts:59-64`) which the API must later abandon (`setup-gate.service.ts:259-275`); mesh teardown of the throwaway mesh is not shown anywhere I read.

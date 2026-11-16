@@ -14,7 +14,7 @@
 
 ### Playwright harness (F8)
 - [ ] `JRN-001` **Create the Playwright e2e harness workspace `apps/e2e` and its support containers** · NEW · P1 · M · Deps: `DEPLOY-001` (so a deploy fixture can pass), `IDEA-001` (for viewer-403 assertions later); See also: `OPS-040` (same harness, tracked in OPS), `WEB-123`
-  - Progress (2026-11-16): harness scaffolded at `apps/web/src/e2e/playwright/` (config with one project per journey + `smoke`/`web`, stack + support-service fixture, smoke spec, a11y/375 px spec, README) and documented at `apps/doc/content/docs/testing/browser-e2e.mdx`. Files are `*.pw.ts` so the Vitest unit/e2e projects do not collect them. **Still open:** `@playwright/test` is not a declared dependency (adding it needs `package.json` + `bun.lock`, outside this change set), the support compose (Gitea, Pebble, DNS, Mailpit, mock Cloudflare, webhook sink) does not exist, and the location is `apps/web` rather than `apps/e2e` (DEC-JRN-8). Smoke spec skips without `E2E_BASE_URL`; nothing in this item ran here.
+  - Progress (2026-11-16): harness scaffolded at `apps/web/src/e2e/playwright/` (config with one project per journey + `smoke`/`web`, stack + support-service fixture, smoke spec, a11y/375 px spec, README) and documented at `apps/doc/content/docs/testing/browser-e2e.mdx`. Files are `*.pw.ts` so the Vitest unit/e2e projects do not collect them. The HTTP-observable half of the smoke is now covered by `apps/web/src/e2e/route-contract.e2e.spec.ts` (headers on public routes, 404, robots/sitemap/manifest, verification page shell; 7/7 pass in the existing Vitest e2e tier). **Still open:** `@playwright/test` is not a declared dependency (adding it needs `package.json` + `bun.lock`, outside this change set), the support compose (Gitea, Pebble, DNS, Mailpit, mock Cloudflare, webhook sink) does not exist, and the location is `apps/web` rather than `apps/e2e` (DEC-JRN-8). Smoke spec skips without `E2E_BASE_URL`.
   - Why/Problem: No Playwright or browser e2e exists anywhere (no `playwright` dependency in any `package.json`, re-checked); only Vitest + testcontainers API e2e (`apps/api/src/e2e`, `apps/api-services/bff/src/e2e`). Every journey acceptance criterion below is currently unverifiable. Journeys F8.
   - Do: Add workspace `apps/e2e` (Playwright Test), one project per journey, tags `@nightly` (J1, J5: need VM or DinD) and `@pr` (J2, J3, J4, J6). `stack` fixture drives `bun scripts/compose.ts --file docker-compose.services.dev-supervised.yml` (tier profile) and completes setup through the API so non-J1 specs start signed in; J1 uses the real installer. One support compose with `gitea` (git host + webhooks), `pebble` + challenge test server (ACME), scriptable authoritative DNS, `mailpit` (SMTP + API), `mock-cloudflare` (zones/dns_records/tunnels subset used by `cloudflare.controller.ts`), `webhook-sink`. J5 reuses `infra/docker/compose/docker-compose.mesh-6.dev-supervised.yml` + `apps/mesh-agent/scripts/e2e-netns.sh` patterns. Rules: selectors by role/label (web already has 451 `aria-*` usages), trace on first retry, per-journey time budget asserted as a test (J1 <= 5 min), video only on failure. No real GitHub/Cloudflare/Let's Encrypt in CI.
   - Done when: `bun run e2e` (or equivalent script) boots the stack and the support containers, runs one smoke spec green locally and in CI (nightly job at minimum), and the harness is documented in `apps/doc`.
@@ -366,17 +366,19 @@
   - Done when: status header and TODO statuses match code.
   - Status: todo · Verified-in-code: partial · Source: docker-cluster.md#12,14, deployments.md#providers
 
-- [ ] `DOC-013` **Fix `docs/API-CUTOVER-STATUS.md` (dead "reversible switch", test counts, "0 type errors")** · FIX · P1 · S · Deps: `ARCH-003`, `ARCH-031`
+- [x] `DOC-013` **Fix `docs/API-CUTOVER-STATUS.md` (dead "reversible switch", test counts, "0 type errors")** · FIX · P1 · S · Deps: `ARCH-003`, `ARCH-031`
+  - Progress (2026-11-16): rewrote the header as a cutover-history document with a "current state" block; the ingress switch is `DEPLOYER_API_TARGET=svc-bff` and §0b now records that `platformIngressApiBackend`/`DEPLOYER_INGRESS_BACKEND` have no source hits; §0 labels the type table as the last full measurement (239→19, 0 production) and §1.5 states one counting rule (323 spec files `apps/api`, 107 `apps/web/src`); the 2026-10-16 "0 errors across 10 projects" claims are marked retracted at every occurrence; C-7 (671 vs 663) resolved.
   - Why/Problem: Section 0b "Blocker 4 ... made reversible" describes dead code: `platformIngressApiBackend()` / `DEPLOYER_INGRESS_BACKEND=bff` (`platform-names.ts:98`) has no callers; the real switch is `DEPLOYER_API_TARGET` (`services-tier-provisioner.service.ts:302`; read at `traefik-supervisor.service.ts:313`, `platform-self-resolver.ts:20`); its "four-step cutover" is not how the system flips; test counts disagree internally; "0 type errors" retracted then restated. Re-read: heading is now "0b. Blocker 4 - the ingress switch (superseded 2026-10-26)", so the dead claim is partly labeled but body/line 27 and 414 still present it as the last structural step.
   - Do: Rewrite 0b and the status header against `DEPLOYER_API_TARGET`; reconcile counts; delete dead `platformIngressApiBackend` code or document it.
   - Done when: doc describes only the real switch; counts consistent.
-  - Status: todo · Verified-in-code: partial · Source: architecture.md#ingress target, #15; monolith-cutover.md
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: architecture.md#ingress target, #15; monolith-cutover.md
 
-- [ ] `DOC-014` **Rewrite `docs/edge-ingress-architecture.md` to the lane / pluggable edge model** · FIX · P1 · M · Deps: none
+- [x] `DOC-014` **Rewrite `docs/edge-ingress-architecture.md` to the lane / pluggable edge model** · FIX · P1 · M · Deps: none
+  - Progress (2026-11-16): replaced the provider-mode page with the current model — four layers (network/ingress/edge/dns), lanes `local|private|public` with per-lane entrypoints and doors, `visibility` → lanes, edge providers `direct`/`cloudflare-tunnel` with descriptor-rendered UI, stack-scoped tunnel, lane DNS plan, ACME limits, and a current file map. The legacy `MANAGED_TRAEFIK_ENABLED=true` compose profile is documented as stale in Known gaps.
   - Why/Problem: Still describes old provider model (`local`/`wireguard`/`direct` modes, `LocalIngressForwarderService`); reality is lanes (local/private/public), doors, rescue lane, edge providers `direct` + `cloudflare-tunnel` (networking.md#18, #1.4). Also legacy `MANAGED_TRAEFIK_ENABLED=true` profile is STALE (`infra/docker/compose/common/traefik/docker-compose.config.yml:19-22`).
   - Do: Rewrite or replace; delete the stale compose or document it; `docs/edge-mesh-architecture.md` is honest about trust model (keep).
   - Done when: doc matches `lane-dns-plan.ts` and edge providers.
-  - Status: todo · Verified-in-code: no (per networking.md) · Source: networking.md#18, #1.2
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: networking.md#18, #1.2
 
 - [ ] `DOC-015` **Fix `FULL_MESH_HISTORY.md` and `docs/mesh-todo-implementation-plan.md` mismatch** · FIX · P2 · S · Deps: `ARCH-030`
   - Why/Problem: Both describe the application-level data mesh, not the WireGuard network; `FULL_MESH_HISTORY.md` is a 548 KB tracked file with e2e paths `apps/api/src/e2e/mesh-workflows/` (monolith-cutover.md#14, ops.md R-12).
@@ -408,17 +410,19 @@
   - Done when: doc accurate or removed.
   - Status: todo · Verified-in-code: yes (header) · Source: parity.md#2.1, projects-services.md
 
-- [ ] `DOC-020` **Correct setup.md section 3.8 (two-BFF claim) inside the audit set** · FIX · P1 · S · Deps: none
+- [x] `DOC-020` **Correct setup.md section 3.8 (two-BFF claim) inside the audit set** · FIX · P1 · S · Deps: none
+  - Progress (2026-11-16): §3.8 now states the single topology (`svc-bff` + 5 `svc-*` via `ServicesTierProvisioner`; no `provision_api`/`BffServiceProvisioner`/`deployer-bff`/`deployer-api`), names `DEPLOYER_API_TARGET=svc-bff` as the switch, keeps the `resolveApiBaseUrl` caveat and links `docs/qa/api/topology.md`; matrix row 16 regraded REAL. §3.7's monolith `/setup/done` finding is marked obsolete and corrected to `apps/api/bff/src/modules/console/controllers/setup-done.controller.ts`.
   - Why/Problem: setup.md claims `deployer-bff` and `svc-bff` both run and `provision_api` creates a second BFF; journeys.md says removed. Verified: grep for `provision_api`, `BffServiceProvisioner`, `deployer-bff` in `apps/setup/src`, `apps/api-services/shared/src`, `apps/api-services/bff/src` has no hits; `docs/API-CUTOVER-STATUS.md` §0b documents the removal. journeys.md is right; setup.md section is stale. Note architecture.md:15 still lists shape A (`deployer-api`) provisioned by `ApiServiceProvisioner` when `DEPLOYER_BFF_IMAGE` unset, which does exist, so "two BFFs" is false but "setup can still deploy the monolith" is true.
   - Do: Edit setup.md 3.8 to the real state and keep the shape-A caveat.
   - Done when: setup.md has no two-BFF claim.
-  - Status: todo · Verified-in-code: yes · Source: journeys.md#9, setup.md
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: journeys.md#9, setup.md
 
-- [ ] `DOC-021` **Correct the parity.md matrix rows that are wrong at product level** · FIX · P1 · S · Deps: `DOC-037`
+- [x] `DOC-021` **Correct the parity.md matrix rows that are wrong at product level** · FIX · P1 · S · Deps: `DOC-037`
+  - Progress (2026-11-16): parity.md defines REAL as "works end to end in the live tier" and gains a live-tier regrade table (§0) plus inline row changes: rollback NOT SUPPORTED (honest runtime refusal), cancel/retry/retention real, build strategies and webhooks/previews/upload PARTIAL, API key header fixed, domain verify real, env vars still plaintext. The audit README scorecard rows were updated to the same grades so the two agree.
   - Why/Problem: parity.md marks REAL: Trigger deploy, Cancel, Retry, Rollback, GitHub webhooks (push, PR previews), Preview environments, ZIP upload, Domain management, Build strategies "REAL, wider", API keys, 2FA. Journeys/deployments/auth show: rollback invalid from UI (`deployments/page.tsx:141` re-read) and no-op in live tier; cancel DB flip; retry drops plan and env (`deployment.service.ts:932-950`); webhooks always 401 and push skipped; previews never build; no upload UI; domain verify Forbidden; compose/nixpacks run generic image; API key header mismatch; 2FA enrolment cannot complete. Parity's own "REAL" definition ("reachable from contract and UI") fails for these.
   - Do: Re-grade each row with a "live-tier" column; add legend "REAL = works end to end in the live tier".
   - Done when: matrix agrees with README scorecard and journeys.
-  - Status: todo · Verified-in-code: partial · Source: journeys.md#9, parity.md#1.3
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: journeys.md#9, parity.md#1.3
 
 - [ ] `DOC-022` **Correct web.md "What works end to end" and networking.md section 1.4 domain-table claim** · FIX · P2 · S · Deps: none
   - Why/Problem: web.md lists trigger -> logs -> retry/rollback/cancel/delete as working; reality: trigger yields `nginx:alpine` success, rollback body invalid, cancel/retry broken. networking.md 1.4 says the Domains table shows the correct TXT name, true only on `/dashboard/network/domains`; the project domains page shows no instructions and no Verify.
@@ -513,7 +517,8 @@
   - Done when: `grep -r "apps/api" docs apps/doc AGENTS.md .github` returns only intentional history.
   - Status: todo · Verified-in-code: yes · Source: monolith-cutover.md#14,#114,#133,#150
 
-- [ ] `DOC-037` **Reconcile contradictions between the audit reports themselves** · FIX · P1 · M · Deps: none
+- [x] `DOC-037` **Reconcile contradictions between the audit reports themselves** · FIX · P1 · M · Deps: none
+  - Progress (2026-11-16): new canonical `docs/audit-2026-10-25/ERRATA.md` answers all 12 contradictions with current paths, and parity.md, setup.md, web.md, networking.md and ROADMAP-AND-IDEAS.md carry a top-of-file pointer. Item 8 re-measured with one turbo `type-check`: 33 errors (shared 17, identity 6, project 6, fleet 4; bff/health/setup/doc clean; runtime/web not reached) — both "~345" and "0 production" are retired. Item 9 records the counting rule: 323 spec files `apps/api`, 107 test files `apps/web/src`, executed totals only with their command.
   - Why/Problem: Reports disagree; verified against code (where "right" is stated):
     1. Rollback/cancel/retry: parity.md says REAL; deployments.md and journeys.md say broken in the live tier. Right: journeys/deployments. UI sends `{ params: { id } } as any` with no `targetDeploymentId` (`deployments/page.tsx:141` re-read); README scorecard "works in monolith" is source-level only.
     2. GitHub webhooks/PR previews/ZIP upload: parity REAL vs README/deployments 🔴. Right: README/deployments (journeys: webhook always 401, push skipped).
@@ -529,7 +534,7 @@
     12. Env encryption: gap catalogue S-1 "fixed" vs parity "worse: encrypted table unused" (parity right) .
   - Do: Add an "Errata" block at the top of parity.md, setup.md, web.md, networking.md, ROADMAP-AND-IDEAS.md (agent auth) pointing to the verified answers above, or fix inline; re-run the two unreconciled counts (8, 9) when the gate is allowed.
   - Done when: each contradiction has an errata or an edit and items 8 and 9 have measured numbers recorded.
-  - Status: todo · Verified-in-code: partial · Source: parity.md, journeys.md#9, README.md, setup.md, ops.md, auth.md, ROADMAP-AND-IDEAS.md
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: parity.md, journeys.md#9, README.md, setup.md, ops.md, auth.md, ROADMAP-AND-IDEAS.md
   - Effect-impact (2026-10-26): the three `effect-*.md` reports (2026-10-26) now supersede earlier audit claims for health/identity (e.g. `OBS-028` cites `:64`, actual `:72`; 'no spec' statements for health); list them in the reconciliation. Deps: `EFF-035`, `EFF-039`.
 
 - [ ] `DOC-038` **Add an errata pointer from the audit README to the roadmap files and mark stale audit-claims** · ENHANCE · P2 · S · Deps: `DOC-037`

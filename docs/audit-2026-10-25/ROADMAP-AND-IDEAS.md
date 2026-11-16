@@ -1,5 +1,9 @@
 # Roadmap and differentiating ideas — synthesis (2026-10-26)
 
+> **Errata (2026-11-16):** [ERRATA.md](ERRATA.md) is authoritative where this file
+> and another audit report disagree. In particular §1 item 1 assumes Agent Auth
+> is wired: it is exported but **not registered** in `auth.ts` (ERRATA §7).
+
 Synthesis of five proposal reports: [ideas-mesh](ideas-mesh.md) · [ideas-deploy](ideas-deploy.md) · [ideas-dx-ai](ideas-dx-ai.md) · [ideas-security-resilience](ideas-security-resilience.md) · [journeys](journeys.md). Built on the findings in [README.md](README.md). "No competitor has it" means none in our own benchmark reports (Coolify and Dokploy from source, others from docs); claims tagged `[mem]` in those reports are unverified.
 
 ## 1. Key insight: five features, one substrate

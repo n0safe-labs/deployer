@@ -1,29 +1,47 @@
-# api — where it is, when web can link, when the monolith can go
+# api — cutover history: what blocked web, and why the monolith is gone
 
 > Compiled 2026-10-15 from 10 parallel audits (BFF, 5 services, web linkage,
 > contracts, DB/schema, infra/networking, auth, tests, monolith surface, docs).
 > Every claim below was verified against source at audit time. Items marked
 > **UNVERIFIED** could not be confirmed without running a stack.
 >
-> **2026-10-16 update — the first three blockers are fixed.** See §5 for the
-> change log: mesh routing, the BFF readiness route, and the web↔BFF compose
-> link are done and verified. Current state: **1607 tests green across 7
-> suites, 0 type errors across 10 projects.**
+> **2026-11-16 (`DOC-013`) — this is now a history document.** The cutover is
+> finished: the monolith was deleted on 2026-10-27, `apps/api-services/` was
+> renamed to `apps/api/`, and the tier (`bff`, `services/*`, `shared`) is the only
+> backend. Paths in sections 1-4 that say `apps/api-services/...` are git history;
+> paths that say `apps/api/...` pointing at the monolith are history too. The
+> current topology is `docs/qa/api/topology.md`.
 
-## TL;DR
+## Current state (2026-11-16)
 
 | Question | Answer |
 |---|---|
-| Is the backend migrated? | **Yes, functionally.** 360 procedures declared, 339 implemented, **1615 tests green across 7 suites** (re-measured 2026-10-25). **Zero production type errors across all 7 projects**; 19 errors remain, all in `*.spec.ts` mocks. |
-| Can web link to the BFF **today**? | **Yes — done for dev.** The services profile runs `web-dev` against the BFF. |
-| Is there a **production image** for the BFF/services? | **Yes — blocker 3 is resolved.** `Dockerfile.api.prod` is now parameterised (`PRUNE_SCOPE`, `APP_DIR`) and builds either backend. Verified end to end: `docker build --build-arg PRUNE_SCOPE=@deployer/bff --build-arg APP_DIR=apps/api/bff` produces an image containing `/app/apps/api/bff/dist/main.js`. |
-| Is the **ingress** able to target the BFF? | **Yes.** In the microservices tier setup schedules `svc-bff` and retargets the ingress to it. The separate `deployer-bff` service was removed 2026-10-26 (see 0b). |
-| Can `apps/api` be deleted? | **After the operator flip.** Blockers 1–5, 7 are resolved. Remaining: remove the monolith. SSR wiring (6) is independent of the rename. |
+| Is the backend migrated? | **Yes.** One backend at `apps/api/{bff,services/{fleet,health,identity,project,runtime},shared}`. |
+| What is the ingress switch? | `DEPLOYER_API_TARGET=svc-bff`, written by setup's tier provisioner, read by the Traefik supervisor and platform self-resolver. `platformIngressApiBackend` / `DEPLOYER_INGRESS_BACKEND` were deleted; grep over `apps/` and `packages/` returns no source hits. |
+| Can web link to the BFF? | **Yes** — and it does; the 18 service namespaces are still used directly by screens (the `bff.*` screen procedures are consumed sparingly). |
+| Is there a production image? | **Yes**, six tier images (`build-svc-*` in `infra/docker/compose/docker-compose.prod.yml`) built and pulled by compose; nothing builds the API on the VPS. **No workflow publishes them** — `.github/workflows/ci.yml` states it never pushes images, so a release registry job is still missing. |
+| Can `apps/api` be deleted? | **Done** 2026-10-27. |
 
-> **2026-10-27 — the rename is done.** The tier now lives at `apps/api`; the
-> monolith is gone. This document records the state before that move, so every
-> `apps/api-services/...` path below is git history, and every `apps/api/...`
-> path pointing at the monolith is history too.
+Counts, with the measurement method stated (the previous document mixed these):
+
+- **Test files** (not executed tests), re-measured 2026-11-16: 323 `*.spec.ts`
+  under `apps/api`, 107 `*.spec.*`/`*.test.*` files under `apps/web/src`.
+- **Type errors**: the last full recorded measurement is 2026-10-25 (§0):
+  239 → 19, all in spec mocks, 0 production. The earlier "0 errors across 10
+  projects" was **false** and is retracted; no full-repo re-measurement is claimed
+  here. See `DOC-037` for the audit-wide reconciliation.
+- **Setup tests**: 152 pass after the tier provisioner became the only path
+  (`docs/audit-2026-10-25/ROADMAP.md`, 2026-10-27 entry).
+
+## Audit-time answers (2026-10-15/16, preserved)
+
+| Question | Answer then |
+|---|---|
+| Is the backend migrated? | Functionally: 360 procedures declared, 339 implemented, 1615 tests green across 7 suites (re-measured 2026-10-25). 19 spec-mock type errors. |
+| Can web link to the BFF today? | Yes — done for dev. The services profile runs `web-dev` against the BFF. |
+| Is there a production image for the BFF/services? | Blocker 3 was resolved: `Dockerfile.api.prod` parameterised with `PRUNE_SCOPE`/`APP_DIR`. |
+| Is the ingress able to target the BFF? | Yes: setup schedules `svc-bff` and retargets the ingress. |
+| Can `apps/api` be deleted? | After the operator flip; blockers 1-5, 7 resolved. |
 
 ---
 
@@ -68,6 +86,15 @@ Nothing dialled it: `platformIngressApiBackend` had no callers outside tests.
 
 `svc-bff` is now the only BFF. Removed together: the step, `BffServiceProvisioner` and its
 export, `PLATFORM_BFF_BASE_NAME`, `platformBffServiceName`, `platformIngressApiBackend`.
+
+**Verified 2026-11-16 (`DOC-013`):** none of those names exists in source. A
+`grep -rn "platformIngressApiBackend|DEPLOYER_INGRESS_BACKEND" apps packages`
+returns no hits, and `platform-names.ts` no longer exports the backend helper.
+The live switch is `DEPLOYER_API_TARGET` (`packages/config/env/src/index.ts:255`),
+written as `svc-bff` by `services-tier-provisioner.service.ts:390-393` and read by
+`traefik.supervisor.ts` and `platform-self-resolver.ts:27`. Setup has exactly one
+topology (`docs/qa/api/topology.md`); the code/deletion half of this item is
+therefore complete and there is nothing left to document beyond this note.
 
 ### The overlay attach failure — root cause found
 
@@ -118,10 +145,12 @@ swarm service on that overlay reaches `Running`.
 
 ---
 
-## 0. Type-check debt — measured and cleared 2026-10-25
+## 0. Type-check debt — measured and cleared 2026-10-25 (last full record)
 
-The "0 errors across 10 projects" claim was **false** when re-measured. Final state after
-this pass:
+The "0 errors across 10 projects" claim was **false** when re-measured. This table
+is the last full-repo measurement; it has not been re-run since, so do not read
+"Now 0" as a current gate result. Run `bun run check` to re-measure before
+quoting it.
 
 | Project | Errors before | Now | Notes |
 |---|---|---|---|
@@ -237,10 +266,19 @@ Delegation is real, not mock: each generated handler is `implement(X).handler(({
 
 ### 1.5 Tests
 
-- **663 tests green** across six suites (`identity` 64, `project` 127, `runtime` 288, `fleet` 142, `health` 6, `bff` 36) — `docs/qa/api/phase-report.md:252`. A different doc claims 671/fleet 139 — **the two disagree**.
-- `apps/api/shared` (79 spec files, ~919 tests) has **no recorded green count** in any doc.
-- **No skipped tests** anywhere — the suite hides nothing behind `.skip`.
-- The e2e gap is the real weakness: only 5 e2e files total, and almost none exercise a procedure over HTTP. `project` and `health` ship an `e2e/runtime.ts` that **no spec imports**.
+Two audit-time numbers disagreed (663 vs 671). Resolution: they counted different
+suites, and neither recorded `shared`. The accounting used from 2026-10-25 onward
+is the one in the header of this document — **file counts with the path stated**,
+not "tests green": 323 spec files under `apps/api` and 107 under `apps/web/src`
+(re-measured 2026-11-16). Executed-test totals are only quoted with the command
+and profile that produced them.
+
+- `apps/api/shared` (79 spec files at audit time) has no recorded executed count in any doc.
+- No skipped tests at audit time — nothing hidden behind `.skip`.
+- The e2e gap was the real weakness: 5 e2e files total, almost none exercising a
+  procedure over HTTP. The 2026-10-27 port added the `project`/`health` boot e2e,
+  the BFF `module-contract-surfaces` e2e and the mesh unit specs
+  (`docs/audit-2026-10-25/e2e-port-plan.md`).
 
 ### 1.6 Documentation contradictions
 
@@ -250,7 +288,7 @@ Delegation is real, not mock: each generated handler is `implement(X).handler(({
 | C-5 | Ports: docs say 3006–3009; code uses **3101–3105** | Code wins |
 | C-8 | Doc says `apps/setup` deleted; it exists on disk | Doc is wrong |
 | C-9 | Doc says `apps/api/src` emptied; it is intact (766 files) | Doc states a goal as done |
-| C-7 | Test totals 671 vs 663 | Unresolved |
+| C-7 | Test totals 671 vs 663 | Resolved 2026-11-16: they counted different suites; neither included `shared`. See §1.5 for the counting rule |
 
 ---
 
@@ -297,7 +335,11 @@ Two conditions: `AUTH_SECRET`/`BETTER_AUTH_SECRET` must match between web and BF
 
 ---
 
-## 3. When can `apps/api` be deleted?
+## 3. When could `apps/api` be deleted? (it was — 2026-10-27)
+
+Kept as history: this section listed the blockers as they stood on 2026-10-15.
+The monolith and the conditions below are gone; blockers 1-3 and 5-7 were
+resolved during the cutover.
 
 ### 3.1 Blockers, ordered
 
@@ -406,7 +448,7 @@ Most lingering type errors were **stale `dist`** in the contract packages, not r
 | `svc-health` | 1 | 6 |
 | **Total** | **148** | **1607** |
 
-Type-check: **0 errors across 10 projects** (`errors`, `shared`, `bff`, 5 services, `apps/setup`, `apps/web`).
+Type-check: **0 errors across 10 projects at that measurement (2026-10-16), retracted 2026-10-25 — see §0 for the real numbers.**
 
 ### Still outstanding
 
@@ -443,10 +485,10 @@ roles.indexOf(role) >= roles.indexOf(minimumRole)
 
 | | Count |
 |---|---|
-| api suites | 7 green · **1607 tests** |
+| api suites | 7 green · **1607 tests** (2026-10-16 record; see §1.5 for the counting rule) |
 | `apps/web` unit | 48 files · **253 tests** |
 | new platform-role tests | 10 |
-| type-check | **0 errors across 10 projects** |
+| type-check | **0 errors at the 2026-10-16 measurement; retracted 2026-10-25 (§0)** |
 | package build | **37/37** |
 
 

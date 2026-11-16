@@ -1,13 +1,42 @@
 # Feature parity audit: v1 -> v2 -> v3 (verified against code, 2026-10-25)
 
-Method: read v1/v2 module trees and web page trees, then grepped/read v3 code (`v3/apps/api`, `apps/api-services/*`, `apps/web`, `packages/*`).
-Docs are treated as claims. "REAL" = implemented in service/controller AND reachable from contract (and UI where a UI is expected). "PARTIAL" = exists but gap named. "MISSING" = no code path.
+> **Errata (2026-11-16):** [ERRATA.md](ERRATA.md) is authoritative where this file
+> and another audit report disagree. The parity matrix was regraded to the live
+> tier in §0 below; read that before quoting a REAL/PARTIAL grade.
 
-Structural facts that frame everything (verified):
-- v3 backend exists TWICE: monolith `v3/apps/api` (19 modules + `core/`) and the split `v3/apps/api-services/{bff,services/{fleet,health,identity,project,runtime}}` + `shared`. Ingress still defaults to the monolith (`docs/API-CUTOVER-STATUS.md`). Every fix must land in two trees (e.g. `project.controller.ts` exists in both with the same NotImplementedException).
-- Contracts are no longer `packages/contracts/api`. They are `packages/contracts/{bff,common,entities,fleet,health,identity,project,runtime}`. Nearly every v3 planning doc cites the dead path.
+Method: read v1/v2 module trees and web page trees, then grepped/read the tier code (`apps/api/{bff,services,shared}`, `apps/web`, `packages/*`).
+Docs are treated as claims. **"REAL" = works end to end in the live tier** (reachable from contract and UI, and the code path performs the action). "PARTIAL" = exists but gap named. "MISSING" = no code path. A row whose code exists but has no end-to-end proof is regraded to PARTIAL; see the regrade table below.
+
+Structural facts that frame everything (verified 2026-11-16):
+- There is ONE backend. The monolith was deleted on 2026-10-27; the tier lives at `apps/api/{bff,services/{fleet,health,identity,project,runtime},shared}` and `apps/api-services/` no longer exists. `DEPLOYER_API_TARGET=svc-bff` is the single ingress switch; `platformIngressApiBackend`/`DEPLOYER_INGRESS_BACKEND` are gone (`docs/qa/api/topology.md`).
+- Contracts are no longer `packages/contracts/api`. They are `packages/contracts/{bff,common,entities,fleet,health,identity,project,runtime}`. Nearly every v3 planning doc still cites the dead path.
 - No Organization concept in v3 (Better Auth `organization` plugin absent; `packages/auth/src/server/auth.ts` plugins = admin, apiKey, multiSession, masterToken, loginAs, openAPI, invite, push, passkey, twoFactor, deviceAuthorization, lastLoginMethod). v1/v2 had `organization/select` page and org-level domains.
-- Test counts: apps/api 153 spec files, api-services 139, web 61 test files.
+- Test files, re-measured 2026-11-16: 323 `*.spec.ts` under `apps/api`, 107 `*.spec.*`/`*.test.*` under `apps/web/src`. These are file counts, not executed-test counts; the executed count varies with the profile.
+
+### 0. Live-tier regrade (2026-11-16, `DOC-021`)
+
+The rows below were marked REAL on 2026-10-25 but failed the "works end to end in the
+live tier" definition. Each is regraded against current code; rows not listed keep
+their grade. Deeper errata across the audit reports are in `DOC-037`.
+
+| Row | Was | Live tier now | Evidence |
+|---|---|---|---|
+| 1.3 Cancel | REAL | **REAL (code)** | `deployment.service.ts` marks `cancelled`, cancels queued jobs (`cancelJobsForDeployment`) and the worker interrupts the building fiber (`cancelDeployment`) — not only a DB status flip |
+| 1.3 Retry | REAL | **REAL (code)** | `retryDeployment` copies the original job's persisted `context` (execution plan, runtime env, storage binding) verbatim before enqueueing `type: 'retry'` (`DEPLOY-004`) |
+| 1.3 Rollback | REAL | **NOT SUPPORTED (honest failure)** | UI resolves and sends `targetDeploymentId` (`projects/[projectId]/deployments/page.tsx`), but `rollbackDeployment` has no runtime executor and throws `"Use \"Redeploy latest\" (retry) until rollback lands."` (`deployment.service.ts:1092-1130`, `DEPLOY-075`) |
+| 1.3 Build strategies | REAL, wider | **PARTIAL** | Real strategy registry: `builders/strategies/{dockerfile,docker-compose}.builder.strategy.ts`, `buildpack-family` (nixpacks/buildpack/railpack), `deployment-artifact-builder.service.ts` dispatches through it; a missing builder fails with a named reason. Compose still **runs** `nginx:alpine` because `SwarmComposeRealizer` is unused; no e2e per strategy |
+| 1.3 GitHub webhooks | REAL | **PARTIAL (code present, unproven live)** | Per-app secret + raw-body HMAC (`github-webhook-auth.middleware.ts`), idempotency (`webhook-idempotency.service.ts`), PR dispatch and push relay (`github.webhooks.controller.ts`), service resolution via `findServiceBySourceUrl`. No stack run |
+| 1.3 PR previews | REAL | **PARTIAL (code present, unproven live)** | `preview-provisioning.service.ts`, `preview-ttl-cleanup.service.ts`, preview topology contracts and pages exist. Not exercised |
+| 1.3 ZIP upload | REAL | **PARTIAL (no UI path)** | `deploymentContract.uploadBundle` is implemented in the runtime controller; no web upload flow was found |
+| 1.2 Deployment retention | MISSING | **REAL (code)** | `deployment-retention.service.ts` + `deployment-retention.policy.ts` sweep old terminal rows/images (`FEAT-050`) |
+| 1.1 API keys | REAL | **REAL (code)** | The BFF forwards the caller's key as `x-api-key` (`service-auth-context.ts:67-68`), matching the plugin; the old header mismatch is fixed |
+| 1.1 2FA / passkeys | NEW, REAL | **PARTIAL** | `twoFactor` and `passkey` are registered in `plugins/securityPlugins.ts`; enrolment/challenge completion is not verified end to end |
+| 1.4 Domain verify | REAL | **REAL (code)** | Controller passes the real actor (`project-domain.controller.ts:93-104`), the service asserts access, and `verificationStatus !== 'verified'` blocks service-domain routing (`domain-service.service.ts:136`) |
+| 1.2 Env vars | REAL but PLAINTEXT | **PARTIAL (still plaintext)** | The live store is still `service.environmentVariables` jsonb; the encrypted `environment_variables` table has no readers/writers outside the backfill command. This keeps gap-catalogue S-1 false |
+
+For contrast, these remain MISSING and are not closeable by grading: audit log,
+notification delivery, static-site runner, cron/scheduler, templates, managed
+databases, registry credentials, backup/restore.
 
 ---------------------------------------------------------------------------------------------------
 
@@ -19,9 +48,9 @@ Legend: Y = present, P = partial, - = absent. v3: REAL / PARTIAL / MISSING / NEW
 | Feature | v1 | v2 | v3 status | Evidence |
 |---|---|---|---|---|
 | Email auth, sessions (Better Auth) | Y | Y | REAL | `packages/auth/src/server/auth.ts`; web `auth/{signin,signup,me,error}` |
-| 2FA / passkeys / device auth / multi-session | - | - | NEW, REAL | `useTwoFactor`, `usePasskey`, `useDeviceAuthorization`, `multiSession` in auth.ts; `dashboard/settings/account/page.tsx`, `app/device/page.tsx` |
-| Personal API keys | table only | table only | REAL (via Better Auth `apiKey` plugin) | `useApiKey()` in auth.ts; `domains/account/hooks.ts:308-347` (`authClient.apiKey.*`). Legacy `ApiKeyService` + `api_keys` table in `modules/project/` are dead leftovers |
-| CLI for the platform | - | - | MISSING | `apps/` = api, api-services, doc, mesh-agent, setup, web. Only nest-commander admin commands (`apps/api/src/cli/commands`: migrate, seed, setup-db, backfill-env-secrets, create-default-admin). Device-auth exists with no client |
+| 2FA / passkeys / device auth / multi-session | - | - | PARTIAL | `twoFactor` + `passkey` registered (`plugins/securityPlugins.ts`), `useDeviceAuthorization`, `multiSession`; enrolment/challenge completion unverified |
+| Personal API keys | table only | table only | REAL (code) | Better Auth `apiKey` plugin; BFF forwards `x-api-key` (`service-auth-context.ts:67-68`). Legacy `ApiKeyService` + `api_keys` table in `modules/project/` are dead leftovers |
+| CLI for the platform | - | - | MISSING | `apps/` = api, doc, mesh-agent, setup, web. Only nest-commander admin commands (`apps/api/src/cli/commands`: migrate, seed, setup-db, backfill-env-secrets, create-default-admin). Device-auth exists with no client |
 | Organizations / org select | Y | Y | MISSING (removed, replaced by platform roles) | no org plugin; `permission` module + `RequirePlatformRole`; root `AGENTS.md` still lists organization module |
 | User admin (list/ban/role/create) | P | Y | REAL | `dashboard/settings/users/page.tsx` uses `useAdminListUsers`, `useAdminActions` |
 | Project collaborators/roles | Y | Y | REAL | project contract `collaborators/*`; `dashboard/projects/[id]/team/page.tsx`; invites via `useInvite` |
@@ -46,7 +75,7 @@ Legend: Y = present, P = partial, - = absent. v3: REAL / PARTIAL / MISSING / NEW
 | Environment promotion | schema | schema | MISSING | `environmentPromotions` only in schema |
 | Service resource limits (cpu/mem) | Y | Y | REAL (stored+UI) | `configuration/general/page.tsx`; runners consume |
 | Service health-check config | Y | Y | PARTIAL | `healthCheckPath/Interval/...` in schema; runner uses `healthCheckUrl` at deploy only; no continuous probing |
-| Deployment retention / cleanup | Y (`maxDeployments`) | Y (`cleanup` module, zombie reconciler) | MISSING (settings inert) | `deploymentRetention` merged in `service-effective-config.ts` and edited in UI, but nothing enforces it; no image/container prune; no zombie reconciler |
+| Deployment retention / cleanup | Y (`maxDeployments`) | Y (`cleanup` module, zombie reconciler) | REAL (code) | `deployment-retention.service.ts` + policy sweep (`FEAT-050`); image prune settings and log retention remain separate gaps |
 | Notification settings (email/slack) | Y (fields) | Y | MISSING delivery | fields only in `project.service.ts` get/update + `ProjectConfigSections.tsx`; no sender anywhere (no smtp/slack client) |
 | Templates / marketplace (one-click apps) | - | - | MISSING | `templateContract` mounted in BFF `app-contract.ts` and web `app-contract.ts` but no controller anywhere implements `template.*` |
 | Managed databases (user-facing PG/MySQL/Redis) | - | - | MISSING | only platform's own `database-service-supervisor` |
@@ -57,20 +86,20 @@ Legend: Y = present, P = partial, - = absent. v3: REAL / PARTIAL / MISSING / NEW
 | Trigger deploy | Y | Y | REAL | `deployment.controller.ts` trigger |
 | Deployment queue + workers | Y (Bull+Redis) | Y | REAL, reimplemented | `deployment-queue.worker.service.ts` in-process typed queue, dead-letter list/replay, claim/heartbeat contracts (Bull removed) |
 | Deployment logs | Y | Y | REAL | `getLogs` + `deployment-logs-viewer.tsx` |
-| Cancel | Y | Y | REAL | `cancel`, `cancelExecution`, `resumeExecution` |
-| Retry | P | Y | REAL | `retry`, retry policies |
-| Rollback | P | Y | REAL | `rollback`, `getRollbackHistory`, `compileRollbackEdges`; web `deployments/page.tsx` uses `useRollbackDeployment` |
+| Cancel | Y | Y | REAL (code) | `deployment.service.ts` `cancelDeployment`: status + queued-job cancel + worker fiber interruption |
+| Retry | P | Y | REAL (code) | `retryDeployment` copies the persisted job `context` (plan/env/storage), `DEPLOY-004` |
+| Rollback | P | Y | **NOT SUPPORTED** | UI sends `targetDeploymentId`; runtime throws "Use Redeploy latest (retry) until rollback lands" (`deployment.service.ts:1092-1130`) |
 | Deployment state machine / phases | Y | Y | REAL | `validatePhaseTransition`, `applyPhaseTransition` |
-| Build strategies | dockerfile, nixpacks | same | REAL, wider | runners: dockerfile, docker-compose, buildpack, nixpacks, railpack, docker, swarm; builders registry |
+| Build strategies | dockerfile, nixpacks | same | PARTIAL | strategy registry (`builders/strategies/*`, buildpack family) replaces the if-chain; missing builder fails with a named reason; compose runtime still uses `nginx:alpine` |
 | Source: GitHub (app/OAuth/PAT/manifest) | Y | Y | REAL | `github-account.controller.ts` (manifestInit/oauthInit/installCallback/createFromPat/listRepos/listBranches/detectRunner) |
-| Source: GitHub webhooks (push, PR previews) | Y | Y | REAL | `github.webhooks.controller.ts`, `github-webhook-dispatch`, `webhook-idempotency`, `preview-provisioning`, `preview-ttl-cleanup` |
+| Source: GitHub webhooks (push, PR previews) | Y | Y | PARTIAL (code, unproven live) | HMAC middleware, idempotency service, PR dispatch + push relay, `findServiceBySourceUrl` resolution |
 | Source: GitLab | Y(brief) | P | PARTIAL | account CRUD + checkout provider only; no webhook controller, no MR previews |
 | Source: generic Git / custom | Y | Y | REAL | `custom-source-provider.service.ts` |
-| Source: ZIP upload | Y | Y | REAL | `upload-source-provider`, `upload-bundle-registry`, `uploadBundle`, web `file-upload-link.ts` |
+| Source: ZIP upload | Y | Y | PARTIAL (no UI) | `deploymentContract.uploadBundle` implemented in the runtime controller; no web upload flow |
 | Source: Docker image / private registry | - | - | PARTIAL | runtime `docker` runner; registries contract is `list` only; UI page `admin/providers/code/docker-hub` is explicitly "unavailable" |
 | Static site hosting (nginx) | Y (`static-file` module) | Y | MISSING | no static runner; GitHub controller comments "A static site has no builder in the deploy path" |
 | GitHub deployment rules (branch/glob) | Y (`deployment-rules.controller`) | Y (`rule-matcher`) | PARTIAL | `github-deployment-rule.service.ts` + repo exist; no contract/controller/UI to manage rules |
-| Preview environments (per PR/branch, subdomain, TTL) | Y | Y | REAL | preview topology contracts, `previews/page.tsx`, `configuration/preview/page.tsx`, TTL cleaner (10 min interval) |
+| Preview environments (per PR/branch, subdomain, TTL) | Y | Y | PARTIAL (code, unproven live) | `preview-provisioning.service.ts`, TTL cleaner (10 min), preview contracts and pages |
 | Build cache | - | - | MISSING | not found |
 | Approval gates / strategies (blue-green, canary) | - | - | MISSING | not found |
 | Storage providers (local/nfs/volume/s3) | Y (storage module) | Y | PARTIAL | `deployment/storage/{local,nfs,s3,volume}` as artifact providers; no backup/restore feature |
@@ -81,7 +110,7 @@ Legend: Y = present, P = partial, - = absent. v3: REAL / PARTIAL / MISSING / NEW
 |---|---|---|---|---|
 | Traefik dynamic routing | Y | Y | REAL | `core/modules/traefik` (config builders, sync, file system, variable resolver) |
 | Let's Encrypt/ACME | Y | Y | REAL (config) / PARTIAL (visibility) | `TRAEFIK_ACME_RESOLVER`, `certResolver`, `traefik-ingress-config.service.ts`; no per-domain cert status UI; v1 `ssl-certificate.service` (cron renewal tracking) and project `ssl` tab have no v3 equivalent |
-| Domain management (project/service level, verify, primary) | Y | Y (+org) | REAL | `domain` controllers (13 procs), `domain-verification.service`, web `domains/page.tsx`, `network/domains` |
+| Domain management (project/service level, verify, primary) | Y | Y (+org) | REAL (code) | `domain` controllers (13 procs), real actor on verify (`project-domain.controller.ts:93-104`), verified-only routing (`domain-service.service.ts:136`), web `domains/page.tsx`, `network/domains` |
 | DNS providers | - | - | PARTIAL | Cloudflare only (DNS + tunnel + app); web pages for Route53/Google DNS are "unavailable" stubs |
 | Cloudflare tunnel edge, mesh, WireGuard, reachability | - | - | NEW, REAL | `providers/edge/cloudflare-tunnel`, `core/modules/edge`, `reachability`, `apps/mesh-agent`, web `network/{ingress,dns,mesh,domains}` |
 | Traefik admin UI (v1 `/dashboard/traefik`) | Y | Y | PARTIAL | `network/ingress` page (83 lines); no router/service/middleware editor |
@@ -199,6 +228,6 @@ Order is chosen for (value x reuse of already-built backend) and to retire false
 9. **Active health probes + alerts** (wire `healthCheckJobs` or delete it), project-level monitoring/activity tabs, service stdout logs page (compose `useDockerContainerLogsSnapshot` + `useDeploymentLogs`).
 10. **Static-site runner** (nginx or Caddy sidecar) to restore v1 parity.
 11. **Audit log** (append-only table fed from the existing event bus + auth hooks).
-12. **Decide and prune**: remove dead pieces (legacy `ApiKeyService`/`api_keys`, `environment_promotions`, `health_check_jobs`, dynamic-variable columns) or schedule them; finish the api-services cutover so every fix above lands once.
+12. **Decide and prune**: remove dead pieces (legacy `ApiKeyService`/`api_keys`, `environment_promotions`, `health_check_jobs`, dynamic-variable columns) or schedule them; the api-services cutover is complete, so fixes land once in `apps/api`.
 
 Documentation housekeeping to do alongside: rewrite root `AGENTS.md` module inventory, retire `docs/feature-status/*` and the two overview-100 docs in favor of a single re-verified catalogue with current paths, and correct the S-1 entry per section 2.1.
