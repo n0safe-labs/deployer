@@ -196,7 +196,7 @@ function makeEnv(overrides: Partial<Record<string, unknown>> = {}): EnvService {
         DEPLOYER_PREFIX: '',
         DEPLOYER_TRAEFIK_IMAGE: 'traefik:v3.6.10',
         DEPLOYER_TRAEFIK_HTTP_PORT: 80,
-        DEFAULT_ADMIN_EMAIL: 'ops@example.com',
+        DEFAULT_ADMIN_EMAIL: 'ops@sebille.net',
         DEPLOYER_DOOR_IMAGE: 'nginx:alpine',
         API_PORT: 3005,
         ...overrides,
@@ -448,6 +448,16 @@ describe('traefik supervisor registration', () => {
         expect(
             spec?.TaskTemplate.ContainerSpec.Mounts?.map((m) => m.Target)
         ).toEqual(['/acme'])
+    })
+
+    it('refuses `direct` + TLS without a real DEFAULT_ADMIN_EMAIL (NET-028)', async () => {
+        const { supervisor, createSwarmService } = makeSupervisor({
+            lanes: directLanes(true),
+            env: { DEFAULT_ADMIN_EMAIL: undefined },
+        })
+        expect(await supervisor.ensureDesiredState()).toBe('degraded')
+        expect(supervisor.getStateSnapshot().detail).toContain('ACME email')
+        expect(createSwarmService.calls).toHaveLength(0)
     })
 
     it('publishes the doors plan into the cluster settings: local always, private only when enabled', async () => {

@@ -80,3 +80,18 @@ export {
     templateVariableSchema,
     variableTemplateSchema,
 } from './templates.schema'
+
+export {
+    deploymentRuleEventSchema,
+    deploymentRuleActionSchema,
+    deploymentRulePathConditionsSchema,
+    deploymentRuleSchema,
+    deploymentRuleCreateSchema,
+    deploymentRuleUpdateSchema,
+} from './deployment-rule.schema'
+
+export type {
+    DeploymentRule,
+    DeploymentRuleCreateInput,
+    DeploymentRuleUpdateInput,
+} from './deployment-rule.schema'

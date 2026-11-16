@@ -37,9 +37,23 @@ describe('resolveEgressPolicies', () => {
                 expect.arrayContaining(['loopback', 'link-local'])
             )
             expect(p.external.denyClasses).not.toContain('private')
+            expect(p.external.denyClasses).toContain('mesh')
             expect(p.operator).toBe(EgressPolicy.operatorTarget)
         }
     )
+
+    it('never lets a USER target reach the mesh range, whatever the flag', () => {
+        for (const env of [
+            { NODE_ENV: 'production' },
+            { NODE_ENV: 'production', DEPLOYER_ALLOW_PRIVATE_PROBES: 'true' },
+        ]) {
+            const p = resolveEgressPolicies(env)
+            const denied =
+                p.external.denyPrivate ||
+                p.external.denyClasses?.includes('mesh') === true
+            expect(denied).toBe(true)
+        }
+    })
 
     it('outside production the default allows private and loopback so *.localhost domains keep working', () => {
         for (const env of [

@@ -68,7 +68,9 @@ export function resolveEgressPolicies(env: EgressEnv): EgressPolicies {
         external = {
             ...EgressPolicy.userSupplied,
             denyPrivate: false,
-            denyClasses: EgressPolicy.operatorTarget.denyClasses,
+            // Private LAN ranges are allowed for user targets; the mesh range is
+            // NOT — only operator-typed node/peer probes may reach it.
+            denyClasses: [...EgressPolicy.operatorTarget.denyClasses, 'mesh'],
         }
         operator = EgressPolicy.operatorTarget
     } else {

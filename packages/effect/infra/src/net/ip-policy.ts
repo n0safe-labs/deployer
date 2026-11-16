@@ -3,6 +3,7 @@ export type AddressClass =
     | 'loopback'
     | 'private'
     | 'link-local'
+    | 'mesh'
     | 'cgnat'
     | 'unspecified'
     | 'multicast'
@@ -85,6 +86,9 @@ const classifyV4 = (v4: [number, number, number, number]): AddressClass => {
     if (a === 172 && b >= 16 && b <= 31) return 'private'
     if (a === 192 && b === 168) return 'private'
     if (a === 169 && b === 254) return 'link-local'
+    // The platform mesh's 100.88.0.0/16 lives inside 100.64.0.0/10: peers may probe
+    // it (the operator policy allows it), user-chosen targets never may.
+    if (a === 100 && b === 88) return 'mesh'
     if (a === 100 && b >= 64 && b <= 127) return 'cgnat'
     if (a >= 224 && a <= 239) return 'multicast'
     if (a >= 240) return 'reserved'

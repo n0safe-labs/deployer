@@ -49,6 +49,7 @@ import {
 } from '@deployer/supervision'
 
 import {
+    AcmeEmailRequired,
     EntryPortConflict,
     SupervisedResourceMissing,
     SupervisedResourceNotRunning,
@@ -91,6 +92,34 @@ const BOOTSTRAP_LABELS: Readonly<Record<string, string>> = {
 /** How often to re-check whether setup released its bootstrap ingress. */
 export const HANDOVER_POLL_MS = 3_000
 
+/**
+ * A DNS-01 challenge (NET-030). The provider is a Traefik DNS provider name
+ * (`cloudflare`, …); `env` is the credential env the ingress container needs
+ * for it.
+ */
+export type AcmeDnsChallengeConfig = {
+    readonly provider: string
+    /** `KEY=value` credentials. Traefik's dnsChallenge reads them from its env. */
+    readonly env?: Readonly<Record<string, string>>
+}
+
+const ACME_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/** `example.com`/`.org`/`.net` are reserved for documentation: NEVER a usable ACME contact. */
+const RESERVED_EMAIL_DOMAIN = /(^|\.)example\.(com|net|org)$/i
+
+/**
+ * Whether Let's Encrypt will accept this contact. Empty, malformed and the old
+ * `admin@example.com` placeholder all fail: the supervisor refuses to start a
+ * public TLS lane rather than hand ACME an address it rejects (NET-028).
+ */
+export function isUsableAcmeEmail(email: string | undefined): boolean {
+    const value = email?.trim()
+    if (value === undefined || value === '') return false
+    if (!ACME_EMAIL.test(value)) return false
+    const domain = value.split('@')[1] ?? ''
+    return !RESERVED_EMAIL_DOMAIN.test(domain)
+}
+
 /** What the public edge asks of Traefik: published ports, who serves HTTPS. Seeded to "nothing", the only safe direction to be wrong in. */
 export type EdgeIngressPlanInput = {
     readonly publishedPorts: readonly {
@@ -128,6 +157,8 @@ export type TraefikConfig = {
         readonly value: string
     }
     readonly acmeEmail: () => string | undefined
+    /** DNS-01 instead of HTTP-01 when the operator configured a DNS provider (NET-030). */
+    readonly acmeDns?: () => AcmeDnsChallengeConfig | null
     readonly entrypoints: LaneEntrypoints
     readonly acmeResolver: string
     /** `MANAGED_TRAEFIK_ENABLED=true`: the deployment owns the ingress. */
@@ -226,6 +257,17 @@ export function makeTraefikSupervisor({
         `http://${config.apiTarget()}:${String(config.apiPort())}/${config.configPath}`
     const servesAcme = () => plan().tls === 'acme'
 
+    /** The ACME contact and challenge to hand Traefik; fails, never guesses (NET-028). */
+    const acmeSettings = (): {
+        readonly email: string
+        readonly dns: AcmeDnsChallengeConfig | null
+    } => {
+        const email = config.acmeEmail()
+        if (email === undefined || !isUsableAcmeEmail(email))
+            throw new AcmeEmailRequired({ email: email ?? null })
+        return { email, dns: config.acmeDns?.() ?? null }
+    }
+
     /**
      * The host ports this ingress publishes: only the ACKNOWLEDGED public edge (`direct`). The local lane
      * contributes none, because the door binds the entry port and forwards on the overlay.
@@ -250,7 +292,7 @@ export function makeTraefikSupervisor({
     const buildSpec: Effect.Effect<SwarmServiceSpecInput, unknown> = Effect.try(
         {
             try: () => {
-                const tls = servesAcme()
+                const acme = servesAcme() ? acmeSettings() : null
                 const token = config.providerToken()
                 const args = [
                     `--providers.http.endpoint=${providerEndpoint()}`,
@@ -260,19 +302,26 @@ export function makeTraefikSupervisor({
                     `--entrypoints.${entrypoints.local.name}.address=:${String(entrypoints.local.port)}`,
                     `--entrypoints.${entrypoints.private.name}.address=:${String(entrypoints.private.port)}`,
                     `--entrypoints.${entrypoints.public.name}.address=:${String(entrypoints.public.port)}`,
-                    ...(tls
-                        ? [
+                    ...(acme === null
+                        ? []
+                        : [
                               `--entrypoints.${entrypoints.publicTls.name}.address=:${String(entrypoints.publicTls.port)}`,
                               `--entrypoints.${entrypoints.public.name}.http.redirections.entrypoint.to=${entrypoints.publicTls.name}`,
                               `--entrypoints.${entrypoints.public.name}.http.redirections.entrypoint.scheme=https`,
                               `--entrypoints.${entrypoints.public.name}.http.redirections.entrypoint.permanent=true`,
-                              // A real certificate, not Traefik's self-signed default. HTTP-01 is answered on `public`,
-                              // which an ACME edge publishes as :80.
-                              `--certificatesresolvers.${config.acmeResolver}.acme.email=${String(config.acmeEmail())}`,
+                              // A real certificate, not Traefik's self-signed default. DNS-01 when a
+                              // DNS provider is configured (wildcards, multi-node), else HTTP-01 on
+                              // `public` (which an ACME edge publishes as :80).
+                              `--certificatesresolvers.${config.acmeResolver}.acme.email=${acme.email}`,
                               `--certificatesresolvers.${config.acmeResolver}.acme.storage=${TRAEFIK_ACME_STORAGE_PATH}`,
-                              `--certificatesresolvers.${config.acmeResolver}.acme.httpchallenge.entrypoint=${entrypoints.public.name}`,
-                          ]
-                        : []),
+                              ...(acme.dns === null
+                                  ? [
+                                        `--certificatesresolvers.${config.acmeResolver}.acme.httpchallenge.entrypoint=${entrypoints.public.name}`,
+                                    ]
+                                  : [
+                                        `--certificatesresolvers.${config.acmeResolver}.acme.dnschallenge.provider=${acme.dns.provider}`,
+                                    ]),
+                          ]),
                 ]
                 const endpointPorts = edgePorts()
                 const spec: SwarmServiceSpecInput = {
@@ -280,7 +329,9 @@ export function makeTraefikSupervisor({
                     image: config.image(),
                     mode: 'global',
                     replicas: 1,
-                    env: [],
+                    env: Object.entries(acme?.dns?.env ?? {}).map(
+                        ([key, value]) => `${key}=${value}`
+                    ),
                     command: [],
                     args,
                     labels: {
@@ -290,16 +341,17 @@ export function makeTraefikSupervisor({
                             enabledLanes(lanes()).join(','),
                     },
                     containerLabels: {},
-                    mounts: tls
-                        ? [
-                              {
-                                  type: 'volume',
-                                  source: TRAEFIK_ACME_VOLUME,
-                                  target: TRAEFIK_ACME_STORAGE_MOUNT,
-                                  readOnly: false,
-                              },
-                          ]
-                        : [],
+                    mounts:
+                        acme === null
+                            ? []
+                            : [
+                                  {
+                                      type: 'volume',
+                                      source: TRAEFIK_ACME_VOLUME,
+                                      target: TRAEFIK_ACME_STORAGE_MOUNT,
+                                      readOnly: false,
+                                  },
+                              ],
                     placementPreferences: [],
                     // Every node: each one serves its own doors, so each needs a local task.
                     placementConstraints: [],
@@ -470,7 +522,9 @@ export function makeTraefikSupervisor({
             }),
             {
                 maxAttempts: 5,
-                isFatal: (error) => error instanceof EntryPortConflict,
+                isFatal: (error) =>
+                    error instanceof EntryPortConflict ||
+                    error instanceof AcmeEmailRequired,
             }
         )
     })

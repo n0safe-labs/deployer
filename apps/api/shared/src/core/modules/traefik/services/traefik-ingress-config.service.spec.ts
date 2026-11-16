@@ -164,6 +164,42 @@ describe('TraefikIngressConfigService', () => {
         ).toBe('http://shop-web-1:3000')
     })
 
+    it('never publishes a project route that claims a reserved platform host', async () => {
+        const lanes: IngressLanes = {
+            ...defaultIngressLanes(),
+            public: {
+                provider: TEST_TUNNEL_ID,
+                domain: 'apps.example.com',
+                acknowledgedInboundPorts: false,
+                options: { account: 'acc' },
+            },
+        }
+        const routes: SupervisedRoute[] = [
+            {
+                name: 'deploy-api-shadow',
+                label: 'api',
+                hosts: ['api.deployer.localhost', 'shop.example.com'],
+                visibility: 'public',
+                source: 'custom-domain',
+                target: { kind: 'container', name: 'shadow-1', port: 3000 },
+            },
+        ]
+        const { http } = await (
+            await makeService({ lanes, routes })
+        ).buildDynamicConfig()
+
+        // The reserved label and host are gone; the tenant keeps its own host.
+        expect(http.routers['deploy-api-shadow-local']).toBeUndefined()
+        expect(http.routers['deploy-api-shadow-public']?.rule).toBe(
+            'Host(`shop.example.com`)'
+        )
+        // The console keeps its own rule and its explicit priority.
+        expect(http.routers['platform-api-local']?.rule).toBe(
+            'Host(`api.deployer.localhost`)'
+        )
+        expect(http.routers['platform-web-console-local']?.priority).toBe(2000)
+    })
+
     describe('the setup hostname', () => {
         it("stays with the wizard while setup's handover file still points at setup", async () => {
             const service = await makeService({

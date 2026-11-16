@@ -20,6 +20,13 @@ import type Docker from 'dockerode'
 
 export type ImagePullPolicy = 'IfNotPresent' | 'Always' | 'Never'
 
+/** What a prune actually freed, as the engine reported it. */
+export type ImagePruneResult = {
+    readonly reclaimedBytes: number
+    /** Tags or image ids removed; the engine reports one entry per untag/delete. */
+    readonly deleted: string[]
+}
+
 export type PullOptions = {
     readonly registryAuth?: Docker.AuthConfig
     /** Attempts before giving up. Default 3. */
@@ -46,6 +53,13 @@ export type ImagesShape = {
         image: string,
         options?: PullOptions
     ) => Effect.Effect<void, DockerError>
+    /**
+     * Prunes unused images. `all` also removes images no container references (not only dangling
+     * ones). Returns what the engine freed, so the caller reports the real number.
+     */
+    readonly prune: (options?: {
+        readonly all?: boolean
+    }) => Effect.Effect<ImagePruneResult, DockerError>
     /** Makes `image` present locally as `policy` allows: nothing when it is there, a pull when it is not. */
     readonly ensurePresent: (
         image: string,
@@ -152,6 +166,37 @@ class ImagesImpl implements ImagesShape {
                 `image '${imageTag}'`
             ).pipe(Effect.catchTag('DockerNotFound', () => Effect.void))
             yield* Effect.logInfo(`Removed image ${imageTag}`)
+        })()
+    }
+
+    prune(
+        options: { readonly all?: boolean } = {}
+    ): Effect.Effect<ImagePruneResult, DockerError> {
+        const client = this.client
+        return Effect.fn('DockerImages.prune')(function* () {
+            // The engine omits the unused key of each entry (`Untagged` or `Deleted`), which the
+            // dockerode types mark as always present; model what the daemon actually sends.
+            const result: {
+                ImagesDeleted?: { Untagged?: string; Deleted?: string }[]
+                SpaceReclaimed?: number
+            } = yield* engineCall('prune images', () =>
+                client.pruneImages(
+                    options.all === true
+                        ? { filters: { dangling: ['false'] } }
+                        : {}
+                )
+            )
+            const deleted = (result.ImagesDeleted ?? [])
+                .flatMap((entry) => [entry.Untagged, entry.Deleted])
+                .filter(
+                    (value): value is string =>
+                        value !== undefined && value.length > 0
+                )
+            const reclaimedBytes = result.SpaceReclaimed ?? 0
+            yield* Effect.logInfo(
+                `Pruned images: reclaimed ${String(reclaimedBytes)} bytes`
+            )
+            return { reclaimedBytes, deleted }
         })()
     }
 

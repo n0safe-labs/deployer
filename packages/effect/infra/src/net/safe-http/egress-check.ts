@@ -15,6 +15,7 @@ export const DENIED_BY_POLICY: ReadonlySet<AddressClass> =
         'loopback',
         'private',
         'link-local',
+        'mesh',
         'cgnat',
         'unspecified',
         'multicast',

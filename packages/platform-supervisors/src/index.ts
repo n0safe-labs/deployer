@@ -137,6 +137,7 @@ export type {
     DatabaseServiceProcessInfo,
 } from './database-service/schemas'
 export { SupervisedResourceNotRunning } from './errors'
+export { AcmeEmailRequired } from './errors'
 export { makeEdgeConnectorSupervisor } from './edge-connector/edge-connector-supervisor'
 export type {
     DesiredEdgeConnector,
@@ -196,9 +197,11 @@ export type {
 } from './node-agent/schemas'
 export {
     HANDOVER_POLL_MS,
+    isUsableAcmeEmail,
     makeTraefikSupervisor,
 } from './traefik/traefik-supervisor'
 export type {
+    AcmeDnsChallengeConfig,
     EdgeIngressPlanInput,
     LaneEntrypoint,
     LaneEntrypoints,

@@ -12,6 +12,7 @@ import {
 import {
     makeTraefikSupervisor,
     PLATFORM_INGRESS_SUPERVISOR_ID,
+    type AcmeDnsChallengeConfig,
     type TraefikSupervisor,
 } from '@deployer/platform-supervisors'
 
@@ -122,6 +123,28 @@ export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
 
     const isExternallyManaged = () => splitManagedEnv(env).traefik.enabled
 
+    /**
+     * DNS-01 when the operator names a DNS provider (NET-030): wildcards and
+     * multi-node `direct` stop depending on which node answers HTTP-01.
+     * ponytail: credentials ride in the service env; move them to a Swarm secret
+     * when the secret store exists (NET-077).
+     */
+    const acmeDns = (): AcmeDnsChallengeConfig | null => {
+        const provider =
+            process.env.DEPLOYER_TRAEFIK_ACME_DNS_PROVIDER?.trim().toLowerCase()
+        if (provider === undefined || provider === '') return null
+        if (provider !== 'cloudflare')
+            throw new Error(
+                `Unsupported ACME DNS provider '${provider}' (supported: cloudflare)`
+            )
+        const token = process.env.CF_DNS_API_TOKEN?.trim()
+        if (token === undefined || token === '')
+            throw new Error(
+                'DEPLOYER_TRAEFIK_ACME_DNS_PROVIDER=cloudflare needs CF_DNS_API_TOKEN'
+            )
+        return { provider, env: { CF_DNS_API_TOKEN: token } }
+    }
+
     const traefik = makeTraefikSupervisor({
         engine,
         logger,
@@ -144,6 +167,7 @@ export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
             // The operator's contact is the admin they already configured; ACME
             // does not need a second address to maintain.
             acmeEmail: () => env.get('DEFAULT_ADMIN_EMAIL') ?? undefined,
+            acmeDns,
             entrypoints: LANE_ENTRYPOINTS,
             acmeResolver: TRAEFIK_ACME_RESOLVER,
             externallyManaged: isExternallyManaged,

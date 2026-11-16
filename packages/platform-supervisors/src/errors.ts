@@ -48,3 +48,21 @@ export class EntryPortConflict extends domainError(
         return `port ${String(this.port)} is already in use on a node`
     }
 }
+
+/**
+ * A public TLS lane is enabled without a usable ACME contact. Deterministic:
+ * retrying cannot help, and Traefik would be handed `undefined`/`admin@example.com`
+ * and fail every order (NET-028).
+ */
+export class AcmeEmailRequired extends domainError(
+    'AcmeEmailRequired',
+    'validation'
+)<{
+    readonly email: string | null
+}>() {
+    override publicMessage() {
+        return this.email === null
+            ? 'A public TLS lane needs an ACME email (DEFAULT_ADMIN_EMAIL) before certificates can be issued.'
+            : `The ACME email "${this.email}" cannot be used: it is malformed or a reserved example domain.`
+    }
+}

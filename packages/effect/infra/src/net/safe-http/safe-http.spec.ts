@@ -519,6 +519,21 @@ describe('EgressPolicy.operatorTarget and denyClasses', () => {
         )
     })
 
+    it('accepts the mesh range for operator probes, refuses it for user targets', async () => {
+        expect(tag(await call('http://100.88.0.1:9/', operator))).not.toBe(
+            'EgressDenied'
+        )
+        expect(
+            tag(
+                await call('http://100.88.0.1:9/', {
+                    ...operator,
+                    denyPrivate: true,
+                    denyClasses: undefined,
+                })
+            )
+        ).toBe('EgressDenied')
+    })
+
     it('a hostname that resolves to a private address is accepted, to loopback or metadata it is refused', async () => {
         const lan = {
             resolve: () => Promise.resolve([{ address: '10.255.255.2' }]),

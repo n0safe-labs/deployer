@@ -108,8 +108,9 @@ export const ingressLanesSchema = z.object({
     /**
      * Visibility of the platform's own console (api, web, setup).
      *
-     * `public` by default so webhooks and OAuth callbacks keep working once a public
-     * lane exists; an operator who wants the console mesh-only sets `private`.
+     * `private` by default: a public lane must never expose the console/API/setup
+     * by accident. An operator who needs public webhooks or OAuth callbacks sets
+     * `public` explicitly (NET-008).
      */
     consoleVisibility: routeVisibilitySchema,
 })
@@ -133,7 +134,7 @@ export function defaultIngressLanes(
             exposeOnLan: false,
         },
         public: null,
-        consoleVisibility: 'public',
+        consoleVisibility: 'private',
     }
 }
 

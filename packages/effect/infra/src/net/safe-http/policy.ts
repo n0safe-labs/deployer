@@ -32,9 +32,10 @@ export const EgressPolicy = {
         followRedirects: 3,
     },
     /**
-     * A target an OPERATOR typed (a mesh peer, a node's address): private LAN ranges are normal
-     * (home labs), but loopback, link-local, unspecified, multicast and reserved ranges are not,
-     * and cloud metadata never. No redirects: a peer has no business redirecting a probe.
+     * A target an OPERATOR typed (a mesh peer, a node's address): private LAN and mesh
+     * ranges are normal (home labs, the platform's 100.88.0.0/16), but loopback,
+     * link-local, unspecified, multicast and reserved ranges are not, and cloud
+     * metadata never. No redirects: a peer has no business redirecting a probe.
      */
     operatorTarget: {
         schemes: ['http', 'https'],

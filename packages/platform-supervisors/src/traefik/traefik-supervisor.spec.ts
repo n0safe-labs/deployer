@@ -9,7 +9,9 @@ import { DockerNotFound, type DockerEngineShape } from '@deployer/docker'
 
 import { probeEntrypoint } from './entrypoint-probe'
 import {
+    isUsableAcmeEmail,
     makeTraefikSupervisor,
+    type AcmeDnsChallengeConfig,
     type EdgeIngressPlanInput,
     type TraefikConfig,
 } from './traefik-supervisor'
@@ -28,6 +30,7 @@ type SpecInput = {
     command: string[]
     mounts: unknown[]
     endpointPorts: { publishedPort: number; targetPort: number }[]
+    env: string[]
     networks: { target: string; aliases: string[] }[]
     updateConfig: { order: string }
 }
@@ -43,6 +46,8 @@ type Options = {
     doorsFail?: boolean
     tasks?: { NodeID: string; Status: { State: string } }[]
     prefix?: string
+    acmeEmail?: () => string | undefined
+    acmeDns?: () => AcmeDnsChallengeConfig | null
 }
 
 function setup(options: Options = {}) {
@@ -134,7 +139,8 @@ function setup(options: Options = {}) {
         apiOrigin: () => 'http://api.deployer.localhost',
         webOrigin: () => 'http://web.deployer.localhost',
         providerToken: () => ({ header: 'X-Token', value: 'derived' }),
-        acmeEmail: () => 'ops@example.com',
+        acmeEmail: options.acmeEmail ?? (() => 'ops@sebille.net'),
+        acmeDns: options.acmeDns,
         entrypoints,
         acmeResolver: 'letsencrypt',
         externallyManaged: () => options.managed ?? false,
@@ -178,6 +184,26 @@ const direct = (tls: boolean): EdgeIngressPlanInput =>
               publishedPorts: [{ published: 80, entrypoint: 'public' }],
               tls: 'none',
           }
+
+describe('isUsableAcmeEmail', () => {
+    it.each(['ops@sebille.net', 'a.b+c@corp.io'])('accepts %s', (email) => {
+        expect(isUsableAcmeEmail(email)).toBe(true)
+    })
+
+    it.each([
+        undefined,
+        '',
+        '   ',
+        'ops',
+        'ops@',
+        '@x.com',
+        'a b@x.com',
+        'admin@example.com',
+        'ops@sub.example.org',
+    ])('refuses %j', (email) => {
+        expect(isUsableAcmeEmail(email)).toBe(false)
+    })
+})
 
 describe('traefik — the service', () => {
     it('is ONE global service aliased on the overlay, polling its routes from the API with no socket and no volume', async () => {
@@ -241,7 +267,7 @@ describe('traefik — the service', () => {
             '--entrypoints.public.http.redirections.entrypoint.to=public-tls'
         )
         expect(spec?.args).toContain(
-            '--certificatesresolvers.letsencrypt.acme.email=ops@example.com'
+            '--certificatesresolvers.letsencrypt.acme.email=ops@sebille.net'
         )
         expect(spec?.args).toContain(
             '--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=public'
@@ -249,6 +275,43 @@ describe('traefik — the service', () => {
         expect(spec?.mounts).toEqual([
             expect.objectContaining({ target: '/acme' }),
         ])
+    })
+
+    it('refuses a public TLS lane without a usable ACME email (NET-028)', async () => {
+        for (const acmeEmail of [
+            () => undefined,
+            () => '',
+            () => 'admin@example.com',
+            () => 'not-an-email',
+        ]) {
+            const { traefik, reconciled } = setup({
+                plan: direct(true),
+                acmeEmail,
+            })
+            await expect(run(traefik.spec.converge)).rejects.toMatchObject({
+                _tag: 'AcmeEmailRequired',
+            })
+            expect(reconciled).toHaveLength(0)
+        }
+    })
+
+    it('uses DNS-01 and passes its credential env when a DNS provider is configured (NET-030)', async () => {
+        const { traefik, reconciled } = setup({
+            plan: direct(true),
+            acmeDns: () => ({
+                provider: 'cloudflare',
+                env: { CF_DNS_API_TOKEN: 'token-1' },
+            }),
+        })
+        await run(traefik.spec.converge)
+        const spec = reconciled[0]
+        expect(spec?.args).toContain(
+            '--certificatesresolvers.letsencrypt.acme.dnschallenge.provider=cloudflare'
+        )
+        expect(spec?.args).not.toContain(
+            '--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=public'
+        )
+        expect(spec?.env).toEqual(['CF_DNS_API_TOKEN=token-1'])
     })
 
     it('prefixes the service name and hands the doors the right names', async () => {

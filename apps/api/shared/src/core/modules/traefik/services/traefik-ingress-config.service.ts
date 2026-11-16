@@ -40,6 +40,11 @@ import { PlatformPaths } from '../../platform-ingress/services/platform-paths'
 import { PlatformRoutesSource } from '../../platform-ingress/services/platform-routes-source.service'
 import { resolveSelfContainerName } from '../../platform-ingress/services/platform-self-resolver'
 import { PlatformWebTargetService } from '../../platform-ingress/services/platform-web-target.service'
+import {
+    isReservedHost,
+    isReservedLabel,
+    reservedHosts,
+} from '../../platform-ingress/services/reserved-hosts'
 import { TraefikRepository } from '../repositories/traefik.repository'
 
 import type { EnvService } from '../../../../config/env/env.module'
@@ -108,6 +113,22 @@ const toLaneRoute = (route: SupervisedRoute, apiBackendUrl: string) => {
             service,
         } satisfies LaneRoute,
     }
+}
+
+/**
+ * A route the platform did not build itself may not claim a reserved host or label.
+ * Returns null when dropping them leaves nothing to publish.
+ */
+function withoutReservedHosts(
+    route: LaneRoute,
+    reserved: ReadonlySet<string>
+): LaneRoute | null {
+    const labels = route.labels.filter((label) => !isReservedLabel(label))
+    const publicHosts = route.publicHosts?.filter(
+        (host) => !isReservedHost(host, reserved)
+    )
+    if (labels.length === 0 && (publicHosts?.length ?? 0) === 0) return null
+    return { ...route, labels, publicHosts }
 }
 
 /**
@@ -255,6 +276,11 @@ class TraefikIngressConfigServiceImpl {
 
             // The lanes are the one thing without a safe default here: no lanes, no configuration to serve.
             const current = yield* lanes.getLanes()
+            const reserved = reservedHosts([
+                this.hostnames.localDomain(),
+                current.private.domain,
+                current.public?.domain,
+            ])
             const apiUrl = yield* this.apiBackend()
             const consoleVisibility = current.consoleVisibility
 
@@ -342,16 +368,31 @@ class TraefikIngressConfigServiceImpl {
                 })
             }
 
-            const claimed = new Set<string>([...extraWebHosts])
+            const claimed = new Set<string>([...extraWebHosts, ...reserved])
             for (const route of yield* this.domainRoutes(apiUrl, services)) {
-                routes.push(route)
-                for (const host of route.publicHosts ?? []) claimed.add(host)
+                const kept = withoutReservedHosts(route, reserved)
+                if (kept === null) {
+                    yield* Effect.logWarning(
+                        `Ingress route '${route.name}' claims a reserved platform host — dropped (NET-006)`
+                    )
+                    continue
+                }
+                routes.push(kept)
+                for (const host of kept.publicHosts ?? []) claimed.add(host)
             }
             for (const route of yield* this.serviceConfigRoutes(
                 claimed,
                 services
-            ))
-                routes.push(route)
+            )) {
+                const kept = withoutReservedHosts(route, reserved)
+                if (kept === null) {
+                    yield* Effect.logWarning(
+                        `Service config route '${route.name}' claims a reserved platform host — dropped (NET-006)`
+                    )
+                    continue
+                }
+                routes.push(kept)
+            }
 
             return buildLaneTraefikConfig({
                 lanes: current,

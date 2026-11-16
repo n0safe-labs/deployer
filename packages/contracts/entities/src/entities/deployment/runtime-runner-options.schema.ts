@@ -65,6 +65,13 @@ const railpackAdvancedSchema = z
     })
     .strict()
 
+const staticSiteAdvancedSchema = z
+    .object({
+        /** Document served for unknown paths (SPA fallback). */
+        indexFile: z.string().min(1).optional(),
+    })
+    .strict()
+
 // ─── Union members — one per runner kind (plain objects, NO .extend()) ─────
 
 export const dockerRuntimeRunnerOptionsSchema = z
@@ -114,6 +121,14 @@ export const railpackRuntimeRunnerOptionsSchema = z
     })
     .strict()
 
+export const staticRuntimeRunnerOptionsSchema = z
+    .object({
+        runner: z.literal('static'),
+        ...executionLevelOptionsShape,
+        staticSite: staticSiteAdvancedSchema.optional(),
+    })
+    .strict()
+
 // ─── The discriminated union — SSOT dispatch type ──────────────────────────
 
 export const runtimeRunnerOptionsSchema = z.discriminatedUnion('runner', [
@@ -123,6 +138,7 @@ export const runtimeRunnerOptionsSchema = z.discriminatedUnion('runner', [
     nixpacksRuntimeRunnerOptionsSchema,
     buildpackRuntimeRunnerOptionsSchema,
     railpackRuntimeRunnerOptionsSchema,
+    staticRuntimeRunnerOptionsSchema,
 ])
 
 export type RuntimeRunnerOptions = z.infer<typeof runtimeRunnerOptionsSchema>
@@ -134,6 +150,7 @@ export const RUNTIME_RUNNER_KINDS = [
     'nixpacks',
     'buildpack',
     'railpack',
+    'static',
 ] as const
 export type RuntimeRunnerKind = (typeof RUNTIME_RUNNER_KINDS)[number]
 

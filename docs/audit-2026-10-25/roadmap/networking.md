@@ -745,3 +745,14 @@ Counts are in the Totals section at the end of this file (106 items). Every bug 
 | NET-002 | done | the tunnel token is masked (`****abcd`) on read; `getTunnelToken` is operator-gated |
 | NET-001 / NET-003 | partial | DNS/Cloudflare/reachability mutations gated; reads stay authenticated |
 | NET-006 / NET-011..014 | open | reserved platform hosts, one verification-instructions source, verified-domain enforcement, `customDomains` bypass |
+
+## Verification 2026-11-16 (code, not the audit)
+
+| Item | Verdict | Evidence |
+|---|---|---|
+| NET-004 | partial | mesh `100.88.0.0/16` is its own class and refused for user targets (effect-infra `ip-policy`/`safe-http`, `egress-policy` specs); role-gate on `reachability.check` still open in `services/fleet` |
+| NET-006 | partial | ingress drops project routes/labels claiming `api.`/`web.`/`setup.`/`console.` of any lane domain; add-time domain rejection not wired |
+| NET-028 | done (server) | supervisor refuses public TLS without a usable `DEFAULT_ADMIN_EMAIL` (`AcmeEmailRequired`, fatal); placeholder default already absent |
+| NET-030 | partial | supervisor emits `acme.dnschallenge.provider` + credential env when `DEPLOYER_TRAEFIK_ACME_DNS_PROVIDER` is set; DNS-account wiring/wildcard still open |
+| NET-008 | done (default) | `defaultIngressLanes()` seeds `consoleVisibility: 'private'`; web confirmation still open |
+| NET-002 | open | needs `packages/contracts/fleet`, `services/fleet` and the web caller — outside this change's file scope |
