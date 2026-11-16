@@ -22,7 +22,7 @@ function setup(overrides?: {
     latest?: unknown
     scale?: ReturnType<typeof vi.fn>
 }) {
-    const assertServiceWriteAccess = vi.fn(() => Promise.resolve())
+    const assertServiceWriteAccess = vi.fn(() => Effect.void)
     const repository = {
         findLatestSuccessfulDeployment: vi.fn(() =>
             Promise.resolve(overrides?.latest === undefined ? latest : overrides.latest)
