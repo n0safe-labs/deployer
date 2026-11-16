@@ -8,6 +8,7 @@ import { ProjectAccessService } from '@deployer/shared/core/modules/project/serv
 
 import {
     ProjectConflict,
+    ProjectForbidden,
     ProjectInvalid,
     ResourceNotFound,
 } from '@/modules/project/domain/project.errors'
@@ -27,6 +28,7 @@ import { ServiceEventService } from './service-event.service'
 import { ServiceServiceImpl } from './service.service'
 
 import type { PreviewTopologyServiceShape } from './preview-topology.service'
+import type { ProjectStoreShape } from '../../project/repositories/project.repository'
 import type { ServiceStoreShape } from '../repositories/service.repository'
 
 type Fn = ReturnType<typeof vi.fn>
@@ -82,6 +84,7 @@ describe('ServiceService', () => {
     let service: ServiceServiceImpl
     let store: Fakes<ServiceStoreShape>
     let events: Fakes<ServiceEventServiceShape>
+    let projects: { findAccessibleProjectIds: Fn }
     let access: Fakes<ProjectAccessShape>
     let configuration: Fakes<RuntimeConfigurationAccessorShape>
     let topology: Fakes<PreviewTopologyServiceShape>
@@ -125,7 +128,10 @@ describe('ServiceService', () => {
                 Effect.provideService(DatabasePort, { db: {} as never }),
                 // The stores are faked, so nothing reads the database; the types still name them.
                 Effect.provideService(ProjectDb, {} as never),
-                Effect.provideService(ProjectStore, {} as never)
+                Effect.provideService(
+                    ProjectStore,
+                    projects as unknown as ProjectStoreShape
+                )
             )
         )
 
@@ -145,6 +151,10 @@ describe('ServiceService', () => {
             addDependency: vi.fn(() => Effect.succeed(mockDependency)),
             removeDependency: vi.fn(() => Effect.void),
             dependencyExists: vi.fn(() => Effect.succeed(false)),
+        }
+
+        projects = {
+            findAccessibleProjectIds: vi.fn(() => Effect.succeed(['proj-1'])),
         }
 
         events = {
@@ -203,10 +213,58 @@ describe('ServiceService', () => {
     describe('listServices', () => {
         it('delegates to the store', async () => {
             const result = await run(
-                service.listServices({ limit: 10, offset: 0 })
+                service.listServices(
+                    { limit: 10, offset: 0 },
+                    { userId: 'user-1', role: 'user' }
+                )
             )
             expect(result).toEqual({ data: [], meta: {} })
-            expect(store.list).toHaveBeenCalledWith({ limit: 10, offset: 0 })
+            expect(store.list).toHaveBeenCalledWith(
+                expect.objectContaining({ limit: 10, offset: 0 })
+            )
+        })
+
+        /** A non-admin's list is narrowed to the projects they belong to. */
+        it('scopes a non-admin list to their accessible projects', async () => {
+            await run(
+                service.listServices(
+                    { limit: 10, offset: 0 },
+                    { userId: 'user-1', role: 'user' }
+                )
+            )
+
+            expect(projects.findAccessibleProjectIds).toHaveBeenCalledWith(
+                'user-1'
+            )
+            expect(store.list).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    filter: expect.objectContaining({
+                        _and: [
+                            {
+                                projectId: {
+                                    operator: 'in',
+                                    value: ['proj-1'],
+                                },
+                            },
+                        ],
+                    }),
+                })
+            )
+        })
+
+        it('does not scope a platform admin', async () => {
+            await run(
+                service.listServices(
+                    { limit: 10, offset: 0 },
+                    { userId: 'admin-1', role: 'admin' }
+                )
+            )
+
+            expect(projects.findAccessibleProjectIds).not.toHaveBeenCalled()
+            expect(store.list).toHaveBeenCalledWith({
+                limit: 10,
+                offset: 0,
+            })
         })
     })
 
@@ -217,8 +275,21 @@ describe('ServiceService', () => {
     describe('getServiceById', () => {
         it('fails with ResourceNotFound when the service does not exist', async () => {
             await expect(
-                run(service.getServiceById('svc-1'))
+                run(service.getServiceById('svc-1', 'user-1'))
             ).rejects.toBeInstanceOf(ResourceNotFound)
+        })
+
+        /** Reading a service includes its env vars, so a non-member is refused. */
+        it('refuses a caller without read access to the service project', async () => {
+            store.findById = vi.fn(() => Effect.succeed(mockService()))
+            access.assertProjectAccess = vi.fn(() =>
+                Effect.fail(new ProjectForbidden({ reason: 'not a member' }))
+            )
+
+            await expect(
+                run(service.getServiceById('svc-1', 'stranger'))
+            ).rejects.toBeInstanceOf(ProjectForbidden)
+            expect(store.findAncestors).not.toHaveBeenCalled()
         })
 
         it('folds the ancestor chain into effectiveConfig', async () => {
@@ -240,7 +311,7 @@ describe('ServiceService', () => {
                 ])
             )
 
-            const result = await run(service.getServiceById('svc-1'))
+            const result = await run(service.getServiceById('svc-1', 'user-1'))
 
             expect(result.effectiveConfig.port).toBe(9000)
             expect(result.effectiveConfig.environmentVariables).toEqual({
@@ -315,6 +386,111 @@ describe('ServiceService', () => {
                 )
             ).rejects.toBeInstanceOf(ProjectInvalid)
             expect(store.create).not.toHaveBeenCalled()
+        })
+
+        it('rejects a parentId that does not exist', async () => {
+            await expect(
+                run(
+                    service.createService(
+                        {
+                            projectId: 'proj-1',
+                            name: 'api',
+                            type: 'application',
+                            providerId: 'manual',
+                            builderId: 'manual',
+                            parentId: 'missing',
+                        } as never,
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ResourceNotFound)
+            expect(store.create).not.toHaveBeenCalled()
+        })
+
+        /** PROJ-005: a parent in another project is not a way into its tree. */
+        it('rejects a parentId that belongs to another project', async () => {
+            store.findById = vi.fn(() =>
+                Effect.succeed(
+                    mockService({ id: 'svc-foreign', projectId: 'proj-2' })
+                )
+            )
+
+            await expect(
+                run(
+                    service.createService(
+                        {
+                            projectId: 'proj-1',
+                            name: 'api',
+                            type: 'application',
+                            providerId: 'manual',
+                            builderId: 'manual',
+                            parentId: 'svc-foreign',
+                        } as never,
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(store.create).not.toHaveBeenCalled()
+        })
+
+        /** PROJ-005: a child's own projectId must match the root's project. */
+        it('rejects a child carrying a foreign projectId', async () => {
+            await expect(
+                run(
+                    service.createService(
+                        {
+                            projectId: 'proj-1',
+                            name: 'stack',
+                            type: 'application',
+                            providerId: 'manual',
+                            builderId: 'manual',
+                            children: [
+                                {
+                                    projectId: 'proj-2',
+                                    name: 'worker',
+                                    type: 'worker',
+                                    providerId: 'manual',
+                                    builderId: 'manual',
+                                },
+                            ],
+                        } as never,
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(store.create).not.toHaveBeenCalled()
+        })
+
+        it('accepts a child in the same project', async () => {
+            await run(
+                service.createService(
+                    {
+                        projectId: 'proj-1',
+                        name: 'stack',
+                        type: 'application',
+                        providerId: 'manual',
+                        builderId: 'manual',
+                        children: [
+                            {
+                                projectId: 'proj-1',
+                                name: 'worker',
+                                type: 'worker',
+                                providerId: 'manual',
+                                builderId: 'manual',
+                            },
+                        ],
+                    } as never,
+                    'user-1'
+                )
+            )
+
+            expect(store.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    children: [
+                        expect.objectContaining({ projectId: 'proj-1' }),
+                    ],
+                })
+            )
         })
     })
 
@@ -497,7 +673,7 @@ describe('ServiceService', () => {
                 )
             )
 
-            const result = await run(service.getDependencies('svc-1'))
+            const result = await run(service.getDependencies('svc-1', 'user-1'))
 
             expect(result.dependencies).toEqual([mockDependency])
             expect(result.subServices).toEqual([

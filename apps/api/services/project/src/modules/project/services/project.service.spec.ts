@@ -142,6 +142,7 @@ describe('ProjectService', () => {
         repository = {
             findMany: vi.fn(() => Effect.succeed({ data: [], meta: {} })),
             findById: vi.fn(() => Effect.succeed(null)),
+            findAccessibleProjectIds: vi.fn(() => Effect.succeed([])),
             create: vi.fn(() => Effect.succeed(mockProject)),
             update: vi.fn(() => Effect.succeed(null)),
             delete: vi.fn(() => Effect.void),
@@ -206,10 +207,46 @@ describe('ProjectService', () => {
             }
             repository.findMany.mockReturnValue(Effect.succeed(mockResponse))
 
-            const result = await run(service.listProjects(input))
+            const result = await run(
+                service.listProjects(input, { userId: 'user-1', role: 'user' })
+            )
 
             expect(result).toEqual(mockResponse)
-            expect(repository.findMany).toHaveBeenCalledWith(input)
+            expect(repository.findMany).toHaveBeenCalledWith(
+                expect.objectContaining(input)
+            )
+        })
+
+        /** A plain user's list is narrowed to their membership, whatever they sent. */
+        it('forces the member filter for a non-admin caller', async () => {
+            await run(
+                service.listProjects(
+                    { limit: 10, offset: 0 },
+                    { userId: 'user-1', role: 'user' }
+                )
+            )
+
+            expect(repository.findMany).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    filter: expect.objectContaining({
+                        memberId: { operator: 'eq', value: 'user-1' },
+                    }),
+                })
+            )
+        })
+
+        it('does not narrow the list for a platform admin', async () => {
+            await run(
+                service.listProjects(
+                    { limit: 10, offset: 0 },
+                    { userId: 'admin-1', role: 'admin' }
+                )
+            )
+
+            expect(repository.findMany).toHaveBeenCalledWith({
+                limit: 10,
+                offset: 0,
+            })
         })
     })
 
@@ -226,7 +263,7 @@ describe('ProjectService', () => {
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
             repository.getProjectStats.mockReturnValue(Effect.succeed(stats))
 
-            const result = await run(service.getProjectById('proj-1'))
+            const result = await run(service.getProjectById('proj-1', 'user-1'))
 
             expect(result).toEqual({ ...mockProject, ...stats })
             expect(repository.findById).toHaveBeenCalledWith('proj-1')
@@ -234,8 +271,21 @@ describe('ProjectService', () => {
 
         it('should fail with ResourceNotFound when project not found', async () => {
             await expect(
-                run(service.getProjectById('missing'))
+                run(service.getProjectById('missing', 'user-1'))
             ).rejects.toThrow(ResourceNotFound)
+        })
+
+        /** A foreign project must not be readable, and its stats must not load. */
+        it('refuses a non-member before reading the stats', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed(null)
+            )
+
+            await expect(
+                run(service.getProjectById('proj-1', 'stranger'))
+            ).rejects.toThrow(ProjectForbidden)
+            expect(repository.getProjectStats).not.toHaveBeenCalled()
         })
     })
 
@@ -835,24 +885,54 @@ describe('ProjectService', () => {
                 execute: vi.fn().mockReturnValue(EMPTY),
             }
             core.selectMany.mockReturnValue(queryBuilder)
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
 
             const iterable = await run(
-                service.streamQueryEvents({
-                    projectId: 'proj-1',
-                    ownerId: 'user-1',
-                    eventTypes: ['projectUpdated'],
-                    fuzzy: 'rename',
-                    replay: false,
-                    replayLimit: 20,
-                })
+                service.streamQueryEvents(
+                    {
+                        projectId: 'proj-1',
+                        ownerId: 'user-1',
+                        eventTypes: ['projectUpdated'],
+                        fuzzy: 'rename',
+                        replay: false,
+                        replayLimit: 20,
+                    },
+                    { userId: 'user-1', role: 'user' }
+                )
             )
 
             expect(iterable).toBeDefined()
             expect(core.selectMany).toHaveBeenCalledTimes(1)
             expect(queryBuilder.whereEventName).toHaveBeenCalledTimes(1)
-            expect(queryBuilder.wherePayload).toHaveBeenCalledTimes(2)
+            // projectId + ownerId + the caller's visible-project set.
+            expect(queryBuilder.wherePayload).toHaveBeenCalledTimes(3)
+            expect(repository.findAccessibleProjectIds).toHaveBeenCalledWith(
+                'user-1'
+            )
             expect(queryBuilder.whereFuzzy).toHaveBeenCalledWith('rename')
             expect(queryBuilder.execute).toHaveBeenCalledTimes(1)
+        })
+
+        /** Selecting a foreign project is refused before the stream is built. */
+        it('refuses a project the caller cannot read', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed(null)
+            )
+
+            await expect(
+                run(
+                    service.streamQueryEvents(
+                        {
+                            projectId: 'proj-1',
+                            replay: false,
+                            replayLimit: 20,
+                        },
+                        { userId: 'stranger', role: 'user' }
+                    )
+                )
+            ).rejects.toThrow(ProjectForbidden)
+            expect(core.selectMany).not.toHaveBeenCalled()
         })
     })
 })

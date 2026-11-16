@@ -174,6 +174,45 @@ describe('projectRules — ownership is not transferable through the membership 
     })
 })
 
+describe('projectRules.assertOutranks', () => {
+    it('lets the owner act on every role below it, but not the owner row', () => {
+        expect(() => {
+            projectRules.assertOutranks(
+                'owner',
+                { role: 'maintainer' },
+                'remove'
+            )
+        }).not.toThrow()
+        expect(() => {
+            projectRules.assertOutranks('owner', { role: 'owner' }, 'remove')
+        }).toThrow(ForbiddenError)
+    })
+
+    it('refuses an actor acting on an equal-or-higher role', () => {
+        expect(() => {
+            projectRules.assertOutranks(
+                'maintainer',
+                { role: 'maintainer' },
+                'remove'
+            )
+        }).toThrow(ForbiddenError)
+        expect(() => {
+            projectRules.assertOutranks(
+                'maintainer',
+                { role: 'owner' },
+                'modify'
+            )
+        }).toThrow(ForbiddenError)
+        expect(() => {
+            projectRules.assertOutranks(
+                'maintainer',
+                { role: 'deployer' },
+                'modify'
+            )
+        }).not.toThrow()
+    })
+})
+
 describe('projectRules.assertRoleIsAssignable', () => {
     // `assertRoleIsAssignable` is an ASSERTION function (`asserts role is ProjectRole`).
     // TS2775 ("Assertions require every name in the call target to be declared with an

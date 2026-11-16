@@ -90,7 +90,8 @@ function toSequencedStream<TEvent extends object, E>(input: {
 /** The stored projects that match the query, replayed as `projectCreated` events. */
 function replayEvents(
     store: ProjectStoreShape,
-    input: ProjectStreamQueryInput
+    input: ProjectStreamQueryInput,
+    visibleProjectIds: ReadonlySet<string> | null
 ): Effect.Effect<ProjectStreamEvent[], Error, DatabasePort> {
     return Effect.gen(function* () {
         const list = yield* store.findMany({
@@ -126,13 +127,19 @@ function replayEvents(
             sortDirection: 'desc',
         })
 
-        let events = list.data.map((project) => ({
-            type: 'projectCreated' as const,
-            projectId: project.id,
-            ownerId: project.ownerId,
-            name: project.name,
-            timestamp: project.updatedAt,
-        }))
+        let events = list.data
+            .filter(
+                (project) =>
+                    visibleProjectIds === null ||
+                    visibleProjectIds.has(project.id)
+            )
+            .map((project) => ({
+                type: 'projectCreated' as const,
+                projectId: project.id,
+                ownerId: project.ownerId,
+                name: project.name,
+                timestamp: project.updatedAt,
+            }))
 
         if (input.eventTypes && input.eventTypes.length > 0) {
             const accepted = new Set(input.eventTypes)
@@ -186,7 +193,8 @@ export function toStreamQueryInput(
  * is all it needs.
  */
 export function streamProjectEvents(
-    input: ProjectStreamQueryInput
+    input: ProjectStreamQueryInput,
+    visibleProjectIds: ReadonlySet<string> | null = null
 ): Effect.Effect<
     Stream.Stream<SequencedProjectEvent, Error>,
     Error,
@@ -237,6 +245,19 @@ export function streamProjectEvents(
             query = query.whereFuzzy(input.fuzzy)
         }
 
+        // Live events are scoped to the caller's membership. `null` means the
+        // subscriber is the internal bus (no user), which sees the whole namespace.
+        if (visibleProjectIds !== null) {
+            const visible = visibleProjectIds
+            query = query.wherePayload((payload) => {
+                const value = payload as { projectId?: string }
+                return (
+                    typeof value.projectId === 'string' &&
+                    visible.has(value.projectId)
+                )
+            })
+        }
+
         const live = query.execute().pipe(
             Stream.map((row) => toProjectStreamEvent(row.project)),
             Stream.filter(
@@ -247,7 +268,7 @@ export function streamProjectEvents(
         const replay = input.replay
             ? Stream.unwrap(
                   Effect.map(
-                      replayEvents(store, input).pipe(
+                      replayEvents(store, input, visibleProjectIds).pipe(
                           Effect.provideService(DatabasePort, database)
                       ),
                       (events) => Stream.fromIterable(events)

@@ -1,6 +1,5 @@
 import { Context, Effect, Stream } from 'effect'
 
-import type { ProjectRole } from '@deployer/auth'
 import type {
     ServiceProviderType,
     ServiceRunnerType,
@@ -23,15 +22,21 @@ import type {
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import {
+    projectRules,
+    type ProjectAccess,
+} from '@/modules/project/domain/project.entity'
+import {
     ResourceNotFound,
     ProjectConflict,
     ProjectInvalid,
 } from '@/modules/project/domain/project.errors'
 import { configurationRule } from '@/modules/project/project-effects'
+import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
 import { DatabasePort } from '@project/core/database/database.port'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
+import { type Actor, isPlatformAdmin } from '@project/core/utils/actor.utils'
 
 import {
     ServiceStore,
@@ -94,18 +99,23 @@ function mapRunnerType(builderId: ServiceRunnerType): ConfigurationRunnerType {
     return 'custom'
 }
 
-/** Prove the caller may act on a project, through the shared access service. */
+/**
+ * Prove the caller may act on a project, through the shared access service.
+ *
+ * The level (`read`/`deploy`/`manage`/`admin`) is turned into the role set by
+ * `projectRules`, so the policy is stated once and not re-spelled per call site.
+ */
 function assertProjectAccess(
     projectId: string,
     requesterId: string,
-    allowedRoles: readonly ProjectRole[]
+    access: ProjectAccess
 ) {
     return Effect.gen(function* () {
-        const access = yield* ProjectAccessService
-        return yield* access.assertProjectAccess(
+        const accessService = yield* ProjectAccessService
+        return yield* accessService.assertProjectAccess(
             projectId,
             requesterId,
-            allowedRoles
+            projectRules.rolesFor(access)
         )
     })
 }
@@ -114,7 +124,7 @@ function assertProjectAccess(
 function assertServiceAccess(
     serviceId: string,
     requesterId: string,
-    allowedRoles: readonly ProjectRole[]
+    access: ProjectAccess
 ) {
     return Effect.gen(function* () {
         const services = yield* ServiceStore
@@ -124,7 +134,7 @@ function assertServiceAccess(
                 new ResourceNotFound({ entity: 'Service', id: serviceId })
             )
         }
-        yield* assertProjectAccess(service.projectId, requesterId, allowedRoles)
+        yield* assertProjectAccess(service.projectId, requesterId, access)
         return service
     })
 }
@@ -212,6 +222,53 @@ function resolveCreatePayload(
             builderConfig:
                 input.builderConfig ?? defaultRunnerConfig(input.builderId),
             children,
+        }
+    })
+}
+
+/** Restrict a service query to the caller's accessible projects (SQL, not a post-filter). */
+function scopeServiceListToProjects(
+    input: ServiceListInput,
+    projectIds: readonly string[]
+): ServiceListInput {
+    return {
+        ...input,
+        filter: {
+            ...input.filter,
+            _and: [
+                ...(input.filter?._and ?? []),
+                {
+                    projectId: {
+                        operator: 'in' as const,
+                        value: [...projectIds],
+                    },
+                },
+            ],
+        },
+    }
+}
+
+/**
+ * Every child row must stay in the root service's project.
+ *
+ * `parentId` on a child is overwritten by the insert (it is always its parent),
+ * but `projectId` used to be taken from the request, so a child could be written
+ * into a project the caller was never checked against.
+ */
+function assertChildrenInProject(
+    input: ServiceCreateInput,
+    projectId: string
+): Effect.Effect<void, ProjectInvalid> {
+    return Effect.gen(function* () {
+        for (const child of input.children ?? []) {
+            if (child.projectId !== projectId) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: 'A sub-service must belong to the same project as its parent',
+                    })
+                )
+            }
+            yield* assertChildrenInProject(child, projectId)
         }
     })
 }
@@ -445,21 +502,31 @@ function toSequencedStream<TEvent extends object, E>(input: {
 /** The stored services that match the query, replayed as `serviceCreated` events. */
 function replayEvents(
     store: ServiceStoreShape,
-    input: ServiceStreamQueryInput
+    input: ServiceStreamQueryInput,
+    visibleProjectIds: ReadonlySet<string> | null
 ): Effect.Effect<ServiceStreamEvent[], Error, DatabasePort> {
     return Effect.gen(function* () {
+        const projectFilter = visibleProjectIds
+            ? {
+                  projectId: {
+                      value: [...visibleProjectIds],
+                      operator: 'in' as const,
+                  },
+              }
+            : input.projectId
+              ? {
+                    projectId: {
+                        value: input.projectId,
+                        operator: 'eq' as const,
+                    },
+                }
+              : {}
+
         const list = yield* store.list({
             limit: input.replayLimit,
             offset: 0,
             filter: {
-                ...(input.projectId
-                    ? {
-                          projectId: {
-                              value: input.projectId,
-                              operator: 'eq' as const,
-                          },
-                      }
-                    : {}),
+                ...projectFilter,
                 ...(input.serviceType
                     ? {
                           type: {
@@ -563,15 +630,32 @@ export function toStreamQueryInput(
 
 /** The service use cases, composed as Effects over the store. */
 export class ServiceServiceImpl {
-    listServices(input: ServiceListInput = {} as ServiceListInput) {
+    listServices(
+        input: ServiceListInput = {} as ServiceListInput,
+        actor: Actor
+    ) {
         return Effect.gen(function* () {
             const services = yield* ServiceStore
-            return yield* services.list(input)
+            if (isPlatformAdmin(actor.role)) {
+                return yield* services.list(input)
+            }
+            const projects = yield* ProjectStore
+            const projectIds = yield* projects.findAccessibleProjectIds(
+                actor.userId
+            )
+            return yield* services.list(
+                scopeServiceListToProjects(input, projectIds)
+            )
         })
     }
 
-    getServiceById(id: string) {
-        return loadServiceWithConfig(id)
+    getServiceById(id: string, requesterId: string) {
+        return Effect.gen(function* () {
+            // Reading a service means reading its config (env vars included), so
+            // the project membership check happens before the row is returned.
+            yield* assertServiceAccess(id, requesterId, 'read')
+            return yield* loadServiceWithConfig(id)
+        })
     }
 
     createService(input: ServiceCreateInput, requesterId: string) {
@@ -579,11 +663,30 @@ export class ServiceServiceImpl {
             const services = yield* ServiceStore
             const events = yield* ServiceEventService
 
-            yield* assertProjectAccess(input.projectId, requesterId, [
-                'owner',
-                'maintainer',
-                'deployer',
-            ])
+            yield* assertProjectAccess(input.projectId, requesterId, 'deploy')
+
+            // A service created under a parent must be parented INSIDE the
+            // project the caller was just checked against; `parentId` is not a
+            // way into another project's tree.
+            if (input.parentId) {
+                const parent = yield* services.findById(input.parentId)
+                if (!parent) {
+                    return yield* Effect.fail(
+                        new ResourceNotFound({
+                            entity: 'Service',
+                            id: input.parentId,
+                        })
+                    )
+                }
+                if (parent.projectId !== input.projectId) {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: 'A sub-service must belong to the same project as its parent',
+                        })
+                    )
+                }
+            }
+            yield* assertChildrenInProject(input, input.projectId)
 
             // Resolve runtime config constraints for the root service, and fill
             // default provider/runner configs when not provided. Children are
@@ -617,11 +720,11 @@ export class ServiceServiceImpl {
             const events = yield* ServiceEventService
             const configuration = yield* RuntimeConfigurationAccessor
 
-            const existing = yield* assertServiceAccess(id, requesterId, [
-                'owner',
-                'maintainer',
-                'deployer',
-            ])
+            const existing = yield* assertServiceAccess(
+                id,
+                requesterId,
+                'deploy'
+            )
 
             // Reparenting: a service cannot be moved under itself or under one of
             // its own descendants (would create a cycle in the hierarchy).
@@ -741,11 +844,11 @@ export class ServiceServiceImpl {
         return Effect.gen(function* () {
             const services = yield* ServiceStore
 
-            const service = yield* assertServiceAccess(serviceId, requesterId, [
-                'owner',
-                'maintainer',
-                'deployer',
-            ])
+            const service = yield* assertServiceAccess(
+                serviceId,
+                requesterId,
+                'read'
+            )
             const children = yield* services.listChildren(service.id)
             const ancestors = yield* services.findAncestors(service.id)
             // Each child inherits the parent's (already resolved) effective config,
@@ -769,11 +872,7 @@ export class ServiceServiceImpl {
         return Effect.gen(function* () {
             const services = yield* ServiceStore
 
-            yield* assertServiceAccess(serviceId, requesterId, [
-                'owner',
-                'maintainer',
-                'deployer',
-            ])
+            yield* assertServiceAccess(serviceId, requesterId, 'read')
             const subtree = yield* services.findWithSubtree(serviceId)
             if (!subtree) {
                 return null
@@ -843,10 +942,11 @@ export class ServiceServiceImpl {
             const services = yield* ServiceStore
             const events = yield* ServiceEventService
 
-            const existing = yield* assertServiceAccess(id, requesterId, [
-                'owner',
-                'maintainer',
-            ])
+            const existing = yield* assertServiceAccess(
+                id,
+                requesterId,
+                'admin'
+            )
             yield* services.delete(id)
 
             yield* events.emitEffect(
@@ -866,11 +966,7 @@ export class ServiceServiceImpl {
             const services = yield* ServiceStore
             const events = yield* ServiceEventService
 
-            yield* assertServiceAccess(id, requesterId, [
-                'owner',
-                'maintainer',
-                'deployer',
-            ])
+            yield* assertServiceAccess(id, requesterId, 'deploy')
             const updated = yield* services.toggleActive(id, isActive)
             if (!updated) {
                 return yield* Effect.fail(
@@ -898,11 +994,11 @@ export class ServiceServiceImpl {
      * edges PLUS a `subServices` tree — one node per sub-service, each with its
      * own dependencies (and recursively its own sub-services).
      */
-    getDependencies(serviceId: string) {
+    getDependencies(serviceId: string, requesterId: string) {
         return Effect.gen(function* () {
             const services = yield* ServiceStore
 
-            yield* loadServiceWithConfig(serviceId)
+            yield* assertServiceAccess(serviceId, requesterId, 'read')
             const dependencies = yield* services.getDependencies(serviceId)
             const subServices =
                 yield* buildSubServiceDependenciesTree(serviceId)
@@ -927,11 +1023,11 @@ export class ServiceServiceImpl {
         return Effect.gen(function* () {
             const topology = yield* PreviewTopologyService
 
-            const service = yield* assertServiceAccess(serviceId, requesterId, [
-                'owner',
-                'maintainer',
-                'deployer',
-            ])
+            const service = yield* assertServiceAccess(
+                serviceId,
+                requesterId,
+                'read'
+            )
             return yield* topology.resolve(service.id, {
                 environment: input.environment,
                 pullRequestNumber: input.pullRequestNumber,
@@ -958,11 +1054,11 @@ export class ServiceServiceImpl {
                 )
             }
 
-            const service = yield* assertServiceAccess(serviceId, requesterId, [
-                'owner',
-                'maintainer',
-                'deployer',
-            ])
+            const service = yield* assertServiceAccess(
+                serviceId,
+                requesterId,
+                'deploy'
+            )
             const dependsOnService =
                 yield* loadServiceWithConfig(dependsOnServiceId)
 
@@ -1006,6 +1102,7 @@ export class ServiceServiceImpl {
                 { serviceId },
                 {
                     serviceId,
+                    projectId: service.projectId,
                     dependsOnServiceId,
                     isRequired,
                     timestamp: new Date().toISOString(),
@@ -1024,11 +1121,11 @@ export class ServiceServiceImpl {
             const services = yield* ServiceStore
             const events = yield* ServiceEventService
 
-            yield* assertServiceAccess(serviceId, requesterId, [
-                'owner',
-                'maintainer',
-                'deployer',
-            ])
+            const service = yield* assertServiceAccess(
+                serviceId,
+                requesterId,
+                'deploy'
+            )
             yield* services.removeDependency(dependencyId, serviceId)
 
             yield* events.emitEffect(
@@ -1036,6 +1133,7 @@ export class ServiceServiceImpl {
                 { serviceId },
                 {
                     serviceId,
+                    projectId: service.projectId,
                     dependencyId,
                     timestamp: new Date().toISOString(),
                 }
@@ -1044,12 +1142,37 @@ export class ServiceServiceImpl {
     }
 
     /** The event stream: an Effect that builds the Stream, so a request context provides its services. */
-    streamQueryEvents(input: ServiceStreamQueryInput) {
+    streamQueryEvents(input: ServiceStreamQueryInput, actor?: Actor) {
         return Effect.gen(function* () {
             const store = yield* ServiceStore
             const serviceEvents = yield* ServiceEventService
             const coreEventSync = yield* CoreEventSync
             const database = yield* DatabasePort
+
+            let visible: ReadonlySet<string> | null = null
+            if (actor) {
+                // Naming a service/project in the query IS a read of it.
+                if (input.serviceId) {
+                    yield* assertServiceAccess(
+                        input.serviceId,
+                        actor.userId,
+                        'read'
+                    )
+                }
+                if (input.projectId) {
+                    yield* assertProjectAccess(
+                        input.projectId,
+                        actor.userId,
+                        'read'
+                    )
+                }
+                if (!isPlatformAdmin(actor.role)) {
+                    const projects = yield* ProjectStore
+                    visible = new Set(
+                        yield* projects.findAccessibleProjectIds(actor.userId)
+                    )
+                }
+            }
 
             let query = coreEventSync.selectMany({
                 // The port exposes the emitter surface; `selectMany` needs the
@@ -1105,6 +1228,17 @@ export class ServiceServiceImpl {
                 query = query.whereFuzzy(input.fuzzy)
             }
 
+            if (visible !== null) {
+                const allowed = visible
+                query = query.wherePayload((payload) => {
+                    const value = payload as { projectId?: string }
+                    return (
+                        typeof value.projectId === 'string' &&
+                        allowed.has(value.projectId)
+                    )
+                })
+            }
+
             const live = query.execute().pipe(
                 Stream.map((row) => toServiceStreamEvent(row.service)),
                 Stream.filter(
@@ -1115,7 +1249,7 @@ export class ServiceServiceImpl {
             const replay = input.replay
                 ? Stream.unwrap(
                       Effect.map(
-                          replayEvents(store, input).pipe(
+                          replayEvents(store, input, visible).pipe(
                               Effect.provideService(DatabasePort, database)
                           ),
                           (events) => Stream.fromIterable(events)

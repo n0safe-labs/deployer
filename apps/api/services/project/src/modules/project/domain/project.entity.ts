@@ -277,4 +277,26 @@ export const projectRules = {
         }
         return next
     },
+
+    /**
+     * May `actor` modify or remove a membership held at `target.role`?
+     *
+     * The same ceiling as {@link projectRules.assertCanGrant}, applied to the
+     * ROW being changed: authority flows down, so a maintainer cannot demote,
+     * edit or remove another maintainer (nor the owner — that half is
+     * {@link projectRules.assertNotOwnerMembership}).
+     */
+    assertOutranks(
+        actor: ProjectRole,
+        target: Pick<Collaborator, 'role'>,
+        action: string
+    ): void {
+        if (ROLE_RANK[target.role] >= ROLE_RANK[actor]) {
+            throw new ForbiddenError(
+                `A ${actor} cannot ${action} a ${target.role}; it is at or above their own`,
+                action,
+                'collaborator'
+            )
+        }
+    },
 }

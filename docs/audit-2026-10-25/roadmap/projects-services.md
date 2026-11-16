@@ -13,17 +13,19 @@ Substrates: SUB-A (policy-gated authz) underpins PROJ-001..005, 008, 114; SUB-B 
 ## Items
 
 ### Authorization and tenant isolation (all in svc-project)
-- [ ] `PROJ-001` **Scope project list/findById/stream to membership** · FIX · P0 · M · Deps: `SUB-A` · See also: `SEC-006`, `OBS-052`
+- [x] `PROJ-001` **Scope project list/findById/stream to membership** · FIX · P0 · M · Deps: `SUB-A` · See also: `SEC-006`, `OBS-052`
+  - Done 2026-11-16 — project list forces owner-or-collaborator scope for non-admins (correlated SQL), findById runs a read check, and the event stream refuses a foreign project and filters live/replay to accessible projects.
   - Why/Problem: any authenticated user lists and reads every project: `PS/project/services/project.service.ts:63-73`, `project.repository.ts:191-227`. Project event stream is also unscoped (any user sees all project events) `project.service.ts:740-902`. `list` only filters id/name/ownerId. [verified-by-report]
   - Do: add a ProjectAccessService read-level check on `findById`, stream, stats; filter `list` by owner/collaborator membership (platform admins excepted); non-members get 404 (do not leak existence); add membership filter to list contract; add `userId`/`membership` filters.
   - Done when: a non-member gets 404/403 on `project.findById`, `project.list` omits foreign projects, stream emits only member projects; negative test per procedure (see PROJ-150).
-  - Status: todo · Verified-in-code: partial (reading of service confirmed by report; not re-read) · Source: projects-services#1.1,#3.1; journeys#J6 step 8
+  - Status: done 2026-11-16 · Verified-in-code: partial (reading of service confirmed by report; not re-read) · Source: projects-services#1.1,#3.1; journeys#J6 step 8
   - Effect-impact (2026-10-26): land the scoping fix Nest-style in the project service now (P0); the project service is the first one that forces the Effect transaction decision (7 non-spec `transaction()` sites: `project.repository.ts:241,297,335`, `service.repository.ts:183,502,623,659`), so do not wait for its migration. Deps: `EFF-018`, `EFF-103`.
-- [ ] `PROJ-002` **Scope service list/findById/children/subtree/dependencies/stream to project membership** · FIX · P0 · M · Deps: `SUB-A`, `PROJ-001`
+- [x] `PROJ-002` **Scope service list/findById/children/subtree/dependencies/stream to project membership** · FIX · P0 · M · Deps: `SUB-A`, `PROJ-001`
+  - Done 2026-11-16 — service list scopes by accessible project ids, findById/dependencies require project read, and the service stream validates and filters both live and replay; children/subtree were already checked.
   - Why/Problem: `service.service.ts:88-102` lets any user read all services incl. env vars and provider config; `dependencies.list` has no access check; service stream unscoped `service.service.ts:530-790`.
   - Do: resolve the service's project and enforce read access on each procedure; `service.list` must filter by accessible projects (and accept a server-side `projectId` filter, see PROJ-120).
   - Done when: non-member requests for a foreign service/dependency/stream return 403/404 in tests.
-  - Status: todo · Verified-in-code: partial · Source: projects-services#1.2,#3.1; journeys#J6 step 8
+  - Status: done 2026-11-16 · Verified-in-code: partial · Source: projects-services#1.2,#3.1; journeys#J6 step 8
   - Effect-impact (2026-10-26): same as PROJ-001: scope in the existing repositories now; Effect migration of project (L) comes after template v1. Deps: `EFF-103`.
 - [ ] `PROJ-003` **Add access checks to project network (DNS provider/zone/base domain) get/update** · FIX · P0 · S · Deps: `SUB-A` · See also: `SEC-008`
   - Why/Problem: `project.controller.ts:183-195` passes no user, no access check; `PS/project/services/project-network.service.ts:61-185` lets any user read/change any project's DNS provider/zone/base domain.
@@ -35,11 +37,12 @@ Substrates: SUB-A (policy-gated authz) underpins PROJ-001..005, 008, 114; SUB-B 
   - Do: require `admin` access on the service's project; hostname must be within the project's zone; record type allowlist (A/AAAA/CNAME/TXT constrained); or remove the procedure and derive records from domain verification flows (coordinate NET).
   - Done when: unauthorized caller gets 403; out-of-zone hostname and disallowed type are rejected; test per case.
   - Status: todo · Verified-in-code: yes (`provisionDnsRecord` wired at controller `service.controller.ts:172`, no access param passed) · Source: projects-services#1.2,#3.1,#4.1,#5
-- [ ] `PROJ-005` **Force same-project on sub-service creation and verify `parentId`** · FIX · P0 · S · Deps: `SUB-A` · See also: `SEC-009`
+- [x] `PROJ-005` **Force same-project on sub-service creation and verify `parentId`** · FIX · P0 · S · Deps: `SUB-A` · See also: `SEC-009`
+  - Done 2026-11-16 — createService rejects a missing/foreign parentId and any nested child with a different project; recursive inserts write the parent project, not the request copy.
   - Why/Problem: `service.repository.ts:276` inserts `projectId: child.projectId` taken from the request; only the root's project is access-checked (`service.service.ts:108`). `parentId` on create is not checked for same-project/access either.
   - Do: ignore request `projectId` for children (set to parent/root project), assert `parentId` belongs to the same project the caller can write.
   - Done when: creating a child with a foreign `projectId` or a foreign `parentId` fails; test.
-  - Status: todo · Verified-in-code: yes (read `service.repository.ts:276-282`) · Source: projects-services#1.2,#3.1
+  - Status: done 2026-11-16 · Verified-in-code: yes (read `service.repository.ts:276-282`) · Source: projects-services#1.2,#3.1
 - [x] `PROJ-006` **Fix collaborator privilege escalation and role hierarchy** · FIX · P0 · S · Deps: `SUB-A` · See also: `SEC-007`, `IDEA-010`
   - Why/Problem: `assertNotOwnerGrant` / `assertRoleIsAssignable` (`PS/project/domain/project.entity.ts:117,212`) are defined and never called (grep confirms no other references); `inviteCollaboratorSchema.role` includes `owner` (`packages/contracts/entities/.../collaborators.schema.ts:27-29`) so a maintainer can invite/promote anyone to owner; maintainers can demote/remove other maintainers (`project.service.ts:160-255`).
   - Do: call both asserts in invite/update; add rule "cannot grant or modify a role >= own role"; restrict owner changes to owner only (see PROJ-111 for transfer); drop `owner` from the invitable role enum.
@@ -481,11 +484,12 @@ Substrates: SUB-A (policy-gated authz) underpins PROJ-001..005, 008, 114; SUB-B 
   - Do: testcontainers Postgres suite incl. unique constraints, membership-scoped list, cascades.
   - Done when: suite runs in CI.
   - Status: todo · Verified-in-code: yes · Source: projects-services#0,#4.12
-- [ ] `PROJ-155` **Collaborator role matrix tests (invite/update/remove/ownership transfer)** · NEW · P0 · S · Deps: `PROJ-006`
+- [x] `PROJ-155` **Collaborator role matrix tests (invite/update/remove/ownership transfer)** · NEW · P0 · S · Deps: `PROJ-006`
+  - Done 2026-11-16 — a literal role matrix covers invite/update/remove and ownership transfer; the missing half of PROJ-006 was real: a maintainer could edit an equal/higher member. `assertOutranks` now enforces downward authority.
   - Why/Problem: assertions defined but never called or tested.
   - Do: matrix of actor role x target role x operation.
   - Done when: maintainer->owner escalation test fails before the fix and passes after.
-  - Status: todo · Verified-in-code: yes · Source: projects-services#1.1; journeys#J6 W6.1
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: projects-services#1.1; journeys#J6 W6.1
 - [ ] `PROJ-156` **Secrets redaction tests (API responses, logs, job payloads, DB ciphertext)** · NEW · P0 · S · Deps: `PROJ-021`
   - Why/Problem: journeys acceptance 5 requires plaintext never appear.
   - Do: integration test setting a secret and grepping API output, deployment logs, queue payload and DB.

@@ -30,9 +30,12 @@ export class ServiceController {
     list() {
         return procedure(serviceContract.crud.list)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
-                return yield* services.listServices(input.query)
+                return yield* services.listServices(
+                    input.query,
+                    actorFromContext(context)
+                )
             })
     }
 
@@ -40,9 +43,12 @@ export class ServiceController {
     findById() {
         return procedure(serviceContract.crud.findById)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
-                return yield* services.getServiceById(input.params.id)
+                return yield* services.getServiceById(
+                    input.params.id,
+                    actorFromContext(context).userId
+                )
             })
     }
 
@@ -141,9 +147,12 @@ export class ServiceController {
     getDependencies() {
         return procedure(serviceContract.dependencies.list)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
-                return yield* services.getDependencies(input.params.id)
+                return yield* services.getDependencies(
+                    input.params.id,
+                    actorFromContext(context).userId
+                )
             })
     }
 
@@ -185,9 +194,12 @@ export class ServiceController {
     streamQuery() {
         return procedure(serviceContract.streams.query)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
-                return yield* services.streamQueryEvents(input.query)
+                return yield* services.streamQueryEvents(
+                    input.query,
+                    actorFromContext(context)
+                )
             })
     }
 

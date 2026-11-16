@@ -10,6 +10,7 @@ import { isRecord } from '@n0safe-labs/type-guards'
 import type { DatabasePort } from '@project/core/database/database.port'
 import type { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
+import { type Actor, isPlatformAdmin } from '@project/core/utils/actor.utils'
 import { ProjectEventService } from '@project/modules/project/services/project-event.service'
 
 import { projectRules } from '../domain/project.entity'
@@ -55,23 +56,34 @@ export class ProjectServiceImpl {
     // PROJECT CRUD
     // ========================================
 
-    listProjects(query: ProjectListInput = {} as ProjectListInput) {
+    listProjects(
+        query: ProjectListInput = {} as ProjectListInput,
+        actor: Actor
+    ) {
         return Effect.gen(function* () {
             const projects = yield* ProjectStore
-            return yield* projects.findMany(query)
+            // Every caller sees only their membership, EXCEPT a platform admin.
+            // The filter is forced (not defaulted), so a client-supplied
+            // `memberId` can only ever narrow the result further.
+            if (isPlatformAdmin(actor.role)) {
+                return yield* projects.findMany(query)
+            }
+            return yield* projects.findMany({
+                ...query,
+                filter: {
+                    ...query.filter,
+                    memberId: { operator: 'eq', value: actor.userId },
+                },
+            })
         })
     }
 
-    getProjectById(id: string) {
+    getProjectById(id: string, requesterId: string) {
         return Effect.gen(function* () {
-            const projects = yield* ProjectStore
-            const project = yield* projects.findById(id)
-            if (!project) {
-                return yield* Effect.fail(
-                    new ResourceNotFound({ entity: 'Project', id: id })
-                )
-            }
+            // A non-member must not be able to read the project (or its stats).
+            const project = yield* assertProjectAccess(id, requesterId, 'read')
 
+            const projects = yield* ProjectStore
             const stats = yield* projects.getProjectStats(id)
             return { ...project, ...stats }
         })
@@ -311,6 +323,7 @@ export class ProjectServiceImpl {
 
             yield* rule(() => {
                 projectRules.assertNotOwnerMembership(collaborator, 'modify')
+                projectRules.assertOutranks(actorRole, collaborator, 'modify')
             })
 
             // A role patch is a grant, so it obeys the same guards as an invite.
@@ -347,7 +360,11 @@ export class ProjectServiceImpl {
         targetUserId: string
     ) {
         return Effect.gen(function* () {
-            yield* assertProjectAccess(projectId, requesterId, 'admin')
+            const { role: actorRole } = yield* assertProjectAccessWithRole(
+                projectId,
+                requesterId,
+                'admin'
+            )
 
             const projects = yield* ProjectStore
             const events = yield* ProjectEventService
@@ -367,6 +384,7 @@ export class ProjectServiceImpl {
             }
             yield* rule(() => {
                 projectRules.assertNotOwnerMembership(collaborator, 'remove')
+                projectRules.assertOutranks(actorRole, collaborator, 'remove')
             })
 
             yield* projects.deleteCollaboratorByUserAndProject(
@@ -1234,13 +1252,31 @@ export class ProjectServiceImpl {
 
     /** The event stream: an Effect that builds the Stream, so a request context provides its services. */
     streamQueryEvents(
-        input: ProjectStreamQueryInput
+        input: ProjectStreamQueryInput,
+        actor: Actor
     ): Effect.Effect<
         Stream.Stream<SequencedProjectEvent, Error>,
         Error,
         ProjectStore | ProjectEventService | CoreEventSync | DatabasePort
     > {
-        return streamProjectEvents(input)
+        return Effect.gen(function* () {
+            let visible: ReadonlySet<string> | null = null
+            if (!isPlatformAdmin(actor.role)) {
+                // Selecting one project IS a read: refuse before opening the stream.
+                if (input.projectId) {
+                    yield* assertProjectAccess(
+                        input.projectId,
+                        actor.userId,
+                        'read'
+                    )
+                }
+                const projects = yield* ProjectStore
+                visible = new Set(
+                    yield* projects.findAccessibleProjectIds(actor.userId)
+                )
+            }
+            return yield* streamProjectEvents(input, visible)
+        })
     }
 }
 

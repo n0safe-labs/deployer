@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto'
 
-import { and, asc, count, desc, eq, ilike, inArray } from 'drizzle-orm'
+import { and, asc, count, desc, eq, ilike, inArray, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { resolveNodeId } from '@deployer/env'
@@ -123,6 +123,15 @@ export class ProjectStoreImpl {
                             if (operator === 'eq')
                                 return eq(projects.ownerId, value)
                         },
+                        // Membership = owner OR collaborator. The correlated EXISTS
+                        // keeps the filter in SQL, so pagination and the count stay
+                        // correct without loading every accessible id first.
+                        memberId: ({ value }) =>
+                            sql`(${projects.ownerId} = ${value} or exists (
+                                select 1 from ${projectCollaborators}
+                                where ${projectCollaborators.projectId} = ${projects.id}
+                                  and ${projectCollaborators.userId} = ${value}
+                            ))`,
                     })
                     .order(
                         sort,
@@ -155,6 +164,30 @@ export class ProjectStoreImpl {
                     .where(eq(projects.id, id))
                     .limit(1)
                 return row ? transformProject(row) : null
+            })
+        })
+    }
+
+    /**
+     * The ids of every project the user may read: owned, or shared with them.
+     *
+     * The stream needs this as a SET (the events carry a projectId, not a row),
+     * and there is no pagination ceiling to fight here — the list itself still
+     * pages in SQL.
+     */
+    findAccessibleProjectIds(userId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const owned = await db
+                    .select({ id: projects.id })
+                    .from(projects)
+                    .where(eq(projects.ownerId, userId))
+                const shared = await db
+                    .select({ id: projectCollaborators.projectId })
+                    .from(projectCollaborators)
+                    .where(eq(projectCollaborators.userId, userId))
+                return [...new Set([...owned, ...shared].map((row) => row.id))]
             })
         })
     }

@@ -251,7 +251,9 @@ async function insertChildrenRecursive(
         const [row] = await tx
             .insert(services)
             .values({
-                projectId: child.projectId,
+                // Children inherit their parent's project — the request's copy is
+                // never trusted (the service layer also rejects a mismatch).
+                projectId: parent.projectId,
                 name: child.name,
                 type: child.type,
                 providerId: child.providerId,
@@ -366,7 +368,9 @@ export class ServiceStoreImpl {
 
                 const result = await listBuilder(filter)
                     .filter({
-                        projectId: ({ value }) => {
+                        projectId: ({ operator, value }) => {
+                            if (operator === 'in')
+                                return inArray(services.projectId, value)
                             return eq(services.projectId, value)
                         },
                         name: ({ operator, value }) => {

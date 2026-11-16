@@ -30,9 +30,12 @@ export class ProjectController {
     list() {
         return procedure(projectContract.list)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
-                return yield* projects.listProjects(input.query)
+                return yield* projects.listProjects(
+                    input.query,
+                    actorFromContext(context)
+                )
             })
     }
 
@@ -40,9 +43,12 @@ export class ProjectController {
     findById() {
         return procedure(projectContract.findById)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
-                return yield* projects.getProjectById(input.params.id)
+                return yield* projects.getProjectById(
+                    input.params.id,
+                    actorFromContext(context).userId
+                )
             })
     }
 
@@ -646,9 +652,12 @@ export class ProjectController {
     streamQuery() {
         return procedure(projectContract.streamQuery)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
-                return yield* projects.streamQueryEvents(input.query)
+                return yield* projects.streamQueryEvents(
+                    input.query,
+                    actorFromContext(context)
+                )
             })
     }
 }

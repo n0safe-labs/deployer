@@ -28,6 +28,15 @@ const projectListConfig = createFilterConfig(projectOps)
             operators: ['eq', 'like', 'ilike'] as const,
         },
         ownerId: projectSchema.shape.ownerId,
+        /**
+         * Membership filter: projects the user OWNS or COLLABORATES on.
+         *
+         * The service always narrows a caller's query by their own membership, so
+         * this is not a way to read somebody else's projects — passing another
+         * user's id is intersected with (and therefore cannot widen) the caller's
+         * accessible set.
+         */
+        memberId: projectSchema.shape.ownerId,
     })
     .buildConfig()
 

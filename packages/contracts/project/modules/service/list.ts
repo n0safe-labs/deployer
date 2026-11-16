@@ -24,7 +24,8 @@ const serviceListConfig = createFilterConfig(serviceOps)
     .withFiltering({
         projectId: {
             schema: serviceObjectShape.shape.projectId,
-            operators: ['eq'] as const,
+            // `in` lets the service narrow a list to the caller's accessible projects.
+            operators: ['eq', 'in'] as const,
         },
         name: {
             schema: serviceObjectShape.shape.name,

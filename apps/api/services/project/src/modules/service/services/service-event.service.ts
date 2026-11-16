@@ -60,6 +60,7 @@ export const serviceEventContracts = {
         .output(
             z.object({
                 serviceId: z.string(),
+                projectId: z.string(),
                 dependsOnServiceId: z.string(),
                 isRequired: z.boolean(),
                 timestamp: z.string(),
@@ -72,6 +73,7 @@ export const serviceEventContracts = {
         .output(
             z.object({
                 serviceId: z.string(),
+                projectId: z.string(),
                 dependencyId: z.string(),
                 timestamp: z.string(),
             })
