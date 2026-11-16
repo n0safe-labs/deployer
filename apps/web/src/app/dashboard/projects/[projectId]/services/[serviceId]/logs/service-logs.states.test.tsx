@@ -1,12 +1,10 @@
 import { cleanup, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import {
-    asComponent, renderPage } from '@/test-support'
+import { renderPage } from '@/test-support'
 
-import DashboardServiceLogsPageRaw from './page'
+import { DashboardServiceLogsView } from './logs-view'
 
-const DashboardServiceLogsPage = asComponent(DashboardServiceLogsPageRaw)
 
 
 /**
@@ -64,7 +62,7 @@ vi.mock('@/routes', async () =>
 afterEach(cleanup)
 
 function renderLogsPage() {
-    renderPage(<DashboardServiceLogsPage />)
+    renderPage(<DashboardServiceLogsView />)
 }
 
 describe('Service logs page copy', () => {

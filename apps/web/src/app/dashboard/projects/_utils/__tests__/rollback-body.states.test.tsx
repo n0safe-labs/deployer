@@ -4,7 +4,6 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
-    asComponent,
     mutationFor,
     renderPage,
     resetScenario,
@@ -18,9 +17,7 @@ import {
     service,
 } from '@/test-support/fixtures/projects'
 
-import ProjectDeploymentsPageRaw from '../../[projectId]/deployments/page'
-
-const ProjectDeploymentsPage = asComponent(ProjectDeploymentsPageRaw)
+import { ProjectDeploymentsView } from '../../[projectId]/deployments/deployments-view'
 
 
 const NEW_ID = '0190d000-0000-7000-8000-0000000000f1'
@@ -63,7 +60,7 @@ describe('Project deployments rollback', () => {
             },
         }
 
-        renderPage(<ProjectDeploymentsPage />)
+        renderPage(<ProjectDeploymentsView />)
 
         fireEvent.click(
             screen.getAllByRole('button', {

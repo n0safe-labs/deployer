@@ -6,9 +6,10 @@ import { ProjectDetailSkeleton } from './_components/project-detail-skeleton'
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 
-// Metadata lives in the layout: the project pages are client components, and
-// `metadata` cannot be exported from a `'use client'` file. The project's own
-// name is fetched client-side, so the title stays the generic section name.
+// Metadata lives in the layout: the project pages are thin server loaders around
+// client views, so the section owns its document metadata. The project's own
+// name is fetched in the loader per request, so the title stays the generic
+// section name.
 export const metadata: Metadata = {
     title: 'Project',
     description:

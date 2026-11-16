@@ -3,8 +3,7 @@ import '@/test-support/mocks'
 import { cleanup, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import {
-    asComponent, renderPage, resetScenario, scenario } from '@/test-support'
+import { renderPage, resetScenario, scenario } from '@/test-support'
 import { minutesAgo } from '@/test-support/fixtures'
 import {
     DEPLOYMENT_ID,
@@ -14,11 +13,7 @@ import {
     service,
 } from '@/test-support/fixtures/projects'
 
-import DashboardServiceOverviewPageRaw from '../../[projectId]/services/[serviceId]/page'
-
-const DashboardServiceOverviewPage = asComponent(
-    DashboardServiceOverviewPageRaw
-)
+import { DashboardServiceOverviewView } from '../../[projectId]/services/[serviceId]/service-overview-view'
 
 
 /**
@@ -51,7 +46,7 @@ function renderOverview(isActive: boolean) {
             ],
         },
     }
-    renderPage(<DashboardServiceOverviewPage />)
+    renderPage(<DashboardServiceOverviewView />)
 }
 
 describe('Service overview status', () => {

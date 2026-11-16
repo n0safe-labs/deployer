@@ -1,34 +1,25 @@
 import '@/test-support/mocks'
-import { asComponent, describePageStates } from '@/test-support'
+import { describePageStates } from '@/test-support'
 
 import { DockerActivityView } from './activity/activity-view'
-import DashboardDockerContainersPage from './containers/page'
-import DashboardDockerImagesPage from './images/page'
+import { ContainersView } from './containers/containers-view'
+import { DockerView } from './docker-view'
+import { ImagesView } from './images/images-view'
 import { DockerLogsView } from './logs/logs-view'
 import { DockerNetworksView } from './networks/networks-view'
-import DashboardDockerPage from './page'
 import { DockerShellView } from './shell/shell-view'
 import { DockerVolumesView } from './volumes/volumes-view'
 
 describePageStates('Docker overview', {
-    page: () => {
-        const Page = asComponent(DashboardDockerPage)
-        return <Page />
-    },
+    page: () => <DockerView />,
     empty: { action: /all containers|projects|cluster/i },
 })
 describePageStates('Docker containers', {
-    page: () => {
-        const Page = asComponent(DashboardDockerContainersPage)
-        return <Page />
-    },
+    page: () => <ContainersView />,
     empty: { action: /create|run|new/i },
 })
 describePageStates('Docker images', {
-    page: () => {
-        const Page = asComponent(DashboardDockerImagesPage)
-        return <Page />
-    },
+    page: () => <ImagesView />,
     empty: { action: /pull|create|run|deploy/i },
 })
 describePageStates('Docker networks', {

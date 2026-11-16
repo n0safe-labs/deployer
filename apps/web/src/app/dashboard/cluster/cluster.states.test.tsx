@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { ClusterNodeInventoryRow } from '@deployer/fleet-contracts'
 
 import {
-    asComponent,
     describePageStates,
     renderPage,
     resetScenario,
@@ -15,13 +14,10 @@ import {
 import { clusterNodes } from '@/test-support/fixtures/platform'
 
 import { ClusterNodesTable } from './_components/cluster-nodes-table'
-import DashboardClusterPage from './page'
+import { ClusterView } from './cluster-view'
 
 describePageStates('Cluster', {
-    page: () => {
-        const Page = asComponent(DashboardClusterPage)
-        return <Page />
-    },
+    page: () => <ClusterView />,
     empty: { action: /add|join|connect|node|swarm/i },
     adminOnly: /apply changes/i,
 })

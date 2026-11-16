@@ -3,7 +3,6 @@ import { cleanup, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
-    asComponent,
     describePageStates,
     renderPage,
     resetScenario,
@@ -11,37 +10,31 @@ import {
 } from '@/test-support'
 import { NODE_A } from '@/test-support/fixtures/fleet'
 
-import DashboardNodeDetailPageRaw from './[nodeId]/page'
-import NodesCapacityPageRaw from './capacity/page'
-import NodesDiagnosticsPageRaw from './diagnostics/page'
-import DashboardNodesPageRaw from './page'
-
-const DashboardNodeDetailPage = asComponent(DashboardNodeDetailPageRaw)
-const NodesCapacityPage = asComponent(NodesCapacityPageRaw)
-const NodesDiagnosticsPage = asComponent(NodesDiagnosticsPageRaw)
-const DashboardNodesPage = asComponent(DashboardNodesPageRaw)
-
+import { NodeDetailView } from './[nodeId]/node-detail-view'
+import { CapacityView } from './capacity/capacity-view'
+import { DiagnosticsView } from './diagnostics/diagnostics-view'
+import { NodesView } from './nodes-view'
 
 describePageStates('Nodes list', {
-    page: () => <DashboardNodesPage />,
+    page: () => <NodesView />,
     empty: { action: /add|connect|join|node/i },
 })
 
 describePageStates('Nodes capacity & admissions', {
-    page: () => <NodesCapacityPage />,
+    page: () => <CapacityView />,
     empty: { action: /add|reserve|allocate|create|node/i },
     adminOnly: /edit limits|save allocation|approve/i,
 })
 
 describePageStates('Nodes diagnostics', {
-    page: () => <NodesDiagnosticsPage />,
+    page: () => <DiagnosticsView />,
     empty: { action: /issue|look/i },
     retryIsNotRefetch: true,
     adminOnly: /issue a join token/i,
 })
 
 describePageStates('Node detail', {
-    page: () => <DashboardNodeDetailPage />,
+    page: () => <NodeDetailView />,
     params: { nodeId: NODE_A },
     empty: { action: /all nodes/i },
 })
@@ -74,7 +67,7 @@ describe('Node engine state', () => {
             ],
         }
 
-        renderPage(<DashboardNodesPage />)
+        renderPage(<NodesView />)
 
         expect(screen.getByText('Drained')).toBeTruthy()
         expect(screen.getByText('Down')).toBeTruthy()

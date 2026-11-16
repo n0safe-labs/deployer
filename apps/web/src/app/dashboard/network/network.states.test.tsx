@@ -1,9 +1,9 @@
 import '@/test-support/mocks'
-import { asComponent, describePageStates } from '@/test-support'
+import { describePageStates } from '@/test-support'
 import { emptyIngress } from '@/test-support/fixtures/platform'
 
 import { NetworkDnsView } from './dns/dns-view'
-import NetworkDomainsPage from './domains/page'
+import { DomainsView } from './domains/domains-view'
 import { NetworkIngressView } from './ingress/ingress-view'
 import { NetworkMeshView } from './mesh/mesh-view'
 import { NetworkOverviewView } from './network-view'
@@ -48,10 +48,7 @@ describePageStates('Network DNS', {
 })
 
 describePageStates('Network domains', {
-    page: () => {
-        const Page = asComponent(NetworkDomainsPage)
-        return <Page />
-    },
+    page: () => <DomainsView />,
     empty: { action: /create.*project|new project/i },
     variants: [
         {

@@ -1,42 +1,24 @@
 import '@/test-support/mocks'
-import {
-    asComponent,
-    describePageStates,
-} from '@/test-support'
+import { describePageStates } from '@/test-support'
 import { PROJECT_ID } from '@/test-support/fixtures/projects'
 
-import ProjectDeploymentsPageRaw from './[projectId]/deployments/page'
-import ProjectDomainsPageRaw from './[projectId]/domains/page'
-import DashboardProjectEnvironmentsPageRaw from './[projectId]/environments/page'
-import DashboardProjectOverviewPageRaw from './[projectId]/page'
-import DashboardProjectServicesPageRaw from './[projectId]/services/page'
-import ProjectTeamPageRaw from './[projectId]/team/page'
-import DashboardProjectsPageRaw from './page'
-
-const ProjectDeploymentsPage = asComponent(ProjectDeploymentsPageRaw)
-const ProjectDomainsPage = asComponent(ProjectDomainsPageRaw)
-const DashboardProjectEnvironmentsPage = asComponent(
-    DashboardProjectEnvironmentsPageRaw
-)
-const DashboardProjectOverviewPage = asComponent(
-    DashboardProjectOverviewPageRaw
-)
-const DashboardProjectServicesPage = asComponent(
-    DashboardProjectServicesPageRaw
-)
-const ProjectTeamPage = asComponent(ProjectTeamPageRaw)
-const DashboardProjectsPage = asComponent(DashboardProjectsPageRaw)
-
+import { ProjectDeploymentsView } from './[projectId]/deployments/deployments-view'
+import { ProjectDomainsView } from './[projectId]/domains/domains-view'
+import { DashboardProjectEnvironmentsView } from './[projectId]/environments/environments-view'
+import { DashboardProjectOverviewView } from './[projectId]/overview-view'
+import { DashboardProjectServicesView } from './[projectId]/services/services-view'
+import { ProjectTeamView } from './[projectId]/team/team-view'
+import { DashboardProjectsView } from './projects-view'
 
 const params = { projectId: PROJECT_ID }
 
 describePageStates('Projects list', {
-    page: () => <DashboardProjectsPage />,
+    page: () => <DashboardProjectsView />,
     empty: { action: /create your first project|new project/i },
 })
 
 describePageStates('Project overview', {
-    page: () => <DashboardProjectOverviewPage />,
+    page: () => <DashboardProjectOverviewView />,
     params,
     empty: { action: /create a service|open services/i },
     variants: [
@@ -51,31 +33,31 @@ describePageStates('Project overview', {
 })
 
 describePageStates('Project deployments', {
-    page: () => <ProjectDeploymentsPage />,
+    page: () => <ProjectDeploymentsView />,
     params,
     empty: { action: /deploy|service|trigger|create/i },
 })
 
 describePageStates('Project services', {
-    page: () => <DashboardProjectServicesPage />,
+    page: () => <DashboardProjectServicesView />,
     params,
     empty: { action: /create|add|new service/i },
 })
 
 describePageStates('Project environments', {
-    page: () => <DashboardProjectEnvironmentsPage />,
+    page: () => <DashboardProjectEnvironmentsView />,
     params,
     empty: { action: /create|add|new environment/i },
 })
 
 describePageStates('Project team', {
-    page: () => <ProjectTeamPage />,
+    page: () => <ProjectTeamView />,
     params,
     empty: { action: /invite/i },
 })
 
 describePageStates('Project domains', {
-    page: () => <ProjectDomainsPage />,
+    page: () => <ProjectDomainsView />,
     params,
     empty: { action: /add domain/i },
 })

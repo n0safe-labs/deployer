@@ -27,6 +27,7 @@ standalone but assumes the vocabulary of the previous.
 | 13 | [Readiness & boot gating](./13-readiness-and-preflight.md) | Preflight checks, why the port binds first, who answers "is it healthy?" |
 | 14 | [The boot orchestrator](./14-orchestrator.md) | Who decides setup vs tier, owns the phase, and gates every app |
 | 15 | [Configurator](./15-configurator.md) | Hosted UI + outbound tunnel; what the relay may and may not see |
+| 16 | [Web data](./16-web-data.md) | Server loader → hydration → cacheComponents cache policy |
 | — | [Access requirements](./access-requirements.md) | How a procedure declares and proves what it needs: typed `accessRequired` in the controller, resources as plugins, roles as data, one policy writer |
 | — | [Effect + oRPC conventions](./effect-orpc-conventions.md) | Services, middleware, errors, lifecycle: how to write each Nest concept in Effect |
 

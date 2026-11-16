@@ -3,8 +3,7 @@ import '@/test-support/mocks'
 import { cleanup, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import {
-    asComponent, renderPage, resetScenario, scenario } from '@/test-support'
+import { renderPage, resetScenario, scenario } from '@/test-support'
 import {
     ENVIRONMENT_ID,
     PROJECT_ID,
@@ -13,11 +12,7 @@ import {
     service,
 } from '@/test-support/fixtures/projects'
 
-import DashboardServiceConfigurationEnvironmentPageRaw from '../../[projectId]/services/[serviceId]/configuration/environment/page'
-
-const DashboardServiceConfigurationEnvironmentPage = asComponent(
-    DashboardServiceConfigurationEnvironmentPageRaw
-)
+import { DashboardServiceConfigurationEnvironmentView } from '../../[projectId]/services/[serviceId]/configuration/environment/environment-view'
 
 
 /**
@@ -46,7 +41,7 @@ function renderLinks(
         useProjectVariableTemplates: { templates: [] },
         useProjectServiceEnvironmentLinks: { links },
     }
-    renderPage(<DashboardServiceConfigurationEnvironmentPage />)
+    renderPage(<DashboardServiceConfigurationEnvironmentView />)
 }
 
 describe('Service environment config links', () => {

@@ -2,8 +2,8 @@ import { pageMetadata } from '@/lib/page-metadata'
 
 import type { ReactNode } from 'react'
 
-// Title lives here, not in `page.tsx`: the page is a client component and
-// Next.js forbids a `metadata` export from a `'use client'` file.
+// Title lives in the layout, not `page.tsx`: the page is a thin server loader
+// around the client view, so the section owns its document metadata.
 export const metadata = pageMetadata(
     'Services',
     'The services defined in this project'

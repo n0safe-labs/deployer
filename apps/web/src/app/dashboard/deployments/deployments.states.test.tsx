@@ -1,13 +1,9 @@
 import '@/test-support/mocks'
-import {
-    asComponent, describePageStates } from '@/test-support'
+import { describePageStates } from '@/test-support'
 
-import DashboardDeploymentsPageRaw from './page'
-
-const DashboardDeploymentsPage = asComponent(DashboardDeploymentsPageRaw)
-
+import { DeploymentsView } from './deployments-view'
 
 describePageStates('Deployments list', {
-    page: () => <DashboardDeploymentsPage />,
+    page: () => <DeploymentsView />,
     empty: { action: /create|project|deploy|service/i },
 })
