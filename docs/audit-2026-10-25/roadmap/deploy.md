@@ -250,11 +250,12 @@ Counts: 130 items — P0 28 · P1 59 · P2 30 · P3 13; FIX 57 · ENHANCE 22 · 
   - Status: todo · Verified-in-code: no · Source: bench-dokploy-dockhand.md#1 (build row)
 
 ### D. Build
-- [ ] `DEPLOY-044` **Capture and persist build output into deployment logs** · FIX · P0 · S · Deps: none · See also: `JRN-020`, `IDEA-097`
+- [x] `DEPLOY-044` **Capture and persist build output into deployment logs** · FIX · P0 · S · Deps: none · See also: `JRN-020`, `IDEA-097`
+  - Done 2026-11-16 — builder output lines flow through an onProgressLine seam into a batching sink that redacts runtime env values and writes `step: build_output`; flushed on success and failure.
   - Why/Problem: `followStream(stream)` called without progress callback (`packages/nest/docker/src/services/docker.service.ts:455`; callback already supported at `:1152`); builder has no repository access; `buildLogsUrl` always null; failures show only "build failed".
   - Do: pass `onProgressLine` through builder to `insertLog` (batched, with stream marker, ANSI kept); redact known secrets.
   - Done when: build output visible in deployment logs for a failing and a succeeding build.
-  - Status: todo · Verified-in-code: yes · Source: deployments.md#1 (Build log capture), journeys.md#7 (win 11)/#W2.4, bench-market.md#A
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: deployments.md#1 (Build log capture), journeys.md#7 (win 11)/#W2.4, bench-market.md#A
   - Effect-impact (2026-10-26): if builds run via `CommandRunner`, `handle.all` -> line `Stream` -> log sink (DB + SSE) replaces the `followStream` callback path (IDEA-097); otherwise keep the callback. Effort S unchanged. Deps: `EFF-123`.
 - [ ] `DEPLOY-045` **Real nixpacks / railpack builders (and buildpack)** · NEW · P1 · L · Deps: `DEPLOY-011`,`DEC-DEPLOY-4` · See also: `DEC-FEAT-7`
   - Why/Problem: `buildpack-family-builder.strategy.ts:52-60` has no toolchain; only works with custom commands on an alpine template; runners are aliases; Coolify/Dokploy/Railway all do this.
@@ -313,16 +314,18 @@ Counts: 130 items — P0 28 · P1 59 · P2 30 · P3 13; FIX 57 · ENHANCE 22 · 
   - Status: todo · Verified-in-code: no · Source: deployments.md#6, parity.md#3 (gap 17)
 
 ### E. Runners and runtime behaviour
-- [ ] `DEPLOY-056` **Docker runner: attach to the platform overlay by default** · FIX · P0 · S · Deps: none
+- [x] `DEPLOY-056` **Docker runner: attach to the platform overlay by default** · FIX · P0 · S · Deps: none
+  - Done 2026-11-16 — the docker runner defaults to the platform overlay (`platformOverlayForPrefix(DEPLOYER_PREFIX)`) and sets HostConfig.NetworkMode; compose keeps its own bridge default.
   - Why/Problem: network only attached if `networkMode` explicit (`docker-runtime-runner.service.ts:59-69`); default node bridge is not resolvable by platform Traefik, so route 502s unless `DEPLOYER_NETWORK_MODE` set.
   - Do: attach to platform overlay when unset (stopgap until DEPLOY-058); verify via `routeVerification`.
   - Done when: default deploy is reachable via Traefik.
-  - Status: todo · Verified-in-code: partial · Source: deployments.md#1 (Plain docker runner), journeys.md#7 (win 15), #J1 step 18
-- [ ] `DEPLOY-057` **Stop/remove previous containers after the new one is healthy** · FIX · P0 · S · Deps: none
+  - Status: done 2026-11-16 · Verified-in-code: partial · Source: deployments.md#1 (Plain docker runner), journeys.md#7 (win 15), #J1 step 18
+- [x] `DEPLOY-057` **Stop/remove previous containers after the new one is healthy** · FIX · P0 · S · Deps: none
+  - Done 2026-11-16 — after the route and health gate the runner removes prior containers of the same service+environment, keeping images and never the new container. Pre-upgrade containers lack the environment label.
   - Why/Problem: only same-`deploymentId` containers are stopped (`docker-runtime-runner.service.ts:73-77`); old versions run forever (CPU/port leak).
   - Do: after health gate + route flip, stop/remove prior containers of the same service/environment, keeping N images; label-based lookup.
   - Done when: one running container per service after deploy.
-  - Status: todo · Verified-in-code: partial · Source: deployments.md#1/#3 (item 6)
+  - Status: done 2026-11-16 · Verified-in-code: partial · Source: deployments.md#1/#3 (item 6)
 - [ ] `DEPLOY-058` **Make the swarm runner selectable and the default (stable service name, start-first, reaping)** · FIX · P1 · L · Deps: `DEC-DEPLOY-1`,`DEPLOY-051` · See also: `CLUSTER-042`
   - Why/Problem: `swarm` excluded from `deploymentRunnerKindSchema` (state machine `:17-24`) and trigger contract (`crud.ts:100-102`); `triggerDeployment:455` parses with it; service name embeds deployment id (`:100-102`) so each deploy creates a new service and the old is never removed; `removeService/scaleService/rollbackService` (`:69-95`) have no callers.
   - Do: add `swarm` to enum/contract; stable name per (service, environment); `docker service update` start-first with rollback-on-failure; reap old services; wire remove/scale/rollback wrappers; swarm adoption of existing.
@@ -412,11 +415,12 @@ Counts: 130 items — P0 28 · P1 59 · P2 30 · P3 13; FIX 57 · ENHANCE 22 · 
   - Do: port monolith rollback then rebuild on manifest replay: redeploy recorded digest + env snapshot, health-gated, route flips after success, reject pruned targets.
   - Done when: rollback restores N-1 content in under 15 s without a docker build line (journeys acceptance 4).
   - Status: todo · Verified-in-code: partial · Source: deployments.md#1 (Rollback), #3 (item 5), journeys.md#W2.2
-- [ ] `DEPLOY-075` **Interim: rollback must not lie (fail "not supported" until DEPLOY-074)** · FIX · P0 · S · Deps: none · See also: `JRN-018`, `WEB-005`
+- [x] `DEPLOY-075` **Interim: rollback must not lie (fail "not supported" until DEPLOY-074)** · FIX · P0 · S · Deps: none · See also: `JRN-018`, `WEB-005`
+  - Done 2026-11-16 — rollback now refuses with a typed "not supported yet" (no row/job/fake success) and legacy rollback jobs fail fast without retry burn; a real revert needs the release manifest (DEPLOY-003).
   - Why/Problem: fake rollback marks `success` with no effect.
   - Do: return a typed error / mark failed with reason until real.
   - Done when: no rollback row can end `success` without an execution.
-  - Status: todo · Verified-in-code: partial · Source: journeys.md#7 (win 9)
+  - Status: done 2026-11-16 · Verified-in-code: partial · Source: journeys.md#7 (win 9)
 - [ ] `DEPLOY-076` **Rollback UI: target picker and valid payload** · FIX · P0 · S · Deps: none
   - Why/Problem: `projects/[projectId]/deployments/page.tsx:139-146` sends only `params.id` (`as any`); contract requires `body.targetDeploymentId` (`crud.ts:233-237`); service-level page has no rollback.
   - Do: list previous successful deployments (commit, author, time, digest, scan, "config differs" badge), send target id, add to service header, offer "Redeploy latest" afterwards; typed payload (no `as any`).

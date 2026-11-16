@@ -8,6 +8,7 @@ import type { DeploymentQueueJob } from '@deployer/contracts-entities'
 import { BadRequestError } from '@n0safe-labs/errors'
 
 import { DeploymentArtifactBuilder } from '../builders/deployment-artifact-builder.service'
+import { DeploymentRepositoryPort } from '../deployment.ports'
 
 import {
     makeDeploymentQueueWorker,
@@ -30,6 +31,9 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     let deploymentArtifactBuilderService: {
         buildContainerizedArtifact: ReturnType<typeof vi.fn>
     }
+    let deploymentRepository: {
+        insertLog: ReturnType<typeof vi.fn>
+    }
     let queueLifecycle: {
         jobQueued: Stream.Stream<DeploymentQueueJob>
         jobCancelled: Stream.Stream<DeploymentQueueJob>
@@ -50,7 +54,9 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             }),
     })
     const builderContext = () =>
-        Context.make(DeploymentArtifactBuilder, builder())
+        Context.make(DeploymentArtifactBuilder, builder()).pipe(
+            Context.add(DeploymentRepositoryPort, deploymentRepository as never)
+        )
 
     /** Runs a worker program with the fake builder; a failure is thrown as the original error. */
     const run = async <A>(
@@ -63,9 +69,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         return exit.value
     }
 
-    const makeWorker = (
-        extra: { heartbeatEveryMs?: number } = {}
-    ) =>
+    const makeWorker = (extra: { heartbeatEveryMs?: number } = {}) =>
         makeDeploymentQueueWorker(
             {
                 // The deployment service answers Effects; this suite fakes it with Promise spies and lifts them here.
@@ -102,6 +106,9 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         }
         deploymentArtifactBuilderService = {
             buildContainerizedArtifact: vi.fn().mockResolvedValue(null),
+        }
+        deploymentRepository = {
+            insertLog: vi.fn().mockResolvedValue(undefined),
         }
         queueLifecycle = {
             jobQueued: Stream.empty,
@@ -688,6 +695,78 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     /** Build a TYPED job payload (the Zod-shaped DeploymentQueueJob), no Bull. */
+    it('refuses a rollback job instead of reporting a fake success (DEPLOY-075)', async () => {
+        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
+            claimedJob
+        )
+
+        await expect(
+            run(
+                worker.processQueueJob(
+                    createQueueJob('job-rollback', 'rollback:job:1', {
+                        type: 'rollback',
+                        context: {},
+                    })
+                )
+            )
+        ).rejects.toThrow('Rollback is not supported yet')
+
+        expect(deploymentService.completeQueueJob).not.toHaveBeenCalled()
+        expect(deploymentService.failQueueJob).toHaveBeenCalledWith(
+            'queue-job-1',
+            expect.objectContaining({
+                retryable: false,
+                error: expect.stringContaining('Rollback is not supported yet'),
+            })
+        )
+    })
+
+    it('persists build output lines into the deployment logs (DEPLOY-044)', async () => {
+        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
+            claimedJob
+        )
+        deploymentArtifactBuilderService.buildContainerizedArtifact.mockImplementation(
+            (input: { onProgressLine?: (line: string) => void }) => {
+                input.onProgressLine?.(
+                    '#1 [internal] load build definition from Dockerfile'
+                )
+                input.onProgressLine?.('npm ERR! token=super-secret-value')
+                return Promise.resolve('deployer/service:tag')
+            }
+        )
+
+        await run(
+            worker.processQueueJob(
+                createQueueJob('job-build-log', 'deploy:job:1', {
+                    context: {
+                        sourceCheckout: {
+                            provider: 'custom',
+                            containerImage: 'ghcr.io/acme/api:latest',
+                        },
+                        runtimeConfiguration: {
+                            environment: {
+                                API_TOKEN: 'super-secret-value',
+                            },
+                        },
+                    },
+                })
+            )
+        )
+
+        expect(deploymentRepository.insertLog).toHaveBeenCalled()
+        const [deploymentId, log] =
+            deploymentRepository.insertLog.mock.calls[0] ?? []
+        expect(deploymentId).toBe('deployment-job-build-log')
+        expect(log).toMatchObject({
+            phase: 'building',
+            step: 'build_output',
+            stage: 'build',
+            metadata: expect.objectContaining({ stream: 'build' }),
+        })
+        expect(log.message).toContain('load build definition')
+        expect(log.message).not.toContain('super-secret-value')
+    })
+
     function createQueueJob(
         id: string,
         idempotencyKey: string,

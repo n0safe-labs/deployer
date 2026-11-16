@@ -352,6 +352,41 @@ describe('DeploymentArtifactBuilder', () => {
         expect(image).toContain('deployer/')
     })
 
+    it('forwards build output lines to the build strategy (DEPLOY-044)', async () => {
+        const dockerService = {
+            buildImage: vi.fn().mockResolvedValue(undefined),
+        }
+        const service = createService(dockerService)
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-output-')
+        )
+        writeFileSync(
+            path.join(uploadDir, 'Dockerfile'),
+            'FROM scratch\n',
+            'utf8'
+        )
+        const onProgressLine = vi.fn()
+
+        await service.buildContainerizedArtifact({
+            deploymentId: 'dep-output-1',
+            serviceId: 'svc-output-1',
+            builder: 'dockerfile',
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-output-1',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+            onProgressLine,
+        })
+
+        expect(dockerService.buildImage).toHaveBeenCalledWith(
+            uploadDir,
+            expect.stringContaining('deployer/'),
+            expect.objectContaining({ onProgressLine })
+        )
+    })
+
     it('fails dockerfile builder when extracted ZIP context has no Dockerfile', async () => {
         const dockerService = {
             buildImage: vi.fn().mockResolvedValue(undefined),

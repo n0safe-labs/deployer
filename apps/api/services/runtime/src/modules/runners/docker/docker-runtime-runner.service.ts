@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import { DockerEngine } from '@deployer/docker'
+import { DockerEngine, platformOverlayForPrefix } from '@deployer/docker'
 import { ConfigNotFoundError } from '@deployer/shared/core/modules/traefik/errors/index'
 import {
     TraefikService,
@@ -12,9 +12,12 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { resolveContainerImage } from '../base/container-image.guard'
 
+import { RunnerEnvPort } from '../runners.ports'
+
 import {
     buildFallbackSubdomain,
     materializeStorageBinding,
+    priorServiceContainersFilter,
     resolveRuntimeConvergenceConfig,
     sanitizeEnvironmentVariables,
     sanitizeExecutorLabels,
@@ -35,7 +38,10 @@ const RUNNER_TYPE = 'docker' as const
  * cannot drift from the methods it calls.
  */
 export type DockerRuntimeRunnerRequirements =
-    DockerEngine | TraefikService | RequirementsOf<TraefikServiceShape>
+    | DockerEngine
+    | TraefikService
+    | RunnerEnvPort
+    | RequirementsOf<TraefikServiceShape>
 
 /**
  * Runs a deployment as a plain container: replaces the deployment's previous containers, starts
@@ -246,6 +252,7 @@ export class DockerRuntimeRunner extends Context.Service<
         > {
             return Effect.gen({ self: this }, function* () {
                 const docker = yield* DockerEngine
+                const env = yield* RunnerEnvPort
                 const {
                     deployment,
                     artifact,
@@ -269,6 +276,15 @@ export class DockerRuntimeRunner extends Context.Service<
                     )
                 const resolvedConvergenceConfig =
                     resolveRuntimeConvergenceConfig(convergenceConfig)
+                // DEPLOY-056: Traefik reaches a container by NAME, and a name only resolves on a
+                // network the ingress also joined. An unset network therefore defaults to the
+                // platform overlay instead of Docker's node-local bridge (the 502 default).
+                // ponytail: attach only, do not create the overlay here (a plain-docker host has
+                // no swarm manager); it is bootstrapped with the platform. Add an ensure when the
+                // standalone runner must work on a bare engine (DEPLOY-058).
+                const networkMode =
+                    deployment.networkMode ??
+                    platformOverlayForPrefix(env.get('DEPLOYER_PREFIX'))
                 const fallbackName = `deployer-${deployment.serviceId.slice(0, 12)}-${deployment.deploymentId.slice(0, 8)}`
                 const containerName =
                     artifact.containerName ??
@@ -292,6 +308,9 @@ export class DockerRuntimeRunner extends Context.Service<
                     ...(deployment.projectId
                         ? { 'deployer.project_id': deployment.projectId }
                         : {}),
+                    ...(deployment.environment
+                        ? { 'deployer.environment': deployment.environment }
+                        : {}),
                     ...(deployment.networkMode
                         ? { 'deployer.network_mode': deployment.networkMode }
                         : {}),
@@ -303,9 +322,7 @@ export class DockerRuntimeRunner extends Context.Service<
                     catch: (cause) => cause,
                 })
                 const hostConfig = {
-                    ...(deployment.networkMode
-                        ? { NetworkMode: deployment.networkMode }
-                        : {}),
+                    NetworkMode: networkMode,
                     ...(typeof deployment.cpuShares === 'number' &&
                     deployment.cpuShares > 0
                         ? {
@@ -377,6 +394,25 @@ export class DockerRuntimeRunner extends Context.Service<
                         deployment.healthCheckUrl,
                         healthGateConfig
                     )
+
+                    // DEPLOY-057: the new container passed the health gate and the route
+                    // now points at it, so the containers it replaces can go. Lookup is by
+                    // service/environment label (not deployment id) — the old version is a
+                    // DIFFERENT deployment and used to run forever. Images are kept for
+                    // retention; a container already gone must not fail a healthy deploy.
+                    const previousContainers = yield* docker.containers.list(
+                        priorServiceContainersFilter({
+                            serviceId: deployment.serviceId,
+                            environment: deployment.environment,
+                        })
+                    )
+                    for (const previous of previousContainers) {
+                        if (previous.Id === created.id) continue
+                        yield* docker.containers
+                            .remove(previous.Id)
+                            .pipe(Effect.ignore)
+                    }
+
                     return {
                         containerId: created.id,
                         containerName,
@@ -390,7 +426,7 @@ export class DockerRuntimeRunner extends Context.Service<
                             serviceId: deployment.serviceId,
                             projectId: deployment.projectId ?? null,
                             imageRef: containerImage,
-                            networkMode: deployment.networkMode ?? null,
+                            networkMode,
                             labels: managedLabels,
                         },
                     }

@@ -42,6 +42,8 @@ export type BuildArtifactInput = {
     sourceCheckout: DeploymentSourceCheckoutContext | null
     fallbackContainerImage: string | null
     customCommands?: CustomCommandsConfig | null
+    /** One line of build output; the caller persists it (DEPLOY-044). */
+    onProgressLine?: ((line: string) => void) | undefined
     /** Aborts the build (cancel, lost lease). */
     signal?: AbortSignal | undefined
 }
@@ -237,6 +239,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
                                 deploymentId: input.deploymentId,
                                 builder,
                             }),
+                            onProgressLine: input.onProgressLine,
                             signal: input.signal,
                         }),
                     (release) => Effect.sync(release)

@@ -34,6 +34,8 @@ export type RuntimeDeploymentContext = {
     deploymentId: string
     serviceId: string
     projectId?: string | null
+    /** Deployment environment; the docker runner uses it to scope old-container cleanup. */
+    environment?: string | null
     deploymentContainerName: string | null
     deploymentContainerImage: string | null
     healthCheckUrl: string | null

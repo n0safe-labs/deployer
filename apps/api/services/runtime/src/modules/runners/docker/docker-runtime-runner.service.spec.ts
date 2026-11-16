@@ -8,6 +8,7 @@ import { DockerEngine } from '@deployer/docker'
 import { ConfigNotFoundError } from '@deployer/shared/core/modules/traefik/errors/index'
 import { TraefikService } from '@deployer/shared/core/modules/traefik/services/traefik.service'
 
+import { RunnerEnvPort } from '../runners.ports'
 import { provideTo, run } from '../testing'
 
 import { DockerRuntimeRunner } from './docker-runtime-runner.service'
@@ -18,6 +19,7 @@ describe('DockerRuntimeRunner', () => {
     let containers: {
         stopByDeployment: ReturnType<typeof vi.fn>
         listByDeployment: ReturnType<typeof vi.fn>
+        list: ReturnType<typeof vi.fn>
         remove: ReturnType<typeof vi.fn>
         create: ReturnType<typeof vi.fn>
         start: ReturnType<typeof vi.fn>
@@ -36,6 +38,7 @@ describe('DockerRuntimeRunner', () => {
         containers = {
             stopByDeployment: vi.fn(() => Effect.void),
             listByDeployment: vi.fn(() => Effect.succeed([])),
+            list: vi.fn(() => Effect.succeed([])),
             remove: vi.fn(() => Effect.void),
             create: vi.fn(() => Effect.succeed({ id: 'container-123' })),
             start: vi.fn(() => Effect.void),
@@ -62,7 +65,10 @@ describe('DockerRuntimeRunner', () => {
         service = provideTo(new DockerRuntimeRunner.live(), (effect) =>
             effect.pipe(
                 Effect.provideService(DockerEngine, { containers } as never),
-                Effect.provideService(TraefikService, traefikService as never)
+                Effect.provideService(TraefikService, traefikService as never),
+                Effect.provideService(RunnerEnvPort, {
+                    get: () => undefined,
+                } as never)
             )
         )
     })
@@ -600,5 +606,89 @@ describe('DockerRuntimeRunner', () => {
 
         expect(containers.create).not.toHaveBeenCalled()
         expect(traefikService.syncServiceConfiguration).not.toHaveBeenCalled()
+    })
+
+    it('attaches to the platform overlay by default when no network is configured', async () => {
+        // Regression (DEPLOY-056): an unset network fell back to Docker's node-local
+        // bridge, which Traefik cannot resolve — the route existed and every request 502ed.
+        await run(
+            service.executeRuntime({
+                deployment: {
+                    deploymentId: 'deployment-default-network',
+                    serviceId: 'service-default-network',
+                    environment: 'production',
+                    deploymentContainerName: null,
+                    deploymentContainerImage: null,
+                    healthCheckUrl: null,
+                },
+                artifact: {
+                    containerImage: 'deployer/app:latest',
+                    containerName: null,
+                    artifactDigest: null,
+                    artifactSizeBytes: null,
+                    buildLogsUrl: null,
+                },
+                healthGateConfig: { maxRetries: 1, retryIntervalMs: 1 },
+                storageBinding: null,
+            })
+        )
+
+        expect(containers.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                HostConfig: expect.objectContaining({
+                    NetworkMode: 'deployer-platform-overlay',
+                }),
+                Labels: expect.objectContaining({
+                    'deployer.environment': 'production',
+                }),
+            })
+        )
+    })
+
+    it('removes the previous containers of the service once the new one is healthy', async () => {
+        // Regression (DEPLOY-057): only containers of the SAME deploymentId were
+        // stopped, so every previous version kept running (CPU and port leak).
+        containers.list.mockReturnValue(
+            Effect.succeed([
+                { Id: 'previous-container', Names: ['/old'], State: 'running' },
+                { Id: 'container-123', Names: ['/new'], State: 'running' },
+            ])
+        )
+
+        const result = await run(
+            service.executeRuntime({
+                deployment: {
+                    deploymentId: 'deployment-cleanup',
+                    serviceId: 'service-cleanup',
+                    environment: 'production',
+                    deploymentContainerName: null,
+                    deploymentContainerImage: null,
+                    healthCheckUrl: null,
+                },
+                artifact: {
+                    containerImage: 'deployer/app:latest',
+                    containerName: null,
+                    artifactDigest: null,
+                    artifactSizeBytes: null,
+                    buildLogsUrl: null,
+                },
+                healthGateConfig: { maxRetries: 1, retryIntervalMs: 1 },
+                storageBinding: null,
+            })
+        )
+
+        expect(result.containerId).toBe('container-123')
+        expect(containers.list).toHaveBeenCalledWith({
+            all: true,
+            filters: {
+                label: [
+                    'deployer.managed=true',
+                    'deployer.service_id=service-cleanup',
+                    'deployer.environment=production',
+                ],
+            },
+        })
+        expect(containers.remove).toHaveBeenCalledWith('previous-container')
+        expect(containers.remove).not.toHaveBeenCalledWith('container-123')
     })
 })

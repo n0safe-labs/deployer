@@ -84,6 +84,11 @@ export type BuilderStrategyContext = {
     readonly imageTag: string
     /** Aborts when the deployment is cancelled or its job loses its lease; a strategy stops its build with it. */
     readonly signal?: AbortSignal | undefined
+    /**
+     * One line of build output, as the engine produced it (ANSI kept). A strategy forwards it
+     * to the engine; the caller owns batching, persistence and redaction (DEPLOY-044).
+     */
+    readonly onProgressLine?: ((line: string) => void) | undefined
 }
 
 /**

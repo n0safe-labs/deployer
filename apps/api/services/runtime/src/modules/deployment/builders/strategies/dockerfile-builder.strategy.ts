@@ -25,6 +25,9 @@ export function makeDockerfileBuilderStrategy(
                     ...(context.dockerfileName !== null
                         ? { dockerfileName: context.dockerfileName }
                         : {}),
+                    ...(context.onProgressLine
+                        ? { onProgressLine: context.onProgressLine }
+                        : {}),
                 })
                 .pipe(Effect.as({ image: context.imageTag })),
     }

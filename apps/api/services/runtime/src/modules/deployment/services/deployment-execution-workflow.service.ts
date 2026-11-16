@@ -520,6 +520,7 @@ export function makeDeploymentExecutionWorkflow(
                     deploymentId,
                     serviceId: deployment.serviceId,
                     projectId,
+                    environment: deployment.environment,
                     deploymentContainerName:
                         runtimeRunnerOptions?.containerName ??
                         deployment.containerName,

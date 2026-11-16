@@ -222,6 +222,29 @@ function normalizeLocalStorageRootPath(rootPath: string): string {
     return resolvedPath
 }
 
+/**
+ * The lookup that finds the containers a new deployment replaces (DEPLOY-057): managed
+ * containers of the same service — and of the same environment, when known — regardless
+ * of which deployment created them.
+ */
+export function priorServiceContainersFilter(input: {
+    serviceId: string
+    environment?: string | null
+}) {
+    return {
+        all: true,
+        filters: {
+            label: [
+                'deployer.managed=true',
+                `deployer.service_id=${input.serviceId}`,
+                ...(input.environment
+                    ? [`deployer.environment=${input.environment}`]
+                    : []),
+            ],
+        },
+    }
+}
+
 export function buildFallbackSubdomain(serviceId: string): string {
     const normalized = serviceId
         .toLowerCase()

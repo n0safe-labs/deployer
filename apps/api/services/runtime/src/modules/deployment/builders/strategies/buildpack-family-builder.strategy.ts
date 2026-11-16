@@ -56,6 +56,9 @@ export function makeBuildpackFamilyBuilderStrategy(
                     context.imageTag,
                     {
                         dockerfileName: context.dockerfileName,
+                        ...(context.onProgressLine
+                            ? { onProgressLine: context.onProgressLine }
+                            : {}),
                     }
                 )
 

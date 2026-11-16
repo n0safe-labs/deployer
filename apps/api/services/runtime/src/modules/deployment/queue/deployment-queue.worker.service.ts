@@ -43,6 +43,7 @@ import type {
 import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { createBuildOutputLogSink } from '../builders/build-output.log'
 import { BuilderRegistry } from '../builders/builder-registry.service'
 import {
     BuilderGitPort,
@@ -60,7 +61,10 @@ import {
 
 import { makeJobRunner } from './worker/job-runner'
 
-import type { QueueDeploymentsPort } from '../deployment.ports'
+import {
+    DeploymentRepositoryPort,
+    type QueueDeploymentsPort,
+} from '../deployment.ports'
 import type { DeploymentQueueLifecycleShape } from './deployment-queue-lifecycle.service'
 
 type ClaimedJob = {
@@ -315,6 +319,7 @@ export function makeDeploymentQueueWorker(
             > | null
             executionPlan: DeploymentExecutionPlan | null
             fallbackContainerImage: string | null
+            onProgressLine?: ((line: string) => void) | undefined
         },
         policy: PhaseRetryPolicy
     ): Effect.Effect<
@@ -331,6 +336,7 @@ export function makeDeploymentQueueWorker(
                 sourceCheckout: input.sourceCheckout,
                 fallbackContainerImage: input.fallbackContainerImage,
                 customCommands: input.executionPlan?.customCommands ?? null,
+                onProgressLine: input.onProgressLine,
             })
         )
         const attemptBuild = (
@@ -366,7 +372,8 @@ export function makeDeploymentQueueWorker(
     /** The job's work: resolve the container image under the build retry policy and describe what was built. */
     const executeJob = (
         builder: DeploymentArtifactBuilderShape,
-        job: DeploymentQueueJob
+        job: DeploymentQueueJob,
+        insertBuildLog: (message: string, lineCount: number) => Promise<unknown>
     ): Effect.Effect<
         Record<string, unknown>,
         unknown,
@@ -374,6 +381,16 @@ export function makeDeploymentQueueWorker(
     > =>
         Effect.gen(function* () {
             const deploymentId = job.payload.deploymentId ?? ''
+            // DEPLOY-075: there is no rollback executor in this tier. Refuse the job
+            // loudly instead of letting the deploy path run and stamp the row `success`
+            // with nothing reverted. `BadRequestError` is permanent: no retry burn.
+            if (job.type === 'rollback') {
+                return yield* Effect.fail(
+                    new BadRequestError(
+                        'Rollback is not supported yet: this runtime cannot redeploy a previous artifact. Use "Redeploy latest" (retry) until rollback lands.'
+                    )
+                )
+            }
             const storageBinding = extractStorageBindingFromPayload(job.payload)
             const executionPlan = extractExecutionPlanFromPayload(job.payload)
             const buildHealthPolicy = resolvePhaseRetryPolicy(
@@ -404,6 +421,12 @@ export function makeDeploymentQueueWorker(
                     job.payload
                 )
             const buildStartedAt = new Date()
+            // DEPLOY-044: the engine's progress lines land in the deployment's logs as
+            // they arrive (batched, secrets redacted) instead of only "build failed".
+            const buildLogs = createBuildOutputLogSink({
+                write: insertBuildLog,
+                secrets: Object.values(runtimeEnvironmentVariables ?? {}),
+            })
             const containerImage = yield* resolveContainerImageWithPolicy(
                 builder,
                 {
@@ -414,9 +437,10 @@ export function makeDeploymentQueueWorker(
                     fallbackContainerImage: extractContainerImageFromPayload(
                         job.payload
                     ),
+                    onProgressLine: buildLogs.push,
                 },
                 buildHealthPolicy
-            )
+            ).pipe(Effect.ensuring(Effect.promise(() => buildLogs.flush())))
             const containerName = extractContainerNameFromPayload(job.payload)
             const buildCompletedAt = new Date()
 
@@ -497,15 +521,38 @@ export function makeDeploymentQueueWorker(
             const builder = yield* DeploymentArtifactBuilder
             // The builder reads the checkout, the state machine and the strategy registry. All three live in the
             // app-wide context the module provides, so a job reads them there instead of widening this worker's
-            // own requirement channel to the builder's collaborators.
+            // own requirement channel to the builder's collaborators. The repository is here for the build-log
+            // sink only (DEPLOY-044).
             const appContext = yield* Effect.promise(() => host.context())
             const buildContext = Context.pick(
                 BuilderGitPort,
                 BuilderStateMachinePort,
-                BuilderRegistry
+                BuilderRegistry,
+                DeploymentRepositoryPort
             )(appContext)
+            const deploymentsRepository = Context.get(
+                buildContext,
+                DeploymentRepositoryPort
+            )
+            const deploymentId = job.payload.deploymentId ?? ''
+            const insertBuildLog = (message: string, lineCount: number) =>
+                deploymentsRepository.insertLog(deploymentId, {
+                    level: 'info',
+                    message,
+                    phase: 'building',
+                    step: 'build_output',
+                    stage: 'build',
+                    correlationId:
+                        job.payload.observability?.correlationId ??
+                        deploymentId,
+                    metadata: {
+                        stream: 'build',
+                        lineCount,
+                        structured: true,
+                    },
+                })
             const outcome = yield* runner.run(job, () =>
-                executeJob(builder, job).pipe(
+                executeJob(builder, job, insertBuildLog).pipe(
                     Effect.provideContext(buildContext)
                 )
             )
