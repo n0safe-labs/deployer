@@ -9,6 +9,7 @@ import { ApprovalController } from './modules/approval/controllers/approval.cont
 import { AuditController } from './modules/audit/controllers/audit.controller'
 import { PushController } from './modules/push/controllers/push.controller'
 import { RoleController } from './modules/role/controllers/role.controller'
+import { InvitationController } from './modules/role/invitations/controllers/invitation.controller'
 import { UserController } from './modules/user/controllers/user.controller'
 
 /**
@@ -51,6 +52,7 @@ const converted: AccessAudit[] = [
     userAudit,
     auditController(new AuditController(), 'audit'),
     auditController(new ApprovalController(), 'approval'),
+    auditController(new InvitationController(), 'invitation'),
     auditController(new RoleController(), 'role'),
     auditController(new AnalyticsController(), 'analytics'),
     auditController(new PushController(), 'push'),

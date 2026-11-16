@@ -17,7 +17,7 @@ import { user } from '@deployer/nest-schema/global/identity/auth'
 import { roleExists } from '@deployer/shared/core/authz/role-catalog'
 
 import type { OperatorFilter, UserFilter } from './user.repository.types'
-import type { User } from '../domain/user.types'
+import type { User, UserPatch } from '../domain/user.types'
 
 /** Sort field → column, so a sort key can never become raw SQL. */
 export const USER_SORT_COLUMNS = {
@@ -112,6 +112,28 @@ function toBounds(value: unknown): [Date, Date] | [Date] | undefined {
     if (dates.length === 1) return [first]
     if (dates.length === 2 && second !== undefined) return [first, second]
     return undefined
+}
+
+/**
+ * Whether an update/delete removes the LAST active owner (`SEC-081`), as a pure refusal.
+ *
+ * `ownerIds` is the locked set of active `superAdmin` rows read in the SAME transaction; the caller then refuses before
+ * writing. Two concurrent demotions therefore serialise on the row locks: the loser sees one remaining owner and is
+ * refused, instead of both seeing two and committing.
+ */
+export function ownerRemovalRefusal(input: {
+    readonly ownerIds: readonly string[]
+    readonly targetId: string
+    readonly patch: UserPatch
+}): string | null {
+    const removesOwner =
+        (input.patch.role !== undefined && input.patch.role !== 'superAdmin') ||
+        input.patch.banned === true
+    if (!removesOwner) return null
+    if (!input.ownerIds.includes(input.targetId)) return null
+    return input.ownerIds.length <= 1
+        ? 'the last active super admin cannot be demoted, banned or deleted'
+        : null
 }
 
 export function toUser(row: typeof user.$inferSelect): User {

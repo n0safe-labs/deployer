@@ -22,6 +22,8 @@ const MODULES = join(dirname(fileURLToPath(import.meta.url)), 'modules')
 const PUBLIC_ALLOWLIST = new Set<string>([
     // Health/readiness and the email-exists probe are public by design; the probe is anonymous and rate-limited.
     'userContract.checkEmail',
+    // Invitation acceptance: the hashed, single-use, expiring token IS the credential (`AUTH-065`).
+    'invitationAcceptContract',
 ])
 
 function controllerFiles(directory: string): string[] {

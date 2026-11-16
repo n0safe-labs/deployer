@@ -15,7 +15,12 @@ import { DatabasePort } from '@identity/core/database/database.port'
 import { userRules } from '../domain/user.rules'
 import { UserRepositoryFailure } from '../user.failures'
 
-import { buildWhere, toUser, USER_SORT_COLUMNS } from './user.repository.sql'
+import {
+    buildWhere,
+    ownerRemovalRefusal,
+    toUser,
+    USER_SORT_COLUMNS,
+} from './user.repository.sql'
 import { attempt } from './user.repository.utils'
 
 import type {
@@ -375,9 +380,34 @@ export class UserRepository extends Context.Service<
         delete(id: string): ReturnType<UserRepositoryShape['delete']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    await db.delete(user).where(eq(user.id, id))
-                })
+                return yield* attempt(() =>
+                    db.transaction(async (tx) => {
+                        // Lock the owners first: a concurrent demotion of the OTHER owner waits here, so two deletes
+                        // cannot each see "one remains" and both commit (`SEC-081`).
+                        const owners = await tx
+                            .select({ id: user.id })
+                            .from(user)
+                            .where(
+                                and(
+                                    eq(user.role, 'superAdmin'),
+                                    or(
+                                        eq(user.banned, false),
+                                        isNull(user.banned)
+                                    )
+                                )
+                            )
+                            .for('update')
+                        const refusal = ownerRemovalRefusal({
+                            ownerIds: owners.map((owner) => owner.id),
+                            targetId: id,
+                            // A delete removes the account outright.
+                            patch: { role: 'user', banned: true },
+                        })
+                        if (refusal !== null) throw new Error(refusal)
+
+                        await tx.delete(user).where(eq(user.id, id))
+                    })
+                )
             })
         }
 
@@ -422,6 +452,28 @@ export class UserRepository extends Context.Service<
                 const { db } = yield* DatabasePort
                 return yield* attempt(() =>
                     db.transaction(async (tx) => {
+                        // Serialise owner removal on the owner rows themselves: the service's pre-check is the friendly
+                        // refusal, this is the atomic one (`SEC-081`).
+                        const owners = await tx
+                            .select({ id: user.id })
+                            .from(user)
+                            .where(
+                                and(
+                                    eq(user.role, 'superAdmin'),
+                                    or(
+                                        eq(user.banned, false),
+                                        isNull(user.banned)
+                                    )
+                                )
+                            )
+                            .for('update')
+                        const refusal = ownerRemovalRefusal({
+                            ownerIds: owners.map((owner) => owner.id),
+                            targetId: id,
+                            patch,
+                        })
+                        if (refusal !== null) throw new Error(refusal)
+
                         const rows = await tx
                             .update(user)
                             .set(userPatchSet(patch))

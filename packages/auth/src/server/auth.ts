@@ -1,6 +1,6 @@
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { createAuthMiddleware } from 'better-auth/api'
+import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { multiSession, openAPI } from 'better-auth/plugins'
 
 import { auditEventFromRequest, type AuthAuditSink } from '../audit'
@@ -27,8 +27,7 @@ import type { StepUpSink } from './plugins/step-up'
 import type { AnyRelations } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 
-/** The environment the factory reads. One named shape, shared by every helper. */
-export interface AuthFactoryEnv {
+/** The environment the factory reads. One named shape, shared by every helper. */ export interface AuthFactoryEnv {
     DEV_AUTH_KEY: string | undefined
     DEFAULT_ADMIN_EMAIL: string | undefined
     NODE_ENV: string
@@ -54,6 +53,30 @@ export interface AuthFactoryEnv {
     PASSKEY_RPID?: string
     /** Pins the WebAuthn origin(s), comma-separated; defaults to `APP_URL`. */
     PASSKEY_ORIGIN?: string
+}
+
+/**
+ * Who may create an account through `sign-up` (`AUTH-070`).
+ *
+ * Sign-up is disabled, so this gate only matters if that ever changes: a deployment that re-enables it MUST supply an
+ * authority (a valid invitation or the setup claim), otherwise the hook refuses every sign-up. Absence is closed.
+ */
+export interface SignUpAuthority {
+    /** `true` only when this email holds a usable invitation or setup claim. */
+    readonly allows: (email: string) => Promise<boolean>
+}
+
+/**
+ * Whether a sign-up for this email may proceed. Pure apart from the authority's own lookup, so the refusal policy is
+ * testable without a request.
+ */
+export async function maySignUp(
+    options: AuthFactoryOptions,
+    email: unknown
+): Promise<boolean> {
+    if (typeof email !== 'string' || email.trim().length === 0) return false
+    if (options.signUp === undefined) return false
+    return options.signUp.allows(email.trim().toLowerCase())
 }
 
 /** What a deployment may supply in addition to the database and the environment. */
@@ -87,6 +110,11 @@ export interface AuthFactoryOptions {
      * the owner of the database passes them in.
      */
     readonly schema?: Record<string, unknown>
+    /**
+     * The only thing that can authorize `sign-up/email` (`AUTH-070`). Absent means nobody can: sign-up stays closed, and
+     * a deployment that re-enables it without an invitation authority still refuses every attempt.
+     */
+    readonly signUp?: SignUpAuthority
 }
 
 /** Request-derived values the factory computes and the config builder consumes. */
@@ -412,10 +440,32 @@ function buildAuthConfig<TSchema extends AnyRelations>(
         // One `after` hook for every endpoint: the mapping decides which requests are audited, so a new provider or a
         // renamed admin route is one row in `audit/request.ts`, not a hook per path here. A sink that is absent leaves
         // the auth config byte-identical to what it was.
-        ...(options.audit === undefined
-            ? {}
-            : { hooks: { after: authAuditHook(options.audit) } }),
+        hooks: {
+            ...(options.audit === undefined
+                ? {}
+                : { after: authAuditHook(options.audit) }),
+            // `AUTH-070`: if sign-up is ever re-enabled, an account still needs a valid invitation or the setup claim.
+            before: signUpGuard(options),
+        },
     }
+}
+
+/**
+ * Refuse `sign-up/email` unless an invitation authority says yes (`AUTH-070`).
+ *
+ * With `disableSignUp`, this hook never runs — that is the point: closing sign-up must not depend on one switch. If a
+ * deployment re-enables it and forgets the authority, every sign-up is refused rather than becoming an open door.
+ */
+function signUpGuard(options: AuthFactoryOptions) {
+    return createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== '/sign-up/email') return
+        const email = (ctx.body as { email?: unknown } | undefined)?.email
+        if (await maySignUp(options, email)) return
+        throw new APIError('FORBIDDEN', {
+            message:
+                'An account can only be created from a valid invitation or the setup claim.',
+        })
+    })
 }
 
 /**

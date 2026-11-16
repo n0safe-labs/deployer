@@ -1,9 +1,15 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import {
+    createHash,
+    createHmac,
+    timingSafeEqual,
+    verify as verifySignature,
+} from 'node:crypto'
 
 import {
     actorFromSession,
     anonymousActor,
     ceilingRefusal,
+    meshMemberActor,
     setupClaimActor,
     webhookActor,
     type Assurance,
@@ -34,6 +40,9 @@ export interface CredentialRequest {
     readonly headers: { get(name: string): string | null }
     readonly ip?: string
     readonly now?: Date
+    /** HTTP method and path, for a signature bound to the request line (`AUTH-058`). */
+    readonly method?: string
+    readonly path?: string
     /** Resolved by Better Auth before the gate runs; absent for token/webhook callers. */
     readonly session?: {
         readonly userId: string
@@ -349,6 +358,160 @@ export function webhookVerifier(options: {
 
             const id = header(request, idHeader) ?? options.webhookId
             return Promise.resolve(id === undefined ? null : webhookActor(id))
+        },
+    }
+}
+
+const MESH_MEMBER_HEADER = 'x-mesh-member'
+const MESH_TIMESTAMP_HEADER = 'x-mesh-timestamp'
+const MESH_NONCE_HEADER = 'x-mesh-nonce'
+const MESH_SIGNATURE_HEADER = 'x-mesh-signature'
+
+/** One roster entry as the verifier needs it. `publicKey` is an Ed25519 SPKI PEM. */
+export interface MeshRosterMember {
+    readonly id: string
+    readonly publicKey: string
+    /** A revoked member keeps its row but is no longer a caller. */
+    readonly active: boolean
+    /** The role the member's roster capabilities project onto (`SEC-076`), if any. */
+    readonly role?: string
+}
+
+export type MeshRoster = (memberId: string) => Promise<MeshRosterMember | null>
+
+/** Replay protection: the first claim of a nonce wins. */
+export interface MeshReplayGuard {
+    readonly claim: (
+        nonce: string,
+        timestampSeconds: number
+    ) => Promise<boolean>
+}
+
+/**
+ * An in-process replay guard, for a single API replica.
+ *
+ * Entries older than the signature window can never verify again, so they are dropped on the next claim. A
+ * multi-replica deployment needs a shared store, exactly like the rate limiter (`SEC-024`).
+ */
+export function memoryReplayGuard(windowSeconds = 300): MeshReplayGuard {
+    const seen = new Map<string, number>()
+    return {
+        claim: (nonce, timestampSeconds) => {
+            const now = Date.now() / 1000
+            for (const [key, expiresAt] of seen) {
+                if (expiresAt <= now) seen.delete(key)
+            }
+            if (seen.has(nonce)) return Promise.resolve(false)
+            seen.set(nonce, timestampSeconds + windowSeconds)
+            return Promise.resolve(true)
+        },
+    }
+}
+
+function bodyDigest(body: string | undefined): string {
+    return createHash('sha256')
+        .update(body ?? '', 'utf8')
+        .digest('hex')
+}
+
+/** The exact bytes an Ed25519 mesh signature covers (`AUTH-058`). */
+export function meshSignaturePayload(input: {
+    readonly method: string
+    readonly path: string
+    readonly body?: string
+    readonly timestamp: string
+    readonly nonce: string
+}): string {
+    return [
+        input.method.toUpperCase(),
+        input.path,
+        bodyDigest(input.body),
+        input.timestamp,
+        input.nonce,
+    ].join('\n')
+}
+
+function signatureBytes(value: string): Buffer | null {
+    if (/^[0-9a-f]{128}$/iu.test(value)) return Buffer.from(value, 'hex')
+    try {
+        const decoded = Buffer.from(value, 'base64')
+        return decoded.length === 64 ? decoded : null
+    } catch {
+        return null
+    }
+}
+
+/**
+ * The mesh verifier: an Ed25519 signature by an ACTIVE roster member replaces the shared-secret HMAC and the
+ * bare-secret `===` path (`AUTH-058`).
+ *
+ * Signed material is `(method, path, body-digest, timestamp, nonce)`, so a captured signature cannot be replayed against
+ * another route, another body, or after the window. The roster is a port: a revoked or unknown member is refused without
+ * any shared secret existing to leak.
+ */
+export function meshSignatureVerifier(options: {
+    readonly roster: MeshRoster
+    readonly replay: MeshReplayGuard
+    readonly toleranceSeconds?: number
+    readonly now?: () => Date
+}): CredentialVerifier {
+    return {
+        kind: 'mesh_signature',
+        matches: (request) =>
+            header(request, MESH_SIGNATURE_HEADER) !== undefined,
+        verify: async (request) => {
+            const memberId = header(request, MESH_MEMBER_HEADER)
+            const timestamp = header(request, MESH_TIMESTAMP_HEADER)
+            const nonce = header(request, MESH_NONCE_HEADER)
+            const signature = header(request, MESH_SIGNATURE_HEADER)
+            const { method, path } = request
+            if (
+                memberId === undefined ||
+                timestamp === undefined ||
+                nonce === undefined ||
+                signature === undefined ||
+                method === undefined ||
+                path === undefined
+            ) {
+                return null
+            }
+
+            const member = await options.roster(memberId)
+            if (member?.id !== memberId || !member.active) return null
+
+            const seconds = Number(timestamp)
+            if (!Number.isFinite(seconds)) return null
+            const now = request.now ?? options.now?.() ?? new Date()
+            const tolerance = options.toleranceSeconds ?? 300
+            if (Math.abs(now.getTime() / 1000 - seconds) > tolerance)
+                return null
+
+            const bytes = signatureBytes(signature)
+            if (bytes === null) return null
+            const signed = meshSignaturePayload({
+                method,
+                path,
+                ...(request.body === undefined ? {} : { body: request.body }),
+                timestamp,
+                nonce,
+            })
+            if (
+                !verifySignature(
+                    null,
+                    Buffer.from(signed, 'utf8'),
+                    member.publicKey,
+                    bytes
+                )
+            ) {
+                return null
+            }
+
+            // AFTER the signature: an unauthenticated caller must not be able to fill the replay table.
+            if (!(await options.replay.claim(nonce, seconds))) return null
+            return meshMemberActor({
+                memberId,
+                ...(member.role === undefined ? {} : { role: member.role }),
+            })
         },
     }
 }

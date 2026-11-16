@@ -1,0 +1,290 @@
+import { Effect, Layer } from 'effect'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import {
+    Actor,
+    Correlation,
+    CurrentActor,
+    HttpRequest,
+    systemRequest,
+    type Ambient,
+} from '@n0safe-labs/effect-core'
+import { ForbiddenError } from '@n0safe-labs/errors'
+
+import { DatabasePort } from '@identity/core/database/database.port'
+import { AuditService } from '@identity/modules/audit/audit.service'
+import { RoleService } from '@identity/modules/role/role.service'
+import { StepUpService } from '@identity/modules/step-up/step-up.service'
+
+import {
+    InvitationForbidden,
+    InvitationInvalid,
+    InvitationNotFound,
+} from './invitation.errors'
+import {
+    InvitationRepository,
+    type InvitationRepositoryShape,
+    type InvitationRow,
+} from './invitation.repository'
+import {
+    assertRoleInvitable,
+    hashInvitationToken,
+    InvitationService,
+} from './invitation.service'
+
+const invitation = (overrides: Partial<InvitationRow> = {}): InvitationRow => ({
+    id: '11111111-1111-4111-8111-111111111111',
+    email: 'new@example.com',
+    role: 'operator',
+    createdBy: 'a1',
+    createdAt: new Date('2026-11-16T12:00:00Z'),
+    expiresAt: new Date('2026-11-19T12:00:00Z'),
+    usedAt: null,
+    revokedAt: null,
+    status: 'pending',
+    ...overrides,
+})
+
+describe('assertRoleInvitable', () => {
+    it('never lets ANY role invite superAdmin, including the owner', () => {
+        expect(assertRoleInvitable('superAdmin', 'superAdmin')).not.toBeNull()
+        expect(assertRoleInvitable('admin', 'superAdmin')).not.toBeNull()
+    })
+
+    it('allows only roles strictly below the inviter', () => {
+        expect(assertRoleInvitable('admin', 'operator')).toBeNull()
+        expect(assertRoleInvitable('admin', 'admin')).not.toBeNull()
+        expect(assertRoleInvitable('operator', 'viewer')).not.toBeNull()
+    })
+})
+
+describe('InvitationService', () => {
+    const repo = {
+        insert: vi.fn(),
+        list: vi.fn(),
+        emailTaken: vi.fn(),
+        revoke: vi.fn(),
+        accept: vi.fn(),
+    }
+    const roles = { isKnownPlatformRole: vi.fn() }
+    const audit = { record: vi.fn(() => Effect.void) }
+
+    beforeEach(() => {
+        vi.clearAllMocks()
+        repo.insert.mockImplementation(() => Effect.succeed(invitation()))
+        repo.list.mockImplementation(() => Effect.succeed([invitation()]))
+        repo.emailTaken.mockImplementation(() => Effect.succeed(false))
+        repo.revoke.mockImplementation(() => Effect.succeed('revoked'))
+        repo.accept.mockImplementation(() =>
+            Effect.succeed({
+                userId: 'u-new',
+                email: 'new@example.com',
+                role: 'operator',
+            })
+        )
+        roles.isKnownPlatformRole.mockImplementation(() => Effect.succeed(true))
+        audit.record.mockImplementation(() => Effect.void)
+    })
+
+    const run = <A, E>(
+        actor: Actor,
+        use: (
+            invitations: InvitationService['Service']
+        ) => Effect.Effect<
+            A,
+            E,
+            | Ambient
+            | DatabasePort
+            | InvitationRepository
+            | RoleService
+            | StepUpService
+            | AuditService
+        >,
+        stepUp: 'ok' | 'missing' = 'ok'
+    ): Effect.Effect<A, E> =>
+        Effect.gen(function* () {
+            const invitations = yield* InvitationService
+            return yield* use(invitations)
+        }).pipe(
+            Effect.provide(
+                Layer.mergeAll(
+                    Layer.succeed(
+                        InvitationService,
+                        new InvitationService.live(
+                            repo as unknown as InvitationRepositoryShape
+                        )
+                    ),
+                    Layer.succeed(
+                        InvitationRepository,
+                        repo as unknown as InvitationRepositoryShape
+                    ),
+                    Layer.succeed(CurrentActor, actor),
+                    Layer.succeed(Correlation, { id: 'test' }),
+                    Layer.succeed(HttpRequest, systemRequest),
+                    Layer.succeed(DatabasePort, {} as never),
+                    Layer.succeed(RoleService, roles as never),
+                    Layer.succeed(AuditService, audit as never),
+                    Layer.succeed(StepUpService, {
+                        assertCritical: () =>
+                            stepUp === 'ok'
+                                ? Effect.void
+                                : Effect.fail(
+                                      new ForbiddenError('step-up required')
+                                  ),
+                        status: () => Effect.die(new Error('unused')),
+                    } as unknown as StepUpService['Service'])
+                )
+            )
+        )
+
+    const body = { email: 'New@Example.com', role: 'operator' }
+
+    it('refuses an actor without `user:create`', async () => {
+        const outcome = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('u1', 'operator'), (i) => i.create(body))
+            )
+        )
+
+        expect(outcome).toBeInstanceOf(InvitationForbidden)
+        expect(repo.insert).not.toHaveBeenCalled()
+    })
+
+    it('refuses a role at or above the inviter, and any superAdmin invitation', async () => {
+        for (const role of ['admin', 'superAdmin']) {
+            const outcome = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('a1', 'admin'), (i) =>
+                        i.create({ ...body, role })
+                    )
+                )
+            )
+            expect(outcome).toBeInstanceOf(InvitationForbidden)
+        }
+        expect(repo.insert).not.toHaveBeenCalled()
+    })
+
+    it('requires a passkey step-up for a privileged role, and stores only the hash', async () => {
+        const refused = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('a1', 'admin'), (i) => i.create(body), 'missing')
+            )
+        )
+        expect(refused).toBeInstanceOf(InvitationForbidden)
+
+        const issued = await Effect.runPromise(
+            run(Actor.user('a1', 'admin'), (i) => i.create(body))
+        )
+
+        expect(issued.invitation).toMatchObject(invitation())
+        expect(issued.token.length).toBeGreaterThanOrEqual(40)
+        expect(repo.insert).toHaveBeenCalledWith(
+            expect.objectContaining({
+                tokenHash: hashInvitationToken(issued.token),
+                email: 'new@example.com',
+                role: 'operator',
+                createdBy: 'a1',
+            })
+        )
+        // The raw token must never reach the row.
+        expect(JSON.stringify(repo.insert.mock.calls[0]?.[0])).not.toContain(
+            issued.token
+        )
+        expect(audit.record).toHaveBeenCalledWith(
+            expect.objectContaining({ action: 'invitation-created' })
+        )
+    })
+
+    it('refuses a role the catalogue does not know, and an email already taken', async () => {
+        roles.isKnownPlatformRole.mockImplementationOnce(() =>
+            Effect.succeed(false)
+        )
+        const unknown = await Effect.runPromise(
+            Effect.flip(run(Actor.user('a1', 'admin'), (i) => i.create(body)))
+        )
+        expect(unknown).toBeInstanceOf(InvitationInvalid)
+
+        repo.emailTaken.mockImplementationOnce(() => Effect.succeed(true))
+        const taken = await Effect.runPromise(
+            Effect.flip(run(Actor.user('a1', 'admin'), (i) => i.create(body)))
+        )
+        expect(taken).toBeInstanceOf(InvitationInvalid)
+        expect(repo.insert).not.toHaveBeenCalled()
+    })
+
+    it('lists only for an actor holding `user:list`', async () => {
+        const refused = await Effect.runPromise(
+            Effect.flip(run(Actor.user('u1', 'user'), (i) => i.list('pending')))
+        )
+        expect(refused).toBeInstanceOf(InvitationForbidden)
+
+        const rows = await Effect.runPromise(
+            run(Actor.user('a1', 'admin'), (i) => i.list('pending'))
+        )
+        expect(rows).toHaveLength(1)
+        expect(rows[0]).toMatchObject({
+            id: '11111111-1111-4111-8111-111111111111',
+            status: 'pending',
+        })
+        expect(repo.list).toHaveBeenCalledWith('pending')
+    })
+
+    it('distinguishes a missing invitation from one no longer revocable', async () => {
+        repo.revoke.mockImplementationOnce(() => Effect.succeed('missing'))
+        const missing = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('a1', 'admin'), (i) =>
+                    i.revoke('11111111-1111-4111-8111-111111111111')
+                )
+            )
+        )
+        expect(missing).toBeInstanceOf(InvitationNotFound)
+
+        repo.revoke.mockImplementationOnce(() => Effect.succeed('inactive'))
+        const inactive = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('a1', 'admin'), (i) =>
+                    i.revoke('11111111-1111-4111-8111-111111111111')
+                )
+            )
+        )
+        expect(inactive).toBeInstanceOf(InvitationInvalid)
+    })
+
+    it('accepts a token exactly once and reports a spent one as invalid', async () => {
+        const accepted = await Effect.runPromise(
+            run(Actor.user('a1', 'admin'), (i) =>
+                i.accept({
+                    token: 'x'.repeat(43),
+                    name: 'New User',
+                    password: 'correct horse battery',
+                })
+            )
+        )
+        expect(accepted).toMatchObject({
+            userId: 'u-new',
+            email: 'new@example.com',
+            role: 'operator',
+        })
+        expect(repo.accept).toHaveBeenCalledWith(
+            hashInvitationToken('x'.repeat(43)),
+            'New User',
+            expect.any(String),
+            expect.any(Date)
+        )
+
+        repo.accept.mockImplementationOnce(() => Effect.succeed(null))
+        const spent = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('a1', 'admin'), (i) =>
+                    i.accept({
+                        token: 'x'.repeat(43),
+                        name: 'New User',
+                        password: 'correct horse battery',
+                    })
+                )
+            )
+        )
+        expect(spent).toBeInstanceOf(InvitationInvalid)
+    })
+})

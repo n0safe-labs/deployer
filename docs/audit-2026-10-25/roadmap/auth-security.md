@@ -772,6 +772,7 @@ missing: a named `Grants` service (the seam is a repository method today), the r
   - Design-impact (2026-11-05): re-scoped to `AUTHZ-012`: write the requirement in each controller and delete the ~160 interim contract annotations (identity ~50, fleet ~42, project ~70, commit `de0a1e609`). Permission names carry over.
   - Progress (2026-11-15): identity's 27 annotations moved to controller declarations (`analytics`, `audit`, `approval`, `role`, `push`; self-scoped push calls use `accessSelf`), and their `.meta(access(...))` was deleted. The identity authz-declaration spec audits every converted controller. Remaining: project 6 and fleet 31.
 - [ ] `SEC-065` **CI checks: unannotated procedure fails; permission in catalog; mutating-on-read-like; public allowlist snapshot; catalog ↔ role consistency** · NEW · P1 · M · Deps: `SEC-061`,`SEC-048`,`SEC-049`
+  - Progress (2026-11-16) — identity specs assert catalog membership, read-verb/mutating-permission mismatch, a reviewed public allowlist snapshot and system-role permissions; not yet a generated artifact or repo-wide.
   - Priority-review (2026-10-26): demoted P0 -> P1: default deny is already enforced by the runtime gate (SEC-062) and the type witness; the CI/snapshot guards harden but do not close an exploitable hole. Land right after SEC-064; SEC-064 Done-when references it, so treat as the exit check not a P0 blocker.
   - Why/Problem: default deny is enforced three times: runtime gate, build/CI check, type witness. Design §0 (4), §5.10, §9.5 (4).
   - Do: CI fails when a procedure lacks `access`, `permission` is not in the catalog, a `mutating` permission is attached to a read-like verb/name, or the public allowlist snapshot changes without review; every system-role permission must exist in the catalog.
@@ -1042,6 +1043,7 @@ missing: a named `Grants` service (the seam is a repository method today), the r
   - Done when: a service authorizes the claim, not the cookie; a background call works without a user cookie.
   - Status: todo · Verified-in-code: no (design) · Source: authz-authn-design.md §2.2, §5.6, §10 D3
 - [ ] `AUTH-058` **`MeshVerifier`: Ed25519 signature by an active roster member replaces shared-secret HMAC and bare-secret `===`** · FIX · P1 · M · Deps: `AUTH-054`,`AUTH-008`
+  - Progress (2026-11-16) — Ed25519 mesh verifier over (method, path, body hash, timestamp, nonce), active-roster check, replay guard; bare mesh key no longer matches. Removing the shared-secret/HMAC call sites in node-agent/shared remains.
   - Why/Problem: HMAC `v1./v2.` tokens from a shared secret; `requireMesh()` accepts the bare secret with `===`. Design §1.1, §2.2.
   - Do: signature over `(method, path, body-digest, ts, nonce)`; member signing key from the roster; nonce/ts replay window.
   - Done when: bare-secret path removed; revoked members rejected.
@@ -1078,6 +1080,7 @@ missing: a named `Grants` service (the seam is a repository method today), the r
   - Done when: spoofed `x-forwarded-for` cannot bypass; tests.
   - Status: todo · Verified-in-code: no (design) · Source: authz-authn-design.md §6.5
 - [ ] `AUTH-065` **Invitations rewrite: own table, grant templates capped by inviter, hashed single-use token** · NEW · P1 · M · Deps: `AUTH-051`,`SEC-054`
+  - Progress (2026-11-16) — own invitations table/service: create/list/revoke/accept, token shown once and stored SHA-256, 72 h TTL, superAdmin never inviteable, privileged invites require step-up, accept claims the token and creates user+credential in one transaction. Deleting the platform_invite plugin, project grants, and BFF/web wiring remain.
   - Why/Problem: replaces the `platform_invite` plugin; resolves `DEC-AUTH-2`. Design §6.7. Concrete design for `AUTH-002`/`AUTH-009`/`AUTH-010`.
   - Do: `grant_template` validated by `Grants.assertGrantable`; inviter needs `user:invite` (platform) or `project:member.manage` (project); `superAdmin`/owner never grantable via invite; token shown once, stored hashed, bound to email, 72 h expiry, atomic single-use consume, revoke/resend, never in list endpoints; accepting requires setting a passkey or password; interim before P4: admin-created users via our service, no email invites.
   - Done when: AUTH-042 cases pass against the new service; plugin deleted.
@@ -1113,6 +1116,7 @@ missing: a named `Grants` service (the seam is a repository method today), the r
   - Status: todo · Verified-in-code: no (design) · Source: authz-authn-design.md §6.11
   - Decision (2026-10-26): `DEC-AUTH-18` accepted: the Agent Auth plugin is deleted (`AUTH-035`); agent tokens + device flow are the replacement and this item owns them.
 - [ ] `AUTH-070` **Sign-up `before` hook: only a valid invitation or the setup claim** · FIX · P1 · S · Deps: `AUTH-001`
+  - Progress (2026-11-16) — a before-hook refuses `/sign-up/email` unless an invitation authority approves the email; invitation acceptance creates the capped role. Baseline `member` (SEC-052) and the admin/setup paths remain.
   - Priority-review (2026-10-26): demoted P0 -> P1: AUTH-001 (P0) already disables sign-up; the invitation/setup-claim hook depends on the invitations rewrite (AUTH-065, P1).
   - Why/Problem: sign-up stays disabled everywhere else; new accounts get baseline `member` with no capabilities. Design §6.7, §7.
   - Do: `disableSignUp: true` plus hook allowing (a) valid invitation, (b) setup claim; new accounts → `member`.

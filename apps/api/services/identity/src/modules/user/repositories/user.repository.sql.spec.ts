@@ -6,7 +6,12 @@ import {
     installRoleSnapshot,
 } from '@deployer/shared/core/authz/role-catalog'
 
-import { buildWhere, toUser, USER_SORT_COLUMNS } from './user.repository.sql'
+import {
+    buildWhere,
+    ownerRemovalRefusal,
+    toUser,
+    USER_SORT_COLUMNS,
+} from './user.repository.sql'
 
 const dialect = new PgDialect()
 
@@ -162,5 +167,58 @@ describe('toUser', () => {
         expect(toUser({ ...row, role: 'owner' })).toMatchObject({
             role: 'owner',
         })
+    })
+})
+
+describe('ownerRemovalRefusal', () => {
+    it('refuses the sole owner: demote, ban or delete', () => {
+        expect(
+            ownerRemovalRefusal({
+                ownerIds: ['owner-1'],
+                targetId: 'owner-1',
+                patch: { role: 'admin' },
+            })
+        ).toMatch(/last active super admin/u)
+        expect(
+            ownerRemovalRefusal({
+                ownerIds: ['owner-1'],
+                targetId: 'owner-1',
+                patch: { banned: true },
+            })
+        ).toMatch(/last active super admin/u)
+        expect(
+            ownerRemovalRefusal({
+                ownerIds: ['owner-1'],
+                targetId: 'owner-1',
+                patch: { role: 'user', banned: true },
+            })
+        ).toMatch(/last active super admin/u)
+    })
+
+    it('allows removing one of several owners', () => {
+        expect(
+            ownerRemovalRefusal({
+                ownerIds: ['owner-1', 'owner-2'],
+                targetId: 'owner-1',
+                patch: { role: 'admin' },
+            })
+        ).toBeNull()
+    })
+
+    it('allows an unban, a profile edit, or removing a non-owner', () => {
+        expect(
+            ownerRemovalRefusal({
+                ownerIds: ['owner-1'],
+                targetId: 'owner-1',
+                patch: { banned: false, name: 'Ada' },
+            })
+        ).toBeNull()
+        expect(
+            ownerRemovalRefusal({
+                ownerIds: ['owner-1'],
+                targetId: 'user-1',
+                patch: { role: 'user' },
+            })
+        ).toBeNull()
     })
 })

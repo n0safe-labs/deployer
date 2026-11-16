@@ -7,6 +7,7 @@
 export * from './modules/analytics'
 export * from './modules/approval'
 export * from './modules/audit'
+export * from './modules/invitation'
 export * from './modules/role'
 export * from './modules/step-up'
 export * from './modules/push'
@@ -20,6 +21,7 @@ import { oc } from '@orpc/contract'
 import { analyticsContract } from './modules/analytics'
 import { approvalContract } from './modules/approval'
 import { auditContract } from './modules/audit'
+import { invitationContract } from './modules/invitation'
 import { pushContract } from './modules/push'
 import { roleContract } from './modules/role'
 import { stepUpContract } from './modules/step-up'
@@ -41,6 +43,7 @@ export const identityContract = oc.router({
     analytics: analyticsContract,
     approval: approvalContract,
     audit: auditContract,
+    invitation: invitationContract,
     role: roleContract,
     stepUp: stepUpContract,
     push: pushContract,

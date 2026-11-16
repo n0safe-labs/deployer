@@ -5,6 +5,9 @@ import { AuditDomainModule } from '@identity/modules/audit/audit.module'
 import { StepUpDomainModule } from '@identity/modules/step-up/step-up.module'
 
 import { RoleController } from './controllers/role.controller'
+import { InvitationController } from './invitations/controllers/invitation.controller'
+import { InvitationRepository } from './invitations/invitation.repository'
+import { InvitationService } from './invitations/invitation.service'
 import { RoleRepository } from './role.repository'
 import { RoleService } from './role.service'
 
@@ -15,9 +18,9 @@ import { RoleService } from './role.service'
  */
 export class RoleDomainModule extends createModuleContext(
     {
-        controllers: [RoleController],
+        controllers: [RoleController, InvitationController],
         imports: [AuditDomainModule, StepUpDomainModule],
-        exports: [RoleService, RoleRepository],
+        exports: [RoleService, RoleRepository, InvitationService],
         providers: [
             // The service takes its repository as a constructor argument (see the class doc).
             {
@@ -26,7 +29,17 @@ export class RoleDomainModule extends createModuleContext(
                     new RoleService.live(repository),
                 inject: [RoleRepository],
             },
+            {
+                provide: InvitationService,
+                useFactory: (repository: InvitationRepository['Service']) =>
+                    new InvitationService.live(repository),
+                inject: [InvitationRepository],
+            },
             { provide: RoleRepository, useClass: RoleRepository.live },
+            {
+                provide: InvitationRepository,
+                useClass: InvitationRepository.live,
+            },
         ],
     },
     DatabasePort

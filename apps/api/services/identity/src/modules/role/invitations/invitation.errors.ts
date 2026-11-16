@@ -1,0 +1,54 @@
+import { Data } from 'effect'
+
+import { domainError } from '@n0safe-labs/effect-core'
+
+/** The caller may not issue, read or revoke invitations. */
+export class InvitationForbidden extends domainError(
+    'InvitationForbidden',
+    'forbidden'
+)<{
+    readonly reason: string
+}>() {
+    override publicMessage() {
+        return this.reason
+    }
+}
+
+/** The token is unknown, spent, revoked or expired; or the invited role/email is not usable. */
+export class InvitationInvalid extends domainError(
+    'InvitationInvalid',
+    'validation'
+)<{
+    readonly reason: string
+}>() {
+    override publicMessage() {
+        return this.reason
+    }
+}
+
+export class InvitationNotFound extends domainError(
+    'InvitationNotFound',
+    'not_found'
+)<{
+    readonly id: string
+}>() {
+    override publicData() {
+        return { id: this.id }
+    }
+    override publicMessage() {
+        return `invitation "${this.id}" was not found`
+    }
+}
+
+/** A database call failed. Not a `DomainError`: the boundary answers it with a generic internal error. */
+export class InvitationRepositoryFailure extends Data.TaggedError(
+    'InvitationRepositoryFailure'
+)<{
+    readonly cause: unknown
+}> {}
+
+export type InvitationFailure =
+    | InvitationForbidden
+    | InvitationInvalid
+    | InvitationNotFound
+    | InvitationRepositoryFailure

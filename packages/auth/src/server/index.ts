@@ -1,5 +1,6 @@
 // Export the auth factory
-export { betterAuthFactory } from './auth'
+export { maySignUp, betterAuthFactory } from './auth'
+export type { SignUpAuthority } from './auth'
 
 // Server-side account creation for trusted paths (sign-up is disabled)
 export { provisionUserAccount } from './provision-user'
@@ -19,6 +20,9 @@ export {
     CredentialsAmbiguous,
     hashSetupClaim,
     ipAllowed,
+    memoryReplayGuard,
+    meshSignaturePayload,
+    meshSignatureVerifier,
     sessionVerifier,
     setupClaimVerifier,
     tokenCeilingRefusal,
@@ -29,6 +33,9 @@ export {
     type ApiTokenResolver,
     type CredentialRequest,
     type CredentialVerifier,
+    type MeshReplayGuard,
+    type MeshRoster,
+    type MeshRosterMember,
     type SetupClaimStore,
     type TokenConstraints,
 } from './credentials'

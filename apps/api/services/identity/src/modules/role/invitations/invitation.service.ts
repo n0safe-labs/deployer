@@ -1,0 +1,269 @@
+import { createHash, randomBytes } from 'node:crypto'
+
+import { hashPassword } from 'better-auth/crypto'
+import { Context, Effect } from 'effect'
+
+import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
+
+import { refuseRoleGrant } from '@deployer/auth/authz'
+import { INVITATION_TTL_HOURS } from '@deployer/identity-contracts'
+import { roleHasPermission } from '@deployer/shared/core/authz/role-catalog'
+
+import { DatabasePort } from '@identity/core/database/database.port'
+import { actorFromCurrent } from '@identity/core/utils/actor.utils'
+import { AuditService } from '@identity/modules/audit/audit.service'
+import { RoleService } from '@identity/modules/role/role.service'
+import { StepUpService } from '@identity/modules/step-up/step-up.service'
+
+import {
+    InvitationForbidden,
+    InvitationInvalid,
+    InvitationNotFound,
+    type InvitationFailure,
+} from './invitation.errors'
+import {
+    InvitationRepository,
+    type AcceptedInvitation,
+    type InvitationRow,
+    type InvitationStatus,
+} from './invitation.repository'
+
+/** What `create` answers: the row plus the token, which is shown exactly once. */
+export type IssuedInvitation = {
+    readonly invitation: InvitationRow
+    readonly token: string
+}
+
+/** How long an invitation lives (`AUTH-065`), from the contract so the API and the doc cannot drift. */
+export const INVITATION_TTL_MS = INVITATION_TTL_HOURS * 60 * 60 * 1000
+
+/** The raw token is never stored: the table holds this digest. */
+export function hashInvitationToken(token: string): string {
+    return createHash('sha256').update(token, 'utf8').digest('hex')
+}
+
+/** A new token: 32 random bytes, URL-safe, so it can live in a link. */
+export function mintInvitationToken(): string {
+    return randomBytes(32).toString('base64url')
+}
+
+export type InvitationServiceShape = {
+    readonly create: (input: {
+        readonly email: string
+        readonly role: string
+    }) => Effect.Effect<
+        IssuedInvitation,
+        InvitationFailure,
+        | Ambient
+        | DatabasePort
+        | InvitationRepository
+        | RoleService
+        | StepUpService
+        | AuditService
+    >
+    readonly list: (
+        status: InvitationStatus | undefined
+    ) => Effect.Effect<
+        InvitationRow[],
+        InvitationFailure,
+        Ambient | DatabasePort | InvitationRepository
+    >
+    readonly revoke: (
+        id: string
+    ) => Effect.Effect<
+        void,
+        InvitationFailure,
+        Ambient | DatabasePort | InvitationRepository | AuditService
+    >
+    readonly accept: (input: {
+        readonly token: string
+        readonly name: string
+        readonly password: string
+    }) => Effect.Effect<
+        AcceptedInvitation,
+        InvitationFailure,
+        Ambient | DatabasePort | InvitationRepository | AuditService
+    >
+}
+
+/**
+ * `superAdmin` is NEVER inviteable, and nobody hands out a role at or above their own.
+ *
+ * The first rule is the one that matters: `refuseRoleGrant` lets an owner mint another owner, which is right for a
+ * deliberate grant and wrong for a link that can be forwarded.
+ */
+export function assertRoleInvitable(
+    actorRole: string,
+    invitedRole: string
+): InvitationForbidden | null {
+    if (invitedRole === 'superAdmin') {
+        return new InvitationForbidden({
+            reason: 'the superAdmin role is never inviteable',
+        })
+    }
+    const refusal = refuseRoleGrant({
+        actorRole,
+        grantedRole: invitedRole,
+    })
+    return refusal === null
+        ? null
+        : new InvitationForbidden({ reason: refusal.message })
+}
+
+/**
+ * The invitation ledger (`AUTH-065`).
+ *
+ * The repository is a constructor argument, not something the methods yield: the module wires it with a factory that
+ * only does `new InvitationService.live(repository)`.
+ */
+export class InvitationService extends Context.Service<
+    InvitationService,
+    InvitationServiceShape
+>()('identity/InvitationService') {
+    static readonly live = class InvitationServiceImpl implements InvitationServiceShape {
+        private readonly repository: InvitationRepository['Service']
+
+        constructor(repository: InvitationRepository['Service']) {
+            this.repository = repository
+        }
+
+        create(
+            input: Parameters<InvitationServiceShape['create']>[0]
+        ): ReturnType<InvitationServiceShape['create']> {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                const actor = actorFromCurrent(yield* CurrentActor)
+                if (!roleHasPermission(actor.role, 'user:create')) {
+                    return yield* new InvitationForbidden({
+                        reason: 'actor lacks user:create',
+                    })
+                }
+
+                const refusal = assertRoleInvitable(actor.role, input.role)
+                if (refusal !== null) return yield* refusal
+
+                const roles = yield* RoleService
+                if (!(yield* roles.isKnownPlatformRole(input.role))) {
+                    return yield* new InvitationInvalid({
+                        reason: `"${input.role}" is not a platform role`,
+                    })
+                }
+
+                // An invitation for a privileged role is a grant, so it costs a fresh passkey proof — the same price as
+                // minting that account through `user.create`.
+                if (input.role !== 'user') {
+                    const stepUp = yield* StepUpService
+                    yield* stepUp.assertCritical().pipe(
+                        Effect.mapError(
+                            () =>
+                                new InvitationForbidden({
+                                    reason: 'step-up required: verify with a passkey and retry',
+                                })
+                        )
+                    )
+                }
+
+                const email = input.email.trim().toLowerCase()
+                if (yield* repository.emailTaken(email)) {
+                    return yield* new InvitationInvalid({
+                        reason: 'that email already belongs to an account',
+                    })
+                }
+
+                const token = mintInvitationToken()
+                const invitation = yield* repository.insert({
+                    tokenHash: hashInvitationToken(token),
+                    email,
+                    role: input.role,
+                    createdBy: actor.userId,
+                    expiresAt: new Date(Date.now() + INVITATION_TTL_MS),
+                })
+
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'invitation-created',
+                    actorId: actor.userId,
+                    targetId: invitation.id,
+                    detail: { email, role: input.role },
+                })
+
+                return { invitation, token }
+            })
+        }
+
+        list(
+            status: InvitationStatus | undefined
+        ): ReturnType<InvitationServiceShape['list']> {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                const actor = actorFromCurrent(yield* CurrentActor)
+                if (!roleHasPermission(actor.role, 'user:list')) {
+                    return yield* new InvitationForbidden({
+                        reason: 'actor lacks user:list',
+                    })
+                }
+                return yield* repository.list(status)
+            })
+        }
+
+        revoke(id: string): ReturnType<InvitationServiceShape['revoke']> {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                const actor = actorFromCurrent(yield* CurrentActor)
+                if (!roleHasPermission(actor.role, 'user:create')) {
+                    return yield* new InvitationForbidden({
+                        reason: 'actor lacks user:create',
+                    })
+                }
+
+                const outcome = yield* repository.revoke(id, new Date())
+                if (outcome === 'missing')
+                    return yield* new InvitationNotFound({ id })
+                if (outcome === 'inactive') {
+                    return yield* new InvitationInvalid({
+                        reason: 'that invitation was already used or revoked',
+                    })
+                }
+
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'invitation-revoked',
+                    actorId: actor.userId,
+                    targetId: id,
+                })
+            })
+        }
+
+        accept(
+            input: Parameters<InvitationServiceShape['accept']>[0]
+        ): ReturnType<InvitationServiceShape['accept']> {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                // Better Auth's own crypto, so the credential row is exactly what `sign-in/email` verifies.
+                const passwordHash = yield* Effect.promise(() =>
+                    hashPassword(input.password)
+                )
+                const accepted = yield* repository.accept(
+                    hashInvitationToken(input.token),
+                    input.name.trim(),
+                    passwordHash,
+                    new Date()
+                )
+                if (accepted === null) {
+                    return yield* new InvitationInvalid({
+                        reason: 'this invitation is invalid, expired or already used',
+                    })
+                }
+
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'invitation-accepted',
+                    targetId: accepted.userId,
+                    detail: { email: accepted.email, role: accepted.role },
+                })
+
+                return accepted
+            })
+        }
+    }
+}

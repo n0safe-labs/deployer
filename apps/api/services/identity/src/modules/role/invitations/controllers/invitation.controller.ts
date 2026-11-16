@@ -1,0 +1,73 @@
+import { Controller } from '@nestjs/common'
+import { Implement } from '@orpc/nest'
+
+import {
+    invitationAcceptContract,
+    invitationCreateContract,
+    invitationListContract,
+    invitationRevokeContract,
+} from '@deployer/identity-contracts'
+import { accessPublic, accessRequired, procedure } from '@deployer/nest-effect'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+
+import { User } from '@identity/modules/user/access/user.resource'
+
+import { InvitationService } from '../invitation.service'
+
+/**
+ * The invitation surface (`AUTH-065`).
+ *
+ * `accept` is public on purpose: the token IS the credential, and the service spends it atomically. Everything else is
+ * an account-administration read or write, declared with the `user:*` capabilities the service re-checks.
+ */
+@Controller()
+export class InvitationController {
+    @Implement(invitationCreateContract)
+    create() {
+        return procedure(invitationCreateContract)
+            .use(requireAuth())
+            .use(accessRequired(User.can('create')))
+            .effect(function* ({ input }) {
+                const invitations = yield* InvitationService
+                return yield* invitations.create(input)
+            })
+    }
+
+    @Implement(invitationListContract)
+    list() {
+        return procedure(invitationListContract)
+            .use(requireAuth())
+            .use(accessRequired(User.can('list')))
+            .effect(function* ({ input }) {
+                const invitations = yield* InvitationService
+                const data = yield* invitations.list(input.query?.status)
+                return { data }
+            })
+    }
+
+    @Implement(invitationRevokeContract)
+    revoke() {
+        return procedure(invitationRevokeContract)
+            .use(requireAuth())
+            .use(accessRequired(User.can('create')))
+            .effect(function* ({ input }) {
+                const invitations = yield* InvitationService
+                yield* invitations.revoke(input.params.id)
+                return { revoked: true as const }
+            })
+    }
+
+    @Implement(invitationAcceptContract)
+    accept() {
+        return procedure(invitationAcceptContract)
+            .use(
+                accessPublic(
+                    'invitation acceptance: the hashed, single-use, expiring token is the credential'
+                )
+            )
+            .effect(function* ({ input }) {
+                const invitations = yield* InvitationService
+                return yield* invitations.accept(input)
+            })
+    }
+}

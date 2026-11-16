@@ -63,6 +63,7 @@ export {
     anonymousActor,
     ceilingRefusal,
     intersectCeilings,
+    meshMemberActor,
     riskRank,
     setupClaimActor,
     systemActor,

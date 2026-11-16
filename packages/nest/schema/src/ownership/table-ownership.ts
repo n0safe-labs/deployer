@@ -107,6 +107,10 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     step_up_events: 'identity',
     analytics_reports: 'identity',
     analytics_report_configs: 'identity',
+    invitations: 'identity',
+    notification_channels: 'identity',
+    notification_incidents: 'identity',
+    notification_deliveries: 'identity',
 
     // ── project: the aggregate an operator creates first ─────────────────────
     projects: 'project',

@@ -168,6 +168,25 @@ export function setupClaimActor(): AuthenticatedActor {
     }
 }
 
+/** A node of the mesh, proved by an Ed25519 signature from its roster entry (`AUTH-058`). */
+export function meshMemberActor(input: {
+    readonly memberId: string
+    readonly role?: string
+}): AuthenticatedActor {
+    return {
+        id: input.memberId,
+        // A node is not a user: an unknown role grants nothing, which is the safe default until roster capabilities
+        // become catalog permissions (`SEC-076`).
+        role: input.role ?? 'mesh',
+        principal: 'mesh_member',
+        credential: 'mesh_signature',
+        assurance: { aal: 0 },
+        ceiling: allCeiling(),
+        sessionId: null,
+        credentialId: input.memberId,
+    }
+}
+
 /** Narrow a wider ceiling with a second one: both must allow. */
 export function intersectCeilings(a: Ceiling, b: Ceiling): Ceiling {
     if (a.kind === 'all') return b
