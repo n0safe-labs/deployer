@@ -285,7 +285,7 @@ x-api-service-common: &api-service-common
 #   APP_SRC_DIR  the source DIRECTORY, which the runner stage `WORKDIR`s into.
 #
 # For the four original apps they coincide (`api` → `api`); for a service they do not
-# (`@deployer/svc-health` → `api/services/health`). Deriving one from the other produced
+# (`@deployer/svc-health` → `api/tier/health`). Deriving one from the other produced
 # `/app/apps/@deployer/svc-health`, a directory that never exists.
 #
 # The arg NAMES and their ORDER match `common/{api,web,doc,setup}/docker-compose.config.dev.yml`,
@@ -308,7 +308,7 @@ services:
       <<: *api-service-build
       args:
         - APP=@deployer/bff
-        - APP_SRC_DIR=api/bff
+        - APP_SRC_DIR=api/tier/bff
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
         - BUILDKIT_INLINE_CACHE=1
       tags:
@@ -317,7 +317,7 @@ services:
       <<: *api-service-env
       # ── BOTH NAMES, AND THEY MUST STAY EQUAL ────────────────────────────────
       # The healthcheck above probes `127.0.0.1:$APP_PORT`, while
-      # `apps/api/bff/src/main.ts` binds `API_PORT` (it kept the
+      # `apps/api/tier/bff/src/main.ts` binds `API_PORT` (it kept the
       # monolith's variable because the BFF inherited the monolith's public role).
       # Setting only `APP_PORT` made the process bind 3005 while the probe asked a
       # different port — the BFF booted, served nothing on the probe's port, and
@@ -374,7 +374,7 @@ services:
       <<: *api-service-build
       args:
         - APP=@deployer/svc-health
-        - APP_SRC_DIR=api/services/health
+        - APP_SRC_DIR=api/tier/health
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
         - BUILDKIT_INLINE_CACHE=1
       tags:
@@ -406,7 +406,7 @@ services:
       <<: *api-service-build
       args:
         - APP=@deployer/svc-identity
-        - APP_SRC_DIR=api/services/identity
+        - APP_SRC_DIR=api/tier/identity
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
         - BUILDKIT_INLINE_CACHE=1
       tags:
@@ -427,7 +427,7 @@ services:
       <<: *api-service-build
       args:
         - APP=@deployer/svc-project
-        - APP_SRC_DIR=api/services/project
+        - APP_SRC_DIR=api/tier/project
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
         - BUILDKIT_INLINE_CACHE=1
       tags:
@@ -452,7 +452,7 @@ services:
       <<: *api-service-build
       args:
         - APP=@deployer/svc-runtime
-        - APP_SRC_DIR=api/services/runtime
+        - APP_SRC_DIR=api/tier/runtime
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
         - BUILDKIT_INLINE_CACHE=1
       tags:
@@ -494,7 +494,7 @@ services:
       <<: *api-service-build
       args:
         - APP=@deployer/svc-fleet
-        - APP_SRC_DIR=api/services/fleet
+        - APP_SRC_DIR=api/tier/fleet
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
         - BUILDKIT_INLINE_CACHE=1
       tags:

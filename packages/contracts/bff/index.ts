@@ -2,7 +2,7 @@
 //
 // The BFF is the ONLY public HTTP surface: this package holds the procedures the
 // BFF owns outright (setup, test, template). Every other surface is a service's
-// own contract, composed in by the BFF — see apps/api/bff/src/orpc/app-contract.ts.
+// own contract, composed in by the BFF — see apps/api/tier/bff/src/orpc/app-contract.ts.
 //
 // WHY THIS IS NOT ONE PACKAGE WITH THE SERVICES
 // A contract package is the boundary of a service. Keeping them together is what

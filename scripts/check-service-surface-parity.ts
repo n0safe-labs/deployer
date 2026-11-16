@@ -18,7 +18,7 @@ import { relative, resolve } from 'node:path'
 
 const ROOT = resolve(import.meta.dir, '..')
 const COPIES = [
-    resolve(ROOT, 'apps/api/bff/src/orpc/service-surface.ts'),
+    resolve(ROOT, 'apps/api/tier/bff/src/orpc/service-surface.ts'),
     resolve(ROOT, 'apps/web/src/lib/orpc/service-surface.ts'),
 ]
 

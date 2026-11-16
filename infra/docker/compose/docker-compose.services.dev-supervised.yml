@@ -302,7 +302,7 @@ services:
       dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       args:
         - APP=@deployer/bff
-        - APP_SRC_DIR=api/bff
+        - APP_SRC_DIR=api/tier/bff
         - APP_DEPS_MODE=baked
         # Deployment target: omit devDependencies. Every app starts with
         # `bun --bun src/main.ts`, and bun transpiles TS itself — so the
@@ -322,7 +322,7 @@ services:
       dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       args:
         - APP=@deployer/svc-health
-        - APP_SRC_DIR=api/services/health
+        - APP_SRC_DIR=api/tier/health
         - APP_DEPS_MODE=baked
         # Deployment target: omit devDependencies. Every app starts with
         # `bun --bun src/main.ts`, and bun transpiles TS itself — so the
@@ -342,7 +342,7 @@ services:
       dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       args:
         - APP=@deployer/svc-identity
-        - APP_SRC_DIR=api/services/identity
+        - APP_SRC_DIR=api/tier/identity
         - APP_DEPS_MODE=baked
         # Deployment target: omit devDependencies. Every app starts with
         # `bun --bun src/main.ts`, and bun transpiles TS itself — so the
@@ -362,7 +362,7 @@ services:
       dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       args:
         - APP=@deployer/svc-project
-        - APP_SRC_DIR=api/services/project
+        - APP_SRC_DIR=api/tier/project
         - APP_DEPS_MODE=baked
         # Deployment target: omit devDependencies. Every app starts with
         # `bun --bun src/main.ts`, and bun transpiles TS itself — so the
@@ -382,7 +382,7 @@ services:
       dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       args:
         - APP=@deployer/svc-fleet
-        - APP_SRC_DIR=api/services/fleet
+        - APP_SRC_DIR=api/tier/fleet
         - APP_DEPS_MODE=baked
         # Deployment target: omit devDependencies. Every app starts with
         # `bun --bun src/main.ts`, and bun transpiles TS itself — so the
@@ -402,7 +402,7 @@ services:
       dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       args:
         - APP=@deployer/svc-runtime
-        - APP_SRC_DIR=api/services/runtime
+        - APP_SRC_DIR=api/tier/runtime
         - APP_DEPS_MODE=baked
         # Deployment target: omit devDependencies. Every app starts with
         # `bun --bun src/main.ts`, and bun transpiles TS itself — so the

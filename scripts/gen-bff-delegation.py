@@ -53,7 +53,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTRACTS = ROOT / "packages/contracts"
-OUT = ROOT / "apps/api/bff/src/modules/delegation/generated"
+OUT = ROOT / "apps/api/tier/bff/src/modules/delegation/generated"
 
 # (namespace, contract package, top-level const, owning service, import specifier)
 TARGETS: list[tuple[str, str, str, str, str]] = [

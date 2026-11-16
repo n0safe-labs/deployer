@@ -45,9 +45,9 @@ updates:
   # API dependencies (Bun managed): the BFF, the shared base and the five services
   - package-ecosystem: "npm"
     directories:
-      - "/apps/api/bff"
+      - "/apps/api/tier/bff"
       - "/apps/api/shared"
-      - "/apps/api/services/*"
+      - "/apps/api/tier/*"
     schedule:
       interval: "weekly"
       day: "monday"

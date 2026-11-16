@@ -281,7 +281,7 @@
         "docker:prod": "bun --bun run start",
         "docker:build": "dotenv -e .env -e .env.local -- compose-run --file docker-compose.prod.yml build",
         "docker:build:web": "docker build -f infra/docker/builder/web/Dockerfile.web.build-time.prod --secret id=turbo_token,env=TURBO_TOKEN --secret id=turbo_team,env=TURBO_TEAM --secret id=turbo_api,env=TURBO_API . -t nextjs-directus-web:latest",
-        "docker:build:bff": "docker build -f infra/docker/builder/api/Dockerfile.api.prod --build-arg PRUNE_SCOPE=@deployer/bff --build-arg APP_DIR=apps/api/bff --build-arg APP_PORT=3005 --secret id=turbo_token,env=TURBO_TOKEN --secret id=turbo_team,env=TURBO_TEAM --secret id=turbo_api,env=TURBO_API . -t deployer-bff:latest",
+        "docker:build:bff": "docker build -f infra/docker/builder/api/Dockerfile.api.prod --build-arg PRUNE_SCOPE=@deployer/bff --build-arg APP_DIR=apps/api/tier/bff --build-arg APP_PORT=3005 --secret id=turbo_token,env=TURBO_TOKEN --secret id=turbo_team,env=TURBO_TEAM --secret id=turbo_api,env=TURBO_API . -t deployer-bff:latest",
         "docker:build:scanner-runner": "docker build -t deployer-scanner-runner:latest -f infra/docker/scanner-runner/Dockerfile infra/docker/scanner-runner/",
         "docker:cleanup:cache": "docker builder prune -f",
         "docker:cleanup:all": "docker system prune -a -f",

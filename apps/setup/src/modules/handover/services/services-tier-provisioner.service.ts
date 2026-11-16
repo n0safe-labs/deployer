@@ -51,31 +51,31 @@ const SERVICE_TIER = [
     {
         name: 'health',
         pkg: '@deployer/svc-health',
-        src: 'api/services/health',
+        src: 'api/tier/health',
         imageVar: 'DEPLOYER_SVC_HEALTH_IMAGE',
     },
     {
         name: 'identity',
         pkg: '@deployer/svc-identity',
-        src: 'api/services/identity',
+        src: 'api/tier/identity',
         imageVar: 'DEPLOYER_SVC_IDENTITY_IMAGE',
     },
     {
         name: 'project',
         pkg: '@deployer/svc-project',
-        src: 'api/services/project',
+        src: 'api/tier/project',
         imageVar: 'DEPLOYER_SVC_PROJECT_IMAGE',
     },
     {
         name: 'fleet',
         pkg: '@deployer/svc-fleet',
-        src: 'api/services/fleet',
+        src: 'api/tier/fleet',
         imageVar: 'DEPLOYER_SVC_FLEET_IMAGE',
     },
     {
         name: 'runtime',
         pkg: '@deployer/svc-runtime',
-        src: 'api/services/runtime',
+        src: 'api/tier/runtime',
         imageVar: 'DEPLOYER_SVC_RUNTIME_IMAGE',
     },
 ] as const satisfies readonly {

@@ -28,10 +28,11 @@ const DEPLOYER = "."
 // The API tier: one source root per app. `shared` is the base; the rest are apps.
 const TIER = resolve(ROOT, DEPLOYER, "apps/api")
 const SHARED_SRC = resolve(TIER, "shared/src")
-const BFF_SRC = resolve(TIER, "bff/src")
-const SERVICES_DIR = resolve(TIER, "services")
+const BFF_SRC = resolve(TIER, "tier/bff/src")
+const SERVICES_DIR = resolve(TIER, "tier")
 const SERVICE_SRCS = existsSync(SERVICES_DIR)
 	? readdirSync(SERVICES_DIR)
+			.filter((n) => n !== "bff")
 			.map((n) => resolve(SERVICES_DIR, n, "src"))
 			.filter((d) => existsSync(d))
 			.sort()
@@ -440,8 +441,8 @@ for (const e of diEdges) {
 // printed as `anchor-missing` rather than skipped.
 type RootDef = { anchorRel: string; cls: string; site: string }
 const ROOT_DEFS: RootDef[] = [
-	{ anchorRel: `${DEPLOYER}/apps/api/bff/src/bff.module.ts`, cls: "BffModule", site: "NestFactory.create(BffModule)" },
-	{ anchorRel: `${DEPLOYER}/apps/api/bff/src/cli/cli.module.ts`, cls: "CLIModule", site: "CommandFactory.run(CLIModule)" },
+	{ anchorRel: `${DEPLOYER}/apps/api/tier/bff/src/bff.module.ts`, cls: "BffModule", site: "NestFactory.create(BffModule)" },
+	{ anchorRel: `${DEPLOYER}/apps/api/tier/bff/src/cli/cli.module.ts`, cls: "CLIModule", site: "CommandFactory.run(CLIModule)" },
 	...SERVICE_SRCS.map((dir): RootDef => {
 		const anchor = resolve(dir, "app.module.ts")
 		// A service's root class is named after the service (`RuntimeServiceModule`); read it from

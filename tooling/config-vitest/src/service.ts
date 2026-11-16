@@ -27,9 +27,9 @@ const IS_BUN_RUNTIME = Boolean(process.versions.bun)
 /**
  * Absolute paths the aliases need, resolved by walking up to the workspace root.
  *
- * The apps are not all at the same depth — `api/bff` sits one level above
- * `api/services/<name>` — so a fixed `../..` would resolve `shared` to
- * `api/services/shared` for a service and `apps/shared` for the BFF. Walking
+ * The apps are not all at the same depth — `api/tier/bff` sits one level above
+ * `api/tier/<name>` — so a fixed `../..` would resolve `shared` to
+ * `api/tier/shared` for a service and `apps/shared` for the BFF. Walking
  * up until the layout is recognisable is depth-independent.
  */
 function resolveWorkspacePaths(): { sharedSrc: string; workspaceRoot: string } {
@@ -59,7 +59,7 @@ function resolveWorkspacePaths(): { sharedSrc: string; workspaceRoot: string } {
 function resolveAppSrc(service: string, workspaceRoot: string): string {
     const candidates = [
         path.resolve(process.cwd(), 'src'),
-        path.join(workspaceRoot, 'apps/api/services', service, 'src'),
+        path.join(workspaceRoot, 'apps/api/tier', service, 'src'),
         path.join(workspaceRoot, 'apps/api', service, 'src'),
     ]
     const found = candidates.find(isDirectory)

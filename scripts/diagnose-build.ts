@@ -223,7 +223,7 @@ function checkDependencyResolution(): void {
 
   const paths: string[] = [
     `${DEPLOYER}/packages/contracts/common`,
-    `${DEPLOYER}/apps/api/bff`,
+    `${DEPLOYER}/apps/api/tier/bff`,
     `${DEPLOYER}/apps/api/shared`,
     `${DEPLOYER}/apps/web`,
   ]
@@ -265,7 +265,7 @@ function checkSourceFiles(): void {
   const criticalFiles: string[] = [
     `${DEPLOYER}/packages/contracts/bff/index.ts`,
     `${DEPLOYER}/packages/contracts/runtime/index.ts`,
-    `${DEPLOYER}/apps/api/bff/src/main.ts`,
+    `${DEPLOYER}/apps/api/tier/bff/src/main.ts`,
     `${DEPLOYER}/packages/nest/schema/drizzle.config.ts`,
   ]
 
@@ -378,7 +378,7 @@ function generateReport(): void {
   checkSourceFiles()
   checkDependencyResolution()
   checkNodeModules(`${DEPLOYER}/packages/contracts/bff`, 'BFF Contracts Package')
-  checkNodeModules(`${DEPLOYER}/apps/api/bff`, 'BFF Application')
+  checkNodeModules(`${DEPLOYER}/apps/api/tier/bff`, 'BFF Application')
   checkNodeModules(`${DEPLOYER}/apps/api/shared`, 'API Services Shared Package')
   checkNodeModules(`${DEPLOYER}/apps/web`, 'Web Application')
   checkDockerEnvironment()

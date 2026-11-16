@@ -16,6 +16,11 @@
  * the very same names and ports. This package is the lowest common dependency.
  */
 export const API_SERVICES = {
+    orchestrator: {
+        defaultPort: 3100,
+        description:
+            'Boot authority: decides setup vs tier, owns the phase and gates every app.',
+    },
     health: {
         defaultPort: 3101,
         description:

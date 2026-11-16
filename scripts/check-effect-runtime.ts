@@ -21,7 +21,7 @@ const SKIP = new Set(["node_modules", "dist", ".turbo", ".next", "__tests__"])
 /** Paths (repo-relative) that may name `EffectRuntime`, each with the reason it may. */
 const EXEMPT: ReadonlyArray<{ file: string; reason: string }> = [
 	{
-		file: "apps/api/services/health/src/main.ts",
+		file: "apps/api/tier/health/src/main.ts",
 		reason: "scopeReport() migration report — allowed by docs/architecture/effect-host.md rule 4",
 	},
 ]

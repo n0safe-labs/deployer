@@ -12,7 +12,7 @@ paths=(
   "packages/docker/src/engine/swarm"
   "packages/platform-supervisors/src/swarm-service"
   "packages/platform-supervisors/src/swarm-app-wiring"
-  "apps/api/services/runtime/src/modules/runners/swarm"
+  "apps/api/tier/runtime/src/modules/runners/swarm"
 )
 
 # A path that no longer exists must FAIL the guard: grep's errors are swallowed below, so a

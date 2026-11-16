@@ -18,11 +18,11 @@ const config: KnipConfig = {
     //
     // `shared/` is not an app: it is a package, and is covered by the
     // `packages/**` entry below.
-    'apps/api/bff': {
+    'apps/api/tier/bff': {
       entry: ['src/main.ts', 'src/cli.ts', 'vitest.config.mts'],
       project: ['src/**/*.ts', 'src/**/*.tsx'],
     },
-    'apps/api/services/*': {
+    'apps/api/tier/*': {
       entry: ['src/main.ts', 'vitest.config.mts'],
       project: ['src/**/*.ts'],
     },
