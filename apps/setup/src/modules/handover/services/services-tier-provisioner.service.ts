@@ -1,4 +1,17 @@
+import { Logger } from '@nestjs/common'
+import { Context, Effect } from 'effect'
+
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
+
 import type { SwarmServiceSpecInput } from '@deployer/contracts-entities'
+import type { DockerEngineShape } from '@deployer/docker'
+import { platformOverlayForPrefix } from '@deployer/docker'
+import {
+    apiServiceName,
+    apiServicePort,
+    type ApiServiceName,
+} from '@deployer/env'
+import { nodeDoorFromEnv, type NodeDoorClient } from '@deployer/mesh-client'
 import {
     NODE_AGENT_ADMIN_RUN_DIR,
     NODE_AGENT_ADMIN_VOLUME,
@@ -6,28 +19,15 @@ import {
     NODE_AGENT_RUN_VOLUME,
 } from '@deployer/node-agent-container'
 
+import { EnvService } from '@/config/env/env.module'
+import type { SetupEnv } from '@/config/env/env.schema'
+import { SetupGateService } from '@/modules/wizard/setup-gate.service'
+
 /**
  * The tier apps that perform operator actions on their node's agent over the admin door: `fleet` cuts a member out of
  * the roster for the ingress and issues the enrollment token. Every other service keeps the service door only.
  */
 const ADMIN_DOOR_APPS: ReadonlySet<string> = new Set(['fleet'])
-import { Logger } from '@nestjs/common'
-import { Context, Effect } from 'effect'
-
-import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
-import type { DockerEngineShape } from '@deployer/docker'
-import { nodeDoorFromEnv, type NodeDoorClient } from '@deployer/mesh-client'
-
-import { EnvService } from '@/config/env/env.module'
-import type { SetupEnv } from '@/config/env/env.schema'
-import { SetupGateService } from '@/modules/wizard/setup-gate.service'
-
-import { platformOverlayForPrefix } from '@deployer/docker'
-import {
-    apiServiceName,
-    apiServicePort,
-    type ApiServiceName,
-} from '@deployer/env'
 
 /** A configuration key this provisioner reads. */
 type EnvKey = keyof SetupEnv

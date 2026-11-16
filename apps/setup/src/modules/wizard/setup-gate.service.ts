@@ -153,7 +153,7 @@ export class SetupGateServiceImpl {
         // pipeline opens the gate when the engine reports active. Skipping straight
         // to `launching` here would let compose start the API against a swarm that
         // does not exist yet.
-        this.open(undefined)
+        void this.open(undefined)
     }
 
     /**
@@ -179,6 +179,10 @@ export class SetupGateServiceImpl {
      * the phase, and the wizard watches it — the same event-driven contract every
      * other phase uses.
      */
+    // Kept `async` for the Promise contract its call sites await; the body is
+    // synchronous by design — it persists the choices and hands the swarm
+    // convergence off, never blocking the operator's request.
+    // eslint-disable-next-line @typescript-eslint/require-await
     async open(input: unknown): Promise<void> {
         if (this.phases.isReady()) {
             // Idempotent: a double-click, a retry after a partial failure, or a

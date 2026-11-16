@@ -162,7 +162,7 @@ export class WizardStreamServiceImpl {
             'Receiving provisioning progress from the platform API'
         )
 
-        await new Promise<void>((resolve, reject) => {
+        await new Promise<void>((resolve) => {
             this.stream(lastEventId)
                 .pipe(takeUntil(clientGone))
                 .subscribe({

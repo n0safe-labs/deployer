@@ -142,10 +142,8 @@ describe('OrchestrationStreamService — reconnect re-sync', () => {
         // the subject is long-lived (it is the live pipeline), so a `toArray()`
         // over it would never resolve. `take(2)` reads exactly what this test
         // emits afterwards.
-        const tailPromise = firstValueFrom(
-            service
-                .liveAfter(checkpoint)
-                .pipe(take(2)) as import('rxjs').Observable<SetupStreamEvent>
+        const tailPromise = firstValueFrom<SetupStreamEvent>(
+            service.liveAfter(checkpoint).pipe(take(2))
         )
 
         // Work continues after the reconnect.
@@ -239,7 +237,7 @@ describe('OrchestrationStreamService — how the run ended', () => {
         expect((await tail).type).toBe('snapshot')
     })
 
-    it('delivers events emitted after the checkpoint even when the run outgrew the replay buffer', async () => {
+    it('delivers events emitted after the checkpoint even when the run outgrew the replay buffer', () => {
         const service = makeService()
         // More than the replay capacity (200): the buffer has dropped the earliest.
         for (let index = 0; index < 450; index += 1)

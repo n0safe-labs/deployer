@@ -17,11 +17,15 @@
 #
 # USAGE
 #   scripts/install.sh [--project NAME] [--build] [--no-backup] [--dry-run]
+#                     [--check] [--env-file PATH]
 #
 #   --build       build the images from this checkout instead of pulling them
 #                 (the default when the DEPLOYER_*_IMAGE variables are unset)
 #   --no-backup   skip the pre-upgrade snapshot of an existing install
 #   --dry-run     print every command without changing the host
+#   --check       preflight + create/validate .env + validate compose, then exit
+#                 (no pull, no backup, no `up`; a safe second run for CI)
+#   --env-file P  deployment env file (default: <product>/.env)
 # =====================================================================
 set -euo pipefail
 
@@ -35,6 +39,7 @@ PROJECT_NAME=""
 DRY_RUN=0
 FORCE_BUILD=0
 SKIP_BACKUP=0
+CHECK_ONLY=0
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m warn\033[0m %s\n' "$*" >&2; }
@@ -54,6 +59,8 @@ Options:
   --build          build images from this checkout instead of pulling registry images
   --no-backup      do not snapshot an existing install before `up`
   --dry-run        print the commands without executing them
+  --check          preflight + .env + compose validation only, then exit
+  --env-file PATH  deployment env file (default: <product>/.env)
   -h, --help       this text
 
 Images: set DEPLOYER_BFF_IMAGE, DEPLOYER_SVC_{HEALTH,IDENTITY,PROJECT,FLEET,RUNTIME}_IMAGE,
@@ -72,6 +79,9 @@ while [ "$#" -gt 0 ]; do
         --build) FORCE_BUILD=1; shift ;;
         --no-backup) SKIP_BACKUP=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
+        --check) CHECK_ONLY=1; shift ;;
+        --env-file) ENV_FILE=${2:?"--env-file needs a value"}; shift 2 ;;
+        --env-file=*) ENV_FILE=${1#*=}; shift ;;
         --join) die "--join is reserved for OPS-007 and is not implemented yet" ;;
         -h | --help) usage; exit 0 ;;
         *) die "unknown argument: $1 (try --help)" ;;
@@ -292,6 +302,11 @@ if [ "$DRY_RUN" -eq 1 ]; then
         "$PROJECT_NAME" "$ENV_FILE" "$COMPOSE_FILE"
 else
     compose config -q
+fi
+
+if [ "$CHECK_ONLY" -eq 1 ]; then
+    log "Check complete — host preflight, .env and compose are valid (nothing was started)"
+    exit 0
 fi
 
 backup_existing

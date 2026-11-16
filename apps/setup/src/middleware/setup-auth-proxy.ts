@@ -47,7 +47,7 @@ export function createSetupAuthProxy(target: string): RequestHandler {
     const url = new URL(target)
 
     return (req: Request, res: Response, next: NextFunction): void => {
-        const path = req.url ?? '/'
+        const path = req.url
         if (!path.startsWith(SETUP_AUTH_PREFIX)) {
             next()
             return
@@ -108,12 +108,15 @@ export function createSetupAuthProxy(target: string): RequestHandler {
 
         // Body forwarding: the parsed JSON must be re-sent, because Express has
         // already consumed the request stream by the time this middleware runs.
+        // Typed `unknown` rather than `any`: this is the trust boundary, and the
+        // only operation is serialising it back out.
+        const body: unknown = req.body
         if (
-            req.body !== undefined &&
-            req.body !== null &&
-            Object.keys(req.body).length > 0
+            typeof body === 'object' &&
+            body !== null &&
+            Object.keys(body).length > 0
         ) {
-            upstream.write(JSON.stringify(req.body))
+            upstream.write(JSON.stringify(body))
         }
         upstream.end()
     }

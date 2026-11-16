@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config'
 
 import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
+
 import { makeEnvironment, type EnvironmentShape } from '@deployer/environment'
 
 import { setupEnvSchema, type SetupEnv } from './env.schema'
@@ -14,8 +15,10 @@ import { setupEnvSchema, type SetupEnv } from './env.schema'
  * shape's members, so every injection site is typed by `SetupEnv` without repeating the parameter.
  * Nest provides the shape under this token directly (`setupEnvironmentProvider`), there is no wrapper.
  */
+/* eslint-disable @typescript-eslint/no-empty-object-type, @typescript-eslint/no-unsafe-declaration-merging -- the declaration merge below is how the DI token gets the schema's members; TS does not verify it, which is the accepted trade-off here */
 export abstract class EnvService {}
 export interface EnvService extends EnvironmentShape<SetupEnv> {}
+/* eslint-enable @typescript-eslint/no-empty-object-type, @typescript-eslint/no-unsafe-declaration-merging */
 
 /** The `ConfigModule` has merged the `.env` files into its store; the schema validates what it reads. */
 export const setupEnvironmentProvider = {

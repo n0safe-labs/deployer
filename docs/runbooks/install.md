@@ -18,6 +18,7 @@ builds) the images, starts the stack, and prints how to reach the wizard.
 
 ```bash
 scripts/install.sh --dry-run     # prints every command, changes nothing
+scripts/install.sh --check       # preflight + .env + compose validation only
 scripts/install.sh
 ```
 
@@ -44,7 +45,35 @@ What it does, in order:
    that works without a registry.
 
 Re-running the installer is the convergence action: it re-validates, re-pulls
-and re-runs `up`. It never runs `down -v` and never deletes a volume.
+and re-runs `up`. It never runs `down -v` and never deletes a volume. Secrets
+are generated once: a second run keeps `.env` byte-identical (a changed
+`AUTH_SECRET` makes every sealed value unreadable). `--env-file` points the
+installer at another file when you are rehearsing on a disposable project.
+
+## Release bootstrap (`curl … | sh`)
+
+There is no public release host yet (OPS-004 is partial), so the archive URL is
+supplied explicitly. When a host exists it serves `install.sh` and the
+versioned archive together:
+
+```bash
+# The archive must be accompanied by <archive>.sha256 (a one-line digest file).
+curl -fsSL https://<release host>/bootstrap.sh | \
+  sh -s -- --release https://<release host>/deployer-<version>.tar.gz
+```
+
+`scripts/bootstrap.sh` downloads the archive, verifies its SHA-256 (refusing to
+continue when the file is missing or does not match), extracts it to a temp
+directory and execs the archive's own `scripts/install.sh`, forwarding
+arguments after `--`:
+
+```bash
+scripts/bootstrap.sh --release URL -- --check     # validate, change nothing
+scripts/bootstrap.sh --release URL -- --images    # no build, pull the release
+```
+
+It refuses `http://` unless `--allow-insecure` is passed, and `--no-exec` stops
+after verification (used by the script self-test).
 
 ## Reach the wizard: the ingress is loopback-only on purpose
 
@@ -90,8 +119,9 @@ puts an unauthenticated first-admin form on the internet.
 
 ## Known limits
 
-- No checksum-verified download bootstrap (`curl … | sh`) yet: there is no
-  release host that serves an archive, so the installer runs from a checkout.
+- No release host exists yet: `scripts/bootstrap.sh` performs the
+  checksum-verified `curl … | sh` flow, but the operator supplies the archive
+  URL (`OPS-004` publishes the images; the host itself is still to be chosen).
 - The installer cannot finish the wizard for you, and it does not create the
   claim token (SETUP-003 is still open): the wizard is protected by the
   loopback binding plus the operator's SSH access.

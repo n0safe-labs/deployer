@@ -1,13 +1,14 @@
 import { Logger } from '@nestjs/common'
 import { Context } from 'effect'
 
+import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
+
 import type {
     SetupStateSnapshot,
     SetupBootstrapStrategy,
 } from '@deployer/contracts-entities'
-import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
-import { NODE_CONFIG_READER, type NodeConfigReader } from './node-config.port'
+import { type NodeConfigReader } from './node-config.port'
 
 /**
  * The wizard's PRE-GATE state, answered locally.
@@ -69,7 +70,7 @@ export class WizardStateServiceImpl {
     getState(): SetupStateSnapshot {
         const config = runSyncUnwrapped(this.nodeConfig.find())
 
-        if (config === null || config === undefined) {
+        if (config === null) {
             return this.notStarted()
         }
 

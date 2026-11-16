@@ -2,8 +2,9 @@ import { NestFactory } from '@nestjs/core'
 import { ExpressAdapter } from '@nestjs/platform-express'
 import express from 'express'
 
-import { assertRequirementsMet } from '@deployer/nest-effect'
 import { createViteAssetsMiddleware } from '@n0safe-labs/vite-assets'
+
+import { assertRequirementsMet } from '@deployer/nest-effect'
 
 import { SetupAppModule } from './app.module'
 import { resolveApiBaseUrl } from './config/api-address'

@@ -1,15 +1,16 @@
 import { Logger } from '@nestjs/common'
 import { Context } from 'effect'
 
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
+
 import type { SwarmOverlayNetworkRequest } from '@deployer/contracts-entities'
 import type { DockerEngineShape } from '@deployer/docker'
 import { DockerConflict, platformOverlayForPrefix } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import { apiServiceName } from '@deployer/env'
 
 import { EnvService } from '@/config/env/env.module'
 
-import { DEFAULT_API_INTERNAL_PORT, type ApiBackend } from '../handover.types'
+import { type ApiBackend } from '../handover.types'
 
 import { ServicesTierProvisioner } from './services-tier-provisioner.service'
 
@@ -87,7 +88,7 @@ export class ApiServiceProvisionerImpl {
 
     /** The BFF's port inside the platform network. */
     apiPort(): number {
-        return this.env.get('SETUP_API_PORT') ?? DEFAULT_API_INTERNAL_PORT
+        return this.env.get('SETUP_API_PORT')
     }
 
     /**

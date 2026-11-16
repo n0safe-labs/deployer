@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common'
 import { Context, Effect } from 'effect'
 
-import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
+import { DockerEngine } from '@deployer/docker'
 import { nodeDoorFromEnv } from '@deployer/mesh-client'
 import {
     createModuleContext,
@@ -13,12 +13,6 @@ import {
     serviceLifecycle,
     type ServiceLifecycleShape,
 } from '@deployer/nest-effect'
-import {
-    ClusterNodeRepository,
-    NodeConfigRepository,
-    type ClusterNodeRepositoryShape,
-    type NodeConfigRepositoryShape,
-} from '@deployer/node-state'
 import {
     DEFAULT_SWARM_ELECTION,
     DEFAULT_SWARM_QUORUM_MAX,

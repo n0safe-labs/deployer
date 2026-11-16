@@ -511,7 +511,12 @@ export class HandoverOrchestratorServiceImpl {
         // A compose profile that DECLARES its web container (`DEPLOYER_WEB_TARGET`)
         // wants one too, and it never sets that flag — so the wait was skipped there
         // and the route could go unverified.
+        //
+        // `managedWebEnabled()` answers `boolean | null` (null = never asked), so this
+        // is a truthiness OR, not a nullish fallback: `??` would skip the target check
+        // whenever the flag is `false`.
         const wantsDashboard =
+            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- boolean truthiness OR: `??` would skip the target check when the flag is false
             this.gate.managedWebEnabled() ||
             (this.env.get('DEPLOYER_WEB_TARGET')?.trim() ?? '') !== ''
         if (!wantsDashboard) {
@@ -569,9 +574,7 @@ export class HandoverOrchestratorServiceImpl {
                 },
                 (response) => {
                     const status = response.statusCode ?? 0
-                    const contentType = String(
-                        response.headers['content-type'] ?? ''
-                    )
+                    const contentType = response.headers['content-type'] ?? ''
                     response.resume()
                     // Traefik answers its OWN 404s as plain text; the web app's are HTML.
                     // That distinction is what separates "no router yet" from a routed
@@ -685,7 +688,7 @@ export class HandoverOrchestratorServiceImpl {
         }
 
         const deadline = Date.now() + this.timeoutMs()
-        let lastReason = 'the API never answered'
+        let lastReason: string | undefined
 
         for (;;) {
             try {

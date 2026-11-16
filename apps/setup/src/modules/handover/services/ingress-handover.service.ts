@@ -88,9 +88,7 @@ export class IngressHandoverServiceImpl {
      * us" rather than a config error.
      */
     configDir(): string {
-        return (
-            this.env.get('TRAEFIK_CONFIG_BASE_PATH') ?? '/app/traefik-configs'
-        )
+        return this.env.get('TRAEFIK_CONFIG_BASE_PATH')
     }
 
     /** `api.<prefix>deployer.localhost` — the platform hostname grammar. */
@@ -247,9 +245,8 @@ export class IngressHandoverServiceImpl {
         // 404 that no health check reports. Failure is non-fatal — the wizard is the
         // surface that has to keep working so the operator can see the problem.
         try {
-            await this.pointWebAtTarget(
-                this.env.get('DEPLOYER_WEB_TARGET')?.trim() || null
-            )
+            const webTarget = this.env.get('DEPLOYER_WEB_TARGET')?.trim() ?? ''
+            await this.pointWebAtTarget(webTarget === '' ? null : webTarget)
         } catch (error: unknown) {
             const detail =
                 error instanceof Error ? error.message : String(error)

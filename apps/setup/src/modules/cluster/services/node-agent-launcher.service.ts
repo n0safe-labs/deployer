@@ -55,7 +55,7 @@ export class NodeAgentLauncherServiceImpl {
             )
         }
         const image = this.env.get('NODE_AGENT_IMAGE')
-        if (image === undefined || image === '') {
+        if (image === '') {
             this.logger.warn('No mesh agent image: set NODE_AGENT_IMAGE')
             return null
         }

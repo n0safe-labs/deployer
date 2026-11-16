@@ -6,7 +6,6 @@ import type { NodeConfigRow } from '@deployer/node-state'
 import { makeWizardStateService } from './wizard-state.service'
 
 import type { NodeConfigReader } from './node-config.port'
-import type { WizardStateService } from './wizard-state.service'
 
 /**
  * These are the wizard's PRE-GATE reads — the first thing its first render asks

@@ -5,14 +5,14 @@ import { Socket } from 'node:net'
 import { Logger } from '@nestjs/common'
 import { Context, Effect } from 'effect'
 
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
+
 import {
     DEFAULT_DOCKER_SOCKET_PATH,
-    DockerEngine,
     resolveDockerClient,
     type DockerEngineShape,
 } from '@deployer/docker'
 import { DockerNotFound, platformNetworkName } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 import { EnvService } from '@/config/env/env.module'
 
@@ -504,9 +504,7 @@ export class BootstrapIngressServiceImpl {
                 },
                 (response) => {
                     const status = response.statusCode ?? 0
-                    const contentType = String(
-                        response.headers['content-type'] ?? ''
-                    )
+                    const contentType = response.headers['content-type'] ?? ''
                     response.resume()
 
                     if (status === 404 && contentType.includes('text/plain')) {
@@ -668,7 +666,7 @@ export class BootstrapIngressServiceImpl {
                 detail:
                     failing === undefined
                         ? `${serviceName} tasks are not running yet (${tasks.map((task) => task.Status.State).join(', ')})`
-                        : `${serviceName} task failed: ${failing.Status.Err}`,
+                        : `${serviceName} task failed: ${failing.Status.Err ?? ''}`,
             }
         } catch (error: unknown) {
             const detail =
@@ -846,13 +844,18 @@ export class BootstrapIngressServiceImpl {
                     BootstrapIngressServiceImpl.CONTAINER_NAME
                 )
             )
-            const bindings = info.HostConfig?.PortBindings ?? {}
+            // `PortBindings` is untyped in the dockerode surface; this local
+            // shape is the whole contract read below.
+            const bindings = (info.HostConfig.PortBindings ?? {}) as Record<
+                string,
+                { HostPort?: string; HostIp?: string }[] | undefined
+            >
             return {
                 running: info.State.Running,
-                image: info.Config.Image ?? '',
+                image: info.Config.Image,
                 port: bindings['80/tcp']?.[0]?.HostPort ?? null,
                 hostIp: bindings['80/tcp']?.[0]?.HostIp ?? null,
-                networks: Object.keys(info.NetworkSettings?.Networks ?? {}),
+                networks: Object.keys(info.NetworkSettings.Networks),
             }
         } catch {
             // A missing container is the normal first-boot case, not an error.

@@ -79,7 +79,7 @@ export class MeshOnboardingServiceImpl {
      */
     async join(input: SetupMeshJoinInput): Promise<SetupMeshJoinResult> {
         const result = await this.door.joinWithToken(input.token)
-        if (result !== null && result.learned) {
+        if (result?.learned) {
             this.logger.log(
                 `Joined a mesh swarm through the node door (${String(result.agents.length)} agent(s))`
             )

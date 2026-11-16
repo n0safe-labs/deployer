@@ -9,7 +9,6 @@ import type { LayoutProps } from '@nestjs-ssr/react'
  */
 export default function RootLayout({
     children,
-    layoutProps,
 }: LayoutProps<{ title?: string }>) {
     return (
         <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground antialiased">

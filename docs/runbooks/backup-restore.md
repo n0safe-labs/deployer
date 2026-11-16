@@ -36,9 +36,51 @@ The script requires a running Postgres container; without one it exits instead
 of writing a snapshot that omits the database. `scripts/install.sh` calls it
 automatically before re-converging an existing install.
 
-**RPO** is "time since the last snapshot" — there is no scheduler in phase 1.
-Take one before every upgrade and after every change you would not want to
-replay. For a stricter RPO, schedule it (see Limits).
+## Schedule it (systemd timer)
+
+`scripts/backup-schedule.sh` puts `backup.sh` on a host timer, so the RPO stops
+depending on the operator remembering:
+
+```bash
+scripts/backup-schedule.sh print                  # review the units
+sudo scripts/backup-schedule.sh install           # daily at 03:30
+sudo scripts/backup-schedule.sh install --keep 7  # also prune local snapshots
+scripts/backup-schedule.sh status
+scripts/backup-schedule.sh run                    # a scheduled run right now
+sudo scripts/backup-schedule.sh remove
+```
+
+The units live in `/etc/systemd/system/deployer-backup.{service,timer}`, run as
+root (the snapshot needs the host's Docker socket and volumes), and
+`Persistent=true` means a missed run happens after the next boot rather than
+being skipped. `--keep N` prunes **local** snapshot directories only; it is not
+an off-node retention policy.
+
+## Destination (design slice, OPS-015)
+
+`--out` is a local directory. The supported way to get snapshots off the node
+today is to mount an off-node filesystem (NFS/SMB/attached volume) and point
+`--out` at it:
+
+```bash
+sudo scripts/backup-schedule.sh install --out /mnt/backups
+```
+
+The interface that OPS-015 will implement is deliberately small: a destination
+receives a finished, checksum-verified snapshot directory and returns success
+only after the bytes are durable elsewhere. That keeps encryption, retention
+and the S3/SFTP client out of `backup.sh` and out of the scheduler:
+
+| Piece | Today | OPS-015 |
+| --- | --- | --- |
+| Local snapshot | `backup.sh` | unchanged |
+| Destination | mounted filesystem via `--out` | pluggable `local`/`S3`/`SFTP`, upload after checksums |
+| Encryption | filesystem/NFS ACLs | age/OpenPGP encryption before upload |
+| Retention | `--keep N` local dirs | count/days/size per destination, recorded executions |
+| Verification | `restore.sh --verify-only` manually | scheduled drill + attestation (OPS-016) |
+
+Until then, the honest statement is: the snapshot is only as safe as the
+filesystem `--out` points at, and RPO is the timer interval.
 
 ## Verify
 
@@ -83,9 +125,10 @@ the node-state volume too.
 
 ## Limits (phase 1)
 
-- **Manual only.** No scheduled dumps; a host timer is the interim option.
-- **Local only.** No S3/SFTP destination, no retention by age/count/size, no
-  archive encryption (OPS-015).
+- **Scheduler is host-level.** `backup-schedule.sh` installs a systemd timer; it
+  is not a platform-managed schedule visible in the API/UI.
+- **Off-node needs a mounted filesystem.** No S3/SFTP client, no archive
+  encryption, no destination-level retention (OPS-015).
 - **No restore verification job.** A drill is manual; the attestation that
   proves "the last backup works" is OPS-016.
 - **Redis is best-effort** while running. Quiesce writes for the strictest
@@ -98,7 +141,7 @@ the node-state volume too.
 
 | Metric | Phase 1 |
 | --- | --- |
-| RPO | Time since the last manual snapshot (zero if taken immediately before the loss) |
+| RPO | The timer interval (default: daily at 03:30). Without the timer, time since the last manual snapshot |
 | RTO | Target ≤ 30 minutes on a fresh node with the images cache warm; not yet measured end-to-end (OPS-041 owns the automated drill) |
 
 ## Known failure modes

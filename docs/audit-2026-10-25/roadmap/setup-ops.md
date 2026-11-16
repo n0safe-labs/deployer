@@ -305,10 +305,11 @@ Security-only items owned by SEC are referenced, not duplicated (encryption-key 
   - Done when: a tag on a red commit does not publish.
   - Status: done 2026-11-16 (workflow inactive by design) — `ci-gate` reads the `ci.yml` runs for `github.sha` and fails unless the newest is `completed/success`, before `version`/`build-*` run. Version is the `v*` tag (must equal `apps/api/bff/package.json`, which carries the release version) with the package version as the manual-run fallback. Paths go through one `PRODUCT_DIR` variable (default `.`) and the release notes reference `infra/docker/compose/docker-compose.prod.yml`; no `infra/infra` left. Not verified: the workflow stays in `.github/workflows-disabled/` because the product must not deploy from the monorepo, so no Actions run exists to observe. · Verified-in-code: yes · Source: ops.md#1 CD row, §4#7
 - [ ] `OPS-024` **Get type-check and lint to zero and enforce them** · FIX · P0 · XL · Deps: none
+  - Progress (2026-11-16) — `@deployer/setup` is at lint 0 / type-check 0 / 288 tests; repo-wide zero remains the XL item and other packages are still red.
   - Why/Problem: `.turbo` logs 2026-10-18: `bun check --no-script` errors api 95, bff 65, shared 50, runtime 43, fleet 26, project 20, setup 19, identity 13, health 13; lint 1180 errors in `apps/api`, others exit 1; bff `lint:check` still exits 1 today. Remaining errors mostly in `*.spec.ts` mocks (cutover doc).
   - Do: burn down per package; add to branch protection; remove monolith error mass via cutover.
   - Done when: `bun check --no-script` green locally and in CI.
-  - Status: todo · Verified-in-code: no (stale logs) · Source: ops.md#R-11, README#P0-12
+  - Status: in progress · Verified-in-code: no (stale logs) · Source: ops.md#R-11, README#P0-12
   - Effect-impact (2026-10-26): baseline changes: new untracked packages (`@deployer/nest-effect`, `@deployer/health-contracts`, `@deployer/identity-contracts`) were type-check/lint green in `.turbo` logs (not re-run here); `samples/api-sample` is outside CI (Nest 12.2 / TS 5.9 vs repo Nest 11.1 / TS 7.0) and must be folded in, promoted or deleted (D10); `@effect/vitest` is blocked on Vitest 5. Do not count the sample in the zero-error target. Deps: `EFF-030`, `EFF-038`, `EFF-035`.
 - [~] `OPS-025` **Make `lint:check` non-mutating** · FIX · P0 · S · Deps: none
   - Why/Problem: `bun lint` auto-fixes; `lint:check` rewrote 6 bff files (`export interface X extends FlatLeaves<..> {}` -> `type X = {} & ...`, conflicting with same-named `@Injectable() class X`); AGENTS.md claim that `lint:check` is read-only is false.
@@ -414,10 +415,11 @@ Security-only items owned by SEC are referenced, not duplicated (encryption-key 
 
 ## Test coverage to add
 - [ ] `SETUP-033` **Unit specs for missing setup services** · NEW · P1 · M · Deps: none
+  - Progress (2026-11-16) — cluster-orchestrator and setup-auth-proxy specs added (7 tests); SwarmBootstrap, NodeAgentLauncher and WizardStream specs remain.
   - Why/Problem: none exist for `WizardController` (trigger, retry, forwards, error mapping), `SwarmBootstrapService`, `ClusterOrchestratorService`, `MeshAgentLauncherService`, `ServicesTierProvisioner`, `setup-auth-proxy`, `WizardStreamService` (the old `trigger-wizard.spec.ts` is deleted).
   - Do: add specs per service covering failure paths.
   - Done when: each listed class has a spec with happy + failure cases.
-  - Status: todo · Verified-in-code: yes (setup.md#3.12) · Source: setup.md#3.12
+  - Status: in progress · Verified-in-code: yes (setup.md#3.12) · Source: setup.md#3.12
 - [ ] `SETUP-034` **Routing spec for `/setup/state` (supertest-level)** · NEW · P1 · S · Deps: `SETUP-007`
   - Why/Problem: `app.module.spec.ts` only compiles the graph.
   - Do: request-level test proving the wizard route wins.
@@ -434,10 +436,11 @@ Security-only items owned by SEC are referenced, not duplicated (encryption-key 
   - Done when: tests fail if anonymous re-init becomes possible.
   - Status: done 2026-11-16 — `apps/api/bff/src/domains/setup/controllers/setup.controller.spec.ts` (7 tests) asserts post-setup CONFLICT for `triggerInitialize`, `probeDatabase` and `dismissPostSetupHint`, that the service is never reached, and a forbidden probe target; `apps/api/shared/src/core/modules/setup/services/initialization.service.spec.ts` (10 tests) covers the real `assertSetupMutable` and the loopback/private/metadata/CGNAT probe refusals; `apps/api/shared/src/core/admin-bootstrap/admin-bootstrap-policy.spec.ts` covers `ADMIN_BOOTSTRAP` defaulting to never. Added `apps/setup/src/modules/wizard/wizard.controller.spec.ts` (4 tests) because the setup app's own `POST /setup/trigger` had no post-setup refusal: `gate.open()` wrote `node_config` and (prod) started the swarm with the caller's `swarm.joinToken` before the API could answer 409. `WizardController.triggerInitialize` now refuses a configured node with CONFLICT before `open()`, and the spec also asserts the probe and hint-dismissal proxies surface the API's 409 instead of a reachable DB/`ok:true`. There is no monolith controller left to spec. · Verified-in-code: yes · Source: setup.md#3.12
 - [ ] `SETUP-037` **E2E of full prod-profile handover on a clean VPS/VM** · NEW · P1 · M · Deps: `OPS-040`, `OPS-006`
+  - Progress (2026-11-16) — a compose-based prod-handover E2E script boots the prod profile, triggers handover, asserts ready/409/single-admin-after-restart, and skips safely on unswarmed/insufficient hosts; an opt-in CI job exists. Not run end-to-end (no release images/registry).
   - Why/Problem: only dev compose rehearsal exists; need single node, restart after install, failure injection at each step. First-run Playwright spec `first-run.spec.ts`: install < 180 s, trigger without token 401, wizard -> dashboard, restart -> still one admin, negative repo without Dockerfile fails.
   - Do: nightly job (VM or DinD, local registry, Gitea fixture).
   - Done when: nightly passes with install-to-dashboard <= 3:00.
-  - Status: todo · Verified-in-code: yes (absence) · Source: setup.md#3.12, §4#12, journeys.md#J1 W1.15 / E2E outline
+  - Status: in progress · Verified-in-code: yes (absence) · Source: setup.md#3.12, §4#12, journeys.md#J1 W1.15 / E2E outline
 - [ ] `OPS-040` **Playwright e2e harness (`apps/e2e`) with support containers** · NEW · P2 · L · Deps: none
   - Why/Problem: no Playwright/Cypress config or dependency anywhere (journeys new finding 10); API e2e are Vitest + testcontainers (27 specs in `apps/api/src/e2e` + service dirs).
   - Do: workspace with per-journey projects (`@pr`, `@nightly`), `stack` fixture, support containers (gitea, pebble, scriptable DNS, mailpit, mock-cloudflare, webhook-sink), role/label selectors, traces on retry, per-journey time budget asserted.

@@ -1,4 +1,5 @@
 import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
+
 import { makeLenientEnvironment } from '@deployer/environment'
 
 import type { EnvService } from '@/config/env/env.module'
@@ -37,6 +38,9 @@ export function makeEnvService(
     // so holding the process env mutated for the test's duration would only create
     // cross-spec leakage without changing what the service returns.
     for (const [key, value] of saved) {
+        // The key is the dynamic half by definition: these are arbitrary env
+        // overrides saved a few lines above, restored verbatim.
+        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
         if (value === undefined) delete process.env[key]
         else process.env[key] = value
     }

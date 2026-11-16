@@ -6,6 +6,9 @@ on:
   push:
     branches: [main, rewrite-v3]
   pull_request:
+  # The prod handover E2E is opt-in (see `e2e-prod`): dispatch this workflow with
+  # the `DEPLOYER_E2E_PROD` repository variable set to run it.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -71,8 +74,10 @@ jobs:
         uses: docker://koalaman/shellcheck:stable
         with:
           args: >-
-            -x scripts/install.sh scripts/backup.sh scripts/restore.sh
+            -x scripts/install.sh scripts/bootstrap.sh scripts/backup.sh
+            scripts/backup-schedule.sh scripts/restore.sh
             scripts/pin-postgres-placement.sh
+            scripts/e2e/prod-handover.sh
             scripts/__tests__/phase1-scripts.test.sh
 
       - name: Phase-1 script self-test
@@ -100,6 +105,20 @@ jobs:
             detect --source=/repo --no-git --redact -v \
             --max-target-megabytes 2 \
             -c /repo/.github/gitleaks.toml
+
+  # Opt-in: builds the six tier images, founds a real swarm and drives the whole
+  # prod handover. Too heavy and too privileged for every PR, and a registry
+  # release path is OPS-004/OPS-040. `--require` makes a skip a failure here, so
+  # an enabled run cannot pass without asserting the invariants.
+  e2e-prod:
+    name: e2e-prod
+    if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prod-profile handover
+        run: scripts/e2e/prod-handover.sh --require --build
 
   # Report-only until the dependency backlog is cleared: `bun audit` currently
   # finds critical advisories (simple-git, zod). Upgrading them is OPS-024/

@@ -3,6 +3,7 @@ import { ORPCModule, type ORPCModuleConfig } from '@orpc/nest'
 import { onError, ORPCError } from '@orpc/server'
 
 import { isDomainError } from '@n0safe-labs/effect-core'
+
 import { declareModule } from '@deployer/nest-effect'
 
 /**
@@ -104,7 +105,7 @@ function logOrpcError(error: unknown): void {
         return
     }
     if (error instanceof ORPCError && error.code !== 'INTERNAL_SERVER_ERROR') {
-        orpcLogger.warn(`[${error.code}] ${error.message}`)
+        orpcLogger.warn(`[${String(error.code)}] ${error.message}`)
         return
     }
     const origin =

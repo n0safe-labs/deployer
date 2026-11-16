@@ -170,11 +170,17 @@ describe('HandoverOrchestratorService', () => {
         // Never touch the network: the trigger transport is the one outbound call
         // this service makes directly. Recording the POST is what lets the ordering
         // assertion below prove the choices are delivered BEFORE the poll.
-        orchestrator.triggerTransport = (async (
+        orchestrator.triggerTransport = ((
             url: string | URL | Request
         ) => {
-            effects.push(`trigger:${String(url)}`)
-            return new Response('{}', { status: 201 })
+            const target =
+                typeof url === 'string'
+                    ? url
+                    : url instanceof URL
+                      ? url.href
+                      : url.url
+            effects.push(`trigger:${target}`)
+            return Promise.resolve(new Response('{}', { status: 201 }))
         }) as typeof fetch
 
         return orchestrator
@@ -358,10 +364,10 @@ describe('HandoverOrchestratorService', () => {
             orchestrator.pollIntervalMs = () => 1
             orchestrator.timeoutMs = () => 5_000
             let attempts = 0
-            orchestrator.triggerTransport = (async () => {
+            orchestrator.triggerTransport = (() => {
                 attempts += 1
                 if (attempts < 3) throw new Error('ECONNREFUSED')
-                return new Response('{}', { status: 201 })
+                return Promise.resolve(new Response('{}', { status: 201 }))
             }) as unknown as typeof fetch
 
             const result = await run(orchestrator)
@@ -376,11 +382,13 @@ describe('HandoverOrchestratorService', () => {
         it('gives up on a 4xx instead of hiding a contract error behind a timeout', async () => {
             const orchestrator = makeOrchestrator()
             let attempts = 0
-            orchestrator.triggerTransport = (async () => {
+            orchestrator.triggerTransport = (() => {
                 attempts += 1
-                return new Response('{"message":"bad payload"}', {
-                    status: 422,
-                })
+                return Promise.resolve(
+                    new Response('{"message":"bad payload"}', {
+                        status: 422,
+                    })
+                )
             }) as unknown as typeof fetch
 
             const result = await run(orchestrator)

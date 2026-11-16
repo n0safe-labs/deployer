@@ -10,13 +10,13 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import React, { StrictMode } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 
-import type { RenderContext } from '@nestjs-ssr/react'
+import ThemeProvider from '@n0safe-labs/ui/components/theme-provider'
 
 // Shared Tailwind v4 theme (same as the web app): @n0safe-labs/ui globals.
 import './global.css'
 import { viewQueryClient } from './lib/query-client'
 
-import ThemeProvider from '@n0safe-labs/ui/components/theme-provider'
+import type { RenderContext } from '@nestjs-ssr/react'
 
 /** What a page component receives: the server-rendered payload. */
 type PageProps = Record<string, unknown>

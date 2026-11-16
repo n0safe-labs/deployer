@@ -34,7 +34,8 @@ export function resolvePostSetupRedirect(search?: string): string {
     )
 
     // What the gate captured before bouncing into setup — a WEB-app path.
-    const target = params.get('redirectTo')?.trim() || '/'
+    const captured = params.get('redirectTo')?.trim() ?? ''
+    const target = captured === '' ? '/' : captured
 
     // Server-side render: no origin to cross, so a relative path is correct and
     // always valid (it used to return a protocol-less hostname here).

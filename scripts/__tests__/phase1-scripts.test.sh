@@ -27,7 +27,8 @@ expect_exit() {
     if [ "$got" -eq "$want" ]; then ok "$name"; else bad "$name (exit ${got}, want ${want})"; fi
 }
 
-for script in install.sh backup.sh restore.sh pin-postgres-placement.sh; do
+for script in install.sh bootstrap.sh backup.sh backup-schedule.sh restore.sh \
+    pin-postgres-placement.sh e2e/prod-handover.sh; do
     if bash -n "${SCRIPT_DIR}/${script}"; then ok "syntax ${script}"; else bad "syntax ${script}"; fi
 done
 
@@ -62,6 +63,50 @@ expect_exit 1 "installer rejects unknown flags" \
 expect_exit 1 "installer reserves --join for OPS-007" \
     "${SCRIPT_DIR}/install.sh" --join
 
+# ── release bootstrap (OPS-006) ────────────────────────────────────────────
+expect_exit 1 "bootstrap requires a release URL" \
+    "${SCRIPT_DIR}/bootstrap.sh"
+expect_exit 1 "bootstrap rejects unknown flags" \
+    "${SCRIPT_DIR}/bootstrap.sh" --nope
+
+release_src="${WORK}/release-src"
+mkdir -p "${release_src}/scripts"
+printf '#!/bin/sh\necho installer\n' >"${release_src}/scripts/install.sh"
+tar -czf "${WORK}/release.tar.gz" -C "$release_src" .
+(cd "$WORK" && sha256sum release.tar.gz >release.tar.gz.sha256)
+
+if "${SCRIPT_DIR}/bootstrap.sh" --release "file://${WORK}/release.tar.gz" \
+    --no-exec --dir "${WORK}/out" >/dev/null 2>&1 &&
+    [ -f "${WORK}/out/scripts/install.sh" ]; then
+    ok "bootstrap verifies and extracts a release archive"
+else
+    bad "bootstrap verifies and extracts a release archive"
+fi
+
+printf 'tampered' >>"${WORK}/release.tar.gz"
+expect_exit 1 "bootstrap refuses a checksum mismatch" \
+    "${SCRIPT_DIR}/bootstrap.sh" --release "file://${WORK}/release.tar.gz" --no-exec
+
+cp "${WORK}/release.tar.gz" "${WORK}/nosum.tar.gz" 2>/dev/null || true
+expect_exit 1 "bootstrap refuses an archive without a checksum" \
+    "${SCRIPT_DIR}/bootstrap.sh" --release "file://${WORK}/nosum.tar.gz" --no-exec
+
+# ── backup scheduler (OPS-013) ──────────────────────────────────────────────
+if "${SCRIPT_DIR}/backup-schedule.sh" print | grep -q 'OnCalendar=.*03:30:00'; then
+    ok "scheduler print emits a timer"
+else
+    bad "scheduler print emits a timer"
+fi
+expect_exit 1 "scheduler rejects an unknown command" \
+    "${SCRIPT_DIR}/backup-schedule.sh" nope
+expect_exit 1 "scheduler rejects a non-numeric --keep" \
+    "${SCRIPT_DIR}/backup-schedule.sh" print --keep nope
+
+# ── prod-handover E2E (SETUP-037) ──────────────────────────────────────────
+expect_exit 0 "e2e --help exits 0" "${SCRIPT_DIR}/e2e/prod-handover.sh" --help
+expect_exit 0 "e2e skips when E2E_SKIP=1" \
+    env E2E_SKIP=1 "${SCRIPT_DIR}/e2e/prod-handover.sh"
+
 if docker info >/dev/null 2>&1; then
     env_existed=0
     [ -e "${SCRIPT_DIR}/../.env" ] && env_existed=1
@@ -74,6 +119,25 @@ if docker info >/dev/null 2>&1; then
         bad "installer dry-run wrote .env"
     else
         ok "installer dry-run writes no state"
+    fi
+
+    # A second run must keep the generated secrets: rotation would make every
+    # sealed value unreadable. `--check` exercises the .env path without `up`.
+    check_env="${WORK}/check.env"
+    if "${SCRIPT_DIR}/install.sh" --check --env-file "$check_env" >/dev/null 2>&1; then
+        first=$(sha256sum "$check_env" | awk '{print $1}')
+        if "${SCRIPT_DIR}/install.sh" --check --env-file "$check_env" >/dev/null 2>&1; then
+            second=$(sha256sum "$check_env" | awk '{print $1}')
+            if [ "$first" = "$second" ]; then
+                ok "installer re-run keeps .env byte-identical (idempotent)"
+            else
+                bad "installer re-run changed .env"
+            fi
+        else
+            bad "installer --check fails on an existing .env"
+        fi
+    else
+        bad "installer --check completes"
     fi
 else
     printf 'skip installer --dry-run (no docker daemon)\n'

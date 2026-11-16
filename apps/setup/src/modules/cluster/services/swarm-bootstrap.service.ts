@@ -222,13 +222,13 @@ export async function resolveSwarmNodeAddress(): Promise<string> {
     // unbindable there. The default gateway IS the host on this bridge.
     if (await isRunningInContainer()) {
         const gateway = route === null ? null : defaultRouteGateway(route)
-        if (!loopback(gateway)) return gateway!
+        if (gateway !== null && !loopback(gateway)) return gateway
     }
 
     // 1. Default-route interface address (bare metal: this IS the host).
     if (defaultIface !== null) {
-        const ip = await ipv4OfInterface(defaultIface)
-        if (!loopback(ip)) return ip!
+        const ip = ipv4OfInterface(defaultIface)
+        if (ip !== undefined && !loopback(ip)) return ip
     }
 
     // 2. Any non-loopback IPv4 the OS reports for this host.
@@ -328,7 +328,7 @@ function runCommand(command: string, args: string[]): string | null {
 }
 
 /** The IPv4 address assigned to one interface, read via `ip -4 -o addr`. */
-async function ipv4OfInterface(iface: string): Promise<string | undefined> {
+function ipv4OfInterface(iface: string): string | undefined {
     const out = runCommand('ip', ['-4', '-o', 'addr', 'show', 'dev', iface])
     if (out === null) return undefined
     // "2: eth0    inet 172.18.0.2/16 brd …"
