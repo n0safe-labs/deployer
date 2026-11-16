@@ -43,9 +43,10 @@ class SwarmFleetImpl implements SwarmFleetShape {
             const [services, tasks] = yield* Effect.all(
                 [
                     docker.swarmServices.list(),
-                    docker.swarmServices
-                        .listAllTasks()
-                        .pipe(Effect.catch(() => Effect.succeed([]))),
+                    // A task-list failure must reach the caller: answering with an
+                    // empty list made every service look like it had 0 running tasks
+                    // (CLUSTER-013), which is indistinguishable from a real outage.
+                    docker.swarmServices.listAllTasks(),
                 ],
                 { concurrency: 'unbounded' }
             )

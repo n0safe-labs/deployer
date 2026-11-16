@@ -62,9 +62,9 @@ export class FleetController {
     listMyAllocations() {
         return procedure(nodesContract.listMyAllocations)
             .use(requireAuth())
-            .effect(function* () {
+            .effect(function* ({ context }) {
                 const fleet = yield* FleetService
-                return yield* fleet.listMyAllocations()
+                return yield* fleet.listMyAllocations(context.auth.user.id)
             })
     }
 
@@ -137,6 +137,7 @@ export class FleetController {
     listAdmissionRequests() {
         return procedure(nodesContract.listAdmissionRequests)
             .use(requireAuth())
+            .use(requirePlatformRole(FLEET_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.listAdmissionRequests(input.query ?? {})
@@ -148,9 +149,12 @@ export class FleetController {
         return procedure(nodesContract.resolveAdmissionRequest)
             .use(requireAuth())
             .use(requirePlatformRole(FLEET_OPERATOR_ROLES))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const fleet = yield* FleetService
-                const result = yield* fleet.resolveAdmissionRequest(input)
+                const result = yield* fleet.resolveAdmissionRequest({
+                    ...input,
+                    reviewerUserId: context.auth.user.id,
+                })
                 return { status: 201 as const, headers: {}, body: result }
             })
     }

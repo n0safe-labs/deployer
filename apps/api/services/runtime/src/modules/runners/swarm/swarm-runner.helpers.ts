@@ -124,7 +124,10 @@ export function buildStorageMounts(
     return [
         {
             type: 'volume',
-            source: `deployer-storage-${input.deployment.deploymentId}`,
+            // Keyed by the SERVICE, not the deployment: a new deployment of the
+            // same service must reattach the same volume, or the data written by
+            // the previous deployment is orphaned on every redeploy (CLUSTER-043).
+            source: `deployer-storage-${input.deployment.serviceId}`,
             target: binding.mountPath,
             readOnly: false,
         },

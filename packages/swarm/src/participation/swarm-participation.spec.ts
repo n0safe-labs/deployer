@@ -1,6 +1,7 @@
 import { Cause, Effect, Exit, Layer } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import type { SwarmParticipationInput } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 import {
     ClusterNodeRepository,
@@ -22,9 +23,14 @@ async function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
  * The flow YIELDS its collaborators, so a spec provides them as a Layer — the same shape the module
  * uses — instead of passing a record of dependencies to a factory.
  */
-function makeService() {
+function makeService(
+    dockerInfo: () => Effect.Effect<{ LocalNodeState: string }, unknown> = () =>
+        Effect.succeed({ LocalNodeState: 'active' })
+) {
     const ports = Layer.mergeAll(
-        Layer.succeed(SwarmParticipationDefaultsService, {} as never),
+        Layer.succeed(SwarmParticipationDefaultsService, {
+            swarmManaged: true,
+        } as never),
         Layer.succeed(NodeConfigRepository, {
             find: () =>
                 Effect.succeed({
@@ -38,6 +44,7 @@ function makeService() {
                     setupState: 'setup_done',
                     configuredAt: '2026-01-01T00:00:00.000Z',
                 }),
+            upsert: () => Effect.void,
         } as never),
         Layer.succeed(ClusterNodeRepository, {} as never),
         Layer.succeed(SwarmCluster, {
@@ -54,14 +61,14 @@ function makeService() {
                 }),
         } as never),
         Layer.succeed(DockerEngine, {
-            swarmCluster: {
-                info: () => Effect.succeed({ LocalNodeState: 'active' }),
-            },
+            swarmCluster: { info: dockerInfo },
         } as never)
     )
     const service = new SwarmParticipation.live()
     return {
         view: () => service.view().pipe(Effect.provide(ports)),
+        applyConfig: (input: SwarmParticipationInput) =>
+            service.applyConfig(input).pipe(Effect.provide(ports)),
     }
 }
 
@@ -78,5 +85,16 @@ describe('SwarmParticipation.view', () => {
         expect('joinTokens' in view).toBe(false)
         expect(view.participation.joinToken).toBeNull()
         expect(JSON.stringify(view)).not.toContain('SWMTKN')
+    })
+})
+
+describe('SwarmParticipation.applyConfig', () => {
+    it('returns the convergence failure instead of reporting the old view as applied (CLUSTER-013)', async () => {
+        const failure = new Error('swarm init failed')
+        const service = makeService(() => Effect.fail(failure))
+
+        await expect(
+            run(service.applyConfig({ mode: 'create', joinAddrs: [] }))
+        ).rejects.toBe(failure)
     })
 })

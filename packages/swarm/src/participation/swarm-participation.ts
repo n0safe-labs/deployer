@@ -348,7 +348,6 @@ class SwarmParticipationImpl implements SwarmParticipationShape {
         })
     }
 
-    // eslint-disable-next-line @typescript-eslint/unbound-method -- `Effect.gen({ self: this })` binds it
     private createNew(
         cfg: SwarmParticipationConfig
     ): Effect.Effect<
@@ -499,13 +498,11 @@ class SwarmParticipationImpl implements SwarmParticipationShape {
                 swarmConfig: merged,
             })
             if (yield* this.setupDone()) {
-                yield* this.converge().pipe(
-                    Effect.catch((error) =>
-                        Effect.logWarning(
-                            `Swarm convergence after config change failed: ${error.message}`
-                        )
-                    )
-                )
+                // Surface a failed convergence: reporting the persisted view as
+                // "applied" while the engine refused the change is the lie this
+                // procedure used to tell (CLUSTER-013). The config is persisted, so
+                // the operator can fix the cause and retry idempotently.
+                yield* this.converge()
             } else {
                 yield* Effect.logInfo(
                     'Swarm config persisted — convergence deferred until setup completes'

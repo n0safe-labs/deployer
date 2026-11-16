@@ -176,8 +176,8 @@ export const clusterStreamSnapshotContract = snapshotOps
     .path('/snapshot/stream')
     .input(z.object({}))
     .output((b) => b.observable(clusterSnapshotContractOutput))
-    .meta(access({ permission: 'cluster:read' }))
     .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 export const clusterStreamNodeResourcesContract = nodeResourcesOps
@@ -191,16 +191,17 @@ export const clusterStreamNodeResourcesContract = nodeResourcesOps
     // plugin converts either way — but the TYPE cannot serve both hosts. That is the real limit of
     // "one wire format, two host shapes": the shape is chosen per contract, not per caller.
     .output((b) => b.observable(swarmNodeResourcesSchema))
-    .meta(access({ permission: 'cluster:read' }))
     .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'cluster:read' }))
     .build()
+
 export const clusterStreamNodesContract = inventoryOps
     .list()
     .path('/nodes/stream')
     .input(z.object({ includeDown: z.boolean().optional().default(false) }))
     .output((b) => b.observable(z.array(clusterNodeInventoryRowSchema)))
-    .meta(access({ permission: 'cluster:read' }))
     .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 export const clusterStreamMasterContract = masterOps
@@ -208,8 +209,8 @@ export const clusterStreamMasterContract = masterOps
     .path('/master/stream')
     .input(z.object({}))
     .output((b) => b.observable(clusterMasterViewSchema))
-    .meta(access({ permission: 'cluster:read' }))
     .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 export const clusterStreamServicesContract = servicesOps
@@ -217,8 +218,8 @@ export const clusterStreamServicesContract = servicesOps
     .path('/services/stream')
     .input(z.object({}))
     .output((b) => b.observable(z.array(swarmServiceRuntimeSchema)))
-    .meta(access({ permission: 'cluster:read' }))
     .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 export const clusterStreamTasksContract = tasksOps
@@ -226,8 +227,8 @@ export const clusterStreamTasksContract = tasksOps
     .path('/tasks/stream')
     .input((b) => b.query(clusterListTasksQuerySchema))
     .output((b) => b.observable(z.array(swarmTaskRuntimeSchema)))
-    .meta(access({ permission: 'cluster:read' }))
     .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 export const clusterGetSwarmConfigContract = standard

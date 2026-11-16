@@ -53,11 +53,12 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - Done when: unit test shows a user label `traefik.http.routers.x.rule` is dropped and `deployer.managed` cannot be overridden, in both runners.
   - Status: todo · Verified-in-code: partial · Source: docker-cluster#3.3, #4.10; journeys (security P0 #6)
   - See also: `SEC-028`
-- [ ] `CLUSTER-008` **Fix fleet "my*" queries and admission semantics** · FIX · P1 · M · Deps: `CLUSTER-001`
+- [x] `CLUSTER-008` **Fix fleet "my*" queries and admission semantics** · FIX · P1 · M · Deps: `CLUSTER-001`
+  - Done 2026-11-16 — `my*` allocations/admissions are scoped to the caller, the reviewer is persisted, and self-approval is refused.
   - Why/Problem: `listMyAllocations` (`fleet.service.ts:104`) and `listMyAdmissionRequests` (`:169`) return EVERYONE's rows; `checkMyAdmission` ignores `userId` and compares against one row; `reviewedByUserId` always written `null` (`fleet.repository.ts:227`); a user can approve their own request.
   - Do: filter by authenticated user id; record the reviewer from `context.auth.session.user.id`; forbid self-approval; per-user capacity math.
   - Done when: tests show user A sees only own rows, reviewer id persisted, self-approve rejected.
-  - Status: todo · Verified-in-code: unverified · Source: docker-cluster#1.2 (capacity/allocations), #3.1
+  - Status: done 2026-11-16 · Verified-in-code: unverified · Source: docker-cluster#1.2 (capacity/allocations), #3.1
   - See also: `SEC-004`
 
 ### Truthful node health, election and streams
@@ -84,10 +85,11 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - Status: todo · Verified-in-code: unverified · Source: docker-cluster#1.2, #3.5, #4.3; bench-coolify (Sentinel)
   - See also: `OBS-044`, `OBS-043`
 - [ ] `CLUSTER-013` **Stop swallowing cluster errors; surface failures** · FIX · P1 · M · Deps: none
+  - Progress (2026-11-16) — `listServices` and `applyConfig` no longer swallow task/convergence failures; refreshAll keeps last-good on an SSE failure (the stream has no error channel) and persistSnapshot stays best-effort.
   - Why/Problem: `participation.applyConfig` swallows converge failures (~`:404`) and returns the view as applied; `persistSnapshot` swallows; `SwarmBootstrapService.converge` never throws; `refreshAllState` swallows; `listAllSwarmTasks().catch(() => [])` (`swarm-fleet.service.ts:41`) makes services show 0 running tasks on error.
   - Do: return/log typed errors; UI shows failure and degraded state; distinguish "no tasks" from "error".
   - Done when: a failing converge returns an error to `setSwarmConfig`; a task-list failure renders an error state, not 0 tasks.
-  - Status: todo · Verified-in-code: unverified · Source: docker-cluster#3.11, #4.15
+  - Status: in progress · Verified-in-code: unverified · Source: docker-cluster#3.11, #4.15
 - [ ] `CLUSTER-014` **Make master election honest (decide: delete or make distributed)** · FIX · P1 · L · Deps: `DEC-CLUSTER-1`
   - Why/Problem: (a) no `metricsProvider` passed (`swarm.module.ts:69-110`) so `engineMetrics()` (`swarm-leadership.service.ts:243-262`) invents constants and the quorum-loss guard never fires; (b) `claimMaster` is a CAS on the node's OWN SQLite row, so each node elects itself; the docs promise shared PG (SW-045); (c) `persistSnapshot` -> `upsertFromSnapshot` overwrites `masterNodeId/masterTerm` with a fabricated raft leader (`swarm-cluster.service.ts:188-202`, `term: 1`), resetting the term; (d) `eventSink` null so `master-changed` notifies nobody; plus `planQuorum(snapshot.nodeCount, snapshot.managerCount)` passes manager count as `quorumMax` (meaningless plan).
   - Do: Option A: delete the custom election, use the swarm raft leader, remove "elected master" UI claims. Option B: store term/CAS in shared PG, real metrics provider (mesh RTT), stop `persistSnapshot` overwriting term, wire event sink, fix `planQuorum` args. Either way UI must not present it as authoritative until true.
@@ -135,11 +137,12 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - Done when: replacing a node completes with labels copied.
   - Status: todo · Verified-in-code: no · Source: journeys#J5 W5.10
   - See also: `WEB-066`
-- [ ] `CLUSTER-022` **Make `deployer.node.role` real (control-only nodes get no user workloads) or relabel as advisory** · FIX · P1 · M · Deps: `CLUSTER-016`,`DEC-CLUSTER-5`
+- [x] `CLUSTER-022` **Make `deployer.node.role` real (control-only nodes get no user workloads) or relabel as advisory** · FIX · P1 · M · Deps: `CLUSTER-016`,`DEC-CLUSTER-5`
+  - Done 2026-11-16 — every placement policy carries the hard `deployer.node.role != control` constraint (tenant/ingress stack on top), asserted in the rendered service spec.
   - Why/Problem: the label is written for real, but nothing adds a placement constraint on `deployer.node.role` (only helpers in `packages/nest/nodes/src/swarm-node-labels.ts`); UI text "control - control plane only, no user workloads" and the confirm text "managers go from N to N-1" describe changes that do not happen.
   - Do: add constraint to user workload specs excluding `control` nodes; or change the copy to advisory. Quorum-aware confirmation per CLUSTER-023.
   - Done when: a service never schedules on a control-only node; copy matches behaviour.
-  - Status: todo · Verified-in-code: yes · Source: docker-cluster#1.2, #3.6, #4.6; journeys#J5 step 9, W5.8
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: docker-cluster#1.2, #3.6, #4.6; journeys#J5 step 9, W5.8
 - [ ] `CLUSTER-023` **Use the guarded cluster table + confirm dialog on `/dashboard/cluster`; delete the unsafe inline table** · FIX · P1 · S · Deps: none
   - Why/Problem: `cluster/page.tsx:63,82-86` calls `updateNode.mutate` immediately with no quorum confirmation; `_components/cluster-nodes-table.tsx`, `confirm-node-change-dialog.tsx`, `cluster-summary.tsx` are imported nowhere (dead). Verified: components present in the folder.
   - Do: switch page to `ClusterNodesTable` + `ConfirmNodeChangeDialog` + `ClusterSummary`; delete inline table; keep `node-change-guard.ts` copy truthful (see CLUSTER-022).
@@ -259,11 +262,12 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - Done when: a deployment on a swarm runs as a swarm service with rolling update; tasks reschedule after node loss.
   - Status: todo · Verified-in-code: yes · Source: docker-cluster#1.2, #4.13; journeys F7, W5.11; bench-coolify#31
   - See also: `DEPLOY-058`, `DEPLOY-059`
-- [ ] `CLUSTER-043` **Stable per-service storage volume name (data survives redeploy)** · FIX · P1 · S · Deps: none
+- [x] `CLUSTER-043` **Stable per-service storage volume name (data survives redeploy)** · FIX · P1 · S · Deps: none
+  - Done 2026-11-16 — the swarm storage volume is keyed by service id, so a redeploy keeps the same volume; pre-existing deployment-id volumes are not adopted.
   - Why/Problem: volume named `deployer-storage-${deploymentId}` (`swarm-runtime-runner.service.ts:468`) so each deployment gets a new volume; data does not survive a redeploy. Must land before CLUSTER-042 makes swarm the default.
   - Do: key volume by service id; migrate/adopt old volumes; document retention.
   - Done when: redeploy keeps data written by the previous deployment.
-  - Status: todo · Verified-in-code: unverified · Source: docker-cluster#1.2, #3.8, #4.8
+  - Status: done 2026-11-16 · Verified-in-code: unverified · Source: docker-cluster#1.2, #3.8, #4.8
   - See also: `DEPLOY-062`, `PROJ-044`
 - [ ] `CLUSTER-044` **Volume node pinning or shared-storage driver; orphan detection** · NEW · P2 · L · Deps: `DEC-CLUSTER-4`,`CLUSTER-061`
   - Why/Problem: local volumes are node-pinned with no placement pinning; no volume cleanup UI to notice orphans.
@@ -490,11 +494,12 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - See also: `OBS-044`, `OBS-048`, `WEB-078`
 
 ## Test coverage to add
-- [ ] `CLUSTER-081` **Controller authorization negative tests (Viewer gets FORBIDDEN) for docker/cluster/fleet** · NEW · P0 · M · Deps: `CLUSTER-001`
+- [x] `CLUSTER-081` **Controller authorization negative tests (Viewer gets FORBIDDEN) for docker/cluster/fleet** · NEW · P0 · M · Deps: `CLUSTER-001`
+  - Done 2026-11-16 — a controller spec covers viewer 403s on capacity/allocation/admission mutations and operator review; it also exposed and fixed `.errors()` after `.meta(access())` discarding access on 27 fleet procedures.
   - Why/Problem: controllers have no authorization tests.
   - Do: per-procedure role matrix test; include "no token in response" JSON-schema assertion (CLUSTER-002).
   - Done when: matrix test green in CI.
-  - Status: todo · Verified-in-code: yes · Source: docker-cluster#5; journeys quick win 7
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: docker-cluster#5; journeys quick win 7
   - See also: `SEC-038`
 - [ ] `CLUSTER-082` **Multi-node DinD e2e (SW-056): join, drain, node loss, election** · NEW · P1 · L · Deps: `CLUSTER-016`
   - Why/Problem: no e2e; uses `docker-compose.mesh-6.dev-supervised.yml` and `e2e-netns.sh`.

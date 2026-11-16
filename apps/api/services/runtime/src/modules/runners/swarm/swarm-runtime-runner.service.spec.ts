@@ -1,9 +1,9 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { DockerNotFound } from '@deployer/docker'
-import { DockerEngine } from '@deployer/docker'
 import { TimeoutError } from '@n0safe-labs/errors'
+
+import { DockerNotFound, DockerEngine } from '@deployer/docker'
 import { SwarmCluster } from '@deployer/swarm'
 
 import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
@@ -321,11 +321,59 @@ describe('SwarmRuntimeRunner', () => {
                         Mounts: [
                             {
                                 Type: 'volume',
-                                Source: 'deployer-storage-deployment-1',
+                                Source: 'deployer-storage-service-1',
                                 Target: '/data',
                                 ReadOnly: false,
                             },
                         ],
+                    }),
+                }),
+            })
+        )
+    })
+
+    it('keeps the same volume name across deployments of one service (CLUSTER-043)', async () => {
+        const storageBinding = {
+            storageType: 'volume' as const,
+            autoRedeployOnUpdate: false,
+            updateStrategy: 'manual_update_button' as const,
+            mountPath: '/data',
+            metadata: {},
+        }
+
+        await run(service.executeRuntime({ ...baseInput, storageBinding }))
+        await run(
+            service.executeRuntime({
+                ...baseInput,
+                deployment: {
+                    ...baseInput.deployment,
+                    deploymentId: 'deployment-2',
+                },
+                storageBinding,
+            })
+        )
+
+        const sources = swarmServices.create.mock.calls.map(
+            ([spec]) =>
+                (spec as { TaskTemplate: { ContainerSpec: { Mounts: { Source: string }[] } } })
+                    .TaskTemplate.ContainerSpec.Mounts[0]?.Source
+        )
+        expect(sources).toEqual([
+            'deployer-storage-service-1',
+            'deployer-storage-service-1',
+        ])
+    })
+
+    it('never schedules a user workload on a control-only node (CLUSTER-022)', async () => {
+        await run(service.executeRuntime(baseInput))
+
+        expect(swarmServices.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                TaskTemplate: expect.objectContaining({
+                    Placement: expect.objectContaining({
+                        Constraints: expect.arrayContaining([
+                            'node.labels.deployer.node.role != control',
+                        ]),
                     }),
                 }),
             })

@@ -193,8 +193,11 @@ function makeFleetService(fleetRepository: FleetRepositoryShape) {
         ),
 
         listMyAllocations: Effect.fn('FleetService.listMyAllocations')(
-            function* () {
-                const rows = yield* fleetRepository.listAllocations()
+            function* (userId: string) {
+                // A node allocation has no owner column: ownership is the user's own
+                // APPROVED admission request for that node (CLUSTER-008).
+                const rows =
+                    yield* fleetRepository.listAllocationsForRequester(userId)
                 return {
                     items: rows.map((row) =>
                         toAllocation(row.allocation, row.serverUrl)
@@ -286,7 +289,8 @@ function makeFleetService(fleetRepository: FleetRepositoryShape) {
             'FleetService.listMyAdmissionRequests'
         )(function* (userId: string, query: { status?: string }) {
             const rows = yield* fleetRepository.listAdmissionRequests(
-                query.status
+                query.status,
+                userId
             )
             return { items: rows.map((row) => toAdmissionRequest(row.request)) }
         }),
@@ -358,12 +362,28 @@ function makeFleetService(fleetRepository: FleetRepositoryShape) {
             decision: string
             reviewerNote?: string | null
             decisionServerNodeId?: string | null
+            reviewerUserId: string
         }) {
+            const request = yield* fleetRepository.findAdmissionRequest(
+                input.requestId
+            )
+            if (!request) {
+                return yield* new FleetNotFound({
+                    reason: `Admission request ${input.requestId} not found`,
+                })
+            }
+            // A requester may not approve their own capacity ask (CLUSTER-008).
+            if (request.requesterUserId === input.reviewerUserId) {
+                return yield* new FleetInvalid({
+                    reason: 'A user cannot review their own admission request',
+                })
+            }
             const row = yield* fleetRepository.updateAdmissionRequestDecision(
                 input.requestId,
                 input.decision,
                 input.reviewerNote ?? null,
-                input.decisionServerNodeId ?? null
+                input.decisionServerNodeId ?? null,
+                input.reviewerUserId
             )
             if (!row) {
                 return yield* new FleetNotFound({

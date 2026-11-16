@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
@@ -170,6 +170,56 @@ export class FleetRepository extends Context.Service<
             })
         }
 
+        /**
+         * The allocations a user may use: only the nodes their OWN approved
+         * admission request was decided on (CLUSTER-008). The allocation table has
+         * no owner — a node budget is shared — so ownership is the approval.
+         */
+        listAllocationsForRequester(
+            requesterUserId: string
+        ): ReturnType<FleetRepositoryShape['listAllocationsForRequester']> {
+            return Effect.gen(function* () {
+                const database = yield* FleetDatabasePort
+                return yield* attempt(async () => {
+                    const approved = await database.db
+                        .select({
+                            nodeId: clusterAdmissionRequests.decisionServerNodeId,
+                        })
+                        .from(clusterAdmissionRequests)
+                        .where(
+                            and(
+                                eq(
+                                    clusterAdmissionRequests.requesterUserId,
+                                    requesterUserId
+                                ),
+                                eq(clusterAdmissionRequests.status, 'approved')
+                            )
+                        )
+                    const nodeIds = approved
+                        .map((row) => row.nodeId)
+                        .filter((nodeId): nodeId is string => nodeId !== null)
+                    if (nodeIds.length === 0) return []
+                    return database.db
+                        .select({
+                            allocation: clusterServerAllocations,
+                            serverUrl: clusterNodes.serverUrl,
+                        })
+                        .from(clusterServerAllocations)
+                        .leftJoin(
+                            clusterNodes,
+                            eq(
+                                clusterNodes.nodeId,
+                                clusterServerAllocations.serverNodeId
+                            )
+                        )
+                        .where(
+                            inArray(clusterServerAllocations.serverNodeId, nodeIds)
+                        )
+                        .orderBy(desc(clusterServerAllocations.updatedAt))
+                })
+            })
+        }
+
         findEnabledAllocations(
             serverNodeId?: string
         ): ReturnType<FleetRepositoryShape['findEnabledAllocations']> {
@@ -332,7 +382,8 @@ export class FleetRepository extends Context.Service<
         }
 
         listAdmissionRequests(
-            status?: string
+            status?: string,
+            requesterUserId?: string
         ): ReturnType<FleetRepositoryShape['listAdmissionRequests']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
@@ -342,6 +393,12 @@ export class FleetRepository extends Context.Service<
                             ? eq(
                                   clusterAdmissionRequests.status,
                                   status as never
+                              )
+                            : undefined,
+                        requesterUserId
+                            ? eq(
+                                  clusterAdmissionRequests.requesterUserId,
+                                  requesterUserId
                               )
                             : undefined,
                     ].filter(Boolean)
@@ -361,11 +418,28 @@ export class FleetRepository extends Context.Service<
             })
         }
 
+        findAdmissionRequest(
+            requestId: string
+        ): ReturnType<FleetRepositoryShape['findAdmissionRequest']> {
+            return Effect.gen(function* () {
+                const database = yield* FleetDatabasePort
+                return yield* attempt(async () => {
+                    const [row] = await database.db
+                        .select()
+                        .from(clusterAdmissionRequests)
+                        .where(eq(clusterAdmissionRequests.id, requestId))
+                        .limit(1)
+                    return row ?? null
+                })
+            })
+        }
+
         updateAdmissionRequestDecision(
             requestId: string,
             decision: string,
             reviewerNote: string | null,
-            decisionServerNodeId: string | null
+            decisionServerNodeId: string | null,
+            reviewedByUserId: string
         ): ReturnType<FleetRepositoryShape['updateAdmissionRequestDecision']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
@@ -376,7 +450,7 @@ export class FleetRepository extends Context.Service<
                             status: decision as never,
                             reviewerNote,
                             decisionServerNodeId,
-                            reviewedByUserId: null,
+                            reviewedByUserId,
                             reviewedAt: new Date(),
                             updatedAt: new Date(),
                         })
@@ -448,6 +522,14 @@ export type FleetRepositoryShape = {
         unknown,
         FleetDatabasePort
     >
+    readonly listAllocationsForRequester: (requesterUserId: string) => Effect.Effect<
+        {
+            allocation: typeof clusterServerAllocations.$inferSelect
+            serverUrl: string | null
+        }[],
+        unknown,
+        FleetDatabasePort
+    >
     readonly findEnabledAllocations: (serverNodeId?: string) => Effect.Effect<
         {
             allocation: typeof clusterServerAllocations.$inferSelect
@@ -507,9 +589,17 @@ export type FleetRepositoryShape = {
         FleetDatabasePort
     >
     readonly listAdmissionRequests: (
-        status?: string
+        status?: string,
+        requesterUserId?: string
     ) => Effect.Effect<
         { request: typeof clusterAdmissionRequests.$inferSelect }[],
+        unknown,
+        FleetDatabasePort
+    >
+    readonly findAdmissionRequest: (
+        requestId: string
+    ) => Effect.Effect<
+        typeof clusterAdmissionRequests.$inferSelect | null,
         unknown,
         FleetDatabasePort
     >
@@ -517,7 +607,8 @@ export type FleetRepositoryShape = {
         requestId: string,
         decision: string,
         reviewerNote: string | null,
-        decisionServerNodeId: string | null
+        decisionServerNodeId: string | null,
+        reviewedByUserId: string
     ) => Effect.Effect<
         typeof clusterAdmissionRequests.$inferSelect | null,
         unknown,

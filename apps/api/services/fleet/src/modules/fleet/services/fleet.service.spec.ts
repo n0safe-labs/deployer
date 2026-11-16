@@ -82,6 +82,26 @@ function mkAllocationRow(overrides: Record<string, unknown> = {}) {
     }
 }
 
+function mkAdmissionRow(overrides: Record<string, unknown> = {}) {
+    return {
+        id: 'req-1',
+        status: 'pending',
+        requestedServerNodeId: 'node-1',
+        decisionServerNodeId: null,
+        requestedCpuMillicores: 500,
+        requestedMemoryMb: 512,
+        requestedServices: 1,
+        requesterUserId: 'user-1',
+        requesterNote: null,
+        reviewedByUserId: null,
+        reviewerNote: null,
+        reviewedAt: null,
+        createdAt: iso('2026-09-17T10:00:00.000Z'),
+        updatedAt: iso('2026-09-17T10:00:00.000Z'),
+        ...overrides,
+    }
+}
+
 describe('FleetService', () => {
     let service: ReturnType<
         typeof provideTo<InstanceType<typeof FleetService.live>>
@@ -92,9 +112,11 @@ describe('FleetService', () => {
         updateServerCapacity: ReturnType<typeof vi.fn>
         listAllocationsWithNames: ReturnType<typeof vi.fn>
         listAllocations: ReturnType<typeof vi.fn>
+        listAllocationsForRequester: ReturnType<typeof vi.fn>
         findEnabledAllocations: ReturnType<typeof vi.fn>
         insertAdmissionRequest: ReturnType<typeof vi.fn>
         listAdmissionRequests: ReturnType<typeof vi.fn>
+        findAdmissionRequest: ReturnType<typeof vi.fn>
         updateAdmissionRequestDecision: ReturnType<typeof vi.fn>
         findAllocation: ReturnType<typeof vi.fn>
         updateAllocation: ReturnType<typeof vi.fn>
@@ -109,9 +131,11 @@ describe('FleetService', () => {
             updateServerCapacity: vi.fn().mockResolvedValue(null),
             listAllocationsWithNames: vi.fn().mockResolvedValue([]),
             listAllocations: vi.fn().mockResolvedValue([]),
+            listAllocationsForRequester: vi.fn().mockResolvedValue([]),
             findEnabledAllocations: vi.fn().mockResolvedValue([]),
             insertAdmissionRequest: vi.fn().mockResolvedValue([]),
             listAdmissionRequests: vi.fn().mockResolvedValue([]),
+            findAdmissionRequest: vi.fn().mockResolvedValue(null),
             updateAdmissionRequestDecision: vi.fn().mockResolvedValue(null),
             findAllocation: vi.fn().mockResolvedValue([]),
             updateAllocation: vi.fn().mockResolvedValue([]),
@@ -416,6 +440,7 @@ describe('FleetService', () => {
         })
 
         it('throws NotFound when resolving an unknown request', async () => {
+            repo.findAdmissionRequest.mockResolvedValue(null)
             repo.updateAdmissionRequestDecision.mockResolvedValue(null)
 
             await expect(
@@ -423,9 +448,87 @@ describe('FleetService', () => {
                     service.resolveAdmissionRequest({
                         requestId: 'missing',
                         decision: 'approved',
+                        reviewerUserId: 'admin-1',
                     })
                 )
             ).rejects.toBeInstanceOf(FleetNotFound)
+        })
+
+        it('refuses self-approval and writes nothing', async () => {
+            repo.findAdmissionRequest.mockResolvedValue(
+                mkAdmissionRow({ requesterUserId: 'user-1' })
+            )
+
+            await expect(
+                run(
+                    service.resolveAdmissionRequest({
+                        requestId: 'req-1',
+                        decision: 'approved',
+                        reviewerUserId: 'user-1',
+                    })
+                )
+            ).rejects.toBeInstanceOf(FleetInvalid)
+            expect(
+                repo.updateAdmissionRequestDecision
+            ).not.toHaveBeenCalled()
+        })
+
+        it('persists the reviewer who decided the request', async () => {
+            repo.findAdmissionRequest.mockResolvedValue(
+                mkAdmissionRow({ requesterUserId: 'user-1' })
+            )
+            repo.updateAdmissionRequestDecision.mockResolvedValue(
+                mkAdmissionRow({
+                    status: 'approved',
+                    reviewedByUserId: 'admin-1',
+                })
+            )
+
+            const result = await run(
+                service.resolveAdmissionRequest({
+                    requestId: 'req-1',
+                    decision: 'approved',
+                    reviewerUserId: 'admin-1',
+                })
+            )
+
+            expect(repo.updateAdmissionRequestDecision).toHaveBeenCalledWith(
+                'req-1',
+                'approved',
+                null,
+                null,
+                'admin-1'
+            )
+            expect(result.reviewedByUserId).toBe('admin-1')
+        })
+
+        it("scopes 'my admission requests' to the caller", async () => {
+            repo.listAdmissionRequests.mockResolvedValue([
+                { request: mkAdmissionRow() },
+            ])
+
+            await run(service.listMyAdmissionRequests('user-1', {}))
+
+            expect(repo.listAdmissionRequests).toHaveBeenCalledWith(
+                undefined,
+                'user-1'
+            )
+        })
+    })
+
+    describe('listMyAllocations', () => {
+        it("reads only the allocations behind the caller's approved requests", async () => {
+            repo.listAllocationsForRequester.mockResolvedValue([
+                mkAllocationRow(),
+            ])
+
+            const result = await run(service.listMyAllocations('user-1'))
+
+            expect(repo.listAllocationsForRequester).toHaveBeenCalledWith(
+                'user-1'
+            )
+            expect(repo.listAllocations).not.toHaveBeenCalled()
+            expect(result.items).toHaveLength(1)
         })
     })
 
