@@ -35,13 +35,8 @@ const UNDECLARED = new Map<string, string>([
         'analytics.generateReport',
         'reports have no permission yet: generating and deleting one is not a read, and `analytics:read` would be a lie',
     ],
-    ['analytics.getReport', 'reports: see analytics.generateReport'],
-    ['analytics.listReports', 'reports: see analytics.generateReport'],
     ['analytics.deleteReport', 'reports: see analytics.generateReport'],
-    ['analytics.downloadReport', 'reports: see analytics.generateReport'],
-    ['analytics.getReportContent', 'reports: see analytics.generateReport'],
     ['analytics.createReportConfig', 'reports: see analytics.generateReport'],
-    ['analytics.listReportConfigs', 'reports: see analytics.generateReport'],
     ['analytics.updateReportConfig', 'reports: see analytics.generateReport'],
     ['analytics.deleteReportConfig', 'reports: see analytics.generateReport'],
 ])
@@ -97,6 +92,21 @@ describe('identity authz declarations', () => {
     it('finds the procedures it is meant to check', () => {
         // A guard that silently scans nothing is worse than no guard.
         expect(paths.length).toBeGreaterThan(30)
+    })
+
+    it('gates report reads on `analytics:read`, not just a session', () => {
+        // Reports aggregate every project's deployments: a signed-in caller is not enough.
+        const reportReads = [
+            'analytics.getReport',
+            'analytics.listReports',
+            'analytics.downloadReport',
+            'analytics.getReportContent',
+            'analytics.listReportConfigs',
+        ]
+
+        expect(
+            reportReads.filter((path) => !declaredInController.has(path))
+        ).toEqual([])
     })
 
     it('declares access on every procedure, except the named exceptions', () => {

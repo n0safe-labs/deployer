@@ -175,6 +175,7 @@ export const analyticsDataSourceSchema = z.enum([
     'docker',
     'deployments',
     'services',
+    'probes',
     'reports',
     'unavailable',
 ])
@@ -213,5 +214,5 @@ export const generateReportInputSchema = z.object({
     includeDeploymentAnalytics: z.boolean().default(true),
     includeServiceHealth: z.boolean().default(true),
     includeUserActivity: z.boolean().default(false),
-    format: z.enum(['json', 'pdf', 'csv']).default('json'),
+    format: z.enum(['json', 'csv']).default('json'),
 })
