@@ -10,7 +10,7 @@
  * in-memory and owns no delete) and DNS routes (fleet owns those). Both are
  * reported as follow-ups rather than guessed at.
  */
-import { Context, Effect, Schedule } from 'effect'
+import { Context, Effect, Option, Schedule } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
 import type { EffectHostShape } from '@deployer/nest-effect'
@@ -43,9 +43,28 @@ export class DeploymentRetentionService extends Context.Service<
     static readonly live = class DeploymentRetentionServiceImpl implements DeploymentRetentionShape {
         runSweep(): ReturnType<DeploymentRetentionShape['runSweep']> {
             return Effect.gen(function* () {
-                const repository = yield* DeploymentRepositoryPort
+                // ── A FORKED SWEEP MAY RUN WITHOUT THE PORT ──────────────────
+                // `host.fork` runs on the app's Effect host, and a port that is
+                // only provided as `useExisting` in the module graph can arrive
+                // absent (or null) here. That used to crash the sweep with
+                // "null is not an object (evaluating 'repository.findRetentionTargets')"
+                // every five minutes. Skipping with a reason is the honest
+                // behaviour: retention is best-effort, and a missing repository is
+                // a wiring problem to report once, not an outage to log.
+                const candidate = yield* Effect.serviceOption(
+                    DeploymentRepositoryPort
+                )
+                const repository = candidate.pipe(
+                    Option.filter((value) => value != null)
+                )
+                if (Option.isNone(repository)) {
+                    yield* Effect.logWarning(
+                        'Deployment retention skipped: no deployment repository is wired on this host'
+                    )
+                    return
+                }
                 const targets = yield* attempt(() =>
-                    repository.findRetentionTargets()
+                    repository.value.findRetentionTargets()
                 ).pipe(
                     Effect.catch((error) =>
                         Effect.logWarning(
@@ -62,7 +81,7 @@ export class DeploymentRetentionService extends Context.Service<
 
                     yield* Effect.gen(function* () {
                         const candidates = yield* attempt(() =>
-                            repository.findRetentionCandidates(target.id)
+                            repository.value.findRetentionCandidates(target.id)
                         )
                         const prunable = selectDeploymentsToPrune(
                             candidates,
@@ -70,7 +89,7 @@ export class DeploymentRetentionService extends Context.Service<
                         )
 
                         for (const candidate of prunable) {
-                            yield* attempt(() => repository.delete(candidate.id))
+                            yield* attempt(() => repository.value.delete(candidate.id))
                             if (
                                 config?.keepArtifacts === false &&
                                 candidate.containerImage
