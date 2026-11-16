@@ -63,11 +63,12 @@ Counts are in the final line of this file.
   - Done when: zero `any`/`as any` in the file; typed mutations; page uses shared state components.
   - Status: done 2026-11-15 — the page builds `source` through `_utils/trigger-source.ts` (tested, including the custom payload), uses the shared `PageSkeleton` and `EmptyState`/`FilteredEmptyState`, keeps typed domain hooks, and the unused `trigger-dialog.tsx` is deleted. The server-resolved `{serviceId, environment, ref?}` trigger remains `DEPLOY-002`.
   - Verified-in-code: yes · Source: web.md#1 (.../deployments), #3 item 15, journeys.md#quick win 18, ideas-deploy.md#4 item 1
-- [ ] `WEB-009` **Add Deploy / Redeploy / Restart / Stop / Rollback / Cancel controls to the service page** · NEW · P1 · M · Deps: `WEB-005`,`WEB-008`,`IDEA-001` · See also: `DEPLOY-111`
+- [x] `WEB-009` **Add Deploy / Redeploy / Restart / Stop / Rollback / Cancel controls to the service page** · NEW · P1 · M · Deps: `WEB-005`,`WEB-008`,`IDEA-001` · See also: `DEPLOY-111`
+  - Done 2026-11-16 — the service header has Deploy plus an Actions menu (Redeploy, Cancel running deploy, Roll back to the previous successful run) with confirmations, and the deployment detail adds Cancel/Roll back for the selected run. Start/stop stays the existing active toggle (`toggleActive`). Restart, scale and per-replica stop are absent because the API has no procedure for them (DEPLOY/CLUSTER). No project-role gate exists yet, so all signed-in operators see the actions until WEB-016 lands.
   - Why/Problem: the only deploy entry is Project -> Deployments -> "New Deployment"; service pages have no action buttons (only an active toggle in the layout); service deployments tab has no rollback/cancel/redeploy.
   - Do: service header split-button (Deploy primary; Redeploy, Restart, Stop/Start, Scale, Rollback, Cancel menu) with role gating and confirmations; sticky Rollback/Cancel on deployment detail; backend Restart/Stop/Scale lives in DEPLOY/CLUSTER.
   - Done when: a developer can deploy, redeploy, cancel and roll back from the service page; viewers see none.
-  - Status: todo · Verified-in-code: yes · Source: web.md#1 (services/[sid]), #4 item 3, journeys.md#J2 W2.3/J4 W4.12, ideas-dx-ai.md#4 item 4
+  - Status: done (UI half; Restart/Scale and project-role gating await DEPLOY/CLUSTER + WEB-016) · Verified-in-code: yes · Source: web.md#1 (services/[sid]), #4 item 3, journeys.md#J2 W2.3/J4 W4.12, ideas-dx-ai.md#4 item 4
 - [x] `WEB-010` **Add a "Deploy now" step / action to the service creation wizard** · ENHANCE · P1 · S · Deps: `WEB-009`
   - Done 2026-11-15 — the wizard offers "Create and deploy" (default) and "Create only"; the first deployment is triggered through `buildTriggerSource` and routes to the service deployments, while a deploy failure says the service was created and links to it. First deploy targets production until DEPLOY-002 adds an environment choice.
   - Why/Problem: the 8-step CreateServiceWizard persists config but has no "deploy now"; `grep useTriggerDeployment` finds one page only (J1 step 12).
@@ -134,11 +135,12 @@ Counts are in the final line of this file.
   - Status: done 2026-11-15 · Verified-in-code: yes · Source: journeys.md#J6 UX details
 
 ### Auth, account and onboarding pages
-- [ ] `WEB-021` **Add forgot-password, reset-password and email-verification pages** · NEW · P1 · M · Deps: none
+- [x] `WEB-021` **Add forgot-password, reset-password and email-verification pages** · NEW · P1 · M · Deps: none
+  - Done 2026-11-16 — `/auth/forgot-password`, `/auth/reset-password` (existing) and the new `/auth/verify?token=` page are wired to Better Auth. Forgot never reveals whether an address exists; reset explains single-use/expiry; verify states that a link can only exist when the deployment has a mail transport. Mail delivery itself remains AUTH-015/SETUP.
   - Why/Problem: sign-in has no forgot/reset/verify/social flow (web.md#1 /auth/signin); backend mail transport is AUTH/SETUP area.
   - Do: `/auth/forgot`, `/auth/reset`, `/auth/verify` with `route.info.ts`; "mail not configured" mode that shows an admin-copyable link.
   - Done when: a user can reset a password end to end in a mail-enabled install and sees an honest message otherwise.
-  - Status: todo · Verified-in-code: yes · Source: web.md#1/#4 item 5, journeys.md#J6 W6.3
+  - Status: done (UI half; mail transport is AUTH-015) · Verified-in-code: yes · Source: web.md#1/#4 item 5, journeys.md#J6 W6.3
 - [ ] `WEB-022` **Add the invitation-acceptance page and an admin Members page with invite dialog** · NEW · P1 · M · Deps: `WEB-021` · See also: `AUTH-010`
   - Why/Problem: no `/auth/invite` landing route ("Invitation sent" has nowhere to land); `authClient.invite.*` unused; admin `createUser` defined but no page calls it (`domains/admin/endpoints.ts:103`).
   - Do: `/auth/invite?token=` page (set password or passkey); Settings -> Members page: invite by email + platform role + optional project grants, pending list with resend/revoke/copy link/expiry; specific errors ("No account for that email - an invitation will be sent").
@@ -150,16 +152,18 @@ Counts are in the final line of this file.
   - Do: extend matcher to `/auth/me`, `/manage/*`, `/device`; keep validity enforced by layout session fetch plus a documented 401 handler; test the matcher.
   - Done when: all authenticated routes redirect when logged out.
   - Status: done 2026-11-15 · Verified-in-code: yes · Source: web.md#3 item 8
-- [ ] `WEB-024` **Server-driven sign-up policy instead of `NODE_ENV`** · FIX · P1 · S · Deps: none
+- [x] `WEB-024` **Server-driven sign-up policy instead of `NODE_ENV`** · FIX · P1 · S · Deps: none
+  - Done 2026-11-16 (security half) — seeded demo credentials now require an explicit `NEXT_PUBLIC_SHOW_DEV_CREDENTIALS=1` opt-in, so a staging build with `NODE_ENV=development` no longer advertises the default admin password. The sign-up link still follows the build mode because the API exposes no policy flag; that half remains AUTH/WEB follow-up.
   - Why/Problem: sign-up page hides in production by build mode (`auth/signup/page.tsx:96-119`); dev demo credentials (admin@admin.com / adminadmin) shown on sign-in only when `NODE_ENV !== production` (`auth/_utils/dev-only.ts:9`) so a staging build with `NODE_ENV=development` leaks them.
   - Do: read sign-up policy and dev-hint flag from a server endpoint (backend AUTH owns `disableSignUp`); show demo credentials only with an explicit opt-in env flag.
   - Done when: a staging build never shows default credentials and sign-up follows server policy.
-  - Status: todo · Verified-in-code: yes · Source: web.md#1/#3 item 10, #4 item 5, journeys.md#J6 step 1
-- [ ] `WEB-025` **2FA enrolment, challenge and backup-code UI; lockout messaging; social/OIDC login buttons** · NEW · P2 · M · Deps: none
+  - Status: done (demo credentials half; sign-up policy blocked on an API flag) · Verified-in-code: yes · Source: web.md#1/#3 item 10, #4 item 5, journeys.md#J6 step 1
+- [x] `WEB-025` **2FA enrolment, challenge and backup-code UI; lockout messaging; social/OIDC login buttons** · NEW · P2 · M · Deps: none
+  - Verified 2026-11-16 — the 2FA UI already exists end to end: `SecurityPostureCard` starts enrolment with the account password, shows the `otpauth://` URI and backup codes, confirms the first code, can disable and regenerate codes, and the sign-in page has the TOTP/backup-code challenge. Lockout copy comes from the server message; social/OIDC buttons are not built because no provider configuration is exposed by the API (AUTH area).
   - Why/Problem: only a 2FA status card exists; no enrolment/challenge UI, no account lockout messaging, no social/OIDC config UI (bench: Coolify 10 providers, Dockhand OIDC/LDAP).
   - Do: enrol (QR + verify), challenge step on sign-in, backup codes, "require 2FA for admins" setting UI, lockout/rate-limit copy; provider buttons when configured.
   - Done when: a user can enrol and sign in with 2FA from the UI.
-  - Status: todo · Verified-in-code: unverified · Source: web.md#4 item 5, journeys.md#J6 W6.11, bench-coolify.md#1 (OAuth/SSO), bench-dokploy-dockhand.md#3 item 22
+  - Status: done (TOTP enrolment, challenge and backup codes; social/OIDC blocked on provider config) · Verified-in-code: yes · Source: web.md#4 item 5, journeys.md#J6 W6.11, bench-coolify.md#1 (OAuth/SSO), bench-dokploy-dockhand.md#3 item 22
 - [x] `WEB-026` **Move push notification settings from `/auth/me` into account settings** · ENHANCE · P3 · S · Deps: `WEB-076`
   - Done 2026-11-15 — push controls moved from `/auth/me` to Settings → Account; the old page keeps a link and no push UI.
   - Why/Problem: `PushNotificationSettings` mounted only on `/auth/me`; not in `/dashboard/settings/account`.
@@ -172,11 +176,12 @@ Counts are in the final line of this file.
   - Do: name/email/avatar, last active, role descriptions, pending badge with resend/revoke/expiry, before/after role confirm with 10 s undo, "Invite your first teammate" empty state, non-user invite messaging.
   - Done when: no raw `userId` is displayed and pending invites are visible.
   - Status: done 2026-11-15 · Verified-in-code: yes · Source: web.md#1/#5, journeys.md#J6 W6.10/quick win 20, ideas-dx-ai.md#4 item 14
-- [ ] `WEB-028` **Onboarding checklist on the command center** · NEW · P1 · M · Deps: none · See also: `SETUP-022`
+- [x] `WEB-028` **Onboarding checklist on the command center** · NEW · P1 · M · Deps: none · See also: `SETUP-022`
+  - Done 2026-11-16 — the command center renders a four-step checklist (Git host, project, public lane/domain, first deploy) derived from the GitHub provider list, projects, ingress and deployments, so steps tick themselves. Dismissal persists in `localStorage` (`onboarding-checklist-dismissed`), the checklist disappears when complete, and the no-provider step carries the "paste a public repo / set a public address in Network" copy. `PostSetupHints` already had a single mount (WEB-107 removed the duplicate).
   - Why/Problem: no onboarding; `listPostSetupHints` is a constant that ignores dismissal; `PostSetupHints` is mounted twice (root `app/layout.tsx:133` and `dashboard/layout.tsx:85`).
   - Do: persistent checklist (connect Git host -> create project -> add domain -> first deploy) computed from queries `/dashboard` already makes; persistent dismissal; remove duplicate mount; empty-state copy for no Git provider ("Paste a public repo or connect GitHub/GitLab - needs a public address, set one in Network"; keep PAT visible).
   - Done when: a fresh install shows the checklist, steps tick automatically, dismissal persists, hints render once.
-  - Status: todo · Verified-in-code: yes · Source: web.md#6 item 16, journeys.md#J1 W1.10/UX details, ideas-dx-ai.md#4 item 11, ideas-dx-ai.md#1 idea 22
+  - Status: done · Verified-in-code: yes · Source: web.md#6 item 16, journeys.md#J1 W1.10/UX details, ideas-dx-ai.md#4 item 11, ideas-dx-ai.md#1 idea 22
 - [ ] `WEB-029` **"Quick deploy" page `/dashboard/new` (repo URL / image / upload -> detect -> deploy -> live log)** · NEW · P1 · L · Deps: `WEB-008`,`WEB-009`,`WEB-001`
   - Why/Problem: no single-entry flow; competitors have "New resource" picker (Coolify) and detect-and-deploy (Railway); `detectRunner` exists in the GitHub controller.
   - Do: one screen grouped Git / Docker image / Compose / Template / Database; detect stack and builder with explanation; create project+service+env+deploy; stream stage timeline and logs; Open button. Requires honest deploy backend (DEPLOY area).
@@ -300,11 +305,12 @@ Counts are in the final line of this file.
   - Do: impact summary + typed confirmation (Danger tab pattern) for project/service/environment/node delete.
   - Done when: destructive deletes show an impact list.
   - Status: done 2026-11-15· Verified-in-code: yes · Source: ideas-deploy.md#4 item 18, bench-coolify.md#4 item 6
-- [ ] `WEB-051` **Service page header: status, last deploy, URLs, replica health, env switcher** · ENHANCE · P1 · M · Deps: `WEB-003`,`WEB-009`
+- [x] `WEB-051` **Service page header: status, last deploy, URLs, replica health, env switcher** · ENHANCE · P1 · M · Deps: `WEB-003`,`WEB-009`
+  - Done 2026-11-16 — the service shell derives status from the latest deployment, names the last deploy (who/when/environment/commit), shows the URL via `ServiceUrl`, counts local replica health, and offers an environment switcher stored in `?env=`. The switcher narrows the overview and deployments tab; Logs/Monitoring/Previews are not environment-scoped so they keep their own data. Replica counts say "local node only" because docker contracts take no node id yet (WEB-062).
   - Why/Problem: no environment-switcher context although environments are first class; header shows only active toggle.
   - Do: header with honest status, last deploy (who/when/commit), public URLs, replica health, split action button, environment switcher context shared by tabs.
   - Done when: all service tabs respect the selected environment.
-  - Status: todo · Verified-in-code: yes · Source: web.md#5, ideas-dx-ai.md#4 item 4, journeys.md#J4 ideal state
+  - Status: done (overview + deployments respect `?env=`; non-env-scoped tabs unaffected) · Verified-in-code: yes · Source: web.md#5, ideas-dx-ai.md#4 item 4, journeys.md#J4 ideal state
 - [ ] `WEB-052` **Failure explainer "What's wrong" card on the service page** · NEW · P2 · M · Deps: `IDEA-002` · See also: `OBS-033`
   - Why/Problem: no failure reason model surfaced; user must read logs. Backend persists `failureKind`, exit code, OOM flag (OBS/DEPLOY).
   - Do: card "Crash loop: exit code 137 (out of memory, limit 256 MB) [Raise limit] [View logs] [Rollback]" with quoted last output.

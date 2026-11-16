@@ -33,7 +33,7 @@ import { AuthSignup } from '@/routes'
 import { AuthForgotPassword } from '@/routes'
 
 import { PasswordInput } from '../_components/password-input'
-import { devConveniencesEnabled, signInErrorHint } from '../_utils/dev-only'
+import { devConveniencesEnabled, demoCredentialsEnabled, signInErrorHint } from '../_utils/dev-only'
 
 import { DevDemoCredentials } from './_components/dev-demo-credentials'
 import {
@@ -45,6 +45,8 @@ import { loginSchema } from './schema'
 
 /** Compile-time constant in production bundles (see `dev-only.ts`). */
 const DEV_CONVENIENCES = devConveniencesEnabled()
+/** Demo credentials need their own explicit opt-in (WEB-024). */
+const SHOW_DEMO_CREDENTIALS = demoCredentialsEnabled()
 
 /**
  * SetupGate — deferred leaf that redirects to /setup on fresh installs.
@@ -504,7 +506,7 @@ export default function SignInPage() {
                                 otherwise meet a button that only shows a browser error. */}
                                 <PasskeySignInButton />
 
-                                {DEV_CONVENIENCES ? (
+                                {SHOW_DEMO_CREDENTIALS ? (
                                     <DevDemoCredentials />
                                 ) : null}
                             </form>

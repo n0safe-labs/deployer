@@ -11,6 +11,7 @@ import { useFleetAdmissionRequests } from '@/domains/fleet/hooks'
 import { useIngress } from '@/domains/reachability/hooks'
 import { useServiceList } from '@/domains/service/hooks'
 
+import { OnboardingChecklist } from './_components/onboarding-checklist'
 import { PlatformVitals, type Vitals } from './_components/platform-vitals'
 import { QuickActions } from './_components/quick-actions'
 import {
@@ -172,6 +173,7 @@ export function DashboardOverviewClient({
                 description={`Welcome back, ${operatorName}. The state of the platform, what needs you, and where to go next.`}
                 actions={<QuickActions />}
             />
+            <OnboardingChecklist />
             <VerdictCard
                 verdict={verdict}
                 onRetry={() => {

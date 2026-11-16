@@ -1,8 +1,9 @@
 'use client'
 
 /**
- * Seeded demo account. Rendered ONLY when `devConveniencesEnabled()` is true
- * (never in a production build) — see `../../_utils/dev-only.ts`.
+ * Seeded demo account. Rendered ONLY when `demoCredentialsEnabled()` is true,
+ * i.e. when `NEXT_PUBLIC_SHOW_DEV_CREDENTIALS` is explicitly opted in — see
+ * `../../_utils/dev-only.ts` (WEB-024).
  */
 export function DevDemoCredentials() {
     return (

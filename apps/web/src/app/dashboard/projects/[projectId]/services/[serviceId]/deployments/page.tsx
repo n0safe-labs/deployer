@@ -82,6 +82,7 @@ import {
     deploymentStartedAt,
     formatDuration,
 } from '../../../../_utils/workload'
+import { useServiceEnv } from '../_hooks/use-service-env'
 
 import { DeploymentDetail } from './_components/deployment-detail'
 
@@ -100,7 +101,7 @@ export default function DashboardServiceDeploymentsPage() {
 
     const [search, setSearch] = useState('')
     const [status, setStatus] = useState<StatusFilter>('all')
-    const [environment, setEnvironment] = useState('all')
+    const { env: environment, setEnv: setEnvironment } = useServiceEnv()
     const [selectedId, setSelectedId] = useState<string | null>(null)
 
     const deploymentsQuery = useDeploymentList({
@@ -613,6 +614,7 @@ export default function DashboardServiceDeploymentsPage() {
                                             containersQuery.isError
                                         }
                                         routeDataMissing={routeDataMissing}
+                                        allDeployments={deployments}
                                     />
                                 ) : (
                                     <EmptyState

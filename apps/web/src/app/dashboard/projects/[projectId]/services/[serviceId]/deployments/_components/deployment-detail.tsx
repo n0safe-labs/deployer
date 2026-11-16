@@ -1,9 +1,19 @@
 'use client'
 
+import * as React from 'react'
 import { toast } from 'sonner'
+
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@n0safe-labs/ui/components/shadcn/dialog'
 import {
     Table,
     TableBody,
@@ -20,8 +30,10 @@ import {
     StatusBadge,
 } from '@/components/dashboard'
 import {
+    useCancelDeployment,
     useDeploymentLogs,
     useRetryDeployment,
+    useRollbackDeployment,
 } from '@/domains/deployment/hooks'
 import { formatDateTime } from '@/lib/format/date'
 import {
@@ -34,6 +46,10 @@ import { AuthDashboardProjectsProjectIdServicesServiceIdLogs } from '@/routes'
 import { IdChip } from '../../../../../_components/workload/CopyButton'
 import { RelativeTime } from '../../../../../_components/workload/RelativeTime'
 import { ServiceUrl } from '../../../../../_components/workload/ServiceUrl'
+import {
+    cancelDialogCopy,
+    rollbackToastCopy,
+} from '../../../../../_utils/deploy-action-copy'
 import { deploymentProgressCopy } from '../../../../../_utils/deployment-failure'
 import {
     serviceUrl,
@@ -45,6 +61,11 @@ import {
     deploymentStartedAt,
     formatDuration,
 } from '../../../../../_utils/workload'
+import {
+    isRunningDeployment,
+    rollbackFrom,
+    type HeaderDeployment,
+} from '../../_utils/service-header'
 
 import { DeploymentFailureCard } from './deployment-failure-card'
 import { DeploymentLogsViewer } from './deployment-logs-viewer'
@@ -91,6 +112,7 @@ export function DeploymentDetail({
     laneUrl,
     replicasUnknown,
     routeDataMissing,
+    allDeployments,
 }: {
     deployment: DetailDeployment
     replicas: readonly DetailReplica[]
@@ -105,6 +127,8 @@ export function DeploymentDetail({
     replicasUnknown?: boolean
     /** True while the service/project/ingress reads are loading or failed. */
     routeDataMissing?: boolean
+    /** Every run of this service, so cancel/rollback can name their target. */
+    allDeployments?: readonly HeaderDeployment[]
 }) {
     const healthy = replicas.filter((r) => r.health === 'healthy').length
     const urlState: ServiceUrlState = deployment.domainUrl
@@ -122,6 +146,12 @@ export function DeploymentDetail({
         logs: logs ?? [],
     })
     const retry = useRetryDeployment()
+    const cancel = useCancelDeployment()
+    const rollback = useRollbackDeployment()
+    const [cancelOpen, setCancelOpen] = React.useState(false)
+    const [rollbackOpen, setRollbackOpen] = React.useState(false)
+    const restore = rollbackFrom(allDeployments ?? [], deployment.id)
+    const canCancel = isRunningDeployment(deployment)
 
     const stuck = selectStuckAfterSuccess({
         status: deployment.status,
@@ -149,6 +179,50 @@ export function DeploymentDetail({
         }
     }
 
+    const handleCancel = async () => {
+        try {
+            await cancel.mutateAsync({ params: { id: deployment.id } })
+            toast.success('Deployment cancelled', {
+                description: cancelDialogCopy({
+                    id: deployment.id,
+                    status: deployment.status,
+                }).description,
+            })
+            setCancelOpen(false)
+        } catch (err) {
+            toast.error('Could not cancel this deployment', {
+                description: isDefinedORPCError(err)
+                    ? getErrorMessage(err)
+                    : UNKNOWN_ORPC_ERROR_MESSAGE,
+            })
+        }
+    }
+
+    const handleRollback = async () => {
+        if (restore === null) return
+        try {
+            await rollback.mutateAsync({
+                params: { id: restore.current.id },
+                body: { targetDeploymentId: restore.target.id },
+            })
+            toast.success(
+                rollbackToastCopy({ restoredId: restore.target.id }).title,
+                {
+                    description: rollbackToastCopy({
+                        restoredId: restore.target.id,
+                    }).description,
+                }
+            )
+            setRollbackOpen(false)
+        } catch (err) {
+            toast.error('Could not roll back', {
+                description: isDefinedORPCError(err)
+                    ? getErrorMessage(err)
+                    : UNKNOWN_ORPC_ERROR_MESSAGE,
+            })
+        }
+    }
+
     return (
         <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -156,15 +230,103 @@ export function DeploymentDetail({
                 <EnvironmentBadge environment={deployment.environment} />
                 <Badge variant="outline">{deployment.sourceType}</Badge>
                 <IdChip id={deployment.id} label="Copy deployment id" />
-                <Button asChild size="sm" variant="outline" className="ml-auto">
-                    <AuthDashboardProjectsProjectIdServicesServiceIdLogs.Link
-                        projectId={projectId}
-                        serviceId={serviceId}
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                    {canCancel ? (
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                                setCancelOpen(true)
+                            }}
+                        >
+                            Cancel
+                        </Button>
+                    ) : null}
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={restore === null}
+                        title={
+                            restore === null
+                                ? 'No successful run to restore'
+                                : `Restore ${restore.target.id.slice(0, 8)}`
+                        }
+                        onClick={() => {
+                            setRollbackOpen(true)
+                        }}
                     >
-                        Service activity
-                    </AuthDashboardProjectsProjectIdServicesServiceIdLogs.Link>
-                </Button>
+                        Roll back
+                    </Button>
+                    <Button asChild size="sm" variant="outline">
+                        <AuthDashboardProjectsProjectIdServicesServiceIdLogs.Link
+                            projectId={projectId}
+                            serviceId={serviceId}
+                        >
+                            Service activity
+                        </AuthDashboardProjectsProjectIdServicesServiceIdLogs.Link>
+                    </Button>
+                </div>
             </div>
+
+            <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Cancel this deployment?</DialogTitle>
+                        <DialogDescription>
+                            {cancelDialogCopy({
+                                id: deployment.id,
+                                status: deployment.status,
+                            }).description}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button
+                            variant="outline"
+                            onClick={() => {
+                                setCancelOpen(false)
+                            }}
+                        >
+                            Keep it running
+                        </Button>
+                        <Button
+                            variant="destructive"
+                            disabled={cancel.isPending}
+                            onClick={() => void handleCancel()}
+                        >
+                            Cancel deployment
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={rollbackOpen} onOpenChange={setRollbackOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Roll back?</DialogTitle>
+                        <DialogDescription>
+                            {restore === null
+                                ? 'There is no successful run to restore.'
+                                : `This replaces run ${restore.current.id.slice(0, 8)} with ${restore.target.id.slice(0, 8)}. Redeploying is the way back.`}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button
+                            variant="outline"
+                            onClick={() => {
+                                setRollbackOpen(false)
+                            }}
+                        >
+                            Keep current
+                        </Button>
+                        <Button
+                            disabled={rollback.isPending || restore === null}
+                            onClick={() => void handleRollback()}
+                        >
+                            Roll back
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             <DeploymentFailureCard
                 status={deployment.status}

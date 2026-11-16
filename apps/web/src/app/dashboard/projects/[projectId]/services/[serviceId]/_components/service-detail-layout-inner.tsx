@@ -2,6 +2,7 @@
 
 import { ChevronRight, Siren, Home } from 'lucide-react'
 import { useParams, useSelectedLayoutSegment } from 'next/navigation'
+import { useMemo } from 'react'
 import { toast } from 'sonner'
 
 import {
@@ -15,7 +16,12 @@ import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
 
 import { PageHeader } from '@/components/dashboard'
 import { useDeploymentList } from '@/domains/deployment/hooks'
-import { useProject } from '@/domains/project/hooks'
+import { useDockerContainerList } from '@/domains/docker/hooks'
+import {
+    useProject,
+    useProjectServiceEnvironmentLinks,
+} from '@/domains/project/hooks'
+import { useIngress } from '@/domains/reachability/hooks'
 import { useService, useToggleServiceActive } from '@/domains/service/hooks'
 import {
     isDefinedORPCError,
@@ -29,11 +35,29 @@ import {
 } from '@/routes'
 
 import { RedeployNeededBadge } from '../../../../_components/workload/RedeployNeededBadge'
+import { RelativeTime } from '../../../../_components/workload/RelativeTime'
+import { ServiceUrl } from '../../../../_components/workload/ServiceUrl'
 import { deriveRedeployNeed } from '../../../../_utils/redeploy-needed'
+import { deriveServiceStatus } from '../../../../_utils/service-status'
+import {
+    NO_PUBLIC_URL,
+    serviceUrl,
+    type ServiceUrlState,
+} from '../../../../_utils/service-url'
 import { statusBadgeVariant } from '../../../_utils/helpers'
+import { useServiceEnv } from '../_hooks/use-service-env'
+import {
+    commitLabel,
+    enabledServiceEnvironments,
+    filterByEnvironment,
+    newestDeployment,
+    summarizeReplicas,
+} from '../_utils/service-header'
 import { serviceSectionFromSegment } from '../_utils/service-section'
 
+import { ServiceActions } from './service-actions'
 import { ServiceDetailSkeleton } from './service-detail-skeleton'
+import { ServiceEnvSwitcher } from './service-env-switcher'
 import { ServiceSectionNav } from './service-section-nav'
 
 import type { ReactNode } from 'react'
@@ -82,6 +106,27 @@ export function ServiceDetailLayoutInner({
                 offset: 0,
             },
         })
+    const { data: envLinksData } = useProjectServiceEnvironmentLinks(projectId)
+    const { data: ingressData } = useIngress()
+    const containers = useDockerContainerList({
+        query: { limit: 500, offset: 0 },
+    })
+    const { env, setEnv } = useServiceEnv()
+
+    const allDeployments = useMemo(
+        () => deploymentsData?.data ?? [],
+        [deploymentsData]
+    )
+    const scopedDeployments = useMemo(
+        () => filterByEnvironment(allDeployments, env),
+        [allDeployments, env]
+    )
+    const newest = newestDeployment(scopedDeployments)
+    const environments = useMemo(
+        () =>
+            enabledServiceEnvironments(envLinksData?.links ?? [], serviceId),
+        [envLinksData, serviceId]
+    )
 
     // Breadcrumb: the service's parent (if any) — sub-services are first-class
     // pages linked to their parent, so show the trail Projects › Project ›
@@ -158,13 +203,20 @@ export function ServiceDetailLayoutInner({
         description?: string | null
         type?: string
         runnerType?: string
+        providerId?: string
+        providerConfig?: Record<string, unknown> | null
         status?: string
         state?: string
         isActive?: boolean
         parentId?: string | null
+        network?: { visibility?: 'private' | 'public' } | null
     }
     const serviceName = service.name ?? 'Unnamed Service'
-    const serviceStatus = service.status ?? service.state ?? 'unknown'
+    const serviceStatus = deriveServiceStatus({
+        deployments: scopedDeployments,
+        deploymentsLoaded: !deploymentsLoading,
+        serviceActive: service.isActive,
+    })
     const runnerType = service.runnerType ?? service.type ?? 'application'
     // Not `?? true`: the toggle below sends `!isActive`, so an unknown value
     // rendered as active made the FIRST click deactivate the service and report
@@ -177,6 +229,31 @@ export function ServiceDetailLayoutInner({
         deployments: deploymentsData?.data,
         deploymentsLoaded: !deploymentsLoading,
     })
+
+    const projectName =
+        (projectData as unknown as { name?: string }).name ?? 'Project'
+    const laneUrl: ServiceUrlState = serviceUrl({
+        serviceName: service.name,
+        projectName,
+        visibility: service.network?.visibility,
+        lanes: ingressData?.domains,
+    })
+    const publicUrl: ServiceUrlState =
+        newest?.domainUrl !== null && newest?.domainUrl !== undefined
+            ? serviceUrl({ domainUrl: newest.domainUrl })
+            : !deploymentsLoading && allDeployments.length === 0
+              ? {
+                    url: null,
+                    reason: `${NO_PUBLIC_URL} — this service has not been deployed yet.`,
+                }
+              : laneUrl
+    const replicas = (containers.data?.data ?? []).filter(
+        (container) =>
+            container.serviceId === serviceId &&
+            (env === 'all' || container.environment === env)
+    )
+    const replicaHealth = summarizeReplicas(replicas)
+    const lastDeployCommit = commitLabel(newest)
 
     const handleToggleActive = async () => {
         try {
@@ -196,12 +273,9 @@ export function ServiceDetailLayoutInner({
         }
     }
 
-    const projectName =
-        (projectData as unknown as { name?: string }).name ?? 'Project'
-
     return (
         <div className="space-y-6">
-            {/* ── Header: breadcrumb + identity + active toggle ── */}
+            {/* ── Header: breadcrumb + identity + actions ── */}
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-2">
                     {/* Breadcrumb trail: Projects › Project › [Parent ›] Service */}
@@ -264,11 +338,12 @@ export function ServiceDetailLayoutInner({
                                     )}
                                     <Badge
                                         variant={statusBadgeVariant(
-                                            serviceStatus
+                                            serviceStatus.status
                                         )}
                                         className="capitalize"
+                                        title={serviceStatus.reason}
                                     >
-                                        {serviceStatus}
+                                        {serviceStatus.status}
                                     </Badge>
                                     <Badge
                                         variant="outline"
@@ -290,6 +365,46 @@ export function ServiceDetailLayoutInner({
                             }
                             description={service.description ?? undefined}
                         />
+                        <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                            <span>
+                                {deploymentsLoading ? (
+                                    'Last deploy: loading…'
+                                ) : newest === null ? (
+                                    env === 'all'
+                                        ? 'No deployments yet'
+                                        : `No deployments in ${env} yet`
+                                ) : (
+                                    <>
+                                        Last deploy:{' '}
+                                        <RelativeTime value={newest.createdAt} />
+                                        {newest.triggeredBy
+                                            ? ` by ${newest.triggeredBy}`
+                                            : ''}
+                                        {` · ${newest.environment}`}
+                                        {lastDeployCommit
+                                            ? ` · ${lastDeployCommit}`
+                                            : ''}
+                                        {` · ${newest.status}`}
+                                    </>
+                                )}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                                URL <ServiceUrl state={publicUrl} />
+                            </span>
+                            <span
+                                title="Local node only: replicas on other nodes are not visible to this API yet."
+                            >
+                                {containers.isLoading
+                                    ? 'Replicas: loading…'
+                                    : replicaHealth.total === 0
+                                      ? 'No replica reported'
+                                      : `Replicas: ${String(replicaHealth.healthy)}/${String(replicaHealth.total)} healthy${
+                                            replicaHealth.unhealthy > 0
+                                                ? `, ${String(replicaHealth.unhealthy)} unhealthy`
+                                                : ''
+                                        }`}
+                            </span>
+                        </div>
                         {isSubService ? (
                             <p className="mt-1 text-xs text-amber-700/80 dark:text-amber-400/80">
                                 Inherits configuration from its parent service
@@ -299,17 +414,33 @@ export function ServiceDetailLayoutInner({
                     </div>
                 </div>
 
-                <label className="text-muted-foreground flex items-center gap-2 text-xs">
-                    {isActive ? 'Switched on' : 'Switched off'}
-                    <Switch
-                        aria-label="Switch this service on or off"
-                        checked={isActive}
-                        onCheckedChange={() => {
-                            void handleToggleActive()
-                        }}
-                        disabled={toggleActive.isPending}
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                    {environments.length > 0 ? (
+                        <ServiceEnvSwitcher
+                            environments={environments}
+                            value={env}
+                            onChange={setEnv}
+                        />
+                    ) : null}
+                    <ServiceActions
+                        serviceId={serviceId}
+                        providerId={service.providerId}
+                        providerConfig={service.providerConfig}
+                        deployments={scopedDeployments}
+                        selectedEnv={env}
                     />
-                </label>
+                    <label className="text-muted-foreground flex items-center gap-2 text-xs">
+                        {isActive ? 'Switched on' : 'Switched off'}
+                        <Switch
+                            aria-label="Switch this service on or off"
+                            checked={isActive}
+                            onCheckedChange={() => {
+                                void handleToggleActive()
+                            }}
+                            disabled={toggleActive.isPending}
+                        />
+                    </label>
+                </div>
             </div>
 
             {/* ── Section navigation ── */}

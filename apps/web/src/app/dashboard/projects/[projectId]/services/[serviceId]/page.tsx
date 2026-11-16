@@ -4,7 +4,6 @@ import { ArrowLeft, ArrowRight, Activity, GitBranch } from 'lucide-react'
 import { useParams, useRouter } from 'next/navigation'
 import { useMemo } from 'react'
 
-import { ENV_NAMES } from '@deployer/contracts-common'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -15,6 +14,8 @@ import {
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
+
+import { ENV_NAMES } from '@deployer/contracts-common'
 
 import { StatusBadge } from '@/components/dashboard'
 import { EmptyState } from '@/components/dashboard'
@@ -38,6 +39,9 @@ import { InlineError } from '../../../_components/workload/WorkloadStates'
 import { DEPLOYMENT_COPY } from '../../../_utils/deployment-states'
 import { deriveServiceStatus } from '../../../_utils/service-status'
 import { NO_PUBLIC_URL, serviceUrl } from '../../../_utils/service-url'
+
+import { useServiceEnv } from './_hooks/use-service-env'
+import { filterByEnvironment } from './_utils/service-header'
 
 /** Known fields we read from the service entity + its effective config. */
 interface ServiceFields {
@@ -108,6 +112,7 @@ export default function DashboardServiceOverviewPage() {
     const { data: envLinksData } = useProjectServiceEnvironmentLinks(projectId)
     const { data: depsData } = useServiceDependencies(serviceId)
     const { data: ingressData } = useIngress()
+    const { env } = useServiceEnv()
     const {
         data: deploymentsData,
         isLoading: deploymentsLoading,
@@ -118,7 +123,7 @@ export default function DashboardServiceOverviewPage() {
             filter: {
                 serviceId: { operator: 'eq' as const, value: serviceId },
             },
-            limit: 5,
+            limit: 20,
             offset: 0,
         },
     })
@@ -170,8 +175,15 @@ export default function DashboardServiceOverviewPage() {
                   }[]
               }
             | undefined
-        return d?.data ?? []
-    }, [deploymentsData])
+        const rows = (d?.data ?? []) as {
+            id: string
+            status?: string
+            environment?: string
+            createdAt?: string
+            domainUrl?: string | null
+        }[]
+        return filterByEnvironment(rows, env)
+    }, [deploymentsData, env])
 
     /**
      * Environment membership lives on the `service_environments` link rows — the
@@ -239,7 +251,8 @@ export default function DashboardServiceOverviewPage() {
         lanes: ingressData?.domains,
     })
     const newestDomainUrl = recentDeployments[0]?.domainUrl
-    const noRunsYet = !deploymentsLoading && recentDeployments.length === 0
+    const hasAnyRun = (deploymentsData?.data ?? []).length > 0
+    const noRunsYet = !deploymentsLoading && !hasAnyRun
     const publicUrl = newestDomainUrl
         ? serviceUrl({ domainUrl: newestDomainUrl })
         : noRunsYet
@@ -408,27 +421,38 @@ export default function DashboardServiceOverviewPage() {
                     ) : recentDeployments.length === 0 ? (
                         <EmptyState
                             icon={Activity}
-                            title={DEPLOYMENT_COPY.nothingDeployed.title}
-                            description={
-                                DEPLOYMENT_COPY.nothingDeployed.description
+                            title={
+                                hasAnyRun
+                                    ? `No deployments in ${env}`
+                                    : DEPLOYMENT_COPY.nothingDeployed.title
                             }
-                            action={{
-                                label: DEPLOYMENT_COPY.nothingDeployed.action,
-                                onClick: () => {
-                                    router.push(
-                                        AuthDashboardProjectsProjectIdDeployments(
-                                            { projectId }
-                                        )
-                                    )
-                                },
-                            }}
+                            description={
+                                hasAnyRun
+                                    ? 'Switch the environment above, or deploy this service to it.'
+                                    : DEPLOYMENT_COPY.nothingDeployed.description
+                            }
+                            action={
+                                hasAnyRun
+                                    ? undefined
+                                    : {
+                                          label: DEPLOYMENT_COPY.nothingDeployed
+                                              .action,
+                                          onClick: () => {
+                                              router.push(
+                                                  AuthDashboardProjectsProjectIdDeployments(
+                                                      { projectId }
+                                                  )
+                                              )
+                                          },
+                                      }
+                            }
                             compact
                         />
                     ) : (
                         <div className="space-y-1.5">
-                            {recentDeployments.map((dep, i) => (
+                            {recentDeployments.map((dep) => (
                                 <div
-                                    key={dep.id ?? i}
+                                    key={dep.id}
                                     className="bg-background/40 flex flex-wrap items-center gap-2.5 rounded-md border px-3 py-2 text-sm"
                                 >
                                     <StatusBadge
