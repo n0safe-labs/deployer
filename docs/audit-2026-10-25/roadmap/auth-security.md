@@ -876,6 +876,7 @@ missing: a named `Grants` service (the seam is a repository method today), the r
   - Done when: list of temporary gates exists; none remain after `SEC-083`.
   - Status: todo · Verified-in-code: no · Source: authz-authn-design.md §9.2 P0
 - [ ] `SEC-081` **Lock-out protection, boot invariant and `deployer authz recover` host CLI** · NEW · P0 · M · Deps: `SEC-054`
+  - Progress (2026-11-16) — last-owner protection: `countActiveByRole` (bans do not count) + `assertOwnerRemains` enforced on setRole/setBanned/update/delete/deleteSelf; recovery CLI and an atomic concurrent-demotion guard remain.
   - Why/Problem: with the bypass deleted, recovery must be a host-level action, and nobody may remove the last owner. Design §0 (5), §5.7, §6.12, §9.4.
   - Do: invariant in the same transaction: cannot delete/demote/ban/expire the last active human `platform.superAdmin`; deny grants cannot target the sole owner; boot invariant check (≥1 active human owner, system roles exist) else health reports not-ready instead of silently denying everyone; `deployer authz recover --grant-owner <email>` runs on a node (host root + DB access), writes to audit, is the only lock-out escape.
   - Done when: last-owner removal is rejected; recovery CLI restores access in a drill.
@@ -1018,6 +1019,7 @@ missing: a named `Grants` service (the seam is a repository method today), the r
   - Done when: admin gets 403 granting or acting on an equal/higher role; `AUTH-044` passes.
   - Status: todo · Verified-in-code: no (design) · Source: authz-authn-design.md §4.1, §7
 - [ ] `AUTH-054` **`Actor` model, `CurrentActor` and the `Authn` service (exactly one credential per request)** · NEW · P0 · M · Deps: `EFF-014`
+  - Progress (2026-11-16) — `Actor` model added in `packages/auth/src/authz/actor.ts` (principal/credential kinds, assurance, ceiling intersection and refusal with expiry/read-only/risk/permission/scope); entry-point adoption remains.
   - Why/Problem: today `ORPCAuthContext` + role string; every caller kind must normalise into one value. Design §2.1-§2.3. Implements `EFF-014`.
   - Do: `packages/auth/src/authz/actor.ts` with `Principal` (user, service_account, agent, service, mesh_member, webhook, system, setup_claim, anonymous), `CredentialKind`, `Assurance` (AAL 0-3, authTime, stepUpAt), `Ceiling` (all | scoped{permissions, scopes, maxRisk, readOnly, expiresAt}), `Origin`, `Delegation`, `onBehalfOf`, `elevations`; `CurrentActor` always provided by `effect/wrap` (anonymous if no credential); `Authn` tries each verifier whose `matches` is Some; two different kinds → 400 `AMBIGUOUS_CREDENTIALS`.
   - Done when: every entry point yields an Actor; ambiguity test.
@@ -1029,6 +1031,7 @@ missing: a named `Grants` service (the seam is a repository method today), the r
   - Done when: a banned/demoted user is rejected on the next request.
   - Status: todo · Verified-in-code: no (design) · Source: authz-authn-design.md §2.2
 - [ ] `AUTH-056` **`ApiTokenVerifier`: `Authorization: Bearer dk_…` via `customAPIKeyGetter`, constraints, IP allowlist before grant lookup** · NEW · P1 · M · Deps: `AUTH-054`,`AUTH-051`,`AUTH-019`
+  - Progress (2026-11-16) — API-token verifier accepts `x-api-key`/`Bearer dk_…`, rejects banned/disabled owners, enforces expiry, IPv4/CIDR allow-list and a scoped ceiling; token-constraint storage and adoption remain.
   - Why/Problem: API key plugin reads only `x-api-key`; tokens authenticate nowhere. Design §2.2, §6.5.
   - Do: BA verifies hash/expiry/rate limit; we load `token_constraints`; AAL0 (no step-up); reject disallowed IPs before any grant lookup; tokens fail authentication when the owner is banned/disabled.
   - Done when: a minted token authenticates through BFF with both header forms; AUTH-072 covers it.
@@ -1044,6 +1047,7 @@ missing: a named `Grants` service (the seam is a repository method today), the r
   - Done when: bare-secret path removed; revoked members rejected.
   - Status: todo · Verified-in-code: partial (design pass read `packages/auth/src/mesh`) · Source: authz-authn-design.md §2.2
 - [ ] `AUTH-059` **`WebhookVerifier`, `SetupClaimVerifier`, `AnonymousVerifier`** · NEW · P1 · S · Deps: `AUTH-054`,`AUTH-016`
+  - Progress (2026-11-16) — HMAC-SHA256 webhook verifier (timestamp-bound, constant time), hashed single-use setup-claim verifier and anonymous handling added in `credentials.ts`; route wiring and the public allowlist remain.
   - Why/Problem: remaining credential kinds must map to principals. Design §2.2.
   - Do: webhook HMAC (constant-time) → `Webhook` principal; one-time setup claim token bound to passkey enrolment → `SetupClaim` principal (AAL3 after enrolment); anonymous only on procedures declaring `access.public({reason})`.
   - Done when: each verifier has tests; public list snapshot (SEC-065) covers anonymous.

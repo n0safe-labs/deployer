@@ -12,6 +12,27 @@ export type { TrustedOriginsEnv } from './origins'
 // Constant-time secret comparison, for every bearer/static-token check
 export { bearerToken, secretsMatch } from './secrets'
 
+// Credential verifiers: one credential per request, failure closed (`AUTH-054`, `AUTH-056`, `AUTH-059`)
+export {
+    authenticate,
+    apiTokenVerifier,
+    CredentialsAmbiguous,
+    hashSetupClaim,
+    ipAllowed,
+    sessionVerifier,
+    setupClaimVerifier,
+    tokenCeilingRefusal,
+    tokenRefusal,
+    Unauthenticated,
+    webhookVerifier,
+    type ApiTokenRecord,
+    type ApiTokenResolver,
+    type CredentialRequest,
+    type CredentialVerifier,
+    type SetupClaimStore,
+    type TokenConstraints,
+} from './credentials'
+
 // Export server plugins
 export * from './plugins/index'
 export { actionHash } from './action-hash'

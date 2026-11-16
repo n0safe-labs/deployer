@@ -64,9 +64,12 @@ function makeRepository() {
         revokeCredentials: vi.fn(),
         exportFor: vi.fn(),
         countByRole: vi.fn(),
+        countActiveByRole: vi.fn(),
     }
     for (const fn of Object.values(repo))
         fn.mockImplementation(() => Effect.succeed(undefined))
+    // A deployment with more than one owner: a test that exercises the lock-out guard overrides this.
+    repo.countActiveByRole.mockImplementation(() => Effect.succeed(2))
     repo.applySecurityChange.mockImplementation((id: string, patch: object) =>
         Effect.succeed(userRow({ id, ...patch }))
     )
@@ -273,7 +276,7 @@ describe('UserService', () => {
             repo.findById.mockReturnValue(
                 Effect.succeed(userRow({ role: 'superAdmin' }))
             )
-            repo.countByRole.mockReturnValue(Effect.succeed(1))
+            repo.countActiveByRole.mockReturnValue(Effect.succeed(1))
 
             await expect(
                 run(
@@ -285,7 +288,7 @@ describe('UserService', () => {
                     )
                 )
             ).resolves.toBeInstanceOf(UserForbidden)
-            expect(repo.countByRole).toHaveBeenCalledWith('superAdmin')
+            expect(repo.countActiveByRole).toHaveBeenCalledWith('superAdmin')
             expect(repo.delete).not.toHaveBeenCalled()
         })
 
@@ -293,7 +296,7 @@ describe('UserService', () => {
             repo.findById.mockReturnValue(
                 Effect.succeed(userRow({ id: 'root-2', role: 'superAdmin' }))
             )
-            repo.countByRole.mockReturnValue(Effect.succeed(2))
+            repo.countActiveByRole.mockReturnValue(Effect.succeed(2))
 
             await run(
                 service.deleteSelf({ userId: 'root-2', role: 'superAdmin' })
@@ -1078,6 +1081,82 @@ describe('UserService', () => {
                     expect(repo.delete).not.toHaveBeenCalled()
                 }
             )
+        })
+    })
+
+    describe('last-owner guard (SEC-081)', () => {
+        const lastOwner = () =>
+            repo.findById.mockReturnValue(
+                Effect.succeed(userRow({ id: 'root-2', role: 'superAdmin' }))
+            )
+
+        it('refuses to demote the last active super admin', async () => {
+            lastOwner()
+            repo.countActiveByRole.mockReturnValue(Effect.succeed(1))
+
+            await expect(
+                failureOf(service.setRole(root, 'root-2', 'admin'))
+            ).resolves.toBeInstanceOf(UserForbidden)
+            expect(repo.applySecurityChange).not.toHaveBeenCalled()
+        })
+
+        it('allows the demotion when another usable owner remains', async () => {
+            lastOwner()
+            repo.countActiveByRole.mockReturnValue(Effect.succeed(2))
+
+            await run(service.setRole(root, 'root-2', 'admin'))
+
+            expect(repo.applySecurityChange).toHaveBeenCalledWith('root-2', {
+                role: 'admin',
+            })
+        })
+
+        it('refuses to ban the last active super admin', async () => {
+            lastOwner()
+            repo.countActiveByRole.mockReturnValue(Effect.succeed(1))
+
+            await expect(
+                failureOf(service.setBanned(root, 'root-2', true))
+            ).resolves.toBeInstanceOf(UserForbidden)
+            expect(repo.applySecurityChange).not.toHaveBeenCalled()
+        })
+
+        it('refuses to delete the last active super admin', async () => {
+            lastOwner()
+            repo.countActiveByRole.mockReturnValue(Effect.succeed(1))
+
+            await expect(
+                failureOf(service.delete(root, 'root-2'))
+            ).resolves.toBeInstanceOf(UserForbidden)
+            expect(repo.delete).not.toHaveBeenCalled()
+        })
+
+        it('refuses a profile update that demotes the last active super admin', async () => {
+            lastOwner()
+            repo.countActiveByRole.mockReturnValue(Effect.succeed(1))
+
+            await expect(
+                failureOf(service.update(root, 'root-2', { role: 'admin' }, {}))
+            ).resolves.toBeInstanceOf(UserForbidden)
+            expect(repo.applySecurityChange).not.toHaveBeenCalled()
+        })
+
+        it('does not count an already-banned owner as one who could recover access', async () => {
+            repo.findById.mockReturnValue(
+                Effect.succeed(
+                    userRow({
+                        id: 'root-2',
+                        role: 'superAdmin',
+                        banned: true,
+                    })
+                )
+            )
+            repo.delete.mockReturnValue(Effect.void)
+
+            await run(service.delete(root, 'root-2'))
+
+            expect(repo.countActiveByRole).not.toHaveBeenCalled()
+            expect(repo.delete).toHaveBeenCalledWith('root-2')
         })
     })
 

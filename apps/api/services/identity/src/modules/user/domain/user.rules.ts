@@ -1,10 +1,11 @@
+import { ForbiddenError, ValidationError } from '@n0safe-labs/errors'
+
 import {
     refuseAdminAction,
     refuseRoleGrant,
     isPlatformAdministrator,
 } from '@deployer/auth/authz'
 import type { Permission } from '@deployer/auth/authz'
-import { ForbiddenError, ValidationError } from '@n0safe-labs/errors'
 import { roleHasPermission } from '@deployer/shared/core/authz/role-catalog'
 
 import type { Actor, User, UserPatch } from './user.types'
@@ -107,6 +108,20 @@ export const userRules = {
                 `an administrator may not ${action} their own account`
             )
         }
+    },
+
+    /**
+     * Nobody may remove the last ACTIVE super admin (`SEC-081`).
+     *
+     * Demoting, banning or deleting that account leaves no one who can grant the role back, so the action is refused
+     * before any write. A banned owner does not count: they cannot sign in to recover anything. The caller passes the
+     * role only after checking the target is currently active.
+     */
+    assertOwnerRemains(targetRole: User['role'], activeOwners: number): void {
+        if (targetRole !== 'superAdmin' || activeOwners > 1) return
+        throw new ForbiddenError(
+            'the last active super admin cannot be demoted, banned or deleted'
+        )
     },
 
     assertRoleIsAssignable(actor: Actor, role: User['role']): void {

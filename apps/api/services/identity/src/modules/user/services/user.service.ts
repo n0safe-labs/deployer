@@ -242,6 +242,23 @@ const actingUser = Effect.gen(function* () {
  * repository failure is left unmapped on purpose.
  */
 function makeUserService(users: UserRepositoryShape): UserServiceShape {
+    /**
+     * Refuse to remove the last usable owner (`SEC-081`).
+     *
+     * The count is read at the moment of the write, and a banned target is skipped: banning an already-banned account
+     * (or deleting one) removes no usable owner. Everything else that leaves the `superAdmin` role goes through here.
+     */
+    const assertOwnerRemains = (
+        target: User
+    ): Effect.Effect<void, UserFailure, DatabasePort> =>
+        Effect.gen(function* () {
+            if (target.role !== 'superAdmin' || target.banned === true) return
+            const remaining = yield* users.countActiveByRole('superAdmin')
+            yield* rule(() => {
+                userRules.assertOwnerRemains(target.role, remaining)
+            })
+        })
+
     return {
         list: Effect.fn('UserService.list')(function* (query) {
             const actor = yield* actingUser
@@ -286,15 +303,8 @@ function makeUserService(users: UserRepositoryShape): UserServiceShape {
             const self = yield* users.findById(actor.id)
             if (self === null) return yield* new UserNotFound({ id: actor.id })
 
-            // Deleting the last super admin is a lockout, not a lifecycle action: nobody would be left to grant it back.
-            if (self.role === 'superAdmin') {
-                const remaining = yield* users.countByRole('superAdmin')
-                if (remaining <= 1) {
-                    return yield* new UserForbidden({
-                        reason: 'the last super admin cannot delete its own account',
-                    })
-                }
-            }
+            // Deleting the last usable super admin is a lockout, not a lifecycle action.
+            yield* assertOwnerRemains(self)
 
             // Credentials first: the sessions and keys are cascaded by the row, but revoking makes the window explicit.
             yield* users.revokeCredentials(actor.id)
@@ -481,6 +491,15 @@ function makeUserService(users: UserRepositoryShape): UserServiceShape {
 
             if (Object.keys(next).length === 0) return current
 
+            // The profile form is the second door to a demotion or a ban, so the lock-out guard sits here too (`SEC-081`).
+            if (
+                current.role === 'superAdmin' &&
+                ((next.role !== undefined && next.role !== 'superAdmin') ||
+                    next.banned === true)
+            ) {
+                yield* assertOwnerRemains(current)
+            }
+
             // A role or a ban lives in the session as well as the row: end the credentials, or the change waits for
             // them to expire (AUTH-013). A self-service edit never reaches here with either field, and the row plus its
             // credentials commit in one transaction.
@@ -558,6 +577,9 @@ function makeUserService(users: UserRepositoryShape): UserServiceShape {
 
             if ((current.banned ?? false) === banned) return current
 
+            // A ban removes a usable owner; the last one cannot be banned (`SEC-081`).
+            if (banned) yield* assertOwnerRemains(current)
+
             // Banning ends the credentials in the SAME transaction as the row; unbanning re-enables sign-in.
             const updated = yield* users.applySecurityChange(id, { banned })
 
@@ -607,6 +629,9 @@ function makeUserService(users: UserRepositoryShape): UserServiceShape {
             })
 
             if (current.role === role) return current
+
+            // Demoting the last usable owner is a lockout (`SEC-081`).
+            yield* assertOwnerRemains(current)
 
             // One transaction: the row and the credentials it invalidates commit together (`SEC-054`).
             const updated = yield* users.applySecurityChange(id, { role })
@@ -777,6 +802,9 @@ function makeUserService(users: UserRepositoryShape): UserServiceShape {
                 userRules.assertNotSelfDestruct(actor, id, 'delete')
                 userRules.assertOutranks(actor, current.role)
             })
+
+            // Deleting the last usable owner is a lockout (`SEC-081`), before any approval is consumed.
+            yield* assertOwnerRemains(current)
 
             // Deleting an account destroys its data. Whoever holds `user:delete` (the danger bundle) may do it; anyone
             // else needs a second person's approval for THIS id, consumed atomically at the moment of the write.

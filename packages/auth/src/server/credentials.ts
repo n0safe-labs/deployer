@@ -1,0 +1,404 @@
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+
+import {
+    actorFromSession,
+    anonymousActor,
+    ceilingRefusal,
+    setupClaimActor,
+    webhookActor,
+    type Assurance,
+    type AuthenticatedActor,
+    type CredentialKind,
+} from '../authz/actor'
+
+import { apiKeyFromHeaders } from './plugins'
+
+import type { Risk } from '../authz/builder'
+import type { Permission } from '../authz/definition'
+import type { Scope } from '../authz/types'
+
+/**
+ * The credential verifiers (`AUTH-054`, `AUTH-056`, `AUTH-059`).
+ *
+ * One request carries exactly ONE credential. Each verifier says whether it can read one, and produces the actor that
+ * credential proves; `authenticate` refuses a request two verifiers both claim (`AMBIGUOUS_CREDENTIALS`) instead of
+ * guessing which authority applies. Authentication is a fact, so a verifier that matches but cannot prove anything
+ * returns null and the request is unauthenticated — never anonymous.
+ *
+ * Nothing here touches the database. A resolver/consume port is supplied by the deployment that owns the rows, which is
+ * also what keeps this package usable by the web build (only the server entry exports it).
+ */
+
+/** The request facts a verifier may read. Headers are a `Headers` or any get-capable shim. */
+export interface CredentialRequest {
+    readonly headers: { get(name: string): string | null }
+    readonly ip?: string
+    readonly now?: Date
+    /** Resolved by Better Auth before the gate runs; absent for token/webhook callers. */
+    readonly session?: {
+        readonly userId: string
+        readonly role: string
+        readonly sessionId: string
+        readonly assurance?: Assurance
+    }
+    /** Only a procedure that declared `access.public({ reason })` may finish without a credential. */
+    readonly allowAnonymous?: boolean
+    /** Raw request body, for signature verification. */
+    readonly body?: string
+}
+
+export interface CredentialVerifier {
+    readonly kind: CredentialKind
+    readonly matches: (request: CredentialRequest) => boolean
+    readonly verify: (
+        request: CredentialRequest
+    ) => Promise<AuthenticatedActor | null>
+}
+
+/** Two credentials of different kinds arrived together; 400 instead of silently picking one. */
+export class CredentialsAmbiguous extends Error {
+    readonly _tag = 'CredentialsAmbiguous'
+    readonly code = 'AMBIGUOUS_CREDENTIALS'
+    constructor(readonly kinds: readonly CredentialKind[]) {
+        super(
+            `the request carries more than one credential: ${kinds.join(', ')}`
+        )
+        this.name = 'CredentialsAmbiguous'
+    }
+}
+
+export class Unauthenticated extends Error {
+    readonly _tag = 'Unauthenticated'
+    readonly code = 'UNAUTHENTICATED'
+    constructor(message = 'Authentication required') {
+        super(message)
+        this.name = 'Unauthenticated'
+    }
+}
+
+export async function authenticate(
+    request: CredentialRequest,
+    verifiers: readonly CredentialVerifier[]
+): Promise<AuthenticatedActor> {
+    const matching = verifiers.filter((verifier) => verifier.matches(request))
+    if (matching.length > 1) {
+        throw new CredentialsAmbiguous([
+            ...new Set(matching.map((verifier) => verifier.kind)),
+        ])
+    }
+
+    const verifier = matching[0]
+    if (verifier === undefined) {
+        if (request.allowAnonymous === true) return anonymousActor()
+        throw new Unauthenticated()
+    }
+
+    const actor = await verifier.verify(request)
+    if (actor === null) throw new Unauthenticated()
+    return actor
+}
+
+/** A Better-Auth session resolved by the host. No header parsing: the cookie is Better Auth's to interpret. */
+export function sessionVerifier(): CredentialVerifier {
+    return {
+        kind: 'session',
+        matches: (request) => request.session !== undefined,
+        verify: (request) =>
+            Promise.resolve(
+                request.session === undefined
+                    ? null
+                    : actorFromSession(request.session)
+            ),
+    }
+}
+
+/** A token constraint, as `token_constraints` stores it (`AUTH-051`/`AUTH-061`). */
+export interface TokenConstraints {
+    readonly kind: 'pat' | 'ci' | 'agent' | 'deploy_hook' | 'cli'
+    /** An explicit permission cap, for a token minted from a capability set rather than a resource scope. */
+    readonly permissions?: readonly Permission[]
+    readonly scopes?: readonly Scope[]
+    readonly maxRisk?: Risk
+    readonly readOnly?: boolean
+    /** CIDRs (`10.0.0.0/8`) or exact addresses. Absent means "any address". */
+    readonly ipAllow?: readonly string[]
+    readonly expiresAt?: Date
+}
+
+export interface ApiTokenRecord {
+    readonly tokenId: string
+    readonly owner: {
+        readonly id: string
+        readonly role: string
+        readonly kind?: 'human' | 'service_account'
+        readonly banned?: boolean | null
+        readonly disabledAt?: Date | null
+    }
+    readonly constraints: TokenConstraints
+}
+
+export type ApiTokenResolver = (token: string) => Promise<ApiTokenRecord | null>
+
+/** Why a token cannot authenticate. Deliberately coarse: the caller learns "no", not which check failed. */
+export function tokenRefusal(input: {
+    readonly constraints: TokenConstraints
+    readonly owner: ApiTokenRecord['owner']
+    readonly ip?: string
+    readonly now?: Date
+}): string | null {
+    const { constraints, owner } = input
+    if (owner.banned === true || owner.disabledAt != null) {
+        return 'owner is disabled'
+    }
+    const now = input.now ?? new Date()
+    if (constraints.expiresAt !== undefined && constraints.expiresAt <= now) {
+        return 'token expired'
+    }
+    if (constraints.ipAllow !== undefined) {
+        if (input.ip === undefined) return 'token requires a source address'
+        if (!ipAllowed(input.ip, constraints.ipAllow)) {
+            return 'source address not allowed'
+        }
+    }
+    return null
+}
+
+/** Parse a dotted IPv4 address, or null. */
+function ipv4(value: string): number | null {
+    const parts = value.split('.')
+    if (parts.length !== 4) return null
+    let result = 0
+    for (const part of parts) {
+        if (!/^\d{1,3}$/u.test(part)) return null
+        const octet = Number(part)
+        if (octet > 255) return null
+        result = result * 256 + octet
+    }
+    return result
+}
+
+/**
+ * Whether `ip` matches an allowlist entry: an exact address or an IPv4 CIDR.
+ *
+ * A malformed entry or an address family we do not parse (IPv6 CIDR) is NOT a match, so a typo can only narrow access,
+ * never widen it. An exact IPv6 string still matches itself.
+ */
+export function ipAllowed(ip: string, allow: readonly string[]): boolean {
+    for (const entry of allow) {
+        const slash = entry.indexOf('/')
+        if (slash === -1) {
+            if (entry === ip) return true
+            continue
+        }
+
+        const base = ipv4(entry.slice(0, slash))
+        const address = ipv4(ip)
+        if (base === null || address === null) continue
+        const bits = Number(entry.slice(slash + 1))
+        if (!Number.isInteger(bits) || bits < 0 || bits > 32) continue
+        const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0
+        if ((base & mask) >>> 0 === (address & mask) >>> 0) return true
+    }
+    return false
+}
+
+/** The API-key verifier: `x-api-key` or `Authorization: Bearer dk_…`. */
+export function apiTokenVerifier(options: {
+    readonly resolve: ApiTokenResolver
+    readonly now?: () => Date
+}): CredentialVerifier {
+    return {
+        kind: 'api_token',
+        matches: (request) => apiKeyFromHeaders(request.headers) !== null,
+        verify: async (request) => {
+            const token = apiKeyFromHeaders(request.headers)
+            if (token === null) return null
+            const record = await options.resolve(token)
+            if (record === null) return null
+
+            const now = request.now ?? options.now?.() ?? new Date()
+            if (
+                tokenRefusal({
+                    constraints: record.constraints,
+                    owner: record.owner,
+                    ...(request.ip === undefined ? {} : { ip: request.ip }),
+                    now,
+                }) !== null
+            ) {
+                return null
+            }
+
+            return {
+                id: record.owner.id,
+                role: record.owner.role,
+                principal:
+                    record.owner.kind === 'service_account'
+                        ? 'service_account'
+                        : 'user',
+                credential: 'api_token',
+                // A token is AAL0 by construction: it can never stand in for a passkey step-up (`AUTH-061`).
+                assurance: { aal: 0 },
+                ceiling: {
+                    kind: 'scoped',
+                    ...(record.constraints.permissions === undefined
+                        ? {}
+                        : { permissions: record.constraints.permissions }),
+                    ...(record.constraints.scopes === undefined
+                        ? {}
+                        : { scopes: record.constraints.scopes }),
+                    ...(record.constraints.maxRisk === undefined
+                        ? {}
+                        : { maxRisk: record.constraints.maxRisk }),
+                    ...(record.constraints.readOnly === true
+                        ? { readOnly: true }
+                        : {}),
+                    ...(record.constraints.expiresAt === undefined
+                        ? {}
+                        : { expiresAt: record.constraints.expiresAt }),
+                },
+                sessionId: null,
+                credentialId: record.tokenId,
+            }
+        },
+    }
+}
+
+/** The ceiling check a handler runs after authentication, for an action it is about to perform. */
+export function tokenCeilingRefusal(input: {
+    readonly actor: AuthenticatedActor
+    readonly permission: Permission
+    readonly risk: Risk
+    readonly scope: Scope
+    readonly now?: Date
+}): string | null {
+    return ceilingRefusal({
+        ceiling: input.actor.ceiling,
+        permission: input.permission,
+        risk: input.risk,
+        scope: input.scope,
+        ...(input.now === undefined ? {} : { now: input.now }),
+    })
+}
+
+const WEBHOOK_SIGNATURE_HEADER = 'x-webhook-signature'
+const WEBHOOK_TIMESTAMP_HEADER = 'x-webhook-timestamp'
+const SETUP_CLAIM_HEADER = 'x-setup-claim'
+
+function header(request: CredentialRequest, name: string): string | undefined {
+    const value = request.headers.get(name)
+    return value === null || value === '' ? undefined : value
+}
+
+function equalHex(a: string, b: string): boolean {
+    // Invalid hex decodes to an empty buffer, and two empties compare equal: validate before comparing.
+    if (!/^[0-9a-f]+$/iu.test(a) || !/^[0-9a-f]+$/iu.test(b)) return false
+    const left = Buffer.from(a, 'hex')
+    const right = Buffer.from(b, 'hex')
+    return left.length === right.length && timingSafeEqual(left, right)
+}
+
+/**
+ * A webhook signature: HMAC-SHA256 over `timestamp.body` when the timestamp header is present, else over the body.
+ *
+ * The timestamp is part of the signed material, so a captured body cannot be replayed past the window by editing the
+ * header. Comparison is constant-time, and the signature may arrive bare or as `sha256=<hex>`.
+ */
+export function webhookVerifier(options: {
+    readonly secret: string
+    readonly webhookId?: string
+    readonly webhookIdHeader?: string
+    readonly toleranceSeconds?: number
+    readonly now?: () => Date
+}): CredentialVerifier {
+    const idHeader = options.webhookIdHeader ?? 'x-webhook-id'
+
+    return {
+        kind: 'webhook_signature',
+        matches: (request) =>
+            header(request, WEBHOOK_SIGNATURE_HEADER) !== undefined,
+        verify: (request) => {
+            const signature = header(request, WEBHOOK_SIGNATURE_HEADER)
+            const body = request.body
+            if (signature === undefined || body === undefined) {
+                return Promise.resolve(null)
+            }
+
+            const timestamp = header(request, WEBHOOK_TIMESTAMP_HEADER)
+            if (timestamp !== undefined) {
+                const seconds = Number(timestamp)
+                const now = request.now ?? options.now?.() ?? new Date()
+                const tolerance = options.toleranceSeconds
+                if (!Number.isFinite(seconds)) return Promise.resolve(null)
+                if (
+                    tolerance !== undefined &&
+                    Math.abs(now.getTime() / 1000 - seconds) > tolerance
+                ) {
+                    return Promise.resolve(null)
+                }
+            }
+
+            const signed =
+                timestamp === undefined ? body : `${timestamp}.${body}`
+            const expected = createHmac('sha256', options.secret)
+                .update(signed, 'utf8')
+                .digest('hex')
+            const presented = signature.startsWith('sha256=')
+                ? signature.slice('sha256='.length)
+                : signature
+            if (!equalHex(presented, expected)) return Promise.resolve(null)
+
+            const id = header(request, idHeader) ?? options.webhookId
+            return Promise.resolve(id === undefined ? null : webhookActor(id))
+        },
+    }
+}
+
+/** SHA-256 of a setup-claim token, which is what the database stores (never the token). */
+export function hashSetupClaim(token: string): string {
+    return createHash('sha256').update(token, 'utf8').digest('hex')
+}
+
+export interface SetupClaimStore {
+    /** Atomically consume the hash; true only for the one caller that won. */
+    consume(tokenHash: string): Promise<boolean>
+}
+
+/**
+ * The first-boot claim (`AUTH-016`/`AUTH-059`): the token comes from the operator terminal, is shown once, and is stored
+ * hashed. Consumption is delegated to the store so the single-use guarantee is one `UPDATE … WHERE used_at IS NULL`
+ * rather than a read-then-write race.
+ *
+ * With neither an expected hash nor a store configured the verifier refuses everything: a claim nobody can check must not
+ * mint an owner.
+ */
+export function setupClaimVerifier(options: {
+    readonly expectedHash?: string
+    readonly store?: SetupClaimStore
+}): CredentialVerifier {
+    return {
+        kind: 'setup_claim',
+        matches: (request) => header(request, SETUP_CLAIM_HEADER) !== undefined,
+        verify: async (request) => {
+            const token = header(request, SETUP_CLAIM_HEADER)
+            if (token === undefined) return null
+            if (
+                options.expectedHash === undefined &&
+                options.store === undefined
+            )
+                return null
+
+            const hash = hashSetupClaim(token)
+            if (
+                options.expectedHash !== undefined &&
+                !equalHex(hash, options.expectedHash)
+            ) {
+                return null
+            }
+            if (options.store !== undefined) {
+                const won = await options.store.consume(hash)
+                if (!won) return null
+            }
+            return setupClaimActor()
+        },
+    }
+}

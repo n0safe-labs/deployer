@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, asc, count, desc, eq } from 'drizzle-orm'
+import { and, asc, count, desc, eq, isNull, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
@@ -10,10 +10,7 @@ import {
     user,
 } from '@deployer/nest-schema/global/identity/auth'
 
-import {
-    DatabasePort,
-    type DatabaseShape,
-} from '@identity/core/database/database.port'
+import { DatabasePort } from '@identity/core/database/database.port'
 
 import { userRules } from '../domain/user.rules'
 import { UserRepositoryFailure } from '../user.failures'
@@ -89,6 +86,15 @@ export type UserRepositoryShape = {
     readonly countByRole: (
         role: string
     ) => Effect.Effect<number, UserRepositoryFailure, DatabasePort>
+    /**
+     * How many ACTIVE accounts hold `role` (`SEC-081`).
+     *
+     * A banned account is not an owner anyone can be rescued by, so a lock-out check must not count it. The row keeps its
+     * role after a ban, which is why `countByRole` alone would let the last usable owner be demoted.
+     */
+    readonly countActiveByRole: (
+        role: string
+    ) => Effect.Effect<number, UserRepositoryFailure, DatabasePort>
     readonly exportFor: (
         userId: string
     ) => Effect.Effect<SelfExportData, UserRepositoryFailure, DatabasePort>
@@ -151,6 +157,27 @@ export class UserRepository extends Context.Service<
                         .select({ value: count() })
                         .from(user)
                         .where(eq(user.role, role))
+                    return rows[0]?.value ?? 0
+                })
+            })
+        }
+
+        countActiveByRole(
+            role: string
+        ): ReturnType<UserRepositoryShape['countActiveByRole']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const rows = await db
+                        .select({ value: count() })
+                        .from(user)
+                        .where(
+                            and(
+                                eq(user.role, role),
+                                // `banned` is nullable in the generated schema; an unset value is active.
+                                or(eq(user.banned, false), isNull(user.banned))
+                            )
+                        )
                     return rows[0]?.value ?? 0
                 })
             })

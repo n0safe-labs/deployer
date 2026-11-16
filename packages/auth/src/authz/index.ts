@@ -58,6 +58,25 @@ export {
     type StepUpMethod,
 } from './step-up'
 export {
+    allCeiling,
+    actorFromSession,
+    anonymousActor,
+    ceilingRefusal,
+    intersectCeilings,
+    riskRank,
+    setupClaimActor,
+    systemActor,
+    webhookActor,
+    withCeiling,
+    type Aal,
+    type ActorRef,
+    type Assurance,
+    type AuthenticatedActor,
+    type Ceiling,
+    type CredentialKind,
+    type PrincipalKind,
+} from './actor'
+export {
     IMPERSONATION_TTL_SECONDS,
     canImpersonate,
     type ImpersonationRefusal,

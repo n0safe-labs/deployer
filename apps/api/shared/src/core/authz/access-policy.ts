@@ -6,6 +6,7 @@ import {
 } from '@deployer/nest-effect/authz'
 
 import { permissionsOfRole } from './role-catalog'
+import { recordShadowDecision } from './shadow-report'
 
 /**
  * Where the gate's capabilities come from.
@@ -50,6 +51,8 @@ export function authzFromEnv(): AuthzOptions | null {
         mode,
         // Shadow mode is only useful if the would-denies are visible: one line per refusal, no payload.
         onDecision: (event: DecisionEvent) => {
+            // The bounded per-area report (`AUTHZ-013`): the exit criterion for flipping an area to `enforce`.
+            recordShadowDecision(event)
             if (event.decision.allowed) return
             console.debug(
                 `[authz] would deny ${event.decision.permission} on ${event.decision.scope.kind}` +
