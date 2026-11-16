@@ -106,6 +106,7 @@ export const DEPLOYMENT_RUNTIME_RUNNER_TYPES = [
     'nixpacks',
     'buildpack',
     'railpack',
+    'static',
     'swarm',
 ] as const
 

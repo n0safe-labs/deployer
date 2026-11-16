@@ -12,6 +12,7 @@ import {
     ForbiddenError,
     ValidationError,
 } from '@n0safe-labs/errors'
+
 import {
     DomainAlreadyExistsError,
     ProjectDomainNotFoundError,

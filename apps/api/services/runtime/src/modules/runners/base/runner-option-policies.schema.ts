@@ -11,6 +11,7 @@ import {
     nixpacksRuntimeRunnerOptionsSchema,
     buildpackRuntimeRunnerOptionsSchema,
     railpackRuntimeRunnerOptionsSchema,
+    staticRuntimeRunnerOptionsSchema,
     runtimeRunnerOptionsSchema,
     type RuntimeRunnerOptions,
 } from '@deployer/contracts-entities'
@@ -22,6 +23,7 @@ export {
     nixpacksRuntimeRunnerOptionsSchema,
     buildpackRuntimeRunnerOptionsSchema,
     railpackRuntimeRunnerOptionsSchema,
+    staticRuntimeRunnerOptionsSchema,
     runtimeRunnerOptionsSchema,
     type RuntimeRunnerOptions,
 }
@@ -31,6 +33,7 @@ export type DockerComposeRunnerOptions = RuntimeRunnerOptions
 export type NixpacksRunnerOptions = RuntimeRunnerOptions
 export type BuildpackRunnerOptions = RuntimeRunnerOptions
 export type RailpackRunnerOptions = RuntimeRunnerOptions
+export type StaticRunnerOptions = RuntimeRunnerOptions
 
 // Backward-friendly aliases used by the runner services' per-runner validation.
 export const dockerRunnerOptionsSchema = dockerRuntimeRunnerOptionsSchema
@@ -41,3 +44,4 @@ export const dockerComposeRunnerOptionsSchema =
 export const nixpacksRunnerOptionsSchema = nixpacksRuntimeRunnerOptionsSchema
 export const buildpackRunnerOptionsSchema = buildpackRuntimeRunnerOptionsSchema
 export const railpackRunnerOptionsSchema = railpackRuntimeRunnerOptionsSchema
+export const staticRunnerOptionsSchema = staticRuntimeRunnerOptionsSchema

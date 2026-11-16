@@ -89,6 +89,21 @@ export type BuilderStrategyContext = {
      * to the engine; the caller owns batching, persistence and redaction (DEPLOY-044).
      */
     readonly onProgressLine?: ((line: string) => void) | undefined
+    /**
+     * Static-site inputs: the strategy builds `buildCommand` and serves `outputDir`
+     * through nginx. Present only for the `static` builder, which produces an nginx
+     * image instead of running the repository's code.
+     */
+    readonly staticSite?: StaticSiteBuildInput | undefined
+}
+
+export type StaticSiteBuildInput = {
+    /** Shell command that produces the publish directory (e.g. `bun install && bun run build`). */
+    readonly buildCommand: string
+    /** Directory the build writes, relative to the context. Defaults to `dist`. */
+    readonly outputDir?: string | undefined
+    /** SPA fallback document. Defaults to `index.html`. */
+    readonly indexFile?: string | undefined
 }
 
 /**

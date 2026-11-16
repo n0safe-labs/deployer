@@ -18,6 +18,7 @@ import {
 } from '@deployer/shared/core/modules/events/base/index'
 import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 import { CoreEventSyncService } from '@deployer/shared/core/modules/events/services/core-event-sync.service'
+import { GitHubModule } from '@deployer/shared/core/modules/git/github/github.module'
 import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 
 import { makeDnsProviderGateway } from '@/modules/network/dns-provider.gateway'
@@ -29,8 +30,11 @@ import { DnsProvider } from '@project/core/ports/dns-provider.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 
 import { ProjectController } from './controllers/project.controller'
+import { DeploymentRuleStore } from './repositories/deployment-rule.repository'
 import { ProjectStore } from './repositories/project.repository'
 import { WebhookStore } from './repositories/webhook.repository'
+import { DeploymentRuleService } from './services/deployment-rule.service'
+import { EnvironmentStatusService } from './services/environment-status.service'
 import {
     PROJECT_EVENT_REGISTRATION,
     registerProjectEventAdapter,
@@ -58,6 +62,7 @@ export class ProjectDomainModule extends createModuleContext(
             ConfigurationCoreModule,
             EventsModule,
             CoreDomainModule,
+            GitHubModule,
         ],
         controllers: [ProjectController],
         providers: [
@@ -95,8 +100,20 @@ export class ProjectDomainModule extends createModuleContext(
                 inject: [CoreEventStreamPoolService],
             },
             { provide: ProjectStore, useValue: ProjectStore.live },
+            {
+                provide: DeploymentRuleStore,
+                useValue: DeploymentRuleStore.live,
+            },
             { provide: WebhookStore, useValue: WebhookStore.live },
             { provide: ProjectService, useValue: ProjectService.live },
+            {
+                provide: DeploymentRuleService,
+                useValue: DeploymentRuleService.live,
+            },
+            {
+                provide: EnvironmentStatusService,
+                useValue: EnvironmentStatusService.live,
+            },
             {
                 provide: ProjectNetworkService,
                 useValue: ProjectNetworkService.live,

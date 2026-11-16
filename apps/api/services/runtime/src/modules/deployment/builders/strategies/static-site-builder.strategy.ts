@@ -1,0 +1,146 @@
+import { writeFile } from 'node:fs/promises'
+import path from 'node:path'
+
+import { Effect } from 'effect'
+
+import type { DockerEngineShape } from '@deployer/docker'
+
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
+
+import type { BuilderStrategy } from '../base/builder-strategy.interface'
+
+export const STATIC_SITE_DOCKERFILE = 'Dockerfile.deployer.static'
+export const STATIC_SITE_NGINX_CONF = 'nginx.deployer.static.conf'
+
+/** A publish path is relative and inside the context; `..` or an absolute path would escape it. */
+function normalizePublishDir(outputDir: string): string {
+    const normalized = path.posix.normalize(outputDir.replace(/\\/g, '/'))
+    if (
+        normalized.startsWith('/') ||
+        normalized === '..' ||
+        normalized.startsWith('../')
+    ) {
+        throw new RuntimeInvalid({
+            reason: `Static publish directory '${outputDir}' must be a relative path inside the repository`,
+        })
+    }
+    return normalized === '.' ? '.' : normalized.replace(/\/+$/, '')
+}
+
+export function renderStaticSiteDockerfile(input: {
+    buildCommand: string
+    outputDir?: string | undefined
+}): string {
+    const outputDir = normalizePublishDir(input.outputDir ?? 'dist')
+    const buildCommand = input.buildCommand.trim()
+    if (buildCommand.length === 0) {
+        throw new RuntimeInvalid({
+            reason: 'Static builder requires a non-empty build command',
+        })
+    }
+    return [
+        '# syntax=docker/dockerfile:1',
+        'FROM node:22-alpine AS build',
+        'WORKDIR /app',
+        'COPY . .',
+        `RUN ${buildCommand}`,
+        'FROM nginx:1.27-alpine',
+        `COPY --from=build /app/${outputDir} /usr/share/nginx/html`,
+        `COPY ${STATIC_SITE_NGINX_CONF} /etc/nginx/conf.d/default.conf`,
+        '',
+    ].join('\n')
+}
+
+export function renderStaticSiteNginxConfig(input: {
+    indexFile?: string | undefined
+}): string {
+    const indexFile = (input.indexFile ?? 'index.html').replace(/^\/+/, '')
+    return [
+        'server {',
+        '    listen 80;',
+        '    root /usr/share/nginx/html;',
+        `    index ${indexFile};`,
+        '',
+        '    # Hashed assets never change under the same name.',
+        '    location /assets/ {',
+        '        try_files $uri =404;',
+        '        add_header Cache-Control "public, max-age=31536000, immutable";',
+        '    }',
+        '',
+        '    # SPA fallback: unknown paths render the entry document.',
+        '    location / {',
+        `        try_files $uri $uri/ /${indexFile};`,
+        '    }',
+        '}',
+        '',
+    ].join('\n')
+}
+
+/**
+ * `static` — no Dockerfile in the repository: run the build command, then serve
+ * the publish directory from nginx with an SPA fallback and immutable asset
+ * caching. The Dockerfile and nginx config are generated INSIDE the build
+ * context so the Docker daemon sees them like any other build input.
+ */
+export function makeStaticSiteBuilderStrategy(
+    engine: DockerEngineShape
+): BuilderStrategy {
+    return {
+        builderType: 'static',
+        isAvailable: () => true,
+        unavailableReason: () => '',
+        build: (context) =>
+            Effect.gen(function* () {
+                const staticSite = context.staticSite
+                if (!staticSite) {
+                    return yield* new RuntimeInvalid({
+                        reason: "Builder 'static' requires a build command and publish directory",
+                    })
+                }
+                const dockerfile = renderStaticSiteDockerfile({
+                    buildCommand: staticSite.buildCommand,
+                    outputDir: staticSite.outputDir,
+                })
+                const nginxConfig = renderStaticSiteNginxConfig({
+                    indexFile: staticSite.indexFile,
+                })
+                yield* Effect.tryPromise({
+                    try: async () => {
+                        await writeFile(
+                            path.join(
+                                context.buildContextPath,
+                                STATIC_SITE_DOCKERFILE
+                            ),
+                            dockerfile,
+                            'utf8'
+                        )
+                        await writeFile(
+                            path.join(
+                                context.buildContextPath,
+                                STATIC_SITE_NGINX_CONF
+                            ),
+                            nginxConfig,
+                            'utf8'
+                        )
+                    },
+                    catch: (cause) =>
+                        new RuntimeInvalid({
+                            reason: `Could not write the static site build files: ${cause instanceof Error ? cause.message : String(cause)}`,
+                        }),
+                })
+
+                yield* engine.build.image(
+                    context.buildContextPath,
+                    context.imageTag,
+                    {
+                        dockerfileName: STATIC_SITE_DOCKERFILE,
+                        ...(context.onProgressLine
+                            ? { onProgressLine: context.onProgressLine }
+                            : {}),
+                    }
+                )
+
+                return { image: context.imageTag }
+            }),
+    }
+}

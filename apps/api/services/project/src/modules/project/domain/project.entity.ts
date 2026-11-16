@@ -1,5 +1,6 @@
-import { collaboratorSchema, projectSchema } from '@deployer/contracts-entities'
 import { ForbiddenError, ValidationError } from '@n0safe-labs/errors'
+
+import { collaboratorSchema, projectSchema } from '@deployer/contracts-entities'
 
 import type { z } from 'zod/v4'
 

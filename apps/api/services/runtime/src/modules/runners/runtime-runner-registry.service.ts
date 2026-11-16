@@ -17,6 +17,7 @@ import { prepareDockerfileExecutionInput } from './dockerfile/dockerfile-runtime
 import { prepareNixpacksExecutionInput } from './nixpacks/nixpacks-runtime-runner.service'
 import { prepareRailpackExecutionInput } from './railpack/railpack-runtime-runner.service'
 import { RunnerEnvPort } from './runners.ports'
+import { prepareStaticSiteExecutionInput } from './static/static-runtime-runner.service'
 import { SwarmRuntimeRunner } from './swarm/swarm-runtime-runner.service'
 
 import type {
@@ -85,6 +86,11 @@ export class RuntimeRunnerRegistry extends Context.Service<
                             'railpack',
                             docker,
                             prepareRailpackExecutionInput
+                        ),
+                        makeDelegatedRunner(
+                            'static',
+                            docker,
+                            prepareStaticSiteExecutionInput
                         ),
                         swarm,
                     ]

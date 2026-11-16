@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto'
 import { and, asc, count, desc, eq, ilike, inArray, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { environmentRulesSchema } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
 import { user } from '@deployer/nest-schema/global/identity/auth'
 import {
@@ -44,8 +45,17 @@ import type {
     TemplateUpdateInput,
 } from './project.repository.types'
 
-function buildDomainEventEnvelope(input: {
-    aggregateType: string
+/** The four environments every new project starts with (PROJ-060). */
+const DEFAULT_ENVIRONMENT_SEEDS = [
+    { name: 'production', type: 'production', kind: 'stable' },
+    { name: 'staging', type: 'staging', kind: 'stable' },
+    { name: 'preview', type: 'preview', kind: 'preview' },
+    { name: 'development', type: 'development', kind: 'stable' },
+] as const
+
+const defaultEnvironmentRules = environmentRulesSchema.parse({})
+
+function buildDomainEventEnvelope(input: {    aggregateType: string
     aggregateId: string
     eventType: string
     payload: Record<string, unknown>
@@ -223,6 +233,29 @@ export class ProjectStoreImpl {
                                 ownerId: created.ownerId,
                                 name: created.name,
                             })
+                        )
+                    )
+
+                    // A project without environments cannot be deployed to: the
+                    // deploy dialog says "no environments defined" and deployments
+                    // get a null environment id. Seed the four built-ins once, with
+                    // the same rows a manual create would produce.
+                    yield* database.use((tx) =>
+                        tx.insert(environments).values(
+                            DEFAULT_ENVIRONMENT_SEEDS.map((environment) => ({
+                                id: randomUUID(),
+                                projectId: created.id,
+                                name: environment.name,
+                                slug: environment.name,
+                                kind: environment.kind,
+                                type: environment.type,
+                                rules: defaultEnvironmentRules,
+                                status: 'pending' as const,
+                                isActive: true,
+                                createdBy: data.ownerId,
+                                createdAt: new Date(),
+                                updatedAt: new Date(),
+                            }))
                         )
                     )
                     return created
@@ -547,6 +580,69 @@ export class ProjectStoreImpl {
                         )
                     )
                 return row?.count ?? 0
+            })
+        })
+    }
+
+    /** The latest deployment status per enabled service in an environment (for its health). */
+    findEnvironmentDeploymentStatuses(environmentId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const links = await db
+                    .select({ serviceId: serviceEnvironments.serviceId })
+                    .from(serviceEnvironments)
+                    .where(
+                        and(
+                            eq(
+                                serviceEnvironments.environmentId,
+                                environmentId
+                            ),
+                            eq(serviceEnvironments.isEnabled, true)
+                        )
+                    )
+                const serviceIds = links.map((link) => link.serviceId)
+                if (serviceIds.length === 0) {
+                    return { serviceIds, latestStatusByService: {} }
+                }
+
+                const rows = await db
+                    .select({
+                        serviceId: deployments.serviceId,
+                        status: deployments.status,
+                    })
+                    .from(deployments)
+                    .where(
+                        and(
+                            inArray(deployments.serviceId, serviceIds),
+                            eq(deployments.environmentId, environmentId)
+                        )
+                    )
+                    .orderBy(desc(deployments.createdAt))
+
+                const latestStatusByService: Record<string, string> = {}
+                for (const row of rows) {
+                    if (!(row.serviceId in latestStatusByService)) {
+                        latestStatusByService[row.serviceId] = row.status
+                    }
+                }
+                return { serviceIds, latestStatusByService }
+            })
+        })
+    }
+
+    /** Persist the derived environment status (the column is the last-known value). */
+    updateEnvironmentStatus(
+        environmentId: string,
+        status: 'healthy' | 'updating' | 'error' | 'pending' | 'inactive'
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            yield* attempt(async () => {
+                await db
+                    .update(environments)
+                    .set({ status, updatedAt: new Date() })
+                    .where(eq(environments.id, environmentId))
             })
         })
     }

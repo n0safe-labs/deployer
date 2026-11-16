@@ -1,7 +1,5 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
-import { ORPCError } from '@orpc/server'
-import { Effect } from 'effect'
 
 import { procedure } from '@deployer/nest-effect'
 import { projectContract } from '@deployer/project-contracts'
@@ -9,7 +7,8 @@ import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares
 
 import { actorFromContext } from '@project/core/utils/actor.utils'
 
-import { ProjectStore } from '../repositories/project.repository'
+import { DeploymentRuleService } from '../services/deployment-rule.service'
+import { EnvironmentStatusService } from '../services/environment-status.service'
 import { ProjectNetworkService } from '../services/project-network.service'
 import { ProjectService } from '../services/project.service'
 
@@ -571,25 +570,12 @@ export class ProjectController {
         return procedure(projectContract.getEnvironmentStatus)
             .use(requireAuth())
             .effect(function* ({ input, context }) {
-                const projects = yield* ProjectService
-                const store = yield* ProjectStore
-
-                const env = yield* projects.getEnvironment(
+                const status = yield* EnvironmentStatusService
+                return yield* status.get(
                     input.params.id,
-                    actorFromContext(context).userId,
-                    input.params.environmentId
+                    input.params.environmentId,
+                    actorFromContext(context).userId
                 )
-                const servicesCount =
-                    yield* store.countEnabledServicesForEnvironment(env.id)
-
-                return {
-                    environmentId: env.id,
-                    status: env.status,
-                    servicesCount,
-                    healthyServicesCount:
-                        env.status === 'healthy' ? servicesCount : 0,
-                    lastChecked: new Date().toISOString(),
-                }
             })
     }
 
@@ -598,39 +584,11 @@ export class ProjectController {
         return procedure(projectContract.getAllEnvironmentStatuses)
             .use(requireAuth())
             .effect(function* ({ input, context }) {
-                const projects = yield* ProjectService
-                const store = yield* ProjectStore
-
-                const envs = yield* projects.listEnvironments(
+                const status = yield* EnvironmentStatusService
+                return yield* status.list(
                     input.params.id,
                     actorFromContext(context).userId
                 )
-
-                const statuses = yield* Effect.all(
-                    envs.map((env) =>
-                        Effect.gen(function* () {
-                            const servicesCount =
-                                yield* store.countEnabledServicesForEnvironment(
-                                    env.id
-                                )
-                            return {
-                                environmentId: env.id,
-                                environmentName: env.name,
-                                status: env.status,
-                                servicesCount,
-                                healthyServicesCount:
-                                    env.status === 'healthy'
-                                        ? servicesCount
-                                        : 0,
-                                lastChecked: new Date().toISOString(),
-                            }
-                        })
-                    )
-                )
-
-                return {
-                    statuses,
-                }
             })
     }
 
@@ -638,12 +596,72 @@ export class ProjectController {
     refreshEnvironmentStatus() {
         return procedure(projectContract.refreshEnvironmentStatus)
             .use(requireAuth())
-            .effect(function* () {
-                return yield* Effect.fail(
-                    new ORPCError('NOT_IMPLEMENTED', {
-                        message:
-                            'Environment health checks are not available yet; no refresh was performed',
-                    })
+            .effect(function* ({ input, context }) {
+                const status = yield* EnvironmentStatusService
+                return yield* status.refresh(
+                    input.params.id,
+                    input.params.environmentId,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    // ========================================
+    // DEPLOYMENT RULES
+    // ========================================
+
+    @Implement(projectContract.listDeploymentRules)
+    listDeploymentRules() {
+        return procedure(projectContract.listDeploymentRules)
+            .use(requireAuth())
+            .effect(function* ({ input, context }) {
+                const rules = yield* DeploymentRuleService
+                return yield* rules.list(
+                    input.params.id,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(projectContract.createDeploymentRule)
+    createDeploymentRule() {
+        return procedure(projectContract.createDeploymentRule)
+            .use(requireAuth())
+            .effect(function* ({ input, context }) {
+                const rules = yield* DeploymentRuleService
+                return yield* rules.create(
+                    input.params.id,
+                    actorFromContext(context).userId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(projectContract.updateDeploymentRule)
+    updateDeploymentRule() {
+        return procedure(projectContract.updateDeploymentRule)
+            .use(requireAuth())
+            .effect(function* ({ input, context }) {
+                const rules = yield* DeploymentRuleService
+                return yield* rules.update(
+                    input.params.id,
+                    input.params.ruleId,
+                    actorFromContext(context).userId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(projectContract.deleteDeploymentRule)
+    deleteDeploymentRule() {
+        return procedure(projectContract.deleteDeploymentRule)
+            .use(requireAuth())
+            .effect(function* ({ input, context }) {
+                const rules = yield* DeploymentRuleService
+                return yield* rules.delete(
+                    input.params.id,
+                    input.params.ruleId,
+                    actorFromContext(context).userId
                 )
             })
     }

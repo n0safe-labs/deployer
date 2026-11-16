@@ -137,10 +137,11 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
 
 ### Static sites, registries, Docker-image sources
 - [ ] `FEAT-040` **Static site / SPA hosting runner (no Dockerfile)** · NEW · P1 · M · Deps: `DEPLOY-045` · See also: `DEPLOY-039`
+  - Progress (2026-11-16) — a static-site builder (Dockerfile + nginx SPA config, traversal-safe) and a static runner exist with specs; activation waits on the provider/builder/runner state machine and deployment wiring outside the change.
   - Why/Problem: v1 `static-file` module explicitly in the v1 brief; v3 GitHub controller comments "A static site has no builder in the deploy path"; no static runner.
   - Do: nginx/Caddy static runner with SPA fallback, build command + publish dir, cache headers.
   - Done when: a Vite/Next-export repo deploys as static with domain and TLS.
-  - Status: todo · Verified-in-code: partial · Source: parity.md#1.3 #10; bench-coolify.md#1 row Build packs
+  - Status: in progress · Verified-in-code: partial · Source: parity.md#1.3 #10; bench-coolify.md#1 row Build packs
 - [ ] `FEAT-041` **Registry credentials manager (encrypted) and pull secrets** · NEW · P1 · M · Deps: `PROJ-020`,`IDEA-001` · See also: `CLUSTER-050`,`DEPLOY-037`
   - Why/Problem: registries contract is `list` only; UI admin page says "no place to store credentials"; private images undeployable.
   - Do: encrypted credential table (pattern: dns/github providers), registries CRUD contract, pass `authconfig`/`--with-registry-auth` on pull, replace "unavailable" `admin/providers/code/docker-hub` page.
@@ -217,11 +218,12 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Do: provider plugins using the provider-schema catalogue: account, repo listing, webhook verify.
   - Done when: each provider deploys on push.
   - Status: todo · Verified-in-code: no · Source: parity.md#3 #8; bench-market.md#A
-- [ ] `FEAT-063` **Deployment rules CRUD (branch/glob → environment) contract, controller and UI** · NEW · P1 · M · Deps: `IDEA-001` · See also: `DEPLOY-097`,`PROJ-074`
+- [x] `FEAT-063` **Deployment rules CRUD (branch/glob → environment) contract, controller and UI** · NEW · P1 · M · Deps: `IDEA-001` · See also: `DEPLOY-097`,`PROJ-074`
+  - Done 2026-11-16 — deployment-rule CRUD (contract, entity, project service/repository, web hooks) is live; rules do not fire yet because the GitHub webhook dispatch does not pass projectId into the fleet matcher (PROJ-074).
   - Why/Problem: `github-deployment-rule.service.ts` + repo exist (v2 `rule-matcher`) with no contract/controller/UI.
   - Do: `deploymentRule` contract via `standard.zod`, controller, UI under project config; unit tests for matcher.
   - Done when: rules created in UI decide which branch deploys to which environment.
-  - Status: todo · Verified-in-code: yes · Source: parity.md#1.3,#4 #7
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: parity.md#1.3,#4 #7
 - [ ] `FEAT-064` **Watch paths, skip markers (`[skip deploy]`), label gates and fork-PR guard on push/PR triggers** · ENHANCE · P1 · S · Deps: `DEPLOY-091` · See also: `DEPLOY-098`
   - Why/Problem: monorepo path filters (Railway, Dokploy, Render) and skip keywords (Coolify `shouldSkipDeployAny`, `isForkPullRequest`) absent; Dokploy blocks non-collaborator PR previews.
   - Do: watchPaths glob on push trigger; skip keywords in commit/PR title; preview label gate; public-PR toggle.

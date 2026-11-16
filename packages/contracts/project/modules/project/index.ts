@@ -24,6 +24,12 @@ import {
 import { projectCreateContract } from './create'
 import { projectDeleteContract } from './delete'
 import {
+    projectCreateDeploymentRuleContract,
+    projectDeleteDeploymentRuleContract,
+    projectListDeploymentRulesContract,
+    projectUpdateDeploymentRuleContract,
+} from './deployment-rules'
+import {
     projectListEnvironmentsContract,
     projectGetEnvironmentContract,
     projectCreateEnvironmentContract,
@@ -108,6 +114,11 @@ export const projectContract = oc
         // Network configuration (DNS provider + zone + records)
         getNetwork: projectGetNetworkContract,
         updateNetwork: projectUpdateNetworkContract,
+        // Deployment rules (branch/glob → deploy | preview | skip)
+        listDeploymentRules: projectListDeploymentRulesContract,
+        createDeploymentRule: projectCreateDeploymentRuleContract,
+        updateDeploymentRule: projectUpdateDeploymentRuleContract,
+        deleteDeploymentRule: projectDeleteDeploymentRuleContract,
     })
 
 export type ProjectContract = typeof projectContract
@@ -125,3 +136,4 @@ export * from './config'
 export * from './utils'
 export * from './stream'
 export * from './network'
+export * from './deployment-rules'

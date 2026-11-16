@@ -157,6 +157,10 @@ describe('ProjectService', () => {
             findEnvironmentsByProject: vi.fn(() => Effect.succeed([])),
             findEnvironmentById: vi.fn(() => Effect.succeed(null)),
             countEnabledServicesForEnvironment: vi.fn(() => Effect.succeed(0)),
+            findEnvironmentDeploymentStatuses: vi.fn(() =>
+                Effect.succeed({ serviceIds: [], latestStatusByService: {} })
+            ),
+            updateEnvironmentStatus: vi.fn(() => Effect.void),
             createEnvironment: vi.fn(() => Effect.succeed(mockEnvironment)),
             updateEnvironment: vi.fn(() => Effect.succeed(null)),
             deleteEnvironment: vi.fn(() => Effect.void),

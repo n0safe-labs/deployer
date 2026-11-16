@@ -215,26 +215,29 @@ Substrates: SUB-A (policy-gated authz) underpins PROJ-001..005, 008, 114; SUB-B 
   - Status: todo · Verified-in-code: yes (absent) · Source: bench-market#E,#6; ideas-deploy#4.17
 
 ### Environments
-- [ ] `PROJ-060` **Seed default environments on project creation** · FIX · P1 · S · Deps: none · See also: `JRN-023`, `DEC-PROJ-6`
+- [x] `PROJ-060` **Seed default environments on project creation** · FIX · P1 · S · Deps: none · See also: `JRN-023`, `DEC-PROJ-6`
+  - Done 2026-11-16 — new projects seed production/staging/preview/development in the same transaction as the project row; existing projects need a backfill script.
   - Why/Problem: `createProject` (`project.service.ts:75-100`) creates none; deploy dialog shows "No environments defined", deployments get null `environment_id`; v2 created them.
   - Do: seed production/staging/preview/development with sensible kinds and rules in the same transaction; backfill existing projects.
   - Done when: a new project lists four environments; deploy dialog offers them.
-  - Status: todo · Verified-in-code: yes (read `createProject`, no env seeding) · Source: projects-services#1.3,#4.6; journeys quick win 14; ideas-deploy#4.13
+  - Status: done 2026-11-16 · Verified-in-code: yes (read `createProject`, no env seeding) · Source: projects-services#1.3,#4.6; journeys quick win 14; ideas-deploy#4.13
 - [ ] `PROJ-061` **Enforce environment `isActive`, link `isEnabled`, `rules` and `overrides` at deploy** · FIX · P1 · M · Deps: `PROJ-040` · See also: `DEPLOY-008`
   - Why/Problem: rules (autoDeploy, strategy, replicas, trafficPolicy, healthGate, startupMode) are only displayed (`WEB/[projectId]/configuration/environments/[environmentId]/page.tsx`); `isActive` ("deployments paused") not checked by `triggerDeployment`; `service_environments.isEnabled` not checked; link `overrides` JSON never applied.
   - Do: validate and apply in the resolver/`triggerDeployment` (execution with DEPLOY); show "paused" in deploy dialog.
   - Done when: deploying to an inactive environment or disabled link is rejected with a reason; overrides change the resolved config.
   - Status: todo · Verified-in-code: partial (isActive appears only in listing in runtime) · Source: projects-services#1.3; ideas-deploy#4.14
-- [ ] `PROJ-062` **Compute real environment status; remove fabricated health data** · FIX · P1 · M · Deps: none
+- [x] `PROJ-062` **Compute real environment status; remove fabricated health data** · FIX · P1 · M · Deps: none
+  - Done 2026-11-16 — environment status derives healthy/updating/error/pending/inactive from enabled services' latest deployments; the controller no longer fabricates counts.
   - Why/Problem: status created `pending` and never updated; `getEnvironmentStatus` fabricates `healthyServicesCount` and `lastChecked: new Date()` (`project.controller.ts:347-383`).
   - Do: derive status from running replicas/health of linked services (deployments + container state) and drive `environments.status`; drop fabricated fields.
   - Done when: status changes with service health; no invented timestamps.
-  - Status: todo · Verified-in-code: partial · Source: projects-services#1.3,#5; ideas-deploy#4.13
-- [ ] `PROJ-063` **Implement or remove `refreshEnvironmentStatus` and its UI Refresh button** · FIX · P1 · S · Deps: `PROJ-062`
+  - Status: done 2026-11-16 · Verified-in-code: partial · Source: projects-services#1.3,#5; ideas-deploy#4.13
+- [x] `PROJ-063` **Implement or remove `refreshEnvironmentStatus` and its UI Refresh button** · FIX · P1 · S · Deps: `PROJ-062`
+  - Done 2026-11-16 — refresh recomputes, persists and returns the status; no NOT_IMPLEMENTED handler remains in the project module.
   - Why/Problem: `project.controller.ts:385-392` throws `NotImplementedException`; UI Refresh button (`WEB/[projectId]/environments/page.tsx:172`) calls it and toasts an error. Both backend copies.
   - Do: implement as a status recompute (PROJ-062) or remove the procedure + button.
   - Done when: button works or is gone; no `NotImplementedException` in handlers.
-  - Status: todo · Verified-in-code: yes (`project.controller.ts:388`) · Source: projects-services#1.3; parity#2.2
+  - Status: done 2026-11-16 · Verified-in-code: yes (`project.controller.ts:388`) · Source: projects-services#1.3; parity#2.2
 - [ ] `PROJ-064` **Fix service-page environment "Config" link (env name passed instead of UUID)** · FIX · P1 · S · Deps: none · See also: `WEB-002`
   - Why/Problem: `configuration/environment/page.tsx:165-166` links with `environmentId={env}` (name); target calls `getEnvironment(projectId, "production")` with a non-UUID -> "Environment not found".
   - Do: pass the environment id (or accept slug server-side).
