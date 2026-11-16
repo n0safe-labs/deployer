@@ -9,6 +9,7 @@ import { orchestratorContract } from '@deployer/orchestrator-contracts'
 import { bootstrapApiServer } from '@deployer/shared/server'
 
 import { OrchestratorServiceModule } from './app.module'
+import { PhaseRunner } from './modules/orchestrator/phase-runner'
 
 import type { Server } from 'node:http'
 
@@ -24,6 +25,20 @@ void bootstrapApiServer({
     dependencies: [],
 })
     .then((app) => {
+        // Listening first: the poller only has work once the orchestrator serves.
+        const runner = app.get(PhaseRunner)
+        runner.start()
+
+        // Re-raise so the container's default termination still applies; the
+        // loop only needs to stop its timer on the way out.
+        const onSignal = (signal: NodeJS.Signals): void => {
+            runner.stop()
+            process.removeListener(signal, onSignal)
+            process.kill(process.pid, signal)
+        }
+        process.once('SIGTERM', onSignal)
+        process.once('SIGINT', onSignal)
+
         const membership = joinServiceMeshOnNode({
             service: 'orchestrator',
             port: PORT,

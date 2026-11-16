@@ -1,16 +1,17 @@
 import { Effect } from 'effect'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { toDockerServiceSpec } from '@deployer/docker'
 import type { DockerEngineShape } from '@deployer/docker'
 import type { NodeDoorClient, NodeDoorStatus } from '@deployer/mesh-client'
 
-import { makeEnvService } from '@/test-support/env'
+import { makeEnvService } from '../../test-support/env'
 
 import { ServicesTierProvisionerImpl } from './services-tier-provisioner.service'
 
 const IMAGES = {
     DEPLOYER_BFF_IMAGE: 'svc-bff:t',
+    DEPLOYER_SVC_ORCHESTRATOR_IMAGE: 'svc-orchestrator:t',
     DEPLOYER_SVC_HEALTH_IMAGE: 'svc-health:t',
     DEPLOYER_SVC_IDENTITY_IMAGE: 'svc-identity:t',
     DEPLOYER_SVC_PROJECT_IMAGE: 'svc-project:t',
@@ -32,10 +33,9 @@ class TestTier extends ServicesTierProvisionerImpl {
     constructor(
         env: ConstructorParameters<typeof ServicesTierProvisionerImpl>[0],
         docker: DockerEngineShape,
-        gate: ConstructorParameters<typeof ServicesTierProvisionerImpl>[2],
         private readonly door_: NodeDoorClient
     ) {
-        super(env, docker, gate)
+        super(env, docker)
     }
 
     protected override door(): NodeDoorClient {
@@ -62,22 +62,16 @@ async function schedule(
                 }),
         },
     }
-    const gate = { managedWebEnabled: vi.fn(() => managedWeb) }
     const tier = new TestTier(
         makeEnvService({
-            SETUP_MODE: 'prod',
             ...IMAGES,
             ...env,
         }),
         docker as unknown as DockerEngineShape,
-        gate as unknown as ConstructorParameters<
-            typeof ServicesTierProvisionerImpl
-        >[2],
         doorWith(status)
     )
-    // Nest calls this before the app runs; the address is resolved once, there.
-    await tier.bootstrap()
-    const apps = await tier.ensureTier()
+    // The first provision asks the agent for its address, once.
+    const apps = await tier.ensureTier(managedWeb)
     const envOf = (name: string): string[] => {
         const spec = created.find((s) => s.Name === name)
         if (spec === undefined)
@@ -88,18 +82,23 @@ async function schedule(
 }
 
 describe('ServicesTierProvisioner', () => {
-    it('schedules the BFF first, then the five services, from the configured images', async () => {
+    it('schedules the services, then the BFF last, from the configured images', async () => {
         const { apps, created } = await schedule({})
 
         expect(apps.map((a) => a.name)).toEqual([
-            'svc-bff',
+            // The boot authority is NOT here: it runs under compose and owns this
+            // convergence, so scheduling itself would create a second instance.
             'svc-health',
             'svc-identity',
             'svc-project',
             'svc-fleet',
             'svc-runtime',
+            'svc-bff',
         ])
-        expect(created[0]?.TaskTemplate.ContainerSpec.Image).toBe('svc-bff:t')
+        expect(created[0]?.TaskTemplate.ContainerSpec.Image).toBe('svc-health:t')
+        expect(created.at(-1)?.TaskTemplate.ContainerSpec.Image).toBe(
+            'svc-bff:t'
+        )
     })
 
     it('refuses an app with no image tag, naming it', async () => {
@@ -121,7 +120,7 @@ describe('ServicesTierProvisioner', () => {
             const { apps, envOf } = await schedule({ DEPLOYER_PREFIX: 'acme' })
             const env = envOf('svc-bff-acme')
 
-            expect(apps[0]?.name).toBe('svc-bff-acme')
+            expect(apps.at(-1)?.name).toBe('svc-bff-acme')
             expect(env).toContain('DEPLOYER_PREFIX=acme')
             expect(env).toContain('AUTH_BASE_DOMAIN=.acme.deployer.localhost')
             expect(env).toContain(
@@ -216,9 +215,14 @@ describe('ServicesTierProvisioner', () => {
             ])
         })
 
-        it('forwards nothing when neither the operator nor the deployment decided', async () => {
+        it("without an answer, the deployment's defaults are forwarded explicitly", async () => {
             const { envOf } = await schedule({}, null)
-            expect(flags(envOf('svc-bff'))).toEqual([])
+            // The shared schema gives BOTH flags defaults, so a supervised tier is
+            // told the same answer the BFF's own schema would have produced.
+            expect(flags(envOf('svc-bff'))).toEqual([
+                'MANAGED_WEB_APP_ENABLED=true',
+                'MANAGED_WEB_APP_EXTERNAL=false',
+            ])
         })
     })
 })

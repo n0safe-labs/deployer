@@ -130,6 +130,25 @@ services:
       # `drizzle-gateway` reaches it on `shared`.
       shared: {}
 
+  # ── The orchestrator: FIRST, because everything else gates on it ────────
+  # It answers "may this app serve?" (`/orchestrator/gate`), so it must be healthy
+  # before any tier app asks. Its only prerequisite is the builder — its packages
+  # come from `dep-output`. It deliberately does NOT wait on the BFF or on setup:
+  # it is what releases them, and waiting on them would be a cycle.
+  svc-orchestrator:
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-orchestrator-dev
+    profiles: ["all", "services", "api", "web"]
+    depends_on:
+      dependency-builder:
+        condition: service_healthy
+    environment:
+      # No onboarding gate: the gate IS this app. Pointing it at the BFF would make
+      # the boot authority wait for something it has not released yet.
+      WAIT_FOR_SETUP_URL: ""
+    networks:
+      - deployer_platform
+      - app_network_dev
+
   # ── The BFF: the only public HTTP surface ──────────────────────────────
   bff:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-bff-dev
@@ -202,6 +221,10 @@ services:
         condition: service_healthy
       setup-dev:
         condition: service_healthy
+      # The orchestrator releases the tier; a BFF serving before it can answer a
+      # gate is a BFF whose services would exit 5 waiting for one.
+      svc-orchestrator:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${API_PORT:-3005}:${API_PORT:-3005}"
     networks:
@@ -242,6 +265,9 @@ services:
         condition: service_healthy
       dependency-builder:
         condition: service_healthy
+      # The boot authority: its `/health` is what tells this app it may serve.
+      svc-orchestrator:
+        condition: service_healthy
     environment:
       <<: *onboarding-gate
     networks:
@@ -255,6 +281,9 @@ services:
       redis:
         condition: service_healthy
       dependency-builder:
+        condition: service_healthy
+      # The boot authority: its `/health` is what tells this app it may serve.
+      svc-orchestrator:
         condition: service_healthy
     environment:
       <<: *onboarding-gate
@@ -270,6 +299,9 @@ services:
         condition: service_healthy
       dependency-builder:
         condition: service_healthy
+      # The boot authority: its `/health` is what tells this app it may serve.
+      svc-orchestrator:
+        condition: service_healthy
     environment:
       <<: *onboarding-gate
     networks:
@@ -284,6 +316,9 @@ services:
         condition: service_healthy
       dependency-builder:
         condition: service_healthy
+      # The boot authority: its `/health` is what tells this app it may serve.
+      svc-orchestrator:
+        condition: service_healthy
     environment:
       <<: *onboarding-gate
     networks:
@@ -297,6 +332,9 @@ services:
       redis:
         condition: service_healthy
       dependency-builder:
+        condition: service_healthy
+      # The boot authority: its `/health` is what tells this app it may serve.
+      svc-orchestrator:
         condition: service_healthy
     environment:
       <<: *onboarding-gate

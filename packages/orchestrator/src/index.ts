@@ -13,12 +13,29 @@ export {
     SERVICES,
     type Resource,
 } from './resources'
-export { gateFor, PHASE_RANK, releasedIn, type GateDecision } from './gate'
+export {
+    gateFor,
+    PHASE_RANK,
+    releasedIn,
+    type GateDecision,
+    type GateDenialCode,
+} from './gate'
 export {
     fetchStatus,
     GateTimeoutError,
     waitForGate,
+    type FetchLike,
     type GateResponse,
     type OrchestratorStatus,
     type WaitForGateOptions,
 } from './client'
+export {
+    allHealthy,
+    nextPhaseFromHealth,
+    PROBED_SERVICES,
+    probeServices,
+    serviceHealthUrl,
+    type HealthSignal,
+    type ProbedService,
+    type ServiceHealth,
+} from './runner'

@@ -1,4 +1,3 @@
-import { DockerEngine } from '@deployer/docker'
 import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
 
 import { EnvModule, EnvService } from '@/config/env/env.module'
@@ -18,10 +17,6 @@ import {
     makeApiReadinessWatcherService,
 } from './services/api-readiness-watcher.service'
 import {
-    ApiServiceProvisioner,
-    makeApiServiceProvisioner,
-} from './services/api-service-provisioner.service'
-import {
     HandoverOrchestratorService,
     makeHandoverOrchestratorService,
 } from './services/handover-orchestrator.service'
@@ -29,10 +24,6 @@ import {
     IngressHandoverService,
     makeIngressHandoverService,
 } from './services/ingress-handover.service'
-import {
-    makeServicesTierProvisioner,
-    ServicesTierProvisioner,
-} from './services/services-tier-provisioner.service'
 import {
     makeSetupExitService,
     SetupExitService,
@@ -48,14 +39,18 @@ import {
  *   `IngressHandoverService`      rewrites `dynamic-api.yml` and
  *                                 `dynamic-setup.yml` — the only two ingress
  *                                 files setup is allowed to write.
- *   `ApiServiceProvisioner`       resolves the API: an existing compose service
- *                                 in dev, a newly scheduled swarm service in prod.
  *   `ApiReadinessWatcherService`  polls `/health/ready` — the gate.
- *   `HandoverOrchestratorService` sequences the three, in the order plan §9.3
- *                                 requires, as a retry-safe RxJS pipeline.
+ *   `HandoverOrchestratorService` asks the boot authority to provision and hands
+ *                                 over, then sequences the rest in the order plan
+ *                                 §9.3 requires, as a retry-safe RxJS pipeline.
  *   `SetupExitService`            decides WHEN this app may stop (on `ready`
  *                                 only — never on `failed`, so onboarding stays
  *                                 retryable). `main.ts` owns the mechanism.
+ *
+ * ── PROVISIONING IS NOT THIS APP'S JOB ──────────────────────────────────────
+ * The orchestrator owns Docker/swarm: `POST /orchestrator/handover` schedules the
+ * tier and only then advances the phase. Setup requests it and then watches the
+ * API it points the ingress at; it never schedules a service itself.
  *
  * ── WHY IT IMPORTS `SetupHealthModule`, NOT `SetupClusterModule` ─────────────
  * The handover is TRIGGERED BY the gate opening — a phase EDGE on
@@ -99,20 +94,6 @@ export class HandoverModule extends createModuleContext({
             inject: [EnvService],
         },
         serviceLifecycle(IngressHandoverService),
-        // Schedules the BFF + five services onto the swarm, for a node whose
-        // architecture is the microservices tier. Injected into
-        // `ApiServiceProvisioner`, which owns the "what do we hand over to" decision.
-        {
-            provide: ServicesTierProvisioner,
-            useFactory: makeServicesTierProvisioner,
-            inject: [EnvService, DockerEngine, SetupGateService],
-        },
-        serviceLifecycle(ServicesTierProvisioner),
-        {
-            provide: ApiServiceProvisioner,
-            useFactory: makeApiServiceProvisioner,
-            inject: [EnvService, DockerEngine, ServicesTierProvisioner],
-        },
         {
             provide: ApiReadinessWatcherService,
             useFactory: makeApiReadinessWatcherService,
@@ -122,7 +103,6 @@ export class HandoverModule extends createModuleContext({
             provide: HandoverOrchestratorService,
             useFactory: makeHandoverOrchestratorService,
             inject: [
-                ApiServiceProvisioner,
                 ApiReadinessWatcherService,
                 IngressHandoverService,
                 SetupPhaseService,

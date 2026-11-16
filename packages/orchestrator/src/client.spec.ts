@@ -75,4 +75,29 @@ describe('waitForGate', () => {
             })
         ).rejects.toBeInstanceOf(GateTimeoutError)
     })
+
+    it('stops immediately when the node is already configured', async () => {
+        let attempt = 0
+        const error = await waitForGate({
+            baseUrl: 'http://orchestrator:3100',
+            service: 'setup',
+            intervalMs: 1,
+            timeoutMs: 60_000,
+            fetchImpl: () => {
+                attempt += 1
+                return Promise.resolve(
+                    json({
+                        allowed: false,
+                        phase: 'ready',
+                        code: 'already-configured',
+                        reason: 'The platform is already configured',
+                    })
+                )
+            },
+        }).catch((cause: unknown) => cause)
+
+        expect(error).toBeInstanceOf(GateTimeoutError)
+        expect((error as GateTimeoutError).alreadyConfigured).toBe(true)
+        expect(attempt).toBe(1)
+    })
 })

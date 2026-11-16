@@ -1,0 +1,47 @@
+{
+    "name": "@deployer/configurator-protocol",
+    "version": "1.0.0",
+    "description": "Typed wizard session protocol and transport-agnostic channel: the same wizard logic runs over localhost today and an outbound relay later.",
+    "private": true,
+    "main": "./dist/cjs/index.js",
+    "module": "./dist/esm/index.mjs",
+    "types": "./dist/types/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/types/index.d.ts",
+            "import": "./dist/esm/index.mjs",
+            "require": "./dist/cjs/index.js"
+        },
+        "./*": {
+            "types": "./dist/types/*.d.ts",
+            "import": "./dist/esm/*.mjs",
+            "require": "./dist/cjs/*.js"
+        }
+    },
+    "scripts": {
+        "format": "bun fmt .",
+        "format:check": "bun fmt --check .",
+        "lint": "bun lint --no-script --type-aware",
+        "type-check": "bun check --no-script",
+        "test": "bun --bun vitest run",
+        "build": "bun --bun pkg-build",
+        "build:types": "bun --bun pkg-build --types",
+        "clean": "rimraf dist"
+    },
+    "dependencies": {
+        "zod": "catalog:utils"
+    },
+    "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@types/bun": "catalog:build",
+        "@types/node": "catalog:build",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/pkg-build": "^1.0.3",
+        "eslint": "catalog:linting",
+        "rimraf": "catalog:build",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing"
+    }
+}

@@ -16,6 +16,8 @@ import {
     tap,
 } from 'rxjs'
 
+import { apiServiceName, apiServicePort } from '@deployer/env'
+
 import type { EnvService } from '@/config/env/env.module'
 import type { SetupPhaseService } from '@/modules/health/setup-phase.service'
 import type { BootstrapIngressService } from '@/modules/ingress/services/bootstrap-ingress.service'
@@ -24,7 +26,6 @@ import type { SetupGateService } from '@/modules/wizard/setup-gate.service'
 import type { WizardStreamService } from '@/modules/wizard/wizard-stream.service'
 
 import type { ApiReadinessWatcherService } from './api-readiness-watcher.service'
-import type { ApiServiceProvisioner } from './api-service-provisioner.service'
 import type { IngressHandoverService } from './ingress-handover.service'
 import type { HandoverResult } from '../handover.types'
 
@@ -44,7 +45,8 @@ import type { HandoverResult } from '../handover.types'
  * These are not cosmetic; each one prevents a specific outage:
  *
  *   1. The gate is open (the operator's choices are persisted), so the API may
- *      start — `ensureApi()` is what starts it in prod.
+ *      start — the handover call to the boot authority is what provisions it in
+ *      prod.
  *   2. The operator's choices are DELIVERED to the API (`POST /setup/trigger`),
  *      which is what makes it provision. Polling before this would wait for work
  *      nobody had asked for.
@@ -64,9 +66,9 @@ import type { HandoverResult } from '../handover.types'
  *
  * ── WHAT HAPPENS WHEN IT FAILS ──────────────────────────────────────────────
  * Nothing is torn down. The phase goes `failed` with the reason, the wizard
- * shows it, and the operator retries. Every step is idempotent (the service
- * provisioner reuses an existing service, the file writes are atomic
- * overwrites), so a retry converges instead of colliding.
+ * shows it, and the operator retries. Every step is idempotent (the orchestrator
+ * converges an existing service, the file writes are atomic overwrites), so a
+ * retry converges instead of colliding.
  */
 export class HandoverOrchestratorServiceImpl {
     private readonly logger = new Logger('HandoverOrchestratorService')
@@ -92,10 +94,19 @@ export class HandoverOrchestratorServiceImpl {
      */
     triggerTransport: typeof fetch = fetch
 
+    /**
+     * Transport used to announce the handover to the orchestrator.
+     *
+     * Same seam rationale as `triggerTransport`: a spec drives the accepted and
+     * rejected paths without a live orchestrator. A separate field keeps the
+     * trigger's assertions about "no trigger on a restart" honest — the handover
+     * announcement always runs.
+     */
+    orchestratorTransport: typeof fetch = fetch
+
     private readonly results$: Observable<HandoverResult>
 
     constructor(
-        private readonly provisioner: ApiServiceProvisioner['Service'],
         private readonly readiness: ApiReadinessWatcherService['Service'],
         private readonly ingress: IngressHandoverService['Service'],
         private readonly phase: SetupPhaseService['Service'],
@@ -165,16 +176,16 @@ export class HandoverOrchestratorServiceImpl {
      * start the API". That was correct under the previous design, where the API
      * already existed and only had to be polled.
      *
-     * The gate changes what must happen first. In prod, `ensureApi()` CREATES the
-     * API's swarm service, so triggering it on cluster success would schedule the
-     * API *before* the operator supplied a database — the API would boot with no
-     * `databaseUrl`, report not-ready, and sit there consuming a task slot while
-     * the wizard was still open.
+     * The gate changes what must happen first. In prod, the handover request IS
+     * what creates the API's swarm services, so triggering it on cluster success
+     * would schedule the API *before* the operator supplied a database — the API
+     * would boot with no `databaseUrl`, report not-ready, and sit there consuming
+     * a task slot while the wizard was still open.
      *
      * Subscribing to the gate instead makes the handover mean what it says: the
      * details are in `node_config`, so the API may be started and watched. In dev
      * the ordering is enforced by compose (`bff` gates on this app's health),
-     * so `ensureApi()` just resolves the address compose will fill in.
+     * and the orchestrator only advances the phase.
      *
      * `filter`/`distinctUntilChanged` are not needed here: `onEnter` already
      * filters on the target phase and de-duplicates by timestamp, and the gate is
@@ -230,30 +241,39 @@ export class HandoverOrchestratorServiceImpl {
         try {
             this.phase.record(
                 'provisioning',
-                'Resolving where the API is served…'
+                'Requesting the tier from the boot authority…'
             )
 
-            // 1. Resolve the backend — in prod this CREATES the swarm service, so it
-            //    must happen before any probe: there is nothing to poll until then.
-            //    Reached only once the gate is open, i.e. after the operator's choices
-            //    are in `node_config`, which is what the API reads on boot.
+            // 1. ASK THE BOOT AUTHORITY TO PROVISION, then hand over.
+            //
+            //    Provisioning is the orchestrator's job: it converges the tier and only
+            //    then advances the phase. The request must come before any probe — in
+            //    prod there is nothing to poll until the tier is scheduled. Reached only
+            //    once the gate is open, i.e. after the operator's choices are in
+            //    `node_config`, which is what the API reads on boot.
             this.orchestration.snapshot([
                 { id: 'start_api', status: 'in_progress' },
                 { id: 'await_api_boot', status: 'pending' },
             ])
             this.orchestration.log(
                 'start_api',
-                this.provisionerMode() === 'prod'
+                this.env.get('SETUP_MODE') === 'prod'
                     ? 'Scheduling the API onto the cluster…'
                     : 'Waiting for the compose-managed API container…'
             )
 
-            const backend = await this.provisioner.ensureApi()
-
             this.orchestration.log(
-                'start_api',
-                `API resolved at ${backend.url} (${backend.detail})`
+                'await_api_boot',
+                'Notifying the orchestrator that the tier is scheduled…'
             )
+            const notified = await this.notifyOrchestrator()
+            if (!notified.ok) return { ok: false, reason: notified.reason }
+
+            // The orchestrator owns the naming rule and the port; setup computes the
+            // same backend from the same values, so the ingress and the tier agree.
+            const backend = this.apiBackendUrl()
+
+            this.orchestration.log('start_api', `API resolved at ${backend}`)
             this.orchestration.snapshot([
                 { id: 'start_api', status: 'completed' },
                 { id: 'await_api_boot', status: 'in_progress' },
@@ -264,7 +284,7 @@ export class HandoverOrchestratorServiceImpl {
             //    503, which is truthful and debuggable — whereas leaving the hostname
             //    unrouted would surface as a Traefik 404 that looks like a routing
             //    misconfiguration rather than "not provisioned yet".
-            await this.ingress.pointApiAt(backend.url)
+            await this.ingress.pointApiAt(backend)
 
             // 3. WAIT FOR THE API TO ANSWER, then attach its stream.
             //
@@ -294,7 +314,7 @@ export class HandoverOrchestratorServiceImpl {
                 'await_api_boot',
                 'Delivering the setup trigger to the API…'
             )
-            await this.deliverTrigger(backend.url)
+            await this.deliverTrigger(backend)
 
             this.orchestration.snapshot([
                 { id: 'await_api_boot', status: 'completed' },
@@ -302,7 +322,7 @@ export class HandoverOrchestratorServiceImpl {
 
             this.phase.record(
                 'provisioning',
-                `Waiting for the API at ${backend.url} to report ready…`
+                `Waiting for the API at ${backend} to report ready…`
             )
             const probe = await firstValueFrom(
                 this.readiness.waitUntilReady(
@@ -442,7 +462,7 @@ export class HandoverOrchestratorServiceImpl {
             )
 
             // 7. `setup.<host>` now serves the API's done page (invariant 3).
-            await this.ingress.pointSetupAtDonePage(backend.url)
+            await this.ingress.pointSetupAtDonePage(backend)
 
             // The ingress swap is COMPLETE: the new incarnation owns the port and has
             // answered through it. Reported last so the wizard only marks the step done
@@ -453,7 +473,7 @@ export class HandoverOrchestratorServiceImpl {
                 { id: 'promote_ingress', status: 'completed' },
             ])
 
-            return { ok: true, apiBackend: backend.url }
+            return { ok: true, apiBackend: backend }
         } catch (error: unknown) {
             const reason =
                 error instanceof Error ? error.message : String(error)
@@ -615,14 +635,28 @@ export class HandoverOrchestratorServiceImpl {
     }
 
     /**
-     * Which mode the API is started in, for the operator-facing message.
+     * Where the API answers once the orchestrator has provisioned.
      *
-     * Read here rather than from the provisioner so the log line is emitted BEFORE
-     * the (potentially slow) service creation — the operator should see "scheduling
-     * the API" while it happens, not after.
+     * Prod: the swarm service name the orchestrator registered (`svc-bff`) on
+     * `SETUP_API_PORT` — the same two values the orchestrator schedules with.
+     * Dev: compose owns the API, so the configured address IS the backend.
      */
-    private provisionerMode(): string {
-        return this.env.get('SETUP_MODE')
+    private apiBackendUrl(): string {
+        if (this.env.get('SETUP_MODE') === 'prod') {
+            const name = apiServiceName(
+                'bff',
+                this.env.get('DEPLOYER_PREFIX')
+            )
+            return `http://${name}:${String(this.env.get('SETUP_API_PORT'))}`
+        }
+
+        const configured = this.env.get('SETUP_API_URL')
+        if (configured === undefined || configured.length === 0) {
+            throw new Error(
+                'SETUP_MODE=dev requires SETUP_API_URL (compose owns the BFF in dev)'
+            )
+        }
+        return configured.replace(/\/+$/, '')
     }
 
     /**
@@ -653,6 +687,84 @@ export class HandoverOrchestratorServiceImpl {
                 `Could not stream the API's output (${reason}) — continuing`
             )
         }
+    }
+
+    /**
+     * Hand the tier over to the boot authority.
+     *
+     * ── WHAT THE REQUEST MEANS ───────────────────────────────────────────────
+     * `/orchestrator/handover` provisions the tier FIRST and only then advances
+     * the phase (setup→ready). So this single call is what schedules the API in
+     * prod; setup performs no Docker work at all. A rejection is a provisioning
+     * failure, and the phase was deliberately not advanced, so the handover must
+     * stop before touching the ingress.
+     *
+     * Retried for the same reason as the trigger: in prod the orchestrator's port
+     * may not be bound yet on the first attempt. A 4xx is a contract error and is
+     * not retried.
+     *
+     * The address is the catalog's (`svc-orchestrator:3100`), so it cannot drift
+     * from the name the scheduler registers or the one the apps dial.
+     */
+    private async notifyOrchestrator(): Promise<{
+        ok: boolean
+        reason: string
+    }> {
+        const url = `${this.orchestratorUrl()}/orchestrator/handover`
+        const deadline = Date.now() + this.timeoutMs()
+        let lastReason: string
+
+        for (;;) {
+            try {
+                const response = await this.orchestratorTransport(url, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({
+                        setupState: 'setup_done',
+                        // The operator's dashboard answer lives in the wizard's
+                        // retained payload; the orchestrator schedules from it.
+                        managedWeb: this.gate.managedWebEnabled(),
+                    }),
+                })
+
+                if (response.ok) {
+                    this.logger.log(`Orchestrator notified — ${url}`)
+                    return { ok: true, reason: 'orchestrator notified' }
+                }
+
+                const body = await response.text().catch(() => '')
+                lastReason = `HTTP ${String(response.status)}${body === '' ? '' : `: ${body.slice(0, 200)}`}`
+                if (response.status < 500) {
+                    return {
+                        ok: false,
+                        reason: `the orchestrator rejected the handover — ${lastReason}`,
+                    }
+                }
+            } catch (error: unknown) {
+                lastReason =
+                    error instanceof Error ? error.message : String(error)
+            }
+
+            if (Date.now() >= deadline) {
+                return {
+                    ok: false,
+                    reason: `could not hand over to the orchestrator at ${url} — ${lastReason}`,
+                }
+            }
+
+            await new Promise((resolve) =>
+                setTimeout(resolve, this.pollIntervalMs())
+            )
+        }
+    }
+
+    /** Where the orchestrator answers, from the catalog's naming rule and port. */
+    private orchestratorUrl(): string {
+        const name = apiServiceName(
+            'orchestrator',
+            this.env.get('DEPLOYER_PREFIX')
+        )
+        return `http://${name}:${String(apiServicePort('orchestrator'))}`
     }
 
     /**
@@ -688,7 +800,7 @@ export class HandoverOrchestratorServiceImpl {
         }
 
         const deadline = Date.now() + this.timeoutMs()
-        let lastReason: string | undefined
+        let lastReason: string
 
         for (;;) {
             try {

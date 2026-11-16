@@ -8,7 +8,7 @@ vi.mock('@nestjs-ssr/react', () => ({
 }))
 
 import { SetupAppModule } from './app.module'
-import { ApiServiceProvisioner } from './modules/handover/services/api-service-provisioner.service'
+import { HandoverOrchestratorService } from './modules/handover/services/handover-orchestrator.service'
 import { IngressHandoverService } from './modules/handover/services/ingress-handover.service'
 import {
     SetupPhaseService,
@@ -23,9 +23,9 @@ import { NODE_CONFIG_STORE } from './modules/wizard/node-config.port'
  * `Subject` (never replayed), so the order Nest runs the two hooks in decides whether the platform ever hands over.
  */
 describe('boot order on a restart (setup_done)', () => {
-    it('the handover is running when the gate opens, so ensureApi() is reached without a wizard', async () => {
+    it('the handover is running when the gate opens, so provisioning is requested without a wizard', async () => {
         process.env.SETUP_MODE = 'dev'
-        const ensureApi = vi.fn(() => new Promise(() => undefined))
+        const requested: string[] = []
         const moduleRef = await Test.createTestingModule({
             imports: [SetupAppModule],
         })
@@ -40,8 +40,6 @@ describe('boot order on a restart (setup_done)', () => {
                     }),
                 upsert: (row: unknown) => Effect.succeed(row),
             })
-            .overrideProvider(ApiServiceProvisioner)
-            .useValue({ ensureApi })
             // Without this the real service starts a Traefik container on the host engine.
             .overrideProvider(BootstrapIngressService)
             .useValue({
@@ -55,6 +53,23 @@ describe('boot order on a restart (setup_done)', () => {
             })
             .compile()
 
+        // Provisioning is the orchestrator's job. The request never settles, which
+        // parks the pipeline exactly where `ensureApi()` used to: after the boot
+        // authority was asked, before any ingress work.
+        const handover = moduleRef.get<HandoverOrchestratorService['Service']>(
+            HandoverOrchestratorService
+        )
+        handover.orchestratorTransport = ((url: string | URL | Request) => {
+            requested.push(
+                typeof url === 'string'
+                    ? url
+                    : url instanceof URL
+                      ? url.href
+                      : url.url
+            )
+            return new Promise<Response>(() => undefined)
+        }) as typeof fetch
+
         await moduleRef.init()
         await new Promise((resolve) => setTimeout(resolve, 50))
         const phase = moduleRef
@@ -65,6 +80,8 @@ describe('boot order on a restart (setup_done)', () => {
         // The gate opened AND the handover picked it up: the phase moved past `launching`.
         expect(phase).toBe('provisioning')
 
-        expect(ensureApi).toHaveBeenCalledTimes(1)
+        expect(requested).toEqual([
+            'http://svc-orchestrator:3100/orchestrator/handover',
+        ])
     })
 })

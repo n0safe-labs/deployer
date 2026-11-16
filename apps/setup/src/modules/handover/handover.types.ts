@@ -28,31 +28,3 @@ export type ApiProbeResult =
  */
 export type HandoverResult =
     { ok: true; apiBackend: string } | { ok: false; reason: string }
-
-/**
- * Where the API answers once the handover is complete.
- *
- * Two shapes because the two modes genuinely differ, and collapsing them would
- * hide that from the caller:
- *
- *   `container` — dev: compose owns the API, so its DNS name is stable and
- *                 already reachable from the setup container. Nothing is
- *                 created; the backend is simply the address.
- *   `swarm`     — prod: setup CREATES the API as a swarm service, so the
- *                 backend is the service's task DNS name and the service must
- *                 be scheduled before it resolves.
- */
-export type ApiBackend =
-    | { kind: 'container'; url: string; detail: string }
-    | { kind: 'swarm'; url: string; serviceName: string; detail: string }
-
-/**
- * Default port for the API's backend URL, read from `SETUP_API_PORT`.
- *
- * NOT a constant, because the correct value genuinely differs by environment —
- * dev compose publishes 3005 and prod publishes 3001 — so a hardcoded number
- * would be right in one mode and silently wrong in the other, producing a
- * backend URL that Traefik cannot reach. `3005` is only the dev default, which
- * matches the API's own `app.config.ts` fallback.
- */
-export const DEFAULT_API_INTERNAL_PORT = 3005

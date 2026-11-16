@@ -142,6 +142,14 @@ services:
         condition: service_completed_successfully
       build-svc-health:
         condition: service_completed_successfully
+      # The boot authority: the tier app that gates every other app, so its image
+      # must exist before setup schedules the tier that includes it.
+      build-svc-orchestrator:
+        condition: service_completed_successfully
+      # And the process itself: the wizard displays ITS session, so a setup that
+      # started first would have nothing to talk to.
+      svc-orchestrator:
+        condition: service_healthy
       build-svc-identity:
         condition: service_completed_successfully
       build-svc-project:
@@ -171,6 +179,7 @@ services:
       # both places, so "the image compose built" and "the image the platform
       # schedules" cannot drift into two tags.
       DEPLOYER_BFF_IMAGE: ${DEPLOYER_BFF_IMAGE:-deployer-svc-bff:dev}
+      DEPLOYER_SVC_ORCHESTRATOR_IMAGE: ${DEPLOYER_SVC_ORCHESTRATOR_IMAGE:-deployer-svc-orchestrator:dev}
       DEPLOYER_SVC_HEALTH_IMAGE: ${DEPLOYER_SVC_HEALTH_IMAGE:-deployer-svc-health:dev}
       DEPLOYER_SVC_IDENTITY_IMAGE: ${DEPLOYER_SVC_IDENTITY_IMAGE:-deployer-svc-identity:dev}
       DEPLOYER_SVC_PROJECT_IMAGE: ${DEPLOYER_SVC_PROJECT_IMAGE:-deployer-svc-project:dev}
@@ -280,6 +289,62 @@ services:
       # not exist until the container composing it has already started. Setup
       # attaches ITSELF once it exists.
 
+  # ── THE BOOT AUTHORITY, RUNNING FROM THE START ─────────────────────────
+  #
+  # Sibling of `setup-dev`, not a scheduled task: it decides which apps may be
+  # scheduled at all, so compose has to keep it running BEFORE anything is
+  # converged. Setup no longer provisions, retargets ingress or polls readiness —
+  # it displays this process's session and forwards the operator's form.
+  #
+  # It holds the engine socket because it is the app that converges the tier, and
+  # it mounts the SAME `supervised_local_db` as setup: `node_config` is how the two
+  # agree on whether this node is configured. In compose the tier is compose's, so
+  # `ORCHESTRATOR_MODE=swarm` here — the services it schedules ARE swarm services.
+  svc-orchestrator:
+    <<: *no-pull
+    image: ${DEPLOYER_SVC_ORCHESTRATOR_IMAGE:-deployer-svc-orchestrator:dev}
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-orchestrator
+    profiles: ["all", "services", "web"]
+    depends_on:
+      build-svc-orchestrator:
+        condition: service_completed_successfully
+    environment:
+      APP_PORT: "3100"
+      ORCHESTRATOR_MODE: swarm
+      WAIT_FOR_SETUP_URL: ""
+      NODE_LOCAL_DB_PATH: /app/data/local.db
+      DEPLOYER_PREFIX: ${DEPLOYER_PREFIX:-}
+      # The tags it schedules, and the seed it forwards to the BFF.
+      DEPLOYER_BFF_IMAGE: ${DEPLOYER_BFF_IMAGE:-deployer-svc-bff:dev}
+      DEPLOYER_SVC_HEALTH_IMAGE: ${DEPLOYER_SVC_HEALTH_IMAGE:-deployer-svc-health:dev}
+      DEPLOYER_SVC_IDENTITY_IMAGE: ${DEPLOYER_SVC_IDENTITY_IMAGE:-deployer-svc-identity:dev}
+      DEPLOYER_SVC_PROJECT_IMAGE: ${DEPLOYER_SVC_PROJECT_IMAGE:-deployer-svc-project:dev}
+      DEPLOYER_SVC_FLEET_IMAGE: ${DEPLOYER_SVC_FLEET_IMAGE:-deployer-svc-fleet:dev}
+      DEPLOYER_SVC_RUNTIME_IMAGE: ${DEPLOYER_SVC_RUNTIME_IMAGE:-deployer-svc-runtime:dev}
+      NODE_AGENT_IMAGE: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
+      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
+      ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
+      MANAGED_WEB_APP_EXTERNAL: ${MANAGED_WEB_APP_EXTERNAL:-true}
+      DEPLOYER_WEB_TARGET: ${DEPLOYER_WEB_TARGET:-web-dev}
+      AUTH_SECRET: ${AUTH_SECRET:-}
+    volumes:
+      - supervised_local_db:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://127.0.0.1:$${APP_PORT}/health || exit 1
+      start_period: 30s
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      app_network_dev:
+        aliases:
+          - svc-orchestrator
+      deployer_platform:
+        aliases:
+          - svc-orchestrator
+
   # ── IMAGE PRODUCERS, NOT RUNTIME SERVICES ──────────────────────────────
   #
   # Each starts, prints the tag it produced, and exits. `restart: "no"` is
@@ -333,6 +398,25 @@ services:
     image: ${DEPLOYER_SVC_HEALTH_IMAGE:-deployer-svc-health:dev}
     <<: *no-pull
     command: ["echo", "health image built: ${DEPLOYER_SVC_HEALTH_IMAGE:-deployer-svc-health:dev}"]
+    restart: "no"
+
+  build-svc-orchestrator:
+    profiles: ["all", "services", "web"]
+    build:
+      context: ../../..
+      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
+      args:
+        - APP=@deployer/svc-orchestrator
+        - APP_SRC_DIR=api/tier/orchestrator
+        - APP_DEPS_MODE=baked
+        # Deployment target: omit devDependencies. Every app starts with
+        # `bun --bun src/main.ts`, and bun transpiles TS itself — so their
+        # toolchain is build-time only. Same size win as the other svc images.
+        - APP_INSTALL_PRODUCTION=1
+        - BUILDKIT_INLINE_CACHE=1
+    image: ${DEPLOYER_SVC_ORCHESTRATOR_IMAGE:-deployer-svc-orchestrator:dev}
+    <<: *no-pull
+    command: ["echo", "orchestrator image built: ${DEPLOYER_SVC_ORCHESTRATOR_IMAGE:-deployer-svc-orchestrator:dev}"]
     restart: "no"
 
   build-svc-identity:

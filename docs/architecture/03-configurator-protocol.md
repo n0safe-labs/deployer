@@ -223,6 +223,9 @@ outside it is rejected by the protocol schema on both ends.
 
 ## 3.11 Static UI, build-on-demand, GC
 
+> Corrected in [15](./15-configurator.md) §15.6: build-on-demand and GC are the
+> fallback, not the current model. Artifacts are kept; release metadata is durable.
+
 - UI builds are **immutable** static assets at `configurator/<version>/`, served
   by CDN/object storage under a wildcard hostname (`v34-1.config.example.com`).
 - **Release metadata is permanent; the built artifact is a cache.** If the

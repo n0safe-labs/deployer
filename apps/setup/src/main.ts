@@ -1,7 +1,7 @@
 import 'reflect-metadata'
 
-import { waitForGate } from '@deployer/orchestrator'
 import { logger } from '@n0safe-labs/logger'
+import { GateTimeoutError, waitForGate } from '@deployer/orchestrator'
 
 import { createSetupApp, SETUP_PORT, setupPublicUrl } from './app.config'
 import { SetupExitService } from './modules/handover/services/setup-exit.service'
@@ -29,8 +29,23 @@ const log = logger.scope('SetupApp')
 async function bootstrap(): Promise<void> {
     // Unset outside compose/swarm: the gate is a no-op there.
     const gateUrl = process.env.ORCHESTRATOR_URL
-    if (gateUrl !== undefined)
-        await waitForGate({ baseUrl: gateUrl, service: 'setup' })
+    if (gateUrl !== undefined) {
+        try {
+            await waitForGate({ baseUrl: gateUrl, service: 'setup' })
+        } catch (error) {
+            // A configured node keeps `svc-setup` in the compose file, so every
+            // restart asks the gate again. That refusal is terminal, not a fault:
+            // exit 0 (`restart: on-failure` then leaves it stopped) instead of
+            // looping on a two-minute timeout.
+            if (error instanceof GateTimeoutError && error.alreadyConfigured) {
+                log.info(
+                    'Platform already configured — the wizard is withdrawn; exiting.'
+                )
+                return
+            }
+            throw error
+        }
+    }
 
     const app = await createSetupApp()
 

@@ -32,6 +32,8 @@ export type OrchestratorShape = {
     readonly handover: (
         setupState?: PersistedSetupState
     ) => Effect.Effect<OrchestratorStatus>
+    /** Re-read the durable setup state and take the boot decision if it changed. */
+    readonly reconcile: () => Effect.Effect<OrchestratorStatus>
 }
 
 const NEXT: Partial<Record<Phase, readonly Phase[]>> = {
@@ -48,8 +50,11 @@ const NEXT: Partial<Record<Phase, readonly Phase[]>> = {
 /**
  * The boot authority, as an Effect service like every other domain service.
  *
- * The state file is the temporary source of `setupState`; the next slice reads
- * `node_config.setupState` through `@deployer/node-state`.
+ * The phase is the orchestrator's own state and lives in a file. The SETUP STATE
+ * is not: `node_config` in the node's local SQLite is the durable record the
+ * wizard writes, so it is read through `readSetupState` on every decision. The
+ * file is a cache of the phase, never the authority on whether the node is
+ * configured — losing it must not reopen the wizard on a live platform.
  */
 export class OrchestratorService extends Context.Service<
     OrchestratorService,
@@ -60,25 +65,38 @@ export class OrchestratorService extends Context.Service<
 
         constructor(
             private readonly stateFile: string,
-            private readonly mode: RuntimeMode
+            private readonly mode: RuntimeMode,
+            /**
+             * Reads `node_config.setupState` synchronously. `null` means "no
+             * answer" (no row yet, or the local database failed); the last known
+             * value is kept rather than guessing.
+             */
+            private readonly readSetupState?: () => PersistedSetupState | null
         ) {
             this.state = this.load()
         }
 
         boot(): Effect.Effect<OrchestratorStatus> {
             return Effect.sync(() => {
-                const decision = decideBoot(this.state.setupState)
+                this.refreshSetupState()
+                const decision = decideBoot(this.state.setupState, this.mode)
                 this.transition(decision.phase, `boot: ${decision.action}`)
                 return this.snapshot()
             })
         }
 
         status(): Effect.Effect<OrchestratorStatus> {
-            return Effect.sync(() => this.snapshot())
+            return Effect.sync(() => {
+                this.refreshSetupState()
+                return this.snapshot()
+            })
         }
 
         gate(service: string): Effect.Effect<GateDecision> {
-            return Effect.sync(() => gateFor(this.state.phase, service))
+            return Effect.sync(() => {
+                this.refreshSetupState()
+                return gateFor(this.state.phase, service)
+            })
         }
 
         advance(
@@ -100,9 +118,43 @@ export class OrchestratorService extends Context.Service<
         ): Effect.Effect<OrchestratorStatus> {
             return Effect.sync(() => {
                 this.state.setupState = setupState
-                this.transition('launching', 'handover')
+                // The phase a handover lands in is the boot decision, not a
+                // constant: compose already started the infrastructure, so it
+                // releases the services immediately; swarm has to launch it.
+                const decision = decideBoot(setupState, this.mode)
+                this.transition(decision.phase, `handover: ${decision.action}`)
                 return this.snapshot()
             })
+        }
+
+        reconcile(): Effect.Effect<OrchestratorStatus> {
+            return Effect.sync(() => {
+                this.refreshSetupState()
+                const awaitingTier =
+                    this.state.phase === 'inactive' ||
+                    (this.state.phase === 'collecting' &&
+                        this.state.setupState === 'setup_done')
+                if (awaitingTier) {
+                    const decision = decideBoot(
+                        this.state.setupState,
+                        this.mode
+                    )
+                    this.transition(
+                        decision.phase,
+                        `reconcile: ${decision.action}`
+                    )
+                }
+                return this.snapshot()
+            })
+        }
+
+        /** Adopt the durable setup state when it changed; never regress the phase here. */
+        private refreshSetupState(): void {
+            const observed = this.readSetupState?.()
+            if (observed === undefined || observed === null) return
+            if (observed === this.state.setupState) return
+            this.state = { ...this.state, setupState: observed }
+            this.persist()
         }
 
         private snapshot(): OrchestratorStatus {

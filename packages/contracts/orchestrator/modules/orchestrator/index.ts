@@ -25,14 +25,42 @@ export const orchestratorGateInputSchema = z.object({
     service: z.string().min(1),
 })
 
+const managedWebSchema = z.boolean().nullable().optional()
+
+export const orchestratorProvisionInputSchema = z.object({
+    /** The operator's dashboard answer, when the wizard collected one. */
+    managedWeb: managedWebSchema,
+})
+
+export const orchestratorProvisionOutputSchema = z.object({
+    /** Where the BFF answers on the platform overlay. */
+    apiUrl: z.string(),
+    /** Every app the tier converged, in schedule order. */
+    services: z.array(z.string()),
+})
+
 export const orchestratorGateOutputSchema = z.object({
     allowed: z.boolean(),
     phase: orchestratorPhaseSchema,
     reason: z.string().optional(),
+    code: z
+        .enum([
+            'unconfigured',
+            'failed',
+            'recovering',
+            'unknown-resource',
+            'not-yet',
+            'already-configured',
+        ])
+        .optional(),
 })
 
 const statusOps = standard.zod(orchestratorStatusSchema, 'orchestratorStatus')
 const gateOps = standard.zod(orchestratorGateOutputSchema, 'orchestratorGate')
+const provisionOps = standard.zod(
+    orchestratorProvisionOutputSchema,
+    'orchestratorProvision'
+)
 
 export const orchestratorStatusContract = statusOps
     .list()
@@ -66,9 +94,19 @@ export const orchestratorHandoverContract = statusOps
             setupState: z
                 .enum(['not_started', 'setup_in_progress', 'setup_done'])
                 .optional(),
+            /** Carried through to provisioning; `null` means the wizard never asked. */
+            managedWeb: managedWebSchema,
         })
     )
     .output(orchestratorStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const orchestratorProvisionContract = provisionOps
+    .create()
+    .path('/orchestrator/provision')
+    .input(orchestratorProvisionInputSchema)
+    .output(orchestratorProvisionOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -90,6 +128,7 @@ export const orchestratorContract = oc.router({
     gate: orchestratorGateContract,
     boot: orchestratorBootContract,
     handover: orchestratorHandoverContract,
+    provision: orchestratorProvisionContract,
     advance: orchestratorAdvanceContract,
 })
 

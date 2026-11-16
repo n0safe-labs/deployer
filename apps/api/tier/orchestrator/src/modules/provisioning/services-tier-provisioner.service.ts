@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common'
-import { Context, Effect } from 'effect'
+import { Context } from 'effect'
 
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
@@ -9,6 +9,7 @@ import { platformOverlayForPrefix } from '@deployer/docker'
 import {
     apiServiceName,
     apiServicePort,
+    type ApiEnv,
     type ApiServiceName,
 } from '@deployer/env'
 import { nodeDoorFromEnv, type NodeDoorClient } from '@deployer/mesh-client'
@@ -18,10 +19,7 @@ import {
     NODE_AGENT_RUN_DIR,
     NODE_AGENT_RUN_VOLUME,
 } from '@deployer/node-agent-container'
-
-import { EnvService } from '@/config/env/env.module'
-import type { SetupEnv } from '@/config/env/env.schema'
-import { SetupGateService } from '@/modules/wizard/setup-gate.service'
+import { EnvService } from '@deployer/shared/config/env/env.module'
 
 /**
  * The tier apps that perform operator actions on their node's agent over the admin door: `fleet` cuts a member out of
@@ -30,7 +28,7 @@ import { SetupGateService } from '@/modules/wizard/setup-gate.service'
 const ADMIN_DOOR_APPS: ReadonlySet<string> = new Set(['fleet'])
 
 /** A configuration key this provisioner reads. */
-type EnvKey = keyof SetupEnv
+type EnvKey = keyof ApiEnv
 
 /**
  * The microservices tier, as settings rather than as compose containers.
@@ -85,11 +83,11 @@ const SERVICE_TIER = [
     imageVar: EnvKey
 }[]
 
-/** One scheduled app, as setup needs to describe it. */
+/** One scheduled app, as the provisioner needs to describe it. */
 export interface ScheduledApp {
     /** The swarm service name, which is also the DNS name on the overlay. */
     name: string
-    /** The image tag setup schedules (built by compose, or pulled from a registry). */
+    /** The image tag the orchestrator schedules (built by compose, or pulled from a registry). */
     image: string
     /** The in-container port the app binds. */
     port: number
@@ -100,20 +98,20 @@ export interface ScheduledApp {
  *
  * ── THE PROFILE THIS SERVES ─────────────────────────────────────────────────
  * `dev:supervised` for the microservices tier: compose builds the images and
- * exits, `setup` founds the cluster, and THIS schedules the whole tier onto it.
- * The alternative — letting compose own the app containers — is a different
- * product: those containers belong to no cluster, so they have no placement, no
- * restart policy across nodes, and no `docker service ls` visibility. That is
- * precisely what the supervised profile exists to exercise, so compose owning
- * them would have exercised nothing.
+ * exits, `setup` founds the cluster, and the boot authority schedules the whole
+ * tier onto it. The alternative — letting compose own the app containers — is a
+ * different product: those containers belong to no cluster, so they have no
+ * placement, no restart policy across nodes, and no `docker service ls`
+ * visibility. That is precisely what the supervised profile exists to exercise,
+ * so compose owning them would have exercised nothing.
  *
- * ── WHY SETUP SCHEDULES THEM AND NOT THE BFF ────────────────────────────────
- * The BFF cannot schedule itself: it does not exist until it is scheduled. Setup
- * is the only process alive BEFORE the tier, so it is the only process that can
- * create it — the same reason `ApiServiceProvisioner` schedules the monolith's
- * API. Once the tier is up the BFF's own supervisors take over the stateful
- * parts (database, Redis, ingress); scheduling is a ONE-SHOT act, supervision is
- * continuous, and they are different jobs.
+ * ── WHY THE ORCHESTRATOR SCHEDULES THEM ─────────────────────────────────────
+ * The BFF cannot schedule itself: it does not exist until it is scheduled. The
+ * orchestrator is the process that owns the boot decision and is already running
+ * when setup hands over, so it is what creates the tier. Once the tier is up the
+ * BFF's own supervisors take over the stateful parts (database, Redis, ingress);
+ * scheduling is a ONE-SHOT act, supervision is continuous, and they are
+ * different jobs.
  *
  * ── WHY EVERY APP GETS THE SAME ENVIRONMENT ─────────────────────────────────
  * A swarm task inherits NOTHING from the compose project that created it — no
@@ -125,14 +123,11 @@ export interface ScheduledApp {
  * `docker-compose.config.services.yml`.
  */
 export class ServicesTierProvisionerImpl {
-    /** Runs once, before the app serves (the lifecycle runner calls it). Failures fail the boot unless `bootstrap` absorbs them. */
-    readonly onModuleInit = (): Effect.Effect<void, unknown> =>
-        Effect.tryPromise({
-            try: () => this.bootstrap(),
-            catch: (error) => error,
-        })
-
     private readonly logger = new Logger('ServicesTierProvisioner')
+
+    /** The agent is asked once, on the first provision — not at boot, which would make a pending agent a boot failure. */
+    private bootstrapped = false
+
     /**
      * The host this node's agent advertises, resolved ONCE at boot.
      *
@@ -144,8 +139,7 @@ export class ServicesTierProvisionerImpl {
 
     constructor(
         private readonly env: EnvService,
-        private readonly docker: DockerEngineShape,
-        private readonly gate: SetupGateService['Service']
+        private readonly docker: DockerEngineShape
     ) {}
 
     /** The agent's node door. Overridden by tests, which run without an agent socket. */
@@ -173,30 +167,40 @@ export class ServicesTierProvisionerImpl {
      * Schedule the tier, idempotently, and return what was scheduled.
      *
      * ── WHY IDEMPOTENT RATHER THAN RECREATE ─────────────────────────────────
-     * Setup must be safely re-runnable — an operator retries a failed onboarding,
-     * and a restart re-enters handover. Recreating would roll a healthy tier and
-     * turn a harmless retry into an outage. An existing service is CONVERGED
-     * instead: the spec is compared and only updated when it actually differs, so
-     * a no-op re-run stays a no-op.
+     * Provisioning must be safely re-runnable — an operator retries a failed
+     * onboarding, and the handover may be called again. Recreating would roll a
+     * healthy tier and turn a harmless retry into an outage. An existing service is
+     * CONVERGED instead: the spec is compared and only updated when it actually
+     * differs, so a no-op re-run stays a no-op.
      */
-    async ensureTier(): Promise<ScheduledApp[]> {
+    async ensureTier(managedWeb: boolean | null = null): Promise<ScheduledApp[]> {
+        if (!this.bootstrapped) {
+            await this.bootstrap()
+            this.bootstrapped = true
+        }
+
         const overlay = this.platformNetworkName()
         await this.ensureOverlay(overlay)
 
         const scheduled: ScheduledApp[] = []
 
-        // ── THE BFF FIRST, DELIBERATELY ─────────────────────────────────────
-        // Every other app gates on `bff:3005/health/ready` (that is the onboarding
-        // gate in the compose file this profile replaces). Creating the BFF first
-        // means its readiness begins converging while the other five are still
-        // being created, instead of all six waiting on the last one scheduled.
-        scheduled.push(await this.ensureApp(overlay, this.bffApp()))
-
+        // ── SERVICES FIRST, THE BFF LAST ────────────────────────────────────
+        // The orchestrator is already running (it answered this request), so it
+        // leads the table as a converged no-op; the services follow, and the BFF
+        // is public surface that comes up once its backends exist.
         for (const service of SERVICE_TIER) {
             scheduled.push(
-                await this.ensureApp(overlay, this.serviceApp(service))
+                await this.ensureApp(
+                    overlay,
+                    this.serviceApp(service),
+                    managedWeb
+                )
             )
         }
+
+        scheduled.push(
+            await this.ensureApp(overlay, this.bffApp(), managedWeb)
+        )
 
         this.logger.log(
             `Microservices tier scheduled: ${scheduled.map((a) => a.name).join(', ')}`
@@ -257,7 +261,8 @@ export class ServicesTierProvisionerImpl {
      */
     private async ensureApp(
         overlay: string,
-        app: ScheduledApp
+        app: ScheduledApp,
+        managedWeb: boolean | null
     ): Promise<ScheduledApp> {
         // An EMPTY image (not undefined) is the failure mode: the schema already
         // guarantees the variable is a string when present, so the operator needs
@@ -281,7 +286,7 @@ export class ServicesTierProvisionerImpl {
             // One replica: each app holds SSE streams and an in-memory event bus,
             // so more replicas need sticky routing that does not exist yet.
             replicas: 1,
-            env: this.appEnvironment(app),
+            env: this.appEnvironment(app, managedWeb),
             command: [],
             args: [],
             labels: { 'deployer.platform.role': 'microservice' },
@@ -329,7 +334,10 @@ export class ServicesTierProvisionerImpl {
      * block comments say which failure each one prevents — every one of them was a
      * real defect in the compose-owned profile.
      */
-    private appEnvironment(app: ScheduledApp): string[] {
+    private appEnvironment(
+        app: ScheduledApp,
+        managedWeb: boolean | null
+    ): string[] {
         const env = [
             `NODE_ENV=production`,
             // The port the app BINDS. Each service reads `APP_PORT`; the BFF kept the
@@ -478,25 +486,24 @@ export class ServicesTierProvisionerImpl {
         //
         // The operator's answer in the wizard wins over the deployment's env default: forwarding
         // only the env value would silently discard the choice made on screen. `managed` also
-        // sets EXTERNAL=false, because EXTERNAL short-circuits ENABLED (above).
-        const managedWeb = this.gate.managedWebEnabled()
+        // sets EXTERNAL=false, because EXTERNAL short-circuits ENABLED (above). The answer
+        // arrives in the provision request, since the wizard's payload lives in setup.
         if (managedWeb !== null) {
             env.push(`MANAGED_WEB_APP_ENABLED=${managedWeb ? 'true' : 'false'}`)
             if (managedWeb) env.push('MANAGED_WEB_APP_EXTERNAL=false')
-            else {
-                const external = this.env.get('MANAGED_WEB_APP_EXTERNAL')
-                if (external !== undefined && String(external).length > 0)
-                    env.push(`MANAGED_WEB_APP_EXTERNAL=${String(external)}`)
-            }
+            else
+                env.push(
+                    `MANAGED_WEB_APP_EXTERNAL=${String(this.env.get('MANAGED_WEB_APP_EXTERNAL'))}`
+                )
         } else {
-            for (const name of [
-                'MANAGED_WEB_APP_ENABLED',
-                'MANAGED_WEB_APP_EXTERNAL',
-            ] as const) {
-                const value = this.env.get(name)
-                if (value !== undefined && String(value).length > 0)
-                    env.push(`${name}=${String(value)}`)
-            }
+            // Both flags have defaults in the shared schema, so "the deployment's
+            // answer" is always a real value to forward.
+            env.push(
+                `MANAGED_WEB_APP_ENABLED=${String(this.env.get('MANAGED_WEB_APP_ENABLED'))}`
+            )
+            env.push(
+                `MANAGED_WEB_APP_EXTERNAL=${String(this.env.get('MANAGED_WEB_APP_EXTERNAL'))}`
+            )
         }
 
         return env

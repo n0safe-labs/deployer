@@ -48,13 +48,20 @@ export interface BootDecision {
  * The decision is made from persisted state, never from which container happens
  * to be running: a restart of a configured node must not show the wizard, and a
  * first boot must not start the BFF.
+ *
+ * The mode only decides whether the infrastructure still has to be started:
+ * compose brought it up with the node, swarm has not.
  */
-export function decideBoot(setupState: PersistedSetupState): BootDecision {
+export function decideBoot(
+    setupState: PersistedSetupState,
+    mode: RuntimeMode
+): BootDecision {
     if (setupState === 'setup_done') {
+        const release = ['postgres', 'redis', 'traefik']
         return {
             action: 'tier',
-            phase: 'launching',
-            release: ['postgres', 'redis', 'traefik'],
+            phase: mode === 'compose' ? 'ready' : 'launching',
+            release,
         }
     }
     return { action: 'setup', phase: 'collecting', release: ['setup'] }

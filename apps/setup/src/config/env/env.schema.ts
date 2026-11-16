@@ -153,80 +153,8 @@ export const setupEnvSchema = z.object({
      */
     MANAGED_GLOBAL_DB_URL: z.string().optional(),
 
-    /**
-     * ── THE MICROSERVICES TIER ────────────────────────────────────────────────
-     * In prod, onboarding schedules the BFF plus the five services and hands over to
-     * the BFF. `DEPLOYER_BFF_IMAGE` is REQUIRED then (`ApiServiceProvisioner` refuses
-     * to hand over without it); the schema keeps it optional so a dev stack, where
-     * compose owns the tier, need not set it. The per-service tags are separate so one service
-     * can be pinned without rebuilding the other five (`DEPLOYER_SVC_FLEET_IMAGE`,
-     * …). They are produced by the compose `build-svc-*` services in
-     * `docker-compose.services.dev-supervised.yml`.
-     */
-    DEPLOYER_BFF_IMAGE: z.string().optional(),
-    DEPLOYER_SVC_HEALTH_IMAGE: z.string().optional(),
-    DEPLOYER_SVC_IDENTITY_IMAGE: z.string().optional(),
-    DEPLOYER_SVC_PROJECT_IMAGE: z.string().optional(),
-    DEPLOYER_SVC_FLEET_IMAGE: z.string().optional(),
-    DEPLOYER_SVC_RUNTIME_IMAGE: z.string().optional(),
-    /**
-     * The images for the services the API CONVERGES once it is running.
-     *
-     * ── WHY SETUP OWNS THESE ─────────────────────────────────────────────────
-     * Setup is what SCHEDULES the API, so it is the only process that can tell
-     * that API which tags to run. Compose produced them (`build-web`, `build-doc`),
-     * and the API cannot discover them: it boots inside a container with no access
-     * to the compose project, and its own schema declares no default for them.
-     *
-     * Left unset, the API falls back to the literal defaults in its own services,
-     * which do NOT match what the dev producers tag —
-     *
-     *   producer: deployer-web:dev    API fallback: deployer-web:latest
-     *
-     * — so the swarm service would be created from a tag that was never built and
-     * the dashboard would never converge. Passing the tags through is what makes
-     * "the image compose built" and "the image the platform runs" the same thing.
-     */
-    MANAGED_WEB_APP_IMAGE: z.string().optional(),
-    /**
-     * Whether the platform runs its own dashboard as a supervised service.
-     *
-     * Forwarded by `ServicesTierProvisioner` into the tier it schedules. Optional
-     * because "unset" is a real answer — it means "leave the deployment's own
-     * default alone", which is what a compose-owned dashboard wants.
-     */
-    MANAGED_WEB_APP_ENABLED: booleanEnv().optional(),
-    /**
-     * Whether the dashboard is served by somebody OTHER than the platform.
-     *
-     * Forwarded beside `MANAGED_WEB_APP_ENABLED` because the BFF's resolver reads the
-     * two in a fixed order: `EXTERNAL` is checked FIRST and a truthy value returns
-     * `null` immediately, so `ENABLED` is only consulted when `EXTERNAL` is falsy.
-     *
-     * The BFF's own schema DEFAULTS this to true (correct everywhere compose runs the
-     * web itself). So a supervised run that forwarded `ENABLED` alone got
-     * `resolveWebTarget() === null` from the unforwarded default: the managed-web
-     * supervisor still created the service — it reads `ENABLED`, which did arrive —
-     * but no `dynamic-web.yml` was ever written and `web.<host>` answered 000/502
-     * while every service reported 1/1.
-     */
-    MANAGED_WEB_APP_EXTERNAL: booleanEnv().optional(),
-    DEPLOYER_REDIS_IMAGE: z.string().optional(),
-    DEPLOYER_DIRECT_PROXY_IMAGE: z.string().optional(),
-
     /** Tenant prefix for hostname and network naming. */
     DEPLOYER_PREFIX: z.string().default(''),
-    /**
-     * Which bootstrap an admin gets on a supervised node (`auto`, `true`, `false`).
-     *
-     * Forwarded by `ServicesTierProvisioner` into the tier it schedules: a swarm
-     * task inherits nothing, so an unset value would fall back to the app's own
-     * default and quietly ignore the operator's choice.
-     */
-    ADMIN_BOOTSTRAP: z.string().optional(),
-    /** The seeded admin, forwarded to the scheduled tier for the same reason. */
-    DEFAULT_ADMIN_EMAIL: z.string().optional(),
-    DEFAULT_ADMIN_PASSWORD: z.string().optional(),
 
     /**
      * The container that serves the dashboard, on the platform network.
@@ -239,27 +167,6 @@ export const setupEnvSchema = z.object({
      * and the browser gets a Traefik 404 while the container serves 200 happily.
      */
     DEPLOYER_WEB_TARGET: z.string().optional(),
-
-    /**
-     * The volume holding the shared SQLite node state, mounted into the API task.
-     *
-     * ── WHY THIS IS AN ENV VAR AND NOT A CONSTANT ───────────────────────────
-     * Setup SCHEDULES the API, and the task must mount the SAME volume setup
-     * itself writes — that is what carries `node_config` (the swarm decision and
-     * the database URL) across to the API.
-     *
-     * Compose names its volumes with the PROJECT prefix
-     * (`${COMPOSE_PROJECT_NAME}_api_local_db_data_<profile>`), which a constant
-     * cannot know. A hardcoded name therefore mounts a DIFFERENT — and empty —
-     * volume than the one setup writes, and the API boots with no node state:
-     *
-     *   Failed query: select "node_id", "server_url" … (db not ready)
-     *
-     * The default matches the prod compose file, so a deployment that does not set
-     * it keeps working; each profile passes its own name, exactly as
-     * `TRAEFIK_CONFIG_VOLUME` already does for the ingress config.
-     */
-    NODE_LOCAL_DB_VOLUME: z.string().min(1).default('api_local_db_data_prod'),
 
     /**
      * The local SQLite file holding node state (`node_config`, `cluster_node`).

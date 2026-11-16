@@ -223,6 +223,12 @@ x-api-service-common: &api-service-common
     # network resolves — the same way `global-db` and `redis` are addressed.
     MANAGED_WEB_APP_EXTERNAL: ${MANAGED_WEB_APP_EXTERNAL:-true}
     DEPLOYER_WEB_TARGET: ${DEPLOYER_WEB_TARGET:-web-dev}
+    # ── THE BOOT AUTHORITY EVERY APP ASKS BEFORE IT SERVES ────────────────
+    # Set on the SHARED anchor, not per service: each tier app's `main.ts` calls
+    # `waitForGate({ service })` when this is set, so the whole tier agrees on one
+    # address. `svc-orchestrator:3100` is the catalog's name and port
+    # (`API_SERVICES.orchestrator`), the same value the scheduler uses.
+    ORCHESTRATOR_URL: http://svc-orchestrator:3100
     # ── Cross-service addressing ──────────────────────────────────────────
     # NOT declared here. A service is reached by its COMPOSE SERVICE NAME
     # (`http://svc-project:3103`), which `apiServiceUrl` derives from `API_SERVICES`
@@ -301,6 +307,61 @@ x-api-service-build: &api-service-build
   dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
 
 services:
+  # ─── svc-orchestrator: the node's boot authority ────────────────────────
+  #
+  # It owns the phase every other app gates on (`waitForGate`) and decides what
+  # this boot means from persisted node state. It therefore has NO tier
+  # dependencies of its own: it must be up before the gate can answer, so it is
+  # the one app that does not wait on the BFF (or on setup).
+  #
+  # Its healthcheck is LIVENESS (`/health`), not readiness: readiness of the
+  # orchestrator is the GATE for everyone else, and gating the gate on a database
+  # would make the platform unstartable whenever the database is the thing that
+  # has not been provisioned yet.
+  svc-orchestrator:
+    <<: *api-service-common
+    build:
+      <<: *api-service-build
+      args:
+        - APP=@deployer/svc-orchestrator
+        - APP_SRC_DIR=api/tier/orchestrator
+        - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
+        - BUILDKIT_INLINE_CACHE=1
+      tags:
+        - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-orchestrator:latest"
+    environment:
+      <<: *api-service-env
+      APP_PORT: "3100"
+      # Compose is the scheduler here, so a handover lands at `ready` (the
+      # services may start) instead of `launching` (infrastructure still to
+      # launch). Without this the default `swarm` keeps the tier gated and every
+      # app waits out its gate timeout.
+      ORCHESTRATOR_MODE: compose
+      # The entrypoint's onboarding wait points at the BFF's `/health/ready`; the
+      # orchestrator must not wait for the thing it gates.
+      WAIT_FOR_SETUP_URL: ""
+      # ── THE ADMIN SEED, FORWARDED INTO THE TIER ─────────────────────────────
+      # The orchestrator builds the BFF's task environment now, so the operator's
+      # seed values must reach IT. Same expressions the API schema documents.
+      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
+      ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://127.0.0.1:$${APP_PORT}/health || exit 1
+      start_period: 30s
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    volumes:
+      # The shared internal-package output, written by `dependency-builder`.
+      # READ-ONLY: a stray build here must not corrupt the tree for other apps.
+      - dep_output_dev:/app/dep-output:ro
+      - api_local_db_data_dev:/app/data
+      # The orchestrator SCHEDULES the tier and owns its convergence, so it is
+      # the one tier app that needs the engine. Setup no longer holds this
+      # socket: it is a UI and a session client.
+      - /var/run/docker.sock:/var/run/docker.sock
+
   # ─── The BFF: the ONLY public HTTP surface ──────────────────────────────
   bff:
     <<: *api-service-common

@@ -21,9 +21,25 @@ const RANK_OF: Record<string, number> = {
     ...Object.fromEntries(EDGE.map((name) => [name, 5])),
 }
 
+/**
+ * Why a resource was refused.
+ *
+ * Machine-readable so a caller can act on the difference: `already-configured`
+ * means "exit cleanly", every other code means "keep waiting or fail loudly".
+ */
+export type GateDenialCode =
+    | 'unconfigured'
+    | 'failed'
+    | 'recovering'
+    | 'unknown-resource'
+    | 'not-yet'
+    | 'already-configured'
+
 export interface GateDecision {
     readonly allowed: boolean
     readonly phase: Phase
+    /** Present exactly when `allowed` is false. */
+    readonly code?: GateDenialCode
     readonly reason?: string
 }
 
@@ -40,17 +56,28 @@ export interface GateDecision {
  */
 export function gateFor(phase: Phase, resource: string): GateDecision {
     if (phase === 'inactive') {
-        return { allowed: false, phase, reason: 'The node is not configured' }
+        return {
+            allowed: false,
+            phase,
+            code: 'unconfigured',
+            reason: 'The node is not configured',
+        }
     }
     if (phase === 'failed') {
         return {
             allowed: false,
             phase,
+            code: 'failed',
             reason: 'Convergence failed; retry or recover',
         }
     }
     if (phase === 'recovering') {
-        return { allowed: false, phase, reason: 'Recovery in progress' }
+        return {
+            allowed: false,
+            phase,
+            code: 'recovering',
+            reason: 'Recovery in progress',
+        }
     }
 
     const required = RANK_OF[resource]
@@ -58,6 +85,7 @@ export function gateFor(phase: Phase, resource: string): GateDecision {
         return {
             allowed: false,
             phase,
+            code: 'unknown-resource',
             reason: `Unknown resource '${resource}'`,
         }
     }
@@ -67,14 +95,19 @@ export function gateFor(phase: Phase, resource: string): GateDecision {
         return {
             allowed: false,
             phase,
+            code: 'not-yet',
             reason: `'${resource}' starts in a later phase`,
         }
     }
 
-    if (resource === 'setup' && phase === 'running') {
+    // Withdrawn from `ready` on, not just `running`: a node that booted at
+    // `ready` is already configured, so a setup container restarting in the
+    // compose stack must be told to stop rather than serve a wizard again.
+    if (resource === 'setup' && current >= PHASE_RANK.ready) {
         return {
             allowed: false,
             phase,
+            code: 'already-configured',
             reason: 'The platform is already configured',
         }
     }

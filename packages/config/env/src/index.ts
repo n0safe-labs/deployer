@@ -247,6 +247,33 @@ export const apiEnvSchema = zod
         // stacks pass their web container/alias (e.g. `web-dev`); prod can
         // leave it empty → the managed web container is used when enabled.
         DEPLOYER_WEB_TARGET: emptyableString().optional(),
+        // ── TIER PROVISIONING ─────────────────────────────────────────────────
+        // The boot authority schedules the BFF + services as swarm services, so
+        // it is the process that reads these now. Each image is a SEPARATE tag so
+        // one service can be pinned without rebuilding the others; they are
+        // OPTIONAL because a compose-owned profile owns the tier itself.
+        DEPLOYER_BFF_IMAGE: zod.string().optional(),
+        DEPLOYER_SVC_ORCHESTRATOR_IMAGE: zod.string().optional(),
+        DEPLOYER_SVC_HEALTH_IMAGE: zod.string().optional(),
+        DEPLOYER_SVC_IDENTITY_IMAGE: zod.string().optional(),
+        DEPLOYER_SVC_PROJECT_IMAGE: zod.string().optional(),
+        DEPLOYER_SVC_FLEET_IMAGE: zod.string().optional(),
+        DEPLOYER_SVC_RUNTIME_IMAGE: zod.string().optional(),
+        DEPLOYER_DIRECT_PROXY_IMAGE: zod.string().optional(),
+        // The BFF's internal port: both the task's APP_PORT/API_PORT and the
+        // address setup points the ingress at.
+        SETUP_API_PORT: zod.coerce
+            .number()
+            .int()
+            .min(1)
+            .max(65535)
+            .default(3005),
+        // The shared SQLite volume a scheduled tier task mounts, so it reads the
+        // `node_config` row setup wrote.
+        NODE_LOCAL_DB_VOLUME: zod
+            .string()
+            .min(1)
+            .default('api_local_db_data_prod'),
         // API container name/alias on the PLATFORM network that Traefik
         // routes api.<prefix>deployer.localhost to. Compose passes its own
         // container name (e.g. `api-dev`); when unset the supervisor resolves

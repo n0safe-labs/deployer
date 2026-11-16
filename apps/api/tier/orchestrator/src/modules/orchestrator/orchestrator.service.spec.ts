@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import type { PersistedSetupState } from '@deployer/orchestrator'
+
 import { OrchestratorService } from './orchestrator.service'
 
 const run = Effect.runSync
@@ -65,16 +67,74 @@ describe('OrchestratorService', () => {
         )
     })
 
-    it('boots in compose mode with the same decision', () => {
+    it('boots in compose mode ready: compose already started the infra', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'orchestrator-'))
+        const file = join(dir, 'state.json')
+        run(new OrchestratorService.live(file, 'compose').handover('setup_done'))
+        const orchestrator = new OrchestratorService.live(file, 'compose')
+        expect(run(orchestrator.boot())).toMatchObject({
+            mode: 'compose',
+            phase: 'ready',
+        })
+        expect(run(orchestrator.gate('health')).allowed).toBe(true)
+        expect(run(orchestrator.gate('bff')).allowed).toBe(false)
+    })
+
+    it('keeps a configured swarm node in launching', () => {
+        const { orchestrator } = make('setup_done')
+        expect(run(orchestrator.boot()).phase).toBe('launching')
+    })
+
+    it('boots an unconfigured node in setup in both modes', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'orchestrator-'))
+        const file = join(dir, 'state.json')
+        const compose = new OrchestratorService.live(file, 'compose')
+        expect(run(compose.boot()).phase).toBe('collecting')
+        expect(run(compose.gate('setup')).allowed).toBe(true)
+    })
+
+    it('takes the tier decision from node_config, not from the phase file', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'orchestrator-'))
+        let setupState: PersistedSetupState = 'not_started'
+        const orchestrator = new OrchestratorService.live(
+            join(dir, 'state.json'),
+            'compose',
+            () => setupState
+        )
+
+        expect(run(orchestrator.boot()).phase).toBe('collecting')
+
+        // The wizard finishes while this process is already up.
+        setupState = 'setup_done'
+        expect(run(orchestrator.reconcile()).phase).toBe('ready')
+        expect(run(orchestrator.gate('health')).allowed).toBe(true)
+        expect(run(orchestrator.gate('bff')).allowed).toBe(false)
+    })
+
+    it('never reopens the wizard when the phase file is lost', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'orchestrator-'))
+        const orchestrator = new OrchestratorService.live(
+            join(dir, 'missing.json'),
+            'compose',
+            () => 'setup_done'
+        )
+
+        expect(run(orchestrator.boot()).phase).toBe('ready')
+        expect(run(orchestrator.gate('setup'))).toMatchObject({
+            allowed: false,
+            code: 'already-configured',
+        })
+    })
+
+    it('keeps the last known state when node_config cannot be read', () => {
         const dir = mkdtempSync(join(tmpdir(), 'orchestrator-'))
         const orchestrator = new OrchestratorService.live(
             join(dir, 'state.json'),
-            'compose'
+            'swarm',
+            () => null
         )
-        expect(run(orchestrator.boot())).toMatchObject({
-            mode: 'compose',
-            phase: 'collecting',
-        })
-        expect(run(orchestrator.gate('setup')).allowed).toBe(true)
+
+        expect(run(orchestrator.boot()).phase).toBe('collecting')
+        expect(run(orchestrator.reconcile()).phase).toBe('collecting')
     })
 })

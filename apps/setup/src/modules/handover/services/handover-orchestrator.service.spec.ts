@@ -12,7 +12,6 @@ import { makeEnvService } from '@/test-support/env'
 import { makeHandoverOrchestratorService } from './handover-orchestrator.service'
 
 import type { ApiReadinessWatcherService } from './api-readiness-watcher.service'
-import type { ApiServiceProvisioner } from './api-service-provisioner.service'
 import type { HandoverOrchestratorService } from './handover-orchestrator.service'
 import type { IngressHandoverService } from './ingress-handover.service'
 
@@ -63,19 +62,6 @@ describe('HandoverOrchestratorService', () => {
         const portReleased = options.portReleased ?? true
         const serving = options.serving ?? true
 
-        const provisioner = {
-            ensureApi: () => {
-                if (options.provisionThrows !== undefined)
-                    return Promise.reject(options.provisionThrows)
-                effects.push('ensureApi')
-                return Promise.resolve({
-                    kind: 'container' as const,
-                    url: 'http://bff:3005',
-                    detail: 'dev',
-                })
-            },
-        } as unknown as ApiServiceProvisioner['Service']
-
         const readiness = {
             waitUntilReady: () => {
                 effects.push('waitUntilReady')
@@ -116,7 +102,7 @@ describe('HandoverOrchestratorService', () => {
                 options.trigger === undefined
                     ? { strategy: 'local' }
                     : options.trigger,
-            managedWebEnabled: () => options.managedWeb === true,
+            managedWebEnabled: () => options.managedWeb ?? null,
         } as unknown as SetupGateService['Service']
 
         // The bootstrap ingress is stubbed because it drives the docker engine. What
@@ -141,7 +127,10 @@ describe('HandoverOrchestratorService', () => {
         // The gate edge is subscribed in `onApplicationBootstrap`, which is not
         // called here — these tests drive the pipeline through `attempt()`, the same
         // entry point the subscription uses.
-        const envService = makeEnvService({ SETUP_MODE: 'dev' })
+        const envService = makeEnvService({
+            SETUP_MODE: 'dev',
+            SETUP_API_URL: 'http://bff:3005',
+        })
         orchestration = makeOrchestrationStreamService(envService)
 
         // The API stream is stubbed: attaching it is a long-running subscription
@@ -156,7 +145,6 @@ describe('HandoverOrchestratorService', () => {
         } as unknown as WizardStreamService['Service']
 
         const orchestrator = makeHandoverOrchestratorService(
-            provisioner,
             readiness,
             ingress,
             phases,
@@ -183,6 +171,29 @@ describe('HandoverOrchestratorService', () => {
             return Promise.resolve(new Response('{}', { status: 201 }))
         }) as typeof fetch
 
+        // The orchestrator announcement is the other outbound call. Accepted by
+        // default so the success path exercises the real ordering; a test that
+        // wants the rejection path overrides this field.
+        orchestrator.orchestratorTransport = ((
+            url: string | URL | Request
+        ) => {
+            const target =
+                typeof url === 'string'
+                    ? url
+                    : url instanceof URL
+                      ? url.href
+                      : url.url
+            effects.push(`handover:${target}`)
+            if (options.provisionThrows !== undefined) {
+                // The orchestrator provisions FIRST: a scheduling failure is its
+                // typed domain error, and the phase is deliberately not advanced.
+                return Promise.resolve(
+                    new Response(options.provisionThrows.message, { status: 424 })
+                )
+            }
+            return Promise.resolve(new Response('{}', { status: 201 }))
+        }) as typeof fetch
+
         return orchestrator
     }
 
@@ -204,7 +215,10 @@ describe('HandoverOrchestratorService', () => {
 
             expect(result.ok).toBe(true)
             expect(effects).toEqual([
-                'ensureApi',
+                // Provisioning is REQUESTED from the boot authority; setup itself
+                // schedules nothing. Every tier app gates on it, so an unannounced
+                // tier would wait for a gate that never opens.
+                'handover:http://svc-orchestrator:3100/orchestrator/handover',
                 'pointApiAt:http://bff:3005',
                 // The API's own output is streamed BEFORE the trigger, so the operator
                 // sees provisioning from its FIRST event. Attaching after the trigger
@@ -402,6 +416,63 @@ describe('HandoverOrchestratorService', () => {
         })
     })
 
+    describe('orchestrator handover', () => {
+        it('fails the handover when the orchestrator rejects the announcement', async () => {
+            const orchestrator = makeOrchestrator()
+            let attempts = 0
+            orchestrator.orchestratorTransport = (() => {
+                attempts += 1
+                return Promise.resolve(
+                    new Response('{"message":"not scheduled"}', {
+                        status: 422,
+                    })
+                )
+            }) as unknown as typeof fetch
+
+            const result = await run(orchestrator)
+
+            // Required in production: the tier gates on the orchestrator, so
+            // carrying on would poll an API that is waiting for a gate nobody
+            // opened, and report a timeout instead of the real cause.
+            expect(result.ok).toBe(false)
+            expect(result.ok === false && result.reason).toContain('422')
+            expect(attempts).toBe(1)
+            expect(effects).not.toContain('pointApiAt:http://bff:3005')
+            expect(effects).not.toContain('waitUntilReady')
+        })
+
+        it('requests provisioning from the orchestrator, sending the dashboard answer', async () => {
+            const orchestrator = makeOrchestrator({ managedWeb: false })
+            let body: unknown
+            orchestrator.orchestratorTransport = ((
+                _url: string | URL | Request,
+                init?: RequestInit
+            ) => {
+                body = JSON.parse(
+                    typeof init?.body === 'string' ? init.body : 'null'
+                )
+                return Promise.resolve(new Response('{}', { status: 201 }))
+            }) as typeof fetch
+
+            await run(orchestrator)
+
+            // The orchestrator provisions first, so setup carries the one input it
+            // alone holds: the operator's dashboard answer.
+            expect(body).toEqual({
+                setupState: 'setup_done',
+                managedWeb: false,
+            })
+        })
+
+        it('performs no local provisioning: the orchestrator call comes first', async () => {
+            await run(makeOrchestrator())
+
+            expect(effects[0]).toBe(
+                'handover:http://svc-orchestrator:3100/orchestrator/handover'
+            )
+        })
+    })
+
     describe('failure leaves the platform retryable', () => {
         it('fails the phase when the API never becomes ready, and keeps the wizard reachable', async () => {
             const result = await run(makeOrchestrator({ ready: false }))
@@ -418,22 +489,23 @@ describe('HandoverOrchestratorService', () => {
             expect(effects).toContain('pointApiAt:http://bff:3005')
         })
 
-        it("reports the provisioner's error as data instead of throwing", async () => {
+        it("reports the orchestrator's provisioning failure as data", async () => {
             const result = await run(
                 makeOrchestrator({
                     provisionThrows: new Error(
-                        'SETUP_MODE=prod requires DEPLOYER_BFF_IMAGE'
+                        'DEPLOYER_BFF_IMAGE is required: the orchestrator schedules the microservices tier'
                     ),
                 })
             )
 
             // Data, not an exception: the wizard renders the reason, whereas a thrown
             // error would kill the pipeline and leave the phase stuck on "provisioning".
-            expect(result).toEqual({
-                ok: false,
-                reason: 'SETUP_MODE=prod requires DEPLOYER_BFF_IMAGE',
-            })
-            expect(phases.current().phase).toBe('failed')
+            expect(result.ok).toBe(false)
+            expect(result.ok === false && result.reason).toContain(
+                'DEPLOYER_BFF_IMAGE'
+            )
+            // The orchestrator did not advance the phase, so setup must not either.
+            expect(phases.current().phase).not.toBe('ready')
         })
 
         it('fails the phase rather than throwing when the ingress write fails', async () => {
@@ -535,7 +607,9 @@ describe('HandoverOrchestratorService', () => {
 
             expect(result.ok).toBe(false)
             // Two full passes means the pipeline is re-runnable, not one-shot.
-            expect(effects.filter((e) => e === 'ensureApi')).toHaveLength(2)
+            expect(
+                effects.filter((e) => e.startsWith('handover:'))
+            ).toHaveLength(2)
         })
 
         it('clears the failure so a retried run does not show the old one', async () => {

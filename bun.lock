@@ -144,6 +144,7 @@
         "@deployer/nest-effect": "*",
         "@deployer/nest-schema": "*",
         "@deployer/node-state": "*",
+        "@deployer/orchestrator": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/project-contracts": "*",
         "@deployer/runtime-contracts": "*",
@@ -222,6 +223,7 @@
         "@deployer/nest-effect": "*",
         "@deployer/nest-schema": "*",
         "@deployer/node-state": "*",
+        "@deployer/orchestrator": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/platform-supervisors": "*",
         "@deployer/provider-schema": "*",
@@ -324,6 +326,7 @@
         "@deployer/mesh-service": "*",
         "@deployer/nest-effect": "*",
         "@deployer/nest-schema": "*",
+        "@deployer/orchestrator": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/shared": "*",
         "@n0safe-labs/effect-core": "^1.0.0",
@@ -420,10 +423,15 @@
       "name": "@deployer/svc-orchestrator",
       "version": "1.0.0",
       "dependencies": {
+        "@deployer/contracts-entities": "*",
+        "@deployer/docker": "*",
         "@deployer/effect-orpc": "*",
         "@deployer/env": "*",
+        "@deployer/mesh-client": "*",
         "@deployer/mesh-service": "*",
         "@deployer/nest-effect": "*",
+        "@deployer/node-agent-container": "*",
+        "@deployer/node-state": "*",
         "@deployer/orchestrator": "*",
         "@deployer/orchestrator-contracts": "*",
         "@deployer/orpc-utils": "*",
@@ -447,6 +455,7 @@
       "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",
         "@deployer/config-vitest": "^0.1.0",
+        "@deployer/environment": "*",
         "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-prettier": "^1.0.0",
         "@n0safe-labs/config-typescript": "^0.1.0",
@@ -474,6 +483,7 @@
         "@deployer/mesh-service": "*",
         "@deployer/nest-effect": "*",
         "@deployer/nest-schema": "*",
+        "@deployer/orchestrator": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/project-contracts": "*",
         "@deployer/shared": "*",
@@ -527,6 +537,7 @@
         "@deployer/nest-effect": "*",
         "@deployer/nest-schema": "*",
         "@deployer/node-agent-contracts": "*",
+        "@deployer/orchestrator": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/runtime-contracts": "*",
         "@deployer/shared": "*",
@@ -625,6 +636,7 @@
         "@deployer/nest-schema": "*",
         "@deployer/node-agent-container": "*",
         "@deployer/node-state": "*",
+        "@deployer/orchestrator": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/project-contracts": "*",
         "@deployer/runtime-contracts": "*",
@@ -868,6 +880,26 @@
         "@types/bun": "catalog:build",
         "@types/node": "catalog:build",
         "@vitest/coverage-v8": "catalog:testing",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing",
+      },
+    },
+    "packages/configurator-protocol": {
+      "name": "@deployer/configurator-protocol",
+      "version": "1.0.0",
+      "dependencies": {
+        "zod": "catalog:utils",
+      },
+      "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/pkg-build": "^1.0.3",
+        "@types/bun": "catalog:build",
+        "@types/node": "catalog:build",
+        "eslint": "catalog:linting",
+        "rimraf": "catalog:build",
         "typescript": "catalog:build",
         "vitest": "catalog:testing",
       },
@@ -1610,6 +1642,9 @@
     "packages/orchestrator": {
       "name": "@deployer/orchestrator",
       "version": "1.0.0",
+      "dependencies": {
+        "@deployer/env": "*",
+      },
       "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",
         "@n0safe-labs/config-eslint": "^0.1.0",
@@ -2809,6 +2844,8 @@
     "@deployer/config-eslint": ["@deployer/config-eslint@workspace:tooling/config-eslint"],
 
     "@deployer/config-vitest": ["@deployer/config-vitest@workspace:tooling/config-vitest"],
+
+    "@deployer/configurator-protocol": ["@deployer/configurator-protocol@workspace:packages/configurator-protocol"],
 
     "@deployer/contracts-common": ["@deployer/contracts-common@workspace:packages/contracts/common"],
 

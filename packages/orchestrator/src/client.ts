@@ -1,8 +1,11 @@
+import type { GateDenialCode } from './gate'
 import type { Phase } from './phase'
 
 export interface GateResponse {
     readonly allowed: boolean
     readonly phase: Phase
+    /** Present exactly when `allowed` is false. */
+    readonly code?: GateDenialCode
     readonly reason?: string
 }
 
@@ -34,10 +37,16 @@ export interface WaitForGateOptions {
 export class GateTimeoutError extends Error {
     constructor(
         readonly service: string,
-        readonly reason: string
+        readonly reason: string,
+        readonly code?: GateDenialCode
     ) {
         super(`Orchestrator did not release '${service}': ${reason}`)
         this.name = 'GateTimeoutError'
+    }
+
+    /** The node is already configured, so this process has nothing to do. */
+    get alreadyConfigured(): boolean {
+        return this.code === 'already-configured'
     }
 }
 
@@ -83,20 +92,28 @@ export async function waitForGate(
     const intervalMs = options.intervalMs ?? 500
     const deadline = Date.now() + timeoutMs
     let reason = 'the orchestrator did not answer'
+    let code: GateDenialCode | undefined
 
     while (Date.now() < deadline) {
         try {
             const decision = await readGate(options)
             if (decision.allowed) return decision
             reason = decision.reason ?? `phase ${decision.phase}`
+            code = decision.code
+            // Terminal, not transient: the node is configured, so waiting only
+            // delays the caller's clean exit by the whole timeout.
+            if (code === 'already-configured') {
+                throw new GateTimeoutError(options.service, reason, code)
+            }
         } catch (error) {
+            if (error instanceof GateTimeoutError) throw error
             reason = error instanceof Error ? error.message : String(error)
         }
         if (Date.now() + intervalMs >= deadline) break
         await sleep(intervalMs, options.signal)
     }
 
-    throw new GateTimeoutError(options.service, reason)
+    throw new GateTimeoutError(options.service, reason, code)
 }
 
 /** Read the current status; `null` when the orchestrator is unreachable. */

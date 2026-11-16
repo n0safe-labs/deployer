@@ -85,8 +85,9 @@ export class SetupGateServiceImpl {
     /**
      * The operator's dashboard choice, or null when they made none.
      *
-     * Read by `ApiServiceProvisioner` to seed `MANAGED_WEB_APP_ENABLED` on the API
-     * task it schedules. `null` is a REAL answer and is deliberately distinct from
+     * Read by the handover and forwarded to the orchestrator to seed
+     * `MANAGED_WEB_APP_ENABLED` on the API task it schedules. `null` is a REAL
+     * answer and is deliberately distinct from
      * `false`: it means the wizard never asked (an older client, or a restart
      * where the payload is no longer retained), in which case the deployment's own
      * env default must stand rather than being overridden by an invented "false".

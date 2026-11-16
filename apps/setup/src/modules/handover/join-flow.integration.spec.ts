@@ -17,7 +17,6 @@ import { makeEnvService } from '@/test-support/env'
 import { makeHandoverOrchestratorService } from './services/handover-orchestrator.service'
 
 import type { ApiReadinessWatcherService } from './services/api-readiness-watcher.service'
-import type { ApiServiceProvisioner } from './services/api-service-provisioner.service'
 import type { IngressHandoverService } from './services/ingress-handover.service'
 import type {
     ClusterBootstrapResult,
@@ -64,12 +63,20 @@ function makeNode(options: {
     engineHeld?: Promise<void>
     /** Extra env (e.g. a compose-managed database URL). */
     env?: Record<string, string>
-    provisionThrows?: Error
+    orchestratorRejects?: string
     /** HTTP status the API answers the trigger with. */
     triggerStatus?: number
 }) {
     const timeline: string[] = []
-    const env = makeEnvService({ SETUP_MODE: options.mode, ...options.env })
+    const env = makeEnvService({
+        SETUP_MODE: options.mode,
+        // Dev: compose owns the API at a fixed address; the handover's backend is
+        // that address. Prod derives it from the tier's service name instead.
+        ...(options.mode === 'dev'
+            ? { SETUP_API_URL: 'http://bff:3005' }
+            : {}),
+        ...options.env,
+    })
     const phases = makeSetupPhase()
     const orchestration = makeOrchestrationStreamService(env)
     const store = options.store ?? makeStore(null)
@@ -100,18 +107,6 @@ function makeNode(options: {
         orchestration
     )
 
-    const provisioner = {
-        ensureApi: () => {
-            if (options.provisionThrows !== undefined)
-                return Promise.reject(options.provisionThrows)
-            timeline.push('api:start')
-            return Promise.resolve({
-                kind: 'container' as const,
-                url: 'http://bff:3005',
-                detail: 'test',
-            })
-        },
-    } as unknown as ApiServiceProvisioner['Service']
     const readiness = {
         waitUntilReady: () => {
             timeline.push('api:poll-ready')
@@ -143,7 +138,6 @@ function makeNode(options: {
     } as unknown as WizardStreamService['Service']
 
     const handover = makeHandoverOrchestratorService(
-        provisioner,
         readiness,
         ingress,
         phases,
@@ -164,6 +158,18 @@ function makeNode(options: {
             new Response('{}', { status: options.triggerStatus ?? 201 })
         )
     }) as typeof fetch
+
+    // The orchestrator announcement is the other outbound call; stubbed so the
+    // spec never leaves the process, and recorded so the order is assertable.
+    handover.orchestratorTransport = (() => {
+        timeline.push('orchestrator:handover')
+        if (options.orchestratorRejects !== undefined) {
+            return Promise.resolve(
+                new Response(options.orchestratorRejects, { status: 424 })
+            )
+        }
+        return Promise.resolve(new Response('{}', { status: 201 }))
+    }) as unknown as typeof fetch
 
     /** What the app does at boot: the gate reads the persisted row, the handover subscribes to the gate edge. */
     const boot = () => {
@@ -186,6 +192,7 @@ function makeNode(options: {
 const STARTS = (line: string) =>
     line.startsWith('engine:') ||
     line.startsWith('api:') ||
+    line.startsWith('orchestrator:') ||
     line.startsWith('ingress:')
 
 describe("a joining node's setup: nothing starts before the decision", () => {
@@ -225,8 +232,9 @@ describe("a joining node's setup: after the decision, services start in dependen
         // The order IS the contract (swarm exists → API scheduled onto it → trigger delivered → ingress swapped).
         expect(node.timeline.map((line) => line.split(' ')[0])).toEqual([
             'engine:found', // a remote joiner carries no SWMTKN yet: the lone cluster is left later by the API's converge
-            'api:start',
-            'ingress:api->http://bff:3005',
+            // Provisioning is REQUESTED from the boot authority, before anything is polled.
+            'orchestrator:handover',
+            'ingress:api->http://svc-bff:3005',
             'api:trigger',
             'api:poll-ready',
             'ingress:setup-done-page',
@@ -266,11 +274,11 @@ describe("a joining node's setup: after the decision, services start in dependen
 
         expect(node.phases.current().phase).toBe('clustering')
         expect(node.phases.isReady()).toBe(false)
-        expect(node.timeline).not.toContain('api:start')
+        expect(node.timeline).not.toContain('orchestrator:handover')
 
         release()
         await node.result()
-        expect(node.timeline).toContain('api:start')
+        expect(node.timeline).toContain('orchestrator:handover')
     })
 
     it('prod: a failed engine bootstrap never starts the API, and the gate stays shut', async () => {
@@ -287,7 +295,10 @@ describe("a joining node's setup: after the decision, services start in dependen
         expect(node.phases.isReady()).toBe(false)
         expect(
             node.timeline.filter(
-                (line) => line.startsWith('api:') || line.startsWith('ingress:')
+                (line) =>
+                    line.startsWith('api:') ||
+                    line.startsWith('orchestrator:') ||
+                    line.startsWith('ingress:')
             )
         ).toEqual([])
     })
@@ -303,7 +314,7 @@ describe("a joining node's setup: after the decision, services start in dependen
         expect(node.timeline.some((line) => line.startsWith('engine:'))).toBe(
             false
         )
-        expect(node.timeline[0]).toBe('api:start')
+        expect(node.timeline[0]).toBe('orchestrator:handover')
     })
 
     it('a second open() is a no-op: the join is not re-triggered', async () => {
@@ -337,7 +348,7 @@ describe('a node that already joined (restart)', () => {
         expect(
             node.timeline.some((line) => line.startsWith('api:trigger'))
         ).toBe(false)
-        expect(node.timeline).toContain('api:start')
+        expect(node.timeline).toContain('orchestrator:handover')
         // The persisted row is the decision: it is not rewritten by a restart.
         expect(store.upsert).not.toHaveBeenCalled()
     })
@@ -460,7 +471,7 @@ describe.each(combos)('matrix · %s', (_name, mode, c) => {
         const lines = node.timeline.map((line) => line.split(' ')[0])
         expect(lines).toEqual([
             ...(mode === 'prod' ? [`engine:${c.engine}`] : []),
-            'api:start',
+            'orchestrator:handover',
             expect.stringMatching(/^ingress:api->/),
             'api:trigger',
             'api:poll-ready',
@@ -485,7 +496,10 @@ describe.each(combos)('matrix · %s', (_name, mode, c) => {
             line.startsWith('engine:')
         )
         if (mode === 'dev') expect(engine).toBe(-1)
-        else expect(engine).toBeLessThan(node.timeline.indexOf('api:start'))
+        else
+            expect(engine).toBeLessThan(
+                node.timeline.indexOf('orchestrator:handover')
+            )
     })
 
     it('API never becomes ready: setup ends FAILED, gate closed, no ingress swap, nothing published as ready', async () => {
@@ -518,9 +532,8 @@ describe.each(combos)('matrix · %s', (_name, mode, c) => {
         const node = makeNode({
             mode,
             env: c.env,
-            provisionThrows: new Error(
-                'SETUP_MODE=prod requires DEPLOYER_BFF_IMAGE'
-            ),
+            orchestratorRejects:
+                'DEPLOYER_BFF_IMAGE is required: the orchestrator schedules the microservices tier',
         })
         node.boot()
         const done = node.result()
@@ -556,7 +569,9 @@ describe.each(PAYLOADS.map((c) => [c.name, c] as const))(
             expect(
                 node.timeline.filter(
                     (line) =>
-                        line.startsWith('api:') || line.startsWith('ingress:')
+                        line.startsWith('api:') ||
+                        line.startsWith('orchestrator:') ||
+                        line.startsWith('ingress:')
                 )
             ).toEqual([])
         })
