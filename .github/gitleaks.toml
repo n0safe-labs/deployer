@@ -1,0 +1,21 @@
+# gitleaks allowlist for the working-tree scan (ci.yml `secrets` job).
+#
+# Everything here is a test fixture or a build-time variable NAME, not a
+# credential. Keep the list narrow: a broad `**/*.spec.ts` entry would hide a
+# real secret committed to a test.
+
+title = "Deployer secret-scan allowlist"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures and build-arg names that the generic-api-key rule flags"
+paths = [
+    '''packages/config/env/src/__tests__/validate\.test\.ts''',
+    '''packages/effect/infra/src/crypto/sync-secret-box\.spec\.ts''',
+    '''apps/api/services/node-agent/src/modules/mesh/testing/mesh\.fixtures\.ts''',
+]
+regexes = [
+    '''TURBO_(TOKEN|TEAM|API)''',
+]

@@ -1,4 +1,5 @@
-# Deployer CI: check, type-check and build. It never deploys, pushes images or publishes anything.
+# Deployer CI: check, type-check, build and infra lint. It never deploys, pushes
+# images or publishes anything.
 name: ci
 
 on:
@@ -30,6 +31,7 @@ jobs:
         check:service-surface-parity
         check:swarm:cli-lock
         check:effect-runtime
+        check-env
         type-check
     secrets: inherit
 
@@ -42,3 +44,74 @@ jobs:
         test:build
       timeout-minutes: 45
     secrets: inherit
+
+  # Compose is the production contract; a YAML edit that cannot be parsed or
+  # interpolated must fail here, not on a VPS. The boot smoke (bring the stack
+  # up and probe /health/ready) needs the registry images and belongs to the
+  # release workflow — see OPS-044.
+  infra:
+    name: infra
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compose config
+        run: |
+          set -euo pipefail
+          for file in \
+            infra/docker/compose/docker-compose.prod.yml \
+            infra/docker/compose/docker-compose.services.dev.yml \
+            infra/docker/compose/docker-compose.services.dev-supervised.yml; do
+            echo "::group::docker compose config -q ${file}"
+            docker compose -f "${file}" --profile all config -q
+            echo "::endgroup::"
+          done
+
+      - name: Shell scripts
+        uses: docker://koalaman/shellcheck:stable
+        with:
+          args: >-
+            -x scripts/install.sh scripts/backup.sh scripts/restore.sh
+            scripts/pin-postgres-placement.sh
+            scripts/__tests__/phase1-scripts.test.sh
+
+      - name: Phase-1 script self-test
+        run: bash scripts/__tests__/phase1-scripts.test.sh
+
+      - name: Workflows
+        uses: docker://rhysd/actionlint:1.7.7
+        with:
+          args: >-
+            -color .github/workflows/ci.yml
+            .github/workflows-disabled/deploy.yml.disabled
+
+  # Working-tree secret scan. The full-history scan waits for the approved
+  # history rewrite in OPS-001; running it now would fail on the removed file
+  # that still exists in git history.
+  secrets:
+    name: secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: gitleaks
+        run: |
+          docker run --rm -v "${PWD}:/repo" \
+            ghcr.io/gitleaks/gitleaks:v8.28.0 \
+            detect --source=/repo --no-git --redact -v \
+            --max-target-megabytes 2 \
+            -c /repo/.github/gitleaks.toml
+
+  # Report-only until the dependency backlog is cleared: `bun audit` currently
+  # finds critical advisories (simple-git, zod). Upgrading them is OPS-024/
+  # OPS-030; promoting this job to blocking is the last step of OPS-027.
+  audit:
+    name: audit
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      # Reads bun.lock; no install needed.
+      - run: bun audit --audit-level=high

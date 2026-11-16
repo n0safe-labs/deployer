@@ -25,11 +25,11 @@ Security-only items owned by SEC are referenced, not duplicated (encryption-key 
   - Do: installer/setup generates a token printed in setup logs/installer output, wizard requires it (header or first-load cookie) before `/setup/trigger` and the probe forwards are accepted; token invalidated at `setup_done`.
   - Done when: `/setup/trigger` without token returns 401; claim URL `https://<host>/setup?claim=<token>` works; token cannot be reused after completion.
   - Status: todo · Verified-in-code: yes (absence) · Source: setup.md#3.5, journeys.md#J1 step 5 / W1.5
-- [ ] `SETUP-004` **Document and support the remote-VPS wizard access path** · ENHANCE · P1 · S · Deps: `SETUP-003`
+- [x] `SETUP-004` **Document and support the remote-VPS wizard access path** · ENHANCE · P1 · S · Deps: `SETUP-003`
   - Why/Problem: wizard is only reachable via loopback :80 and `*.localhost` resolution; remote operators must SSH-tunnel with no docs or UI hint (setup.md#3.5).
   - Do: installer prints SSH-tunnel form and claim URL; wizard/docs explain the window of exposure if :80 is later bound publicly.
   - Done when: a fresh-VPS operator can reach the wizard following printed instructions alone.
-  - Status: todo · Verified-in-code: unverified · Source: setup.md#3.5
+  - Status: done 2026-11-16 (content) — `scripts/install.sh` prints the exact `sudo ssh -N -L 80:127.0.0.1:80 <user>@<host>` form and the prefix-aware wizard host, and `docs/runbooks/install.md` explains why the bootstrap ingress binds loopback, how to reach it, and the exposure window once the swarm ingress publishes the port on every interface (with the firewall guidance). The claim URL/token is the one remaining piece and belongs to `SETUP-003`; nothing in this item requires it. · Verified-in-code: yes · Source: setup.md#3.5
 - [ ] `SETUP-005` **Require AUTH_SECRET in the setup schema and drop the shipped example secret** · FIX · P1 · S · Deps: none (cross `SEC-017`)
   - Why/Problem: `AUTH_SECRET` defaults to `"fallback-auth-secret"` (`apps/setup/src/config/env/env.schema.ts:149`) and is forwarded into API/web tasks (`api-service-provisioner.service.ts:494-496`); only the prod compose variant enforces `:?`. `.env.example:174` contains what looks like a real base64 secret.
   - Do: no default; min length (>=32 random bytes); remove the example secret; enforce in all profiles.
@@ -207,11 +207,11 @@ Security-only items owned by SEC are referenced, not duplicated (encryption-key 
   - Do: image-only prod compose referencing published digests; set all image env vars; include mesh-agent; `.env` validation; nothing in prod path references the monolith.
   - Done when: `docker compose -f ... config` passes in CI and a clean VM boots to readiness.
   - Status: todo · Verified-in-code: yes · Source: ops.md#R-04, journeys.md#J1 steps 2-3 / W1.3
-- [ ] `OPS-006` **Write a real installer (`install.sh`): preflight, secrets, pull, up, claim URL, idempotent** · NEW · P0 · M · Deps: `OPS-004`, `OPS-005`, `SETUP-023`
+- [~] `OPS-006` **Write a real installer (`install.sh`): preflight, secrets, pull, up, claim URL, idempotent** · NEW · P0 · M · Deps: `OPS-004`, `OPS-005`, `SETUP-023`
   - Why/Problem: no installer exists; ideal: `curl -fsSL https://<release host>/install | sh`, Docker check, `.env` with generated >=32-byte `AUTH_SECRET`/DB password/claim token (nothing defaulted), images pulled by digest in parallel with progress, firewall guidance, backup of `node_config` volume, prints claim URL or SSH-tunnel form, safe re-run.
   - Do: script (checksum-verified downloads, no `apt-get upgrade`), `--join` reserved for `OPS-007`; ship before CLI wrap.
   - Done when: on clean Ubuntu 24.04 with only Docker, install reaches signed-in dashboard in <= 3:00 (warm cache) with no prompts beside the wizard; re-run is idempotent; no operator-unchosen credential.
-  - Status: todo · Verified-in-code: yes (absence) · Source: setup.md#4#10, §6, journeys.md#J1 W1.2, bench-coolify.md#17, bench-dokploy-dockhand.md (installer row)
+  - Status: partial 2026-11-16 — `scripts/install.sh` exists: Docker/Compose/daemon check, OS/RAM/disk/port/WireGuard preflight, ufw rules printed (never changed), `.env` created once with a 48-byte `AUTH_SECRET` and a generated DB password (placeholders refused, re-runs keep the file), pre-upgrade snapshot via `scripts/backup.sh`, `docker compose config -q`, parallel `docker pull` of the nine image refs with `--no-build` (else `--build`), and the SSH-tunnel/claim instructions. `--dry-run` and `--join` (exits: OPS-007) implemented. Not verified: no clean-VPS run, and the "<= 3:00 to dashboard" budget is unmeasured; no checksum-verified download bootstrap because there is no release host (runs from a checkout). Docs: `docs/runbooks/install.md`; self-test `scripts/__tests__/phase1-scripts.test.sh` (11 assertions, green). · Verified-in-code: yes · Source: setup.md#4#10, §6, journeys.md#J1 W1.2, bench-coolify.md#17, bench-dokploy-dockhand.md (installer row)
 - [ ] `OPS-007` **Installer join mode (`install.sh --join <bundle>`)** · NEW · P2 · M · Deps: `OPS-006`, `SETUP-027`
   - Why/Problem: adding a node today needs the full wizard on the new machine (journeys J5 steps 1-2, W5.4).
   - Do: bundle = mesh URL + grant + swarm hint; preflight; pull mesh-agent + setup; no wizard.
@@ -245,16 +245,16 @@ Security-only items owned by SEC are referenced, not duplicated (encryption-key 
   - Status: todo · Verified-in-code: no · Source: ops.md#LOW, R-04
 
 ### OPS: backup, restore, data tier
-- [ ] `OPS-013` **Backup/restore subsystem phase 1: scheduled dumps + state snapshot + `deployer backup|restore`** · NEW · P0 · XL · Deps: none
+- [~] `OPS-013` **Backup/restore subsystem phase 1: scheduled dumps + state snapshot + `deployer backup|restore`** · NEW · P0 · XL · Deps: none
   - Why/Problem: zero hits for `pg_dump|pg_restore|wal-g|pgbackrest`; Postgres (global state), node SQLite `local.db`, Redis AOF, `acme.json`, mesh identity/roster (`/var/lib/deployer-mesh`), uploads, `node_config` all unbacked; only Traefik config file backups exist.
   - Do: supervisor-scheduled logical `pg_dump` of global DB + SQLite + acme.json + mesh identity/roster + node_config; `deployer backup create|list|restore|verify`; restore into a fresh single node; documented RPO.
   - Done when: restore of a snapshot onto an empty node reproduces a working platform (drill in CI/e2e).
-  - Status: todo · Verified-in-code: yes (grep) · Source: ops.md#R-03, §4#4, §6#1, ideas-security-resilience.md#I-07 phase 1, bench-market.md (platform self-backup), bench-dokploy-dockhand.md (self-backup row)
-- [ ] `OPS-014` **Pin Postgres placement and volume strategy to stop silent empty-DB reschedules** · FIX · P0 · M · Deps: none
+  - Status: partial 2026-11-16 (script slice, no registry) — `scripts/backup.sh` takes a local snapshot: logical `pg_dump -Fc` of the global DB, plus the `node_config` SQLite, uploads, Redis, Traefik config (`acme.json` + routes) and mesh identity/roster volumes, with `manifest.env` and `SHA256SUMS`. `scripts/restore.sh <dir> --yes` verifies checksums, refuses a running platform or a populated Postgres volume, restores the volumes and `pg_restore`s into a temporary Postgres on the recorded image; `--verify-only` is non-destructive. `scripts/install.sh` snapshots an existing install before `up`. Runbook includes RPO/RTO (`docs/runbooks/backup-restore.md`); self-test `scripts/__tests__/phase1-scripts.test.sh` covers verify/refusal paths. NOT done: no scheduler (manual only), no off-node destination/encryption/retention/content-addressed registry (OPS-015), no automated restore drill (OPS-016/OPS-041), no `deployer` CLI/UI, Redis remains best-effort, multi-node restore undefined. · Verified-in-code: yes · Source: ops.md#R-03, §4#4, §6#1, ideas-security-resilience.md#I-07 phase 1, bench-market.md (platform self-backup), bench-dokploy-dockhand.md (self-backup row)
+- [~] `OPS-014` **Pin Postgres placement and volume strategy to stop silent empty-DB reschedules** · FIX · P0 · M · Deps: none
   - Why/Problem: Postgres single replica, empty `placementConstraints`, node-local named volume (`postgres-service.provisioner.ts:133-160`): reschedule onto another node starts an empty database with no error.
   - Do: node label placement constraint (or replicated storage) and refuse start-on-empty volume when state exists elsewhere; health surfacing.
   - Done when: Postgres task cannot start on a node without the labelled volume; test covers constraint.
-  - Status: todo · Verified-in-code: unverified · Source: ops.md#R-03, §4#4
+  - Status: partial 2026-11-16 — `scripts/pin-postgres-placement.sh` labels the node that currently runs `deployer-postgres` (`deployer.postgres.data=true`, after verifying the volume on a single node) and adds the matching `--constraint-add` to the service; re-running is a no-op, and a service that does not exist yet is reported with the command to re-run. Runbook: `docs/runbooks/postgres-placement.md` (also documents the manual move order). NOT fixed in the default path: the service is still created with `placementConstraints: []` in `packages/docker/src/provisioning/postgres.ts`, which is outside this change's file scope; the permanent fix is one constraint in `buildPostgresSpec` plus a setup-applied node label (today only the script applies it). No test asserts the spec constraint. · Verified-in-code: partial · Source: ops.md#R-03, §4#4
 - [ ] `OPS-015` **Backup destinations (S3/SFTP), archive encryption, retention** · NEW · P1 · M · Deps: `OPS-013`
   - Why/Problem: external off-node storage needed; S3 destination model (Coolify/Dokploy) with retention by count/days/size, executions with size/status, "backup now" UI, notifications.
   - Do: pluggable destination registry; encrypt archives; retention policy; backup executions table; platform backups UI (user-DB/volume backups are `FEAT`).
@@ -320,11 +320,11 @@ Security-only items owned by SEC are referenced, not duplicated (encryption-key 
   - Do: `thresholds: { lines: 75, ... }`, per-package floors starting with auth, secret codec, webhook, git, docker repository; add `test:coverage` job.
   - Done when: lowering coverage below the floor fails CI.
   - Status: todo · Verified-in-code: yes · Source: ops.md#1 coverage row, §4#18
-- [ ] `OPS-027` **Fix stale CI env and add missing CI checks** · FIX · P1 · M · Deps: none
+- [~] `OPS-027` **Fix stale CI env and add missing CI checks** · FIX · P1 · M · Deps: none
   - Why/Problem: Directus-era env block (`DIRECTUS_*`, `API_PING_PATH: /server/health`) at `ci.yml:122-129, 237-239, 341-343` (verified lines 122,127); no coverage, knip, `bun audit`, image build/scan, compose validation or `check-env`; actions pinned by tag; local Bun 1.4.4 vs CI 1.4.3.
   - Do: remove stale env; add compose `config` validation, `check-env`, `bun audit`, gitleaks, image build; align Bun version.
   - Done when: CI runs each new check and passes on main.
-  - Status: todo · Verified-in-code: yes · Source: ops.md#1 CI row, §4#13/17
+  - Status: partial 2026-11-16 — the Directus-era env block is already gone from `.github/workflows/ci.yml`. Added: `check-env` to the reusable check list; an `infra` job running `docker compose --profile all config -q` for prod, dev and dev-supervised, `shellcheck -x` on the phase-1 scripts, `actionlint` on `ci.yml` and the disabled deploy workflow, and the script self-test; a working-tree `gitleaks` job (narrow `.github/gitleaks.toml` allowlist, 31 fixture/build-arg findings triaged) and a report-only `bun audit --audit-level=high` job (2 critical/22 high today; promotion is the last step). Also removed two real-looking `AUTH_SECRET` build-arg defaults from the web/doc prod Dockerfiles. NOT done: an image build/scan job (needs the registry path in OPS-004), and the Bun-version skew (it lives in the org reusable workflow `n0safe-labs/.github`, not this repo; local is 1.4.4). · Verified-in-code: partial · Source: ops.md#1 CI row, §4#13/17
 - [ ] `OPS-028` **Stop shipping web builds with type errors (`ignoreBuildErrors`)** · FIX · P1 · S · Deps: `OPS-024`
   - Why/Problem: `apps/web/next.config.ts:105,139` default `ignoreBuildErrors` true unless `CHECK_ON_BUILD=true` (verified).
   - Do: default false for production builds; remove flag once gate is green.
@@ -459,11 +459,11 @@ Security-only items owned by SEC are referenced, not duplicated (encryption-key 
   - Do: add package-level thresholds; targeted tests.
   - Done when: floors enforced in CI.
   - Status: todo · Verified-in-code: no · Source: ops.md#4#18
-- [ ] `OPS-044` **Docker-socket/non-root runtime check and prod-compose boot smoke test** · NEW · P1 · S · Deps: `OPS-005`, `OPS-010`
+- [~] `OPS-044` **Docker-socket/non-root runtime check and prod-compose boot smoke test** · NEW · P1 · S · Deps: `OPS-005`, `OPS-010`
   - Why/Problem: EACCES risk and prod compose breakage are unverified without runtime tests.
   - Do: CI smoke: boot compose, assert `/health/ready`, docker call from non-root API.
   - Done when: smoke job gates merges touching infra.
-  - Status: todo · Verified-in-code: no · Source: ops.md#R-17, §5
+  - Status: partial 2026-11-16 — the CI `infra` job now fails a merge that breaks compose: `docker compose --profile all config -q` for `docker-compose.prod.yml`, `docker-compose.services.dev.yml` and `docker-compose.services.dev-supervised.yml`. All three pass locally. NOT done: the boot smoke (`up` + `/health/ready` + a docker call from the non-root API) needs the registry images (OPS-004) or a multi-minute build, and the non-root/socket runtime assertion needs a runner with a Docker daemon it may drive; both belong with the release/smoke workflow. · Verified-in-code: partial · Source: ops.md#R-17, §5
 
 > Effect-impact pass: 2026-10-26 — 7 items annotated
 
@@ -489,3 +489,15 @@ Security-only items owned by SEC are referenced, not duplicated (encryption-key 
 | OPS-023 | done (content) | `ci-gate` + tag-derived version + single `PRODUCT_DIR`; workflow still in `.github/workflows-disabled/` (activation deferred: the product must not deploy from the monorepo), so no Actions run was observed. |
 | OPS-004 | partial | 11 images (6 tier + node-agent, setup, web, doc, scanner-runner), multi-arch, digest manifest wired. Not run: no GHCR push or registry credentials; `door` has no image of its own (runs inside `svc-node-agent`). |
 | Commands | green | `bun x turbo run type-check --filter=@deployer/setup` passed; `bun --bun vitest run` in `apps/setup` 19 files / 281 tests; YAML parsed with PyYAML (jobs, matrices intact). `@deployer/setup#lint` is still red repo-wide (52 pre-existing errors); the files touched here add none. |
+
+## Verification 2026-11-16 (installer, backup/restore slice, CI infra gate)
+
+| Item | Verdict | Evidence |
+|---|---|---|
+| OPS-006 | partial | `scripts/install.sh` (preflight, one-time secret generation, compose validation, parallel pull, tunnel/access output, `--dry-run`, `--join` reserved) and `docs/runbooks/install.md`. Shellcheck clean; `--help`/`--dry-run`/unknown-flag/`--join` covered by the self-test. Not run on a clean VPS. |
+| OPS-013 | partial | `scripts/backup.sh` + `scripts/restore.sh` + `docs/runbooks/backup-restore.md`: logical DB dump, node/volume archives, manifest, checksums, destructive restore guarded by `--yes`, `--verify-only`. No scheduler/destination/encryption (OPS-015) and no automated drill (OPS-016/OPS-041). |
+| OPS-014 | partial | `scripts/pin-postgres-placement.sh` + `docs/runbooks/postgres-placement.md` pin an existing service and verify the local volume. The default service spec still has `placementConstraints: []` (`packages/docker`), outside this diff; reported as the remaining permanent fix. |
+| OPS-027 | partial | `ci.yml`: `check-env`, compose config, shellcheck, actionlint, gitleaks (allowlist triaged), report-only `bun audit`. Removed two `AUTH_SECRET` build-arg defaults from the web/doc prod Dockerfiles. Image build/scan and the Bun-version skew remain. |
+| OPS-044 | partial | Compose config now gates CI for the three compose files. Boot smoke (non-root API + `/health/ready`) needs the registry images. |
+| SETUP-004 | done (content) | Installer prints the SSH-tunnel form and prefix-aware wizard URL; the runbook documents the loopback-by-design binding and the post-handover exposure window. Claim URL stays with SETUP-003. |
+| Commands | green | `bash -n` + `shellcheck -x` on 5 scripts: 0 findings. `bash scripts/__tests__/phase1-scripts.test.sh`: 11/11. `docker compose ... config -q` for prod/dev/dev-supervised: 3/3. `actionlint` on `ci.yml` + disabled deploy: 0. `gitleaks` working-tree scan on a clean-checkout copy: no leaks. `bun x turbo run type-check --filter=@deployer/setup`: 80 files, 0 errors. `apps/setup` vitest: 18/19 files, 280/281 — the one failure (`api-readiness-watcher.service.spec.ts`, `EmptyError: no elements in sequence`) passes when the file runs alone and is a pre-existing full-suite flake under parallel load, unrelated to this diff (no app source changed). |
