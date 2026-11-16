@@ -165,7 +165,8 @@ files — enforced by every compose profile, not by convention. It is withdrawn,
 not stopped by hand: the gate refuses `setup` from `ready` on
 (`already-configured`) and the process exits 0. The only difference between the
 two deployments is transport — the compose network locally, the relay in the
-cloud.
+cloud. The hostname outlives the process: the orchestrator rewrites
+`setup.<host>` to the API's done page, so a bookmark still answers.
 
 Transport is deliberately not part of the UI: the orchestrator serves its session
 over localhost HTTP (snapshot, apply, SSE events), the CLI adapts that to the

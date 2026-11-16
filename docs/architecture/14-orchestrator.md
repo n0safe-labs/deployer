@@ -138,6 +138,26 @@ that distinction to the caller. The domain `GateDecision` carries a
 machine-readable `code` (`unconfigured`, `failed`, `recovering`,
 `unknown-resource`, `not-yet`, `already-configured`).
 
+### One authority, no second wait
+
+The gate is the **only** start-order input. The compose entrypoint used to wait
+for `http://bff:3005/health/ready`, which is a ring once the BFF is released
+last:
+
+```text
+svc-* waits for bff → bff waits for the gate → the gate needs svc-*  (deadlock)
+```
+
+`WAIT_FOR_SETUP_URL` is therefore empty on the tier, and no service depends on
+`setup` being healthy: setup is a view, it exits 0 when the gate says
+`already-configured`, and a `depends_on` on it waits for a container that has
+deliberately stopped.
+
+When setup is withdrawn, `setup.<host>` is **rewritten**, never deleted — the
+operator's bookmark must stay answerable — and it lands on the API's done page
+through a `replacePath` middleware, because Traefik does not prefix a request
+with the loadBalancer server URL's path.
+
 ## 14.8 Modes and wiring
 
 - **swarm** — the orchestrator creates/updates/removes services (target; today the

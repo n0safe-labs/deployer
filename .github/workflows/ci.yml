@@ -79,9 +79,13 @@ jobs:
             scripts/pin-postgres-placement.sh
             scripts/e2e/prod-handover.sh
             scripts/__tests__/phase1-scripts.test.sh
+            scripts/__tests__/compose-start-order.test.sh
 
       - name: Phase-1 script self-test
         run: bash scripts/__tests__/phase1-scripts.test.sh
+
+      - name: Compose start order
+        run: bash scripts/__tests__/compose-start-order.test.sh
 
       - name: Workflows
         uses: docker://rhysd/actionlint:1.7.7
