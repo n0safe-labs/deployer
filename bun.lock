@@ -180,6 +180,7 @@
         "@deployer/health-contracts": "*",
         "@deployer/mesh-service": "*",
         "@deployer/nest-effect": "*",
+        "@deployer/orchestrator": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/shared": "*",
         "@n0safe-labs/effect-core": "^1.0.0",
@@ -311,6 +312,32 @@
         "@orpc/contract": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc",
         "@types/dockerode": "catalog:utils",
+        "@types/express": "catalog:api:nest",
+        "@types/node": "catalog:build",
+        "eslint": "catalog:linting",
+        "typescript": "catalog:build",
+        "unplugin-swc": "^1.5.9",
+        "vitest": "catalog:testing",
+      },
+    },
+    "apps/api/services/orchestrator": {
+      "name": "@deployer/svc-orchestrator",
+      "version": "1.0.0",
+      "dependencies": {
+        "@deployer/orchestrator": "*",
+        "@nestjs/common": "catalog:api:nest",
+        "@nestjs/core": "catalog:api:nest",
+        "@nestjs/platform-express": "catalog:api:nest",
+        "reflect-metadata": "catalog:api:nest",
+        "rxjs": "catalog:api:nest",
+      },
+      "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@deployer/config-vitest": "^0.1.0",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@nestjs/testing": "catalog:api:nest",
         "@types/express": "catalog:api:nest",
         "@types/node": "catalog:build",
         "eslint": "catalog:linting",
@@ -1537,6 +1564,23 @@
         "vitest": "catalog:testing",
       },
     },
+    "packages/orchestrator": {
+      "name": "@deployer/orchestrator",
+      "version": "1.0.0",
+      "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/pkg-build": "^1.0.3",
+        "@types/bun": "catalog:build",
+        "@types/node": "catalog:build",
+        "eslint": "catalog:linting",
+        "rimraf": "catalog:build",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing",
+      },
+    },
     "packages/platform-supervisors": {
       "name": "@deployer/platform-supervisors",
       "version": "1.0.0",
@@ -2207,9 +2251,10 @@
       "name": "@n0safe-labs/bin-progress",
       "version": "1.0.0",
       "devDependencies": {
-        "@types/node": "catalog:build",
-        "typescript": "catalog:build",
-        "vitest": "catalog:testing",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@types/node": "^26.0.0",
+        "typescript": "^7.0.2",
+        "vitest": "^4.1.9",
       },
     },
     "vendor/tooling/check-product": {
@@ -2774,6 +2819,8 @@
 
     "@deployer/node-state": ["@deployer/node-state@workspace:packages/node-state"],
 
+    "@deployer/orchestrator": ["@deployer/orchestrator@workspace:packages/orchestrator"],
+
     "@deployer/orpc-utils": ["@deployer/orpc-utils@workspace:packages/transport/orpc"],
 
     "@deployer/platform-supervisors": ["@deployer/platform-supervisors@workspace:packages/platform-supervisors"],
@@ -2801,6 +2848,8 @@
     "@deployer/svc-identity": ["@deployer/svc-identity@workspace:apps/api/services/identity"],
 
     "@deployer/svc-node-agent": ["@deployer/svc-node-agent@workspace:apps/api/services/node-agent"],
+
+    "@deployer/svc-orchestrator": ["@deployer/svc-orchestrator@workspace:apps/api/services/orchestrator"],
 
     "@deployer/svc-project": ["@deployer/svc-project@workspace:apps/api/services/project"],
 

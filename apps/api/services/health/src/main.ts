@@ -7,6 +7,7 @@ import '@deployer/shared/core/orpc/context'
 // Adds `effect/context` to `DefaultInitialContext` for `.effect()` handlers.
 
 import { apiServicePort } from '@deployer/env'
+import { waitForGate } from '@deployer/orchestrator'
 import { healthContract } from '@deployer/health-contracts'
 import { joinServiceMeshOnNode } from '@deployer/mesh-service'
 import { assertRequirementsMet, EffectRuntime } from '@deployer/nest-effect'
@@ -47,12 +48,23 @@ const NAME = 'svc-health'
  */
 const rootModule = assertRequirementsMet(HealthServiceModule)
 
-void bootstrapApiServer({
-    rootModule,
-    port: PORT,
-    name: NAME,
-    dependencies: DEPENDENCIES.database,
-})
+const gateUrl = process.env.ORCHESTRATOR_URL
+
+void (gateUrl === undefined
+    ? bootstrapApiServer({
+          rootModule,
+          port: PORT,
+          name: NAME,
+          dependencies: DEPENDENCIES.database,
+      })
+    : waitForGate({ baseUrl: gateUrl, service: 'health' }).then(() =>
+          bootstrapApiServer({
+              rootModule,
+              port: PORT,
+              name: NAME,
+              dependencies: DEPENDENCIES.database,
+          })
+      ))
     .then((app) => {
         // Which services a controller reaches today that its module does not allow once the scope is enforced.
         if (process.env.EFFECT_SCOPE_REPORT === '1') {

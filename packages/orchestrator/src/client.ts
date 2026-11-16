@@ -1,0 +1,121 @@
+import type { Phase } from './phase'
+
+export interface GateResponse {
+    readonly allowed: boolean
+    readonly phase: Phase
+    readonly reason?: string
+}
+
+export interface OrchestratorStatus {
+    readonly mode: 'compose' | 'swarm'
+    readonly phase: Phase
+    readonly setupState: string
+    readonly detail?: string
+}
+
+export type FetchLike = (
+    input: string | URL | Request,
+    init?: RequestInit
+) => Promise<Response>
+
+export interface WaitForGateOptions {
+    /** Where the orchestrator answers, e.g. `http://svc-orchestrator:3100`. */
+    readonly baseUrl: string
+    /** The resource asking permission (`setup`, `postgres`, `bff`, …). */
+    readonly service: string
+    /** Give up after this long; the process should exit non-zero with the reason. */
+    readonly timeoutMs?: number
+    readonly intervalMs?: number
+    readonly fetchImpl?: FetchLike
+    readonly signal?: AbortSignal
+}
+
+/** The gate never opened; the message names the last reason the orchestrator gave. */
+export class GateTimeoutError extends Error {
+    constructor(
+        readonly service: string,
+        readonly reason: string
+    ) {
+        super(`Orchestrator did not release '${service}': ${reason}`)
+        this.name = 'GateTimeoutError'
+    }
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, ms)
+        signal?.addEventListener(
+            'abort',
+            () => {
+                clearTimeout(timer)
+                reject(new Error('Gate wait aborted'))
+            },
+            { once: true }
+        )
+    })
+}
+
+async function readGate(options: WaitForGateOptions): Promise<GateResponse> {
+    const fetchImpl = options.fetchImpl ?? fetch
+    const url = new URL('/orchestrator/gate', options.baseUrl)
+    url.searchParams.set('service', options.service)
+    const response = await fetchImpl(url, {
+        signal: options.signal,
+        headers: { accept: 'application/json' },
+    })
+    if (!response.ok) {
+        throw new Error(`Orchestrator gate answered ${String(response.status)}`)
+    }
+    return (await response.json()) as GateResponse
+}
+
+/**
+ * Block until the orchestrator releases `service`.
+ *
+ * Called before an app binds its port, so "the container is running" and "the
+ * platform allows it to serve" are different states. Polling (not a long request)
+ * keeps the orchestrator stateless and makes a restart of either side harmless.
+ */
+export async function waitForGate(
+    options: WaitForGateOptions
+): Promise<GateResponse> {
+    const timeoutMs = options.timeoutMs ?? 120_000
+    const intervalMs = options.intervalMs ?? 500
+    const deadline = Date.now() + timeoutMs
+    let reason = 'the orchestrator did not answer'
+
+    while (Date.now() < deadline) {
+        try {
+            const decision = await readGate(options)
+            if (decision.allowed) return decision
+            reason = decision.reason ?? `phase ${decision.phase}`
+        } catch (error) {
+            reason = error instanceof Error ? error.message : String(error)
+        }
+        if (Date.now() + intervalMs >= deadline) break
+        await sleep(intervalMs, options.signal)
+    }
+
+    throw new GateTimeoutError(options.service, reason)
+}
+
+/** Read the current status; `null` when the orchestrator is unreachable. */
+export async function fetchStatus(
+    baseUrl: string,
+    fetchImpl: FetchLike = fetch,
+    signal?: AbortSignal
+): Promise<OrchestratorStatus | null> {
+    try {
+        const response = await fetchImpl(
+            new URL('/orchestrator/status', baseUrl),
+            {
+                signal,
+                headers: { accept: 'application/json' },
+            }
+        )
+        if (!response.ok) return null
+        return (await response.json()) as OrchestratorStatus
+    } catch {
+        return null
+    }
+}
