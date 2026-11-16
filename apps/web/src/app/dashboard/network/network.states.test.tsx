@@ -6,10 +6,10 @@ import NetworkDnsPage from './dns/page'
 import NetworkDomainsPage from './domains/page'
 import NetworkIngressPage from './ingress/page'
 import NetworkMeshPage from './mesh/page'
-import NetworkOverviewPage from './page'
+import { NetworkOverviewView } from './network-view'
 
 describePageStates('Network overview', {
-    page: () => <NetworkOverviewPage />,
+    page: () => <NetworkOverviewView />,
     empty: { action: /ingress|mesh|enable|open|set up|configure/i },
 })
 
