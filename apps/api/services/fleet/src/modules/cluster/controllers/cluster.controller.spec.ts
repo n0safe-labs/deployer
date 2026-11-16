@@ -96,6 +96,30 @@ describe('ClusterController authorization', () => {
         ).rejects.toMatchObject({ code: 'FORBIDDEN' })
     })
 
+    it("refuses a viewer's node drain, remove and service operations", async () => {
+        await expect(
+            call(
+                controller.drainNode(),
+                { params: { nodeId: 'node-1' } },
+                'viewer'
+            )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        await expect(
+            call(
+                controller.removeNode(),
+                { params: { nodeId: 'node-1' }, body: { force: false } },
+                'viewer'
+            )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        await expect(
+            call(
+                controller.scaleService(),
+                { params: { serviceId: 'svc' }, body: { replicas: 3 } },
+                'viewer'
+            )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    })
+
     it('lets an operator relabel a node', async () => {
         const result = await call<{ nodeId: string }>(
             controller.updateNode(),

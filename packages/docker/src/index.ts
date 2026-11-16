@@ -35,7 +35,15 @@ export type {
     ImagePullPolicy,
     ImagesShape,
     PullOptions,
+    ImagePruneResult,
 } from './engine/images/images'
+export {
+    findRegistryCredential,
+    imageRegistryHost,
+    resolveRegistryAuth,
+    toRegistryAuthConfig,
+} from './engine/images/registry-auth'
+export type { RegistryCredential } from './engine/images/registry-auth'
 export type {
     DockerEvent,
     EventsOptions,

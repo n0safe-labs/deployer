@@ -17,7 +17,6 @@ import { ClusterService } from '../services/cluster.service'
 
 import type { SwarmPortNeeds } from '../services/cluster.service'
 
-
 /**
  * Re-evaluation cadence for `streamSwarmConfig` — the interval the dashboard used
  * to poll this query at. Participation converges over seconds, not milliseconds.
@@ -153,6 +152,145 @@ export class ClusterController {
                     platformRole: input.body?.platformRole,
                     ingress: input.body?.ingress,
                 })
+            })
+    }
+
+    @Implement(clusterContract.drainNode)
+    drainNode() {
+        return procedure(clusterContract.drainNode)
+            .use(requireAuth())
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.setNodeAvailability(
+                    input.params.nodeId,
+                    'drain'
+                )
+            })
+    }
+
+    @Implement(clusterContract.activateNode)
+    activateNode() {
+        return procedure(clusterContract.activateNode)
+            .use(requireAuth())
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.setNodeAvailability(
+                    input.params.nodeId,
+                    'active'
+                )
+            })
+    }
+
+    @Implement(clusterContract.pauseNode)
+    pauseNode() {
+        return procedure(clusterContract.pauseNode)
+            .use(requireAuth())
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.setNodeAvailability(
+                    input.params.nodeId,
+                    'pause'
+                )
+            })
+    }
+
+    @Implement(clusterContract.promoteNode)
+    promoteNode() {
+        return procedure(clusterContract.promoteNode)
+            .use(requireAuth())
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.setNodeRole(
+                    input.params.nodeId,
+                    'manager'
+                )
+            })
+    }
+
+    @Implement(clusterContract.demoteNode)
+    demoteNode() {
+        return procedure(clusterContract.demoteNode)
+            .use(requireAuth())
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.setNodeRole(input.params.nodeId, 'worker')
+            })
+    }
+
+    @Implement(clusterContract.removeNode)
+    removeNode() {
+        return procedure(clusterContract.removeNode)
+            .use(requireAuth())
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.removeNode(
+                    input.params.nodeId,
+                    input.body.force
+                )
+            })
+    }
+
+    @Implement(clusterContract.leaveSwarm)
+    leaveSwarm() {
+        return procedure(clusterContract.leaveSwarm)
+            .use(requireAuth())
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.leaveSwarm(input.force)
+            })
+    }
+
+    @Implement(clusterContract.scaleService)
+    scaleService() {
+        return procedure(clusterContract.scaleService)
+            .use(requireAuth())
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.scaleService(
+                    input.params.serviceId,
+                    input.body.replicas
+                )
+            })
+    }
+
+    @Implement(clusterContract.removeService)
+    removeService() {
+        return procedure(clusterContract.removeService)
+            .use(requireAuth())
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.removeService(input.params.serviceId)
+            })
+    }
+
+    @Implement(clusterContract.rollbackService)
+    rollbackService() {
+        return procedure(clusterContract.rollbackService)
+            .use(requireAuth())
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.rollbackService(input.params.serviceId)
+            })
+    }
+
+    @Implement(clusterContract.pruneImages)
+    pruneImages() {
+        return procedure(clusterContract.pruneImages)
+            .use(requireAuth())
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.pruneImages(input.all)
             })
     }
 

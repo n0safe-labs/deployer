@@ -11,6 +11,8 @@ import {
     DockerEngine,
     resolveSwarmNodeRole,
     type DockerError,
+    type SwarmNodeAvailability,
+    type SwarmNodeRole,
 } from '@deployer/docker'
 import { ingressFromLabels, platformRoleFromLabels } from '@deployer/node-state'
 
@@ -95,6 +97,38 @@ export type SwarmClusterShape = {
         nodeId: string,
         version: number,
         labels: Record<string, string>
+    ) => Effect.Effect<void, DockerError, DockerEngine>
+    /** Sets the engine's scheduling availability: `drain` evicts tasks, `pause` keeps them. */
+    readonly updateSwarmNodeAvailability: (
+        nodeId: string,
+        availability: SwarmNodeAvailability
+    ) => Effect.Effect<void, DockerError, DockerEngine>
+    /** Promotes or demotes a node. Quorum is the caller's rule, not the engine's. */
+    readonly updateSwarmNodeRole: (
+        nodeId: string,
+        role: SwarmNodeRole
+    ) => Effect.Effect<void, DockerError, DockerEngine>
+    /** Removes the node from the cluster; an absent node counts as removed. */
+    readonly removeSwarmNode: (
+        nodeId: string,
+        force?: boolean
+    ) => Effect.Effect<void, DockerError, DockerEngine>
+    /** Makes THIS engine leave the cluster. */
+    readonly leaveSwarm: (
+        force?: boolean
+    ) => Effect.Effect<void, DockerError, DockerEngine>
+    /** Sets a swarm service's replica count. */
+    readonly scaleSwarmService: (
+        serviceId: string,
+        replicas: number
+    ) => Effect.Effect<void, DockerError, DockerEngine>
+    /** Removes a swarm service; an absent service counts as removed. */
+    readonly removeSwarmService: (
+        serviceId: string
+    ) => Effect.Effect<void, DockerError, DockerEngine>
+    /** Re-applies the service's previous good spec. */
+    readonly rollbackSwarmService: (
+        serviceId: string
     ) => Effect.Effect<void, DockerError, DockerEngine>
     /**
      * Waits until the engine reports an active membership. A join is asynchronous: the engine
@@ -338,6 +372,78 @@ class SwarmClusterImpl implements SwarmClusterShape {
                 engine.swarmNodes.updateLabels(nodeId, version, labels)
             )
         )
+    }
+
+    updateSwarmNodeAvailability(
+        nodeId: string,
+        availability: SwarmNodeAvailability
+    ): Effect.Effect<void, DockerError, DockerEngine> {
+        return this.updateNodeSpec(nodeId, { availability })
+    }
+
+    updateSwarmNodeRole(
+        nodeId: string,
+        role: SwarmNodeRole
+    ): Effect.Effect<void, DockerError, DockerEngine> {
+        return this.updateNodeSpec(nodeId, { role })
+    }
+
+    removeSwarmNode(
+        nodeId: string,
+        force = false
+    ): Effect.Effect<void, DockerError, DockerEngine> {
+        return DockerEngine.pipe(
+            Effect.flatMap((engine) => engine.swarmNodes.remove(nodeId, force))
+        )
+    }
+
+    leaveSwarm(force = false): Effect.Effect<void, DockerError, DockerEngine> {
+        return DockerEngine.pipe(
+            Effect.flatMap((engine) => engine.swarmCluster.leave(force))
+        )
+    }
+
+    scaleSwarmService(
+        serviceId: string,
+        replicas: number
+    ): Effect.Effect<void, DockerError, DockerEngine> {
+        return DockerEngine.pipe(
+            Effect.flatMap((engine) =>
+                engine.swarmServices.scale(serviceId, replicas)
+            )
+        )
+    }
+
+    removeSwarmService(
+        serviceId: string
+    ): Effect.Effect<void, DockerError, DockerEngine> {
+        return DockerEngine.pipe(
+            Effect.flatMap((engine) => engine.swarmServices.remove(serviceId))
+        )
+    }
+
+    rollbackSwarmService(
+        serviceId: string
+    ): Effect.Effect<void, DockerError, DockerEngine> {
+        return DockerEngine.pipe(
+            Effect.flatMap((engine) => engine.swarmServices.rollback(serviceId))
+        )
+    }
+
+    /** Reads the node's current `Version.Index` then applies `change` over its current spec. */
+    private updateNodeSpec(
+        nodeId: string,
+        change: { role?: SwarmNodeRole; availability?: SwarmNodeAvailability }
+    ): Effect.Effect<void, DockerError, DockerEngine> {
+        return Effect.gen(function* () {
+            const engine = yield* DockerEngine
+            const node = yield* engine.swarmNodes.inspect(nodeId)
+            yield* engine.swarmNodes.updateRoleAvailability(
+                nodeId,
+                node.Version.Index,
+                change
+            )
+        })
     }
 
     waitForActiveCluster(): Effect.Effect<

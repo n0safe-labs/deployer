@@ -66,6 +66,14 @@ export type SwarmNodesShape = {
         version: number,
         change: Pick<SwarmNodeSpecChange, 'role' | 'availability'>
     ) => Effect.Effect<void, DockerError>
+    /**
+     * Removes the node from the cluster. An already-absent node counts as removed; `force` is the
+     * engine's own escape hatch for a node that is still reachable as a manager.
+     */
+    readonly remove: (
+        nodeId: string,
+        force?: boolean
+    ) => Effect.Effect<void, DockerError>
 }
 
 export type SwarmDataObject = {
@@ -262,6 +270,23 @@ export class SwarmNodes extends Context.Service<SwarmNodes, SwarmNodesShape>()(
             change: SwarmNodeSpecChange
         ): Effect.Effect<void, DockerError> {
             return this.apply(nodeId, version, change, 'role/availability')
+        }
+
+        remove(
+            nodeId: string,
+            force = false
+        ): Effect.Effect<void, DockerError> {
+            const { client } = this
+            return Effect.fn('DockerSwarmNodes.remove')(function* () {
+                yield* engineCall(
+                    `remove Swarm node ${nodeId}`,
+                    () => client.getNode(nodeId).remove({ force }),
+                    `swarm node '${nodeId}'`
+                ).pipe(Effect.catchTag('DockerNotFound', () => Effect.void))
+                yield* Effect.logInfo(
+                    `Removed Swarm node ${nodeId} (force=${String(force)})`
+                )
+            })()
         }
     }
 }

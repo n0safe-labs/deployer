@@ -22,17 +22,20 @@ export type SwarmServicesShape = {
         idOrName: string
     ) => Effect.Effect<DockerodeServiceSummary, DockerError>
     readonly create: (
-        spec: Docker.ServiceSpec
+        spec: Docker.ServiceSpec,
+        registryAuth?: Docker.AuthConfig
     ) => Effect.Effect<DockerodeServiceSummary, DockerError>
     /**
      * Applies `spec` to the service. `version` must be the service's current `Version.Index` (from
      * `inspect`). The engine answers with warnings, not a service: inspect again for the new state.
+     * `registryAuth` becomes `X-Registry-Auth`, so the tasks can pull a private image.
      */
     readonly update: (
         idOrName: string,
         version: number,
         spec: Docker.ServiceSpec,
-        rollback?: boolean
+        rollback?: boolean,
+        registryAuth?: Docker.AuthConfig
     ) => Effect.Effect<void, DockerError>
     /** Removes the service, draining its tasks. One that is already gone counts as removed. */
     readonly remove: (idOrName: string) => Effect.Effect<void, DockerError>
@@ -53,7 +56,8 @@ export type SwarmServicesShape = {
      */
     readonly reconcile: (
         spec: SwarmServiceSpecInput,
-        maxAttempts?: number
+        maxAttempts?: number,
+        registryAuth?: Docker.AuthConfig
     ) => Effect.Effect<void, DockerError>
     /** Every swarm service on the cluster (`GET /services`). */
     readonly list: () => Effect.Effect<DockerodeServiceSummary[], DockerError>
@@ -103,23 +107,26 @@ export function makeSwarmServices(client: Docker): SwarmServicesShape {
 
     const create: SwarmServicesShape['create'] = Effect.fn(
         'DockerSwarmServices.create'
-    )(function* (spec) {
+    )(function* (spec, registryAuth) {
         return yield* engineCall('create Swarm service', async () =>
             dockerodeServiceSummarySchema.parse(
-                await client.createService(spec)
+                await (registryAuth
+                    ? client.createService(registryAuth, spec)
+                    : client.createService(spec))
             )
         )
     })
 
     const update: SwarmServicesShape['update'] = Effect.fn(
         'DockerSwarmServices.update'
-    )(function* (idOrName, version, spec, rollback = false) {
+    )(function* (idOrName, version, spec, rollback = false, registryAuth) {
         yield* engineCall(
             `update Swarm service ${idOrName}`,
             () =>
                 client.getService(idOrName).update({
                     version,
                     ...(rollback ? { rollback: true } : {}),
+                    ...(registryAuth ? { authconfig: registryAuth } : {}),
                     ...spec,
                 }),
             resource(idOrName)
@@ -238,16 +245,24 @@ export function makeSwarmServices(client: Docker): SwarmServicesShape {
 
     const reconcile: SwarmServicesShape['reconcile'] = Effect.fn(
         'DockerSwarmServices.reconcile'
-    )(function* (spec, maxAttempts = 5) {
+    )(function* (spec, maxAttempts = 5, registryAuth) {
         const dockerSpec = toDockerServiceSpec(spec)
         for (let attempt = 1; ; attempt += 1) {
             const outcome = yield* inspect(spec.name).pipe(
                 Effect.flatMap((existing) =>
-                    update(spec.name, existing.Version.Index, dockerSpec, false)
+                    update(
+                        spec.name,
+                        existing.Version.Index,
+                        dockerSpec,
+                        false,
+                        registryAuth
+                    )
                 ),
                 Effect.map(() => 'done' as const),
                 Effect.catchTag('DockerNotFound', () =>
-                    create(dockerSpec).pipe(Effect.map(() => 'done' as const))
+                    create(dockerSpec, registryAuth).pipe(
+                        Effect.map(() => 'done' as const)
+                    )
                 ),
                 Effect.catch((failure) =>
                     attempt < maxAttempts && isSwarmVersionConflict(failure)

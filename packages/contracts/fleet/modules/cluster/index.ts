@@ -50,6 +50,105 @@ export type ClusterNodeLabelUpdateInput = z.infer<
     typeof clusterNodeLabelUpdateInputSchema
 >
 
+// ─── Node lifecycle (CLUSTER-016/017) ────────────────────────────────────────
+// Drain/activate/pause set `Spec.Availability`; promote/demote set `Spec.Role`; remove takes the
+// node out of the swarm. The service enforces the quorum guard, so every one is a real engine write.
+
+export const clusterNodeAvailabilitySchema = z.enum([
+    'active',
+    'pause',
+    'drain',
+])
+export type ClusterNodeAvailability = z.infer<
+    typeof clusterNodeAvailabilitySchema
+>
+
+export const clusterNodeRoleSchema = z.enum(['manager', 'worker'])
+export type ClusterNodeRole = z.infer<typeof clusterNodeRoleSchema>
+
+export const clusterNodeRemoveInputSchema = z.object({
+    /** The engine's own escape hatch for a reachable manager. */
+    force: z.boolean().optional().default(false),
+})
+export type ClusterNodeRemoveInput = z.infer<
+    typeof clusterNodeRemoveInputSchema
+>
+
+export const clusterNodeRemoveResultSchema = z.object({
+    nodeId: z.string().min(1),
+    removed: z.boolean(),
+})
+export type ClusterNodeRemoveResult = z.infer<
+    typeof clusterNodeRemoveResultSchema
+>
+
+export const clusterLeaveSwarmInputSchema = z.object({
+    force: z.boolean().optional().default(false),
+})
+export type ClusterLeaveSwarmInput = z.infer<
+    typeof clusterLeaveSwarmInputSchema
+>
+
+export const clusterLeaveSwarmResultSchema = z.object({
+    left: z.boolean(),
+})
+export type ClusterLeaveSwarmResult = z.infer<
+    typeof clusterLeaveSwarmResultSchema
+>
+
+// ─── Swarm service operations (CLUSTER-037) ─────────────────────────────────
+// The engine wrappers already existed (`scale`/`remove`/`rollback`); these are the procedures that
+// make them reachable.
+
+export const clusterServiceScaleInputSchema = z.object({
+    replicas: z.number().int().min(0),
+})
+export type ClusterServiceScaleInput = z.infer<
+    typeof clusterServiceScaleInputSchema
+>
+
+export const clusterServiceScaleResultSchema = z.object({
+    serviceId: z.string().min(1),
+    replicas: z.number().int().min(0),
+})
+export type ClusterServiceScaleResult = z.infer<
+    typeof clusterServiceScaleResultSchema
+>
+
+export const clusterServiceRemoveResultSchema = z.object({
+    serviceId: z.string().min(1),
+    removed: z.boolean(),
+})
+export type ClusterServiceRemoveResult = z.infer<
+    typeof clusterServiceRemoveResultSchema
+>
+
+export const clusterServiceRollbackResultSchema = z.object({
+    serviceId: z.string().min(1),
+    rolledBack: z.boolean(),
+})
+export type ClusterServiceRollbackResult = z.infer<
+    typeof clusterServiceRollbackResultSchema
+>
+
+// ─── Local image cleanup (CLUSTER-057) ──────────────────────────────────────
+
+export const clusterImagePruneInputSchema = z.object({
+    /** Also remove images no container references, not only dangling ones. */
+    all: z.boolean().optional().default(false),
+})
+export type ClusterImagePruneInput = z.infer<
+    typeof clusterImagePruneInputSchema
+>
+
+export const clusterImagePruneResultSchema = z.object({
+    reclaimedBytes: z.number().nonnegative(),
+    deleted: z.array(z.string()),
+})
+export type ClusterImagePruneResult = z.infer<
+    typeof clusterImagePruneResultSchema
+>
+
 // ─── Fleet runtime views (services / tasks / node resources) ────────────────
 // The live swarm workload surface: services are mesh-wide, tasks carry a
 // scheduling slot and node, node resources aggregate both + local engine
@@ -139,6 +238,177 @@ export const clusterUpdateNodeContract = nodeLabelOps
     .output(clusterNodeSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .meta(access({ permission: 'node:operate' }))
+    .build()
+
+const drainNodeOps = standard.zod(clusterNodeSchema, 'clusterDrainNode')
+const activateNodeOps = standard.zod(clusterNodeSchema, 'clusterActivateNode')
+const pauseNodeOps = standard.zod(clusterNodeSchema, 'clusterPauseNode')
+const promoteNodeOps = standard.zod(clusterNodeSchema, 'clusterPromoteNode')
+const demoteNodeOps = standard.zod(clusterNodeSchema, 'clusterDemoteNode')
+const nodeRemoveOps = standard.zod(
+    clusterNodeRemoveResultSchema,
+    'clusterNodeRemove'
+)
+const swarmLeaveOps = standard.zod(
+    clusterLeaveSwarmResultSchema,
+    'clusterSwarmLeave'
+)
+
+/** Drain a node: its tasks move, the node keeps its Raft membership. */
+export const clusterDrainNodeContract = drainNodeOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/nodes/${p('nodeId', z.string().min(1))}/drain`)
+            .body(z.object({}))
+    )
+    .output(clusterNodeSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'node:operate' }))
+    .build()
+
+/** Return a drained node to scheduling. */
+export const clusterActivateNodeContract = activateNodeOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/nodes/${p('nodeId', z.string().min(1))}/activate`)
+            .body(z.object({}))
+    )
+    .output(clusterNodeSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'node:operate' }))
+    .build()
+
+/** Pause a node: existing tasks stay, new ones are not scheduled. */
+export const clusterPauseNodeContract = pauseNodeOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/nodes/${p('nodeId', z.string().min(1))}/pause`)
+            .body(z.object({}))
+    )
+    .output(clusterNodeSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'node:operate' }))
+    .build()
+
+/** Promote a worker into the manager quorum. */
+export const clusterPromoteNodeContract = promoteNodeOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/nodes/${p('nodeId', z.string().min(1))}/promote`)
+            .body(z.object({}))
+    )
+    .output(clusterNodeSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'node:operate' }))
+    .build()
+
+/** Demote a manager. Refused when it would take the quorum below half. */
+export const clusterDemoteNodeContract = demoteNodeOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/nodes/${p('nodeId', z.string().min(1))}/demote`)
+            .body(z.object({}))
+    )
+    .output(clusterNodeSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'node:operate' }))
+    .build()
+
+/** Drain, demote when needed, then `node rm`. Idempotent for an absent node. */
+export const clusterRemoveNodeContract = nodeRemoveOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/nodes/${p('nodeId', z.string().min(1))}/remove`)
+            .body(clusterNodeRemoveInputSchema)
+    )
+    .output(clusterNodeRemoveResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'node:operate' }))
+    .build()
+
+/** Make this engine leave the swarm. */
+export const clusterLeaveSwarmContract = swarmLeaveOps
+    .create()
+    .path('/swarm/leave')
+    .input((b) => b.body(clusterLeaveSwarmInputSchema))
+    .output(clusterLeaveSwarmResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'cluster:operate' }))
+    .build()
+
+const serviceScaleOps = standard.zod(
+    clusterServiceScaleResultSchema,
+    'clusterServiceScale'
+)
+const serviceRemoveOps = standard.zod(
+    clusterServiceRemoveResultSchema,
+    'clusterServiceRemove'
+)
+const serviceRollbackOps = standard.zod(
+    clusterServiceRollbackResultSchema,
+    'clusterServiceRollback'
+)
+const imagePruneOps = standard.zod(
+    clusterImagePruneResultSchema,
+    'clusterImagePrune'
+)
+
+/** Scale a swarm service to `replicas` (0 stops it without removing it). */
+export const clusterScaleServiceContract = serviceScaleOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) => p`/services/${p('serviceId', z.string().min(1))}/scale`
+            )
+            .body(clusterServiceScaleInputSchema)
+    )
+    .output(clusterServiceScaleResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'cluster:operate' }))
+    .build()
+
+/** Remove a swarm service; an already-absent service counts as removed. */
+export const clusterRemoveServiceContract = serviceRemoveOps
+    .delete()
+    .input((b) =>
+        b.params((p) => p`/services/${p('serviceId', z.string().min(1))}`)
+    )
+    .output(clusterServiceRemoveResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'cluster:operate' }))
+    .build()
+
+/** Re-apply the service's previous good spec. */
+export const clusterRollbackServiceContract = serviceRollbackOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', z.string().min(1))}/rollback`
+            )
+            .body(z.object({}))
+    )
+    .output(clusterServiceRollbackResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'cluster:operate' }))
+    .build()
+
+/** Prune unused images on THIS engine and report what was freed. */
+export const clusterPruneImagesContract = imagePruneOps
+    .create()
+    .path('/images/prune')
+    .input((b) => b.body(clusterImagePruneInputSchema))
+    .output(clusterImagePruneResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(access({ permission: 'cluster:operate' }))
     .build()
 
 /** Mesh-wide swarm services (global vs replicated + desired/running). */
@@ -279,8 +549,19 @@ export const clusterContract = oc
         getMaster: clusterGetMasterContract,
         streamMaster: clusterStreamMasterContract,
         updateNode: clusterUpdateNodeContract,
+        drainNode: clusterDrainNodeContract,
+        activateNode: clusterActivateNodeContract,
+        pauseNode: clusterPauseNodeContract,
+        promoteNode: clusterPromoteNodeContract,
+        demoteNode: clusterDemoteNodeContract,
+        removeNode: clusterRemoveNodeContract,
+        leaveSwarm: clusterLeaveSwarmContract,
         listServices: clusterListServicesContract,
         streamServices: clusterStreamServicesContract,
+        scaleService: clusterScaleServiceContract,
+        removeService: clusterRemoveServiceContract,
+        rollbackService: clusterRollbackServiceContract,
+        pruneImages: clusterPruneImagesContract,
         listTasks: clusterListTasksContract,
         streamTasks: clusterStreamTasksContract,
         getNodeResources: clusterGetNodeResourcesContract,

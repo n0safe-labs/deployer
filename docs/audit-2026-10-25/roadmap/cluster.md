@@ -103,17 +103,19 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - Effect-impact (2026-10-26): fleet is L/XL to migrate (65 files, Rx event services such as `cluster-swarm-events.service.ts`, streaming `reachability.controller.ts`): unify the SSE/REST shapes in the current Rx/Nest idiom first; the RxJS vs Effect `Stream` ruling (D5) must precede any stream rewrite. Deps: `EFF-022`, `EFF-103`.
 
 ### Node lifecycle
-- [ ] `CLUSTER-016` **Add node lifecycle procedures: drain, activate, pause, promote, demote, remove, leave** · NEW · P1 · L · Deps: `CLUSTER-001`,`CLUSTER-017`
+- [x] `CLUSTER-016` **Add node lifecycle procedures: drain, activate, pause, promote, demote, remove, leave** · NEW · P1 · L · Deps: `CLUSTER-001`,`CLUSTER-017`
+  - Done 2026-11-16 — drain/activate/pause/promote/demote/remove/leave procedures over dockerode, operator-gated and idempotent for remove/leave; remove drains, demotes a manager, then removes. Inventory-row deletion remains a later sweep.
   - Why/Problem: only the local node is ever drained/promoted as a side effect of policy (`swarm-participation.service.ts:293-333`); `DockerService.updateSwarmNodeRoleAvailability` (`docker.service.ts:3032`) has no remote caller; `swarmLeave` only auto-leaves a lone cluster; no `node rm` anywhere; `contracts/fleet/modules/cluster/index.ts:204-219` only has `updateNode` labels.
   - Do: contract procedures `drainNode`, `activateNode`, `pauseNode`, `promoteNode`, `demoteNode`, `removeNode({force})`, operator `leave`; add `docker.getNode(id).remove` wrapper; drain-before-demote safety; admin-only.
   - Done when: each is callable by admin only, idempotent, and reflected in `docker node ls`.
-  - Status: todo · Verified-in-code: yes · Source: docker-cluster#1.2, #4.6, #6; journeys#J5 steps 8/10, W5.5; bench-dokploy#1 (swarm cluster mgmt)
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: docker-cluster#1.2, #4.6, #6; journeys#J5 steps 8/10, W5.5; bench-dokploy#1 (swarm cluster mgmt)
   - See also: `WEB-065`
 - [ ] `CLUSTER-017` **Quorum pre-check and manager routing for node operations** · NEW · P1 · M · Deps: none
+  - Progress (2026-11-16) — `isQuorumIntact` pre-checks refuse demote/remove that break quorum and drain/remove of the only manager, and refuse when the local engine is not a manager; manager routing over the mesh (worker -> manager) remains.
   - Why/Problem: no quorum safety in the product path; node/label updates run against the local engine and fail on a worker; no routing to a manager.
   - Do: use `packages/nest/swarm` quorum planner (fix its args, see CLUSTER-014) to refuse demote/drain/remove of the last manager or quorum loss; route manager-only ops to a manager over the mesh when local engine is a worker.
   - Done when: demoting the only manager is refused with a quorum explanation; label update from a worker node's API succeeds via a manager.
-  - Status: todo · Verified-in-code: no · Source: journeys#J5 steps 14-15, AC 4; docker-cluster#4.6
+  - Status: in progress · Verified-in-code: no · Source: journeys#J5 steps 14-15, AC 4; docker-cluster#4.6
 - [ ] `CLUSTER-018` **Remove-node saga (drain -> demote -> node rm -> mesh revoke -> cleanup)** · NEW · P1 · L · Deps: `CLUSTER-016`,`OBS-001`
   - Why/Problem: UI says "Removing them needs an API that does not exist yet" (`dashboard/nodes/page.tsx:135`); mesh revoke is real but cleans nothing else.
   - Do: idempotent, resumable saga: drain, demote if manager, `node rm`, mesh revoke, delete `node_network_config` row, drop DNS A records (direct edge), reschedule edge connector / rotate tunnel token (NET), write audit entry; type-the-name confirmation.
@@ -227,11 +229,12 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - See also: `SEC-027`
 
 ### Swarm services, scheduling and capacity
-- [ ] `CLUSTER-037` **Expose swarm service scale / remove / rollback through contract, controller and UI** · NEW · P1 · M · Deps: `CLUSTER-001`
+- [x] `CLUSTER-037` **Expose swarm service scale / remove / rollback through contract, controller and UI** · NEW · P1 · M · Deps: `CLUSTER-001`
+  - Done 2026-11-16 — swarm service scale/remove/rollback procedures over the existing engine wrappers.
   - Why/Problem: `DockerService.scaleSwarmService/removeSwarmService/rollbackSwarmService` (`docker.service.ts:2738-2806`) and runner wrappers (`swarm-runtime-runner.service.ts:69-95`) are real but nothing calls them; `deployment-execution-workflow.service.ts:214-218` re-deploys instead of `rollbackService`.
   - Do: procedures + service-operations UI (scale, rollback, remove); use `rollbackService` in the deployment rollback path where appropriate.
   - Done when: an admin scales a service 1 -> 3 from the UI and sees tasks spread.
-  - Status: todo · Verified-in-code: yes · Source: docker-cluster#1.2, #4.9, #6; journeys (unused assets #8)
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: docker-cluster#1.2, #4.9, #6; journeys (unused assets #8)
   - See also: `IDEA-100`, `FEAT-034`
 - [ ] `CLUSTER-038` **Replace hardcoded `replicas: 1`; add replicas/placement/resources to service config** · FIX · P1 · M · Deps: `PROJ-040`
   - Why/Problem: `swarm-runtime-runner.service.ts:198` `replicas: 1`; replicas/limits stored but ignored (bench).
@@ -314,10 +317,11 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - Status: todo · Verified-in-code: partial · Source: docker-cluster#1.1, #4.7; parity gap #6, rec #6, gap #14; bench-dokploy#1; bench-coolify
   - See also: `FEAT-041`, `DEPLOY-037`, `WEB-061`
 - [ ] `CLUSTER-051` **Pass `registryAuth` on pulls and `X-Registry-Auth`/with-registry-auth on service create/update** · FIX · P1 · S · Deps: `CLUSTER-050`
+  - Progress (2026-11-16) — registry credential resolution + X-Registry-Auth/authconfig threading exists in the docker client (create/update/reconcile); the runtime runner and a credential store (CLUSTER-050) remain.
   - Why/Problem: `registryAuth` exists only as a parameter on `DockerService.pullImage` (`docker.service.ts:1118`); nothing supplies it.
   - Do: resolve credentials by image host; pass in pull and swarm service create/update.
   - Done when: private image deploy works on a worker node.
-  - Status: todo · Verified-in-code: yes · Source: docker-cluster#1.1, #4.7; parity rec #6
+  - Status: in progress · Verified-in-code: yes · Source: docker-cluster#1.1, #4.7; parity rec #6
   - See also: `DEPLOY-037`
 - [ ] `CLUSTER-052` **Per-project pull credentials** · NEW · P2 · M · Deps: `CLUSTER-050`
   - Why/Problem: only global notion; need per-project scoping.
@@ -352,10 +356,11 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
 
 ### Cleanup and disk
 - [ ] `CLUSTER-057` **Image remove / prune / dangling cleanup (and make `removeImage` report errors)** · NEW · P1 · M · Deps: `CLUSTER-001`,`CLUSTER-034`
+  - Progress (2026-11-16) — `images.prune` and `cluster.pruneImages` return reclaimed bytes/deleted on the local engine with errors propagated; per-node fan-out remains (CLUSTER-034).
   - Why/Problem: `DockerService.removeImage` (`docker.service.ts:1018`) has zero callers and swallows errors; only "prune" is inside the scanner container; contract enums list `prune` actions nothing issues; disk fills on a VPS.
   - Do: procedures with dry-run, in-use protection, per-node targeting; surface errors.
   - Done when: prune frees disk and reports reclaimed size; errors are returned.
-  - Status: todo · Verified-in-code: yes · Source: docker-cluster#1.1, #4.12; parity gap #7 / rec #3; bench-dokploy#1, #3 (#9)
+  - Status: in progress · Verified-in-code: yes · Source: docker-cluster#1.1, #4.12; parity gap #7 / rec #3; bench-dokploy#1, #3 (#9)
   - See also: `DEPLOY-052`, `FEAT-051`
 - [ ] `CLUSTER-058` **Volume, network and builder-cache prune** · NEW · P2 · M · Deps: `CLUSTER-057`
   - Why/Problem: no create/remove/prune mutations in `contracts/runtime/modules/docker/{networks,volumes}`.

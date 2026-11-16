@@ -36,6 +36,8 @@ export { SwarmLayer } from './swarm.layer'
 
 export { SwarmCluster } from './cluster/swarm-cluster'
 export type { SwarmClusterShape } from './cluster/swarm-cluster'
+export { checkNodeOperationQuorum } from './cluster/node-safety'
+export type { QuorumNode, QuorumOperation } from './cluster/node-safety'
 export { SwarmFleet } from './fleet/swarm-fleet'
 export type { SwarmFleetShape } from './fleet/swarm-fleet'
 export { SwarmBootstrap } from './bootstrap/swarm-bootstrap'

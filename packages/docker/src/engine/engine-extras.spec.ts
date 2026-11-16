@@ -273,3 +273,66 @@ describe('engine.volumes.inspect / images.inspect / info', () => {
         expect((await run(engine.info())).ID).toBe('daemon-1')
     })
 })
+
+describe('engine.swarmNodes.remove', () => {
+    it('passes force and treats an absent node as removed', async () => {
+        const remove = vi
+            .fn()
+            .mockRejectedValueOnce(statusError(404, 'node not found'))
+            .mockResolvedValueOnce(undefined)
+        const engine = makeDockerEngine({
+            getNode: () => ({ remove }),
+        } as never)
+
+        await run(engine.swarmNodes.remove('node-1', true))
+        await run(engine.swarmNodes.remove('node-1'))
+
+        expect(remove).toHaveBeenCalledWith({ force: true })
+        expect(remove).toHaveBeenCalledWith({ force: false })
+    })
+})
+
+describe('engine.swarmServices registry auth', () => {
+    const auth = { username: 'bot', password: 'secret' }
+
+    it('sends the auth header on create', async () => {
+        const createService = vi.fn().mockResolvedValue({})
+        const engine = makeDockerEngine({ createService } as never)
+
+        await run(engine.swarmServices.create({}, auth))
+
+        expect(createService).toHaveBeenCalledWith(auth, {})
+    })
+
+    it('sends authconfig on update', async () => {
+        const update = vi.fn().mockResolvedValue({})
+        const engine = makeDockerEngine({
+            getService: () => ({ update }),
+        } as never)
+
+        await run(engine.swarmServices.update('svc', 3, {}, false, auth))
+
+        expect(update).toHaveBeenCalledWith(
+            expect.objectContaining({ version: 3, authconfig: auth })
+        )
+    })
+})
+
+describe('engine.images.prune', () => {
+    it('reports the freed bytes and removed entries', async () => {
+        const engine = makeDockerEngine({
+            pruneImages: vi.fn().mockResolvedValue({
+                SpaceReclaimed: 2048,
+                ImagesDeleted: [
+                    { Untagged: 'app:old' },
+                    { Deleted: 'sha256:dead' },
+                ],
+            }),
+        } as never)
+
+        await expect(run(engine.images.prune())).resolves.toEqual({
+            reclaimedBytes: 2048,
+            deleted: ['app:old', 'sha256:dead'],
+        })
+    })
+})

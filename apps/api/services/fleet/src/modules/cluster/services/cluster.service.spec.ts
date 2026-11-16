@@ -29,6 +29,12 @@ import {
 } from './cluster.service'
 
 /**
+ * The one engine collaborator some tests reach. The context holds this object, so a test can give it
+ * the member under test without rebuilding the module-level context.
+ */
+const engineStub: Record<string, unknown> = {}
+
+/**
  * Inert collaborators for the requirements the ports propagate.
  *
  * `SwarmCluster`/`SwarmParticipation` are reached only through the substituted PORTS, so a bare
@@ -36,7 +42,7 @@ import {
  */
 const stubContext: Context.Context<SwarmPortNeeds> = Context.make(
     DockerEngine,
-    {} as never
+    engineStub as never
 ).pipe(
     Context.add(SwarmCluster, {} as never),
     Context.add(SwarmParticipation, {} as never),
@@ -133,6 +139,13 @@ describe('ClusterService', () => {
         listSwarmNodes: ReturnType<typeof vi.fn>
         inspectSwarmNode: ReturnType<typeof vi.fn>
         updateSwarmNodeLabels: ReturnType<typeof vi.fn>
+        updateSwarmNodeAvailability: ReturnType<typeof vi.fn>
+        updateSwarmNodeRole: ReturnType<typeof vi.fn>
+        removeSwarmNode: ReturnType<typeof vi.fn>
+        leaveSwarm: ReturnType<typeof vi.fn>
+        scaleSwarmService: ReturnType<typeof vi.fn>
+        removeSwarmService: ReturnType<typeof vi.fn>
+        rollbackSwarmService: ReturnType<typeof vi.fn>
     }
     let fleet: {
         listServices: ReturnType<typeof vi.fn>
@@ -156,10 +169,12 @@ describe('ClusterService', () => {
      */
     let engineLabels: Record<string, string>
     let engineUpdateApplies: boolean
+    let engineAvailability: 'active' | 'pause' | 'drain'
 
     beforeEach(() => {
         engineLabels = {}
         engineUpdateApplies = true
+        engineAvailability = 'active'
         swarm = {
             getLocalClusterSnapshot: vi
                 .fn()
@@ -174,7 +189,7 @@ describe('ClusterService', () => {
                         Name: 'n1',
                         Labels: { ...engineLabels },
                         Role: 'manager',
-                        Availability: 'active',
+                        Availability: engineAvailability,
                     },
                     Description: {
                         Hostname: 'h1',
@@ -200,6 +215,23 @@ describe('ClusterService', () => {
                         return Effect.void
                     }
                 ),
+            updateSwarmNodeAvailability: vi
+                .fn()
+                .mockImplementation(
+                    (
+                        _id: string,
+                        availability: 'active' | 'pause' | 'drain'
+                    ) => {
+                        engineAvailability = availability
+                        return Effect.void
+                    }
+                ),
+            updateSwarmNodeRole: vi.fn().mockReturnValue(Effect.void),
+            removeSwarmNode: vi.fn().mockReturnValue(Effect.void),
+            leaveSwarm: vi.fn().mockReturnValue(Effect.void),
+            scaleSwarmService: vi.fn().mockReturnValue(Effect.void),
+            removeSwarmService: vi.fn().mockReturnValue(Effect.void),
+            rollbackSwarmService: vi.fn().mockReturnValue(Effect.void),
         }
         fleet = {
             listServices: vi.fn().mockReturnValue(Effect.succeed([])),
@@ -380,4 +412,158 @@ describe('ClusterService', () => {
             expect.objectContaining({ platformRole: 'both', isIngress: false })
         )
     })
+
+    it('drain sets the engine availability and answers from the engine', async () => {
+        swarm.listSwarmNodes.mockReturnValue(
+            Effect.succeed([
+                engineNode('n1', 'manager'),
+                engineNode('n2', 'manager'),
+            ])
+        )
+
+        const node = await run(service.setNodeAvailability('n1', 'drain'))
+
+        expect(swarm.updateSwarmNodeAvailability).toHaveBeenCalledWith(
+            'n1',
+            'drain'
+        )
+        expect(node.availability).toBe('drain')
+    })
+
+    it('refuses to demote the only manager', async () => {
+        swarm.listSwarmNodes.mockReturnValue(
+            Effect.succeed([engineNode('n1', 'manager')])
+        )
+
+        await expect(
+            run(service.setNodeRole('n1', 'worker'))
+        ).rejects.toMatchObject({ _tag: 'SwarmInvalid' })
+        expect(swarm.updateSwarmNodeRole).not.toHaveBeenCalled()
+    })
+
+    it('refuses node operations when the local engine is not a manager', async () => {
+        swarm.getLocalClusterSnapshot.mockReturnValue(
+            Effect.succeed({ ...snapshot, controlAvailable: false })
+        )
+
+        await expect(
+            run(service.setNodeAvailability('n1', 'drain'))
+        ).rejects.toMatchObject({ _tag: 'SwarmInvalid' })
+    })
+
+    it('removes a worker by draining then removing it', async () => {
+        swarm.listSwarmNodes.mockReturnValue(
+            Effect.succeed([
+                engineNode('n1', 'manager'),
+                engineNode('w1', 'worker'),
+            ])
+        )
+
+        await expect(run(service.removeNode('w1', false))).resolves.toEqual({
+            nodeId: 'w1',
+            removed: true,
+        })
+        expect(swarm.updateSwarmNodeAvailability).toHaveBeenCalledWith(
+            'w1',
+            'drain'
+        )
+        expect(swarm.updateSwarmNodeRole).not.toHaveBeenCalled()
+        expect(swarm.removeSwarmNode).toHaveBeenCalledWith('w1', false)
+    })
+
+    it('drains and demotes a manager before removing it', async () => {
+        swarm.listSwarmNodes.mockReturnValue(
+            Effect.succeed([
+                engineNode('n1', 'manager'),
+                engineNode('n2', 'manager'),
+                engineNode('n3', 'manager'),
+            ])
+        )
+
+        await run(service.removeNode('n1', true))
+
+        expect(swarm.updateSwarmNodeAvailability).toHaveBeenCalledWith(
+            'n1',
+            'drain'
+        )
+        expect(swarm.updateSwarmNodeRole).toHaveBeenCalledWith('n1', 'worker')
+        expect(swarm.removeSwarmNode).toHaveBeenCalledWith('n1', true)
+    })
+
+    it('treats an absent node as already removed', async () => {
+        swarm.listSwarmNodes.mockReturnValue(
+            Effect.succeed([engineNode('n1', 'manager')])
+        )
+
+        await expect(run(service.removeNode('gone', true))).resolves.toEqual({
+            nodeId: 'gone',
+            removed: true,
+        })
+        expect(swarm.removeSwarmNode).not.toHaveBeenCalled()
+    })
+
+    it('leaving an inactive engine is a no-op', async () => {
+        swarm.getLocalClusterSnapshot.mockReturnValue(
+            Effect.succeed({ ...snapshot, localNodeState: 'inactive' })
+        )
+
+        await expect(run(service.leaveSwarm(false))).resolves.toEqual({
+            left: true,
+        })
+        expect(swarm.leaveSwarm).not.toHaveBeenCalled()
+    })
+
+    it('scale/remove/rollback delegate to the engine wrappers', async () => {
+        await expect(run(service.scaleService('svc', 3))).resolves.toEqual({
+            serviceId: 'svc',
+            replicas: 3,
+        })
+        await expect(run(service.removeService('svc'))).resolves.toEqual({
+            serviceId: 'svc',
+            removed: true,
+        })
+        await expect(run(service.rollbackService('svc'))).resolves.toEqual({
+            serviceId: 'svc',
+            rolledBack: true,
+        })
+
+        expect(swarm.scaleSwarmService).toHaveBeenCalledWith('svc', 3)
+        expect(swarm.removeSwarmService).toHaveBeenCalledWith('svc')
+        expect(swarm.rollbackSwarmService).toHaveBeenCalledWith('svc')
+    })
+
+    it('pruneImages reports what the engine freed', async () => {
+        engineStub.images = {
+            prune: vi
+                .fn()
+                .mockReturnValue(
+                    Effect.succeed({ reclaimedBytes: 10, deleted: ['old:1'] })
+                ),
+        }
+
+        await expect(run(service.pruneImages(false))).resolves.toEqual({
+            reclaimedBytes: 10,
+            deleted: ['old:1'],
+        })
+    })
 })
+
+/** An engine node summary with only the fields the service reads. */
+function engineNode(id: string, role: 'manager' | 'worker') {
+    return {
+        ID: id,
+        Version: { Index: 1 },
+        Spec: {
+            Name: id,
+            Labels: {},
+            Role: role,
+            Availability: 'active',
+        },
+        Description: { Hostname: id },
+        Status: { State: 'ready' },
+        ManagerStatus:
+            role === 'manager'
+                ? { Leader: false, Reachability: 'reachable' }
+                : null,
+    }
+}
