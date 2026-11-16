@@ -1,7 +1,10 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import webpush from 'web-push'
 
 import { Actor, Correlation, CurrentActor } from '@n0safe-labs/effect-core'
+
+import { DatabasePort } from '@identity/core/database/database.port'
 
 import { PushInvalid, PushSubscriptionNotFound } from '../domain/push.errors'
 import {
@@ -19,6 +22,16 @@ import type {
     StoredSubscription,
     VapidKeys,
 } from '../repositories/push.repository.types'
+
+// The transport is the one thing these specs must NOT exercise: every send is mocked
+// so an assertion is about OUR decision (sent? pruned?), not about Google's uptime.
+vi.mock('web-push', () => ({
+    default: { sendNotification: vi.fn() },
+    generateVAPIDKeys: vi.fn(() => ({
+        publicKey: 'generated-public',
+        privateKey: 'generated-private',
+    })),
+}))
 
 /**
  * The push domain's RULES.
@@ -154,6 +167,7 @@ describe('PushService', () => {
     beforeEach(() => {
         repository = fakeRepository()
         currentRepository = repository
+        vi.mocked(webpush.sendNotification).mockReset()
     })
 
     describe('subscribe', () => {
@@ -513,6 +527,84 @@ describe('PushService', () => {
 
             expect(error).toMatchObject({ _tag: 'PushRepositoryFailure' })
             expect((error as { cause: unknown }).cause).toBeInstanceOf(Error)
+        })
+    })
+
+    describe('sendToUsers (OBS-006 / OBS-008)', () => {
+        const vapid: VapidKeys = {
+            userId: owner.userId,
+            publicKey: 'pub',
+            privateKey: 'priv',
+            subject: 'mailto:ops@example.com',
+        }
+
+        const send = (userIds: readonly string[]) =>
+            Effect.runPromise(
+                new PushService.live(repository)
+                    .sendToUsers(userIds, {
+                        title: 'Service down',
+                        body: 'api is down',
+                    })
+                    .pipe(
+                        Effect.provideService(PushRepository, repository),
+                        // The requirement exists in the shape; the fake never queries it.
+                        Effect.provideService(DatabasePort, {
+                            db: {} as never,
+                        })
+                    )
+            )
+
+        it('sends through the transport and reports real counts', async () => {
+            repository.findVapidKeys.mockReturnValue(Effect.succeed(vapid))
+            repository.listByUser.mockReturnValue(
+                Effect.succeed([subscription()])
+            )
+            vi.mocked(webpush.sendNotification).mockResolvedValue({
+                statusCode: 201,
+                body: '',
+                headers: {},
+            })
+
+            const report = await send([owner.userId])
+
+            expect(webpush.sendNotification).toHaveBeenCalledTimes(1)
+            expect(report).toMatchObject({
+                success: 1,
+                failed: 0,
+                total: 1,
+                configured: true,
+            })
+            expect(repository.markUsed).toHaveBeenCalledWith('sub-1')
+        })
+
+        it('retires a 410 endpoint and reports the failure', async () => {
+            repository.findVapidKeys.mockReturnValue(Effect.succeed(vapid))
+            repository.listByUser.mockReturnValue(
+                Effect.succeed([subscription()])
+            )
+            vi.mocked(webpush.sendNotification).mockRejectedValue({
+                statusCode: 410,
+            })
+
+            const report = await send([owner.userId])
+
+            expect(report).toMatchObject({ success: 0, failed: 1, total: 1 })
+            expect(repository.deactivate).toHaveBeenCalledWith('sub-1')
+        })
+
+        it('says nothing was attempted when the account has no keypair', async () => {
+            repository.findVapidKeys.mockReturnValue(Effect.succeed(null))
+
+            const report = await send([owner.userId])
+
+            expect(webpush.sendNotification).not.toHaveBeenCalled()
+            expect(report).toMatchObject({
+                success: 0,
+                failed: 0,
+                total: 0,
+                configured: false,
+                reason: expect.stringContaining('VAPID') as unknown,
+            })
         })
     })
 })

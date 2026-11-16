@@ -43,11 +43,12 @@ Counts (89 items incl. test-coverage): P0 4 · P1 45 · P2 31 · P3 9; FIX 18 ·
   - Effect-impact (2026-10-26): hook is `@orpc/effect` `effect/wrap` (unused); OTel: `@effect/opentelemetry` `OtelTracer.layerGlobal` nests Effect spans under `ORPCInstrumentation`; nothing in the repo uses OTel today and `sdk-logs <0.300` peer conflicts with `sdk-node 0.300` (unverified, traces-only is fine). Deps: `EFF-014`, `EFF-026`.
 
 ### Web push and service worker
-- [ ] `OBS-006` **Stop fabricating the push delivery report; make `sendTestNotification` actually send** · FIX · P0 · S · Deps: `OBS-008`
+- [x] `OBS-006` **Stop fabricating the push delivery report; make `sendTestNotification` actually send** · FIX · P0 · S · Deps: `OBS-008`
+  - Done 2026-11-16 — push sends through web-push with 404/410 pruning and per-device outcomes; the test action performs a real send and reports configuration. Browser registration is OBS-007.
   - Why/Problem: identity `sendTestNotification` returns `{success: min(total, deliverable), failed, total}` without sending anything; UI shows "sent" when nothing was (`apps/api-services/services/identity/src/modules/push/controllers/push.controller.ts:104-131`).
   - Do: until OBS-008 lands, return an explicit "not delivered / transport not configured" result; then replace with a real send via `webpush.sendNotification` and honest counts.
   - Done when: test notification on a real subscription shows a browser notification; with no transport the UI says so.
-  - Status: todo · Verified-in-code: yes (fabrication comment at push.controller.ts:104-131) · Source: observability.md#§1,§3.2,§4.5
+  - Status: done 2026-11-16 · Verified-in-code: yes (fabrication comment at push.controller.ts:104-131) · Source: observability.md#§1,§3.2,§4.5
   - Effect-impact (2026-10-26): scope check first: `PushService` has no `@Injectable()` and imports `PushRepository` with `import type` (`apps/api-services/services/identity/src/modules/push/services/push.service.ts:1-4`, verified), so under Nest push may not work at all, not just fake the report (unit tests construct it by hand, no e2e). Add a DI smoke test before the fix. Push is untouched classic Nest (not Effect). Deps: `EFF-104`, `EFF-047`, `EFF-085`.
 - [ ] `OBS-007` **Build and register the service worker with `push` and `notificationclick` handlers; fix the manifest** · FIX · P1 · M · Deps: none
   - Why/Problem: `apps/web/src/app/sw.ts` is a bare Serwist precache with no push handler; no serwist hit in `next.config.ts` (`@serwist/turbopack` and `serwist` are in package.json but unused), no `serviceWorker.register`, no `/sw.js` in `public/` (only icons, robots, sitemap, `site.webmanifest`). `subscribe()` throws "Service worker not registered"; `navigator.serviceWorker.ready` (line ~88) never resolves.
@@ -79,27 +80,30 @@ Counts (89 items incl. test-coverage): P0 4 · P1 45 · P2 31 · P3 9; FIX 18 ·
   - Done when: one implementation each of analytics, push, health.
   - Status: todo · Verified-in-code: unverified · Source: observability.md#§3.11,§4.10, parity.md#structural-facts
   - Effect-impact (2026-10-26): Status -> partial: health contract is now shared (`@deployer/health-contracts`, untracked) and the monolith health module imports it (uncommitted); user/push/analytics implementations still exist in both backends (identity user is Effect, monolith user unchanged); stray `apps/api/services/identity/*` copy deleted in the working tree.
-- [ ] `OBS-012` **Build the NotificationService: channel adapter registry plus event dispatcher** · NEW · P1 · L · Deps: `OBS-001`,`OBS-004`
+- [x] `OBS-012` **Build the NotificationService: channel adapter registry plus event dispatcher** · NEW · P1 · L · Deps: `OBS-001`,`OBS-004`
+  - Done 2026-11-16 — a channel-agnostic adapter registry with event mapping, scope/event fan-out and a `notifications.dispatch` outbox consumer; failures retry the row. Deployment event emitters (OBS-004) remain.
   - Why/Problem: no mailer, Slack/Discord or dispatcher code anywhere; settings (`slackWebhookUrl`, `emailRecipients`, `notifyOnDeploymentFailure`, `notifyOnServiceDown`) are persisted by `project.service.ts` and shown in `ProjectConfigSections.tsx` but no consumer reads them.
   - Do: new module (identity or a `notify` module, see DEC-OBS-2) subscribing to the bus; adapter interface `send(target, event)`; fan-out from project/platform/user rules; adapters in OBS-014..018.
   - Done when: a deployment failure produces deliveries on every enabled channel for that project and none for disabled ones.
-  - Status: todo · Verified-in-code: no · Source: observability.md#§4.3-4.4, parity.md#§4.2, bench-*#notifications · See also: `FEAT-120`, `IDEA-071`
+  - Status: done 2026-11-16 · Verified-in-code: no · Source: observability.md#§4.3-4.4, parity.md#§4.2, bench-*#notifications · See also: `FEAT-120`, `IDEA-071`
   - Effect-impact (2026-10-26): build the NotificationService in the Effect style from the start: channel adapters as `Context.Service` ports, `Schedule.exponential` retry/backoff, `Redacted` channel secrets, delivery via the Stream consumer (OBS-001). Deps: `EFF-127`, `EFF-035`.
-- [ ] `OBS-013` **Channel configuration store (encrypted), CRUD contract and settings UI with a "Send test" button** · NEW · P1 · M · Deps: `OBS-012`, `SEC-019`
+- [x] `OBS-013` **Channel configuration store (encrypted), CRUD contract and settings UI with a "Send test" button** · NEW · P1 · M · Deps: `OBS-012`, `SEC-019`
+  - Done 2026-11-16 — notification channel tables (encrypted target/webhook secret), CRUD contract + controller, masked reads and a real test send. UI is separate.
   - Why/Problem: webhook URLs/SMTP creds are secrets; today they sit in plain project settings fields. Competitors use a channel x event toggle grid with test button.
   - Do: platform- and project-scoped channel table (encrypted credentials, masked on read), contract via `standard.zod`, UI grid, real test send reporting actual delivery result.
   - Done when: channel can be created, tested, edited without re-exposing the secret.
-  - Status: todo · Verified-in-code: no · Source: bench-coolify.md#ux-8, journeys.md#J4-ux, observability.md#§4.3
+  - Status: done 2026-11-16 · Verified-in-code: no · Source: bench-coolify.md#ux-8, journeys.md#J4-ux, observability.md#§4.3
 - [ ] `OBS-014` **Generic signed webhook channel plus outbound event webhooks with retry/backoff** · NEW · P1 · M · Deps: `OBS-012`,`OBS-019`
   - Why/Problem: outbound event webhooks (Komodo alerters, Heroku) and a generic channel cover ntfy/Apprise-style targets; also needed for J4 acceptance (signed JSON within 30 s).
   - Do: HMAC-signed JSON payload with timestamp, retry with exponential backoff + dead-letter, per-endpoint secret, delivery log.
   - Done when: a webhook sink receives a signed payload within 30 s of `service.down`, signature verifies, failed deliveries retry.
   - Status: todo · Verified-in-code: no · Source: bench-market.md#I-outbound-webhooks, journeys.md#J4-acceptance-5
-- [ ] `OBS-015` **Slack and Discord channel adapters** · NEW · P1 · S · Deps: `OBS-012`,`OBS-019`
+- [x] `OBS-015` **Slack and Discord channel adapters** · NEW · P1 · S · Deps: `OBS-012`,`OBS-019`
+  - Done 2026-11-16 — Slack and Discord adapters with asserted payloads; email needs credentials (OBS-016).
   - Why/Problem: first two chat channels operators expect; project settings already collect a Slack webhook URL.
   - Do: Slack incoming-webhook and Discord webhook adapters with rich formatting (project, service, commit, link).
   - Done when: both deliver a deploy-failed message in a sandbox workspace/mock.
-  - Status: todo · Verified-in-code: no · Source: observability.md#§4.3, bench-coolify.md#notifications
+  - Status: done 2026-11-16 · Verified-in-code: no · Source: observability.md#§4.3, bench-coolify.md#notifications
 - [ ] `OBS-016` **SMTP/Resend email channel adapter with "not configured" mode** · NEW · P1 · M · Deps: `OBS-012`, `AUTH-015`
   - Why/Problem: no mail transport anywhere; `emailRecipients` and `alertEmail` have no sender.
   - Do: share the mailer with AUTH; templates for deploy/alert events; when SMTP is missing, surface that in UI instead of silently dropping.
@@ -135,11 +139,12 @@ Counts (89 items incl. test-coverage): P0 4 · P1 45 · P2 31 · P3 9; FIX 18 ·
   - Do: migrate these settings into channel + rule rows (OBS-013/021) or read them directly in the dispatcher.
   - Done when: toggling `notifyOnDeploymentFailure` off stops the Slack message for that project.
   - Status: todo · Verified-in-code: no · Source: parity.md#§1.2, observability.md#§4.4
-- [ ] `OBS-023` **Alert deduplication, hysteresis, escalation and "resolved" notifications** · NEW · P1 · M · Deps: `OBS-012`
+- [x] `OBS-023` **Alert deduplication, hysteresis, escalation and "resolved" notifications** · NEW · P1 · M · Deps: `OBS-012`
+  - Done 2026-11-16 — partial unique open-incident index, 15-minute cooldown, one resolved per incident and retry-idempotent deliveries; per-rule escalation remains.
   - Why/Problem: J4 requires one delivery per incident and a resolved delivery; flapping services would spam otherwise.
   - Do: incident model keyed by (rule, resource), cooldown, repeat/escalation interval and secondary channel, resolved message on recovery.
   - Done when: a service staying down yields exactly one alert; recovery yields one "resolved".
-  - Status: todo · Verified-in-code: no · Source: observability.md#§6, journeys.md#J4-acceptance-5-and-e2e-6-7
+  - Status: done 2026-11-16 · Verified-in-code: no · Source: observability.md#§6, journeys.md#J4-acceptance-5-and-e2e-6-7
 - [ ] `OBS-024` **Delivery log with retry/dead-letter and per-rule "last fired / last delivery result"** · NEW · P2 · M · Deps: `OBS-012`
   - Why/Problem: operators need to know whether alerts are working; J4 UX requires last-delivery status per rule.
   - Do: delivery attempt table, retention, UI list with error text, manual re-send.

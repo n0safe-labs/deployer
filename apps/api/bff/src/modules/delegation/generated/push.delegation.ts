@@ -108,4 +108,64 @@ export class PushDelegationController {
                 .getStats(input)
         })
     }
+
+    @Implement(pushContract.channels.list)
+    channels_list() {
+        return procedure(pushContract.channels.list).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', pushContract)
+                .channels.list(input)
+        })
+    }
+
+    @Implement(pushContract.channels.create)
+    channels_create() {
+        return procedure(pushContract.channels.create).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', pushContract)
+                .channels.create(input)
+        })
+    }
+
+    @Implement(pushContract.channels.update)
+    channels_update() {
+        return procedure(pushContract.channels.update).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', pushContract)
+                .channels.update(input)
+        })
+    }
+
+    @Implement(pushContract.channels.delete)
+    channels_delete() {
+        return procedure(pushContract.channels.delete).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', pushContract)
+                .channels.delete(input)
+        })
+    }
+
+    @Implement(pushContract.channels.test)
+    channels_test() {
+        return procedure(pushContract.channels.test).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', pushContract)
+                .channels.test(input)
+        })
+    }
 }

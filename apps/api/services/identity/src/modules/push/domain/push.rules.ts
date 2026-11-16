@@ -1,7 +1,5 @@
 import { ValidationError } from '@n0safe-labs/errors'
 
-import type { DeliveryReport } from './push.types'
-
 /**
  * A push endpoint must be an HTTPS URL.
  *
@@ -51,15 +49,5 @@ export const pushRules = {
                 },
             ])
         }
-    },
-
-    /**
-     * `total` is the caller's own device count, so the report is about their devices;
-     * `success` is bounded by what is deliverable in total, so the number cannot exceed
-     * reality when the caller has no devices at all.
-     */
-    deliveryReport(total: number, deliverable: number): DeliveryReport {
-        const reachable = Math.min(total, deliverable)
-        return { success: reachable, failed: total - reachable, total }
     },
 } as const

@@ -1,0 +1,103 @@
+import { Effect } from 'effect'
+
+import { createGlobalModule } from '@deployer/nest-effect'
+
+import { DatabaseModule } from '../database/database.module'
+import { DatabasePort } from '../database/storage'
+import { EventConsumerRegistry } from '../events/consumers/event-consumer-registry'
+import { EventsModule } from '../events/events.module'
+
+import { builtInChannelAdapters } from './channels/adapters'
+import { ChannelAdapterRegistry } from './channels/registry'
+import { NotificationChannelsService } from './channels-service'
+import { NotificationDispatcher } from './dispatcher'
+import {
+    NotificationRepository,
+    makeNotificationRepository,
+} from './repository'
+
+import type { NotificationRepositoryShape } from './repository'
+import type { Context } from 'effect'
+
+/** The consumer name a stuck notification pipeline is identified by in logs and lag. */
+export const NOTIFICATION_CONSUMER_NAME = 'notifications.dispatch'
+
+const notifyingConsumer = Symbol('shared/NotificationsConsumer')
+
+/**
+ * Notifications: channel adapters, the channel store and the outbox consumer.
+ *
+ * ── WHY THE CONSUMER IS REGISTERED AT BOOT ──────────────────────────────────
+ * `EventConsumerRegistry` is a plain registry: a consumer that registers lazily would
+ * miss every event dispatched before its first request. The provider runs when Nest
+ * builds the module, which is the same point `EventsModule` registers `event.log`.
+ *
+ * ── WHY THE PUSH ADAPTER IS NOT HERE ────────────────────────────────────────
+ * Web push needs the caller-specific VAPID keypairs and the push domain's rules, both
+ * of which live in the identity service. Identity registers a `push` adapter into this
+ * registry (see `push.module.ts`); a deployment without identity simply has no push
+ * kind, and a push channel is recorded as an honest delivery failure.
+ */
+export const NotificationsModule = createGlobalModule({
+    imports: [DatabaseModule, EventsModule],
+    providers: [
+        {
+            provide: NotificationRepository,
+            useFactory: (
+                database: Context.Service.Shape<typeof DatabasePort>
+            ) => makeNotificationRepository(database),
+            inject: [DatabasePort],
+        },
+        {
+            provide: ChannelAdapterRegistry,
+            useFactory: () => {
+                const registry = new ChannelAdapterRegistry.live()
+                for (const adapter of builtInChannelAdapters)
+                    Effect.runSync(registry.register(adapter))
+                return registry
+            },
+        },
+        {
+            provide: NotificationDispatcher,
+            useFactory: (
+                repository: NotificationRepositoryShape,
+                adapters: Context.Service.Shape<typeof ChannelAdapterRegistry>
+            ) => new NotificationDispatcher.live(repository, adapters),
+            inject: [NotificationRepository, ChannelAdapterRegistry],
+        },
+        {
+            provide: NotificationChannelsService,
+            useFactory: (
+                repository: NotificationRepositoryShape,
+                dispatcher: Context.Service.Shape<typeof NotificationDispatcher>
+            ) => new NotificationChannelsService.live(repository, dispatcher),
+            inject: [NotificationRepository, NotificationDispatcher],
+        },
+        {
+            // Binds the dispatcher to the outbox: every dispatched envelope reaches it. A
+            // delivery failure rethrows, so the outbox row retries with its own backoff.
+            provide: notifyingConsumer,
+            useFactory: (
+                dispatcher: Context.Service.Shape<
+                    typeof NotificationDispatcher
+                >,
+                consumers: Context.Service.Shape<typeof EventConsumerRegistry>
+            ) => {
+                Effect.runSync(
+                    consumers.register({
+                        name: NOTIFICATION_CONSUMER_NAME,
+                        handle: (event) => dispatcher.handle(event),
+                    })
+                )
+                return { name: NOTIFICATION_CONSUMER_NAME }
+            },
+            inject: [NotificationDispatcher, EventConsumerRegistry],
+        },
+    ],
+    exports: [
+        NotificationRepository,
+        ChannelAdapterRegistry,
+        NotificationDispatcher,
+        NotificationChannelsService,
+    ],
+})

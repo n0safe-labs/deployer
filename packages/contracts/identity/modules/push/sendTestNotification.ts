@@ -7,6 +7,10 @@ export const sendTestNotificationOutputSchema = z.object({
     success: z.number(),
     failed: z.number(),
     total: z.number(),
+    /** False when the service has no VAPID keypair (nothing was attempted). */
+    configured: z.boolean(),
+    /** Why nothing was delivered, when `success` is 0. */
+    reason: z.string().optional(),
 })
 
 const pushSendTestNotificationOps = standard.zod(

@@ -1,9 +1,16 @@
+import { randomUUID } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { Global, Module } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { Effect } from 'effect'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { EffectRuntime, EffectRuntimeModule } from '@deployer/nest-effect'
+import { EnvModule } from '@deployer/shared/config/env/env.module'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import { ChannelAdapterRegistry } from '@deployer/shared/core/modules/notifications/index'
 
 import {
     DatabasePort,
@@ -11,9 +18,9 @@ import {
 } from '@identity/core/database/database.port'
 
 import { PushController } from './controllers/push.controller'
+import { PushDomainModule } from './push.module'
 import { PushRepository } from './repositories/push.repository'
 import { PushService } from './services/push.service'
-import { PushDomainModule } from './push.module'
 
 /**
  * The push module's WIRING, as Nest builds it.
@@ -30,11 +37,17 @@ import { PushDomainModule } from './push.module'
  * factory and the repository instance all agree.
  */
 
+const stubRegistry = {
+    register: vi.fn(() => Effect.void),
+    get: vi.fn(() => null),
+    kinds: [],
+}
+
 /** Only the call `recordDelivery` makes: `db.update(table).set(...).where(...)`. */
 const fakeDatabase = {
     db: {
         update: () => ({
-            set: () => ({ where: async () => [] }),
+            set: () => ({ where: () => Promise.resolve([]) }),
         }),
     },
 } as unknown as DatabaseShape
@@ -53,14 +66,45 @@ describe('PushDomainModule wiring', () => {
     >
 
     beforeAll(async () => {
+        // The notification engine imports the shared event outbox, which owns a local
+        // SQLite database. Point it at a throwaway file: this spec boots the REAL graph
+        // (the point is the wiring), not a second, simplified one.
+        process.env.NODE_LOCAL_DB_PATH = join(
+            tmpdir(),
+            `identity-push-${randomUUID()}.sqlite`
+        )
+
         module = await Test.createTestingModule({
             imports: [
+                EnvModule,
+                DatabaseModule,
                 EffectRuntimeModule,
                 FakeDatabaseModule,
                 PushDomainModule,
             ],
-        }).compile()
+        })
+            .overrideProvider(ChannelAdapterRegistry)
+            .useValue(stubRegistry)
+            // The event outbox lives in the shared database module, but THIS spec has no
+            // use for a node-local SQLite file: the host is a handle nobody queries here.
+            .overrideProvider(Symbol.for('shared/LocalDatabaseHost'))
+            .useValue({
+                database: {
+                    client: {},
+                    db: {},
+                    use: () => Effect.succeed(null),
+                },
+                onModuleInit: () => Effect.void,
+                onModuleDestroy: () => Effect.void,
+            })
+            .compile()
         runtime = module.get(EffectRuntime)
+    })
+
+    it('registers the push adapter into the shared channel registry', () => {
+        expect(stubRegistry.register).toHaveBeenCalledWith(
+            expect.objectContaining({ kind: 'push' })
+        )
     })
 
     it('provides an INSTANCE of the repository, not the class itself', () => {

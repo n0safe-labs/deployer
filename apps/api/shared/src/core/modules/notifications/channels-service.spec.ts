@@ -1,0 +1,189 @@
+import { createHmac } from 'node:crypto'
+
+import { Effect } from 'effect'
+import { describe, expect, it } from 'vitest'
+
+import { signWebhookPayload } from './channels/adapters'
+import { maskTarget, NotificationChannelsService } from './channels-service'
+import { NotificationChannelNotFound } from './errors'
+
+import type { NotificationDispatcherShape } from './dispatcher'
+import type {
+    NewChannelInput,
+    NotificationChannelRow,
+    NotificationRepositoryShape,
+} from './repository'
+
+const NOW = new Date('2026-11-16T10:00:00.000Z')
+
+const row = (
+    input: Partial<NotificationChannelRow> = {}
+): NotificationChannelRow => ({
+    id: 'channel-1',
+    scope: 'platform',
+    projectId: null,
+    kind: 'slack',
+    name: 'ops',
+    target: 'https://hooks.slack.com/services/T000/B000/SUPERSECRET',
+    signingSecret: null,
+    config: {},
+    eventTypes: [],
+    enabled: true,
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...input,
+})
+
+function makeService() {
+    const rows: NotificationChannelRow[] = []
+    const repository: NotificationRepositoryShape = {
+        listChannels: () => Effect.succeed(rows),
+        findChannel: (id) =>
+            Effect.succeed(rows.find((item) => item.id === id) ?? null),
+        createChannel: (input: NewChannelInput) =>
+            Effect.sync(() => {
+                const created = row({
+                    ...input,
+                    projectId: input.projectId,
+                    target: input.target,
+                    config:
+                        input.config.userIds === undefined
+                            ? {}
+                            : { userIds: [...input.config.userIds] },
+                    eventTypes: [...input.eventTypes],
+                })
+                rows.push(created)
+                return created
+            }),
+        updateChannel: (id) =>
+            Effect.succeed(rows.find((item) => item.id === id) ?? null),
+        deleteChannel: () => Effect.succeed(false),
+        findChannelsForEvent: () => Effect.succeed([]),
+        findOpenIncident: () => Effect.succeed(null),
+        openIncident: () => Effect.die('unused'),
+        touchIncident: () => Effect.void,
+        resolveIncident: () => Effect.void,
+        findDelivery: () => Effect.succeed(null),
+        recordDelivery: () => Effect.void,
+        recentDeliveries: () => Effect.succeed([]),
+    }
+    const dispatcher: NotificationDispatcherShape = {
+        handle: () => Effect.void,
+        testChannel: () => Effect.succeed({ delivered: true, statusCode: 200 }),
+    }
+    return {
+        service: new NotificationChannelsService.live(repository, dispatcher),
+        rows,
+    }
+}
+
+describe('NotificationChannelsService', () => {
+    it('never returns the target secret, only a mask', async () => {
+        const { service } = makeService()
+        const created = await Effect.runPromise(
+            service.create({
+                scope: 'platform',
+                kind: 'slack',
+                name: 'ops',
+                url: 'https://hooks.slack.com/services/T000/B000/SUPERSECRET',
+            })
+        )
+
+        expect(created.maskedTarget).toBe('https://hooks.slack.com/…CRET')
+        expect(JSON.stringify(created)).not.toContain('SUPERSECRET')
+    })
+
+    it('refuses a non-https URL at write time', async () => {
+        const { service } = makeService()
+        const result = await Effect.runPromise(
+            service
+                .create({
+                    scope: 'platform',
+                    kind: 'webhook',
+                    name: 'hook',
+                    url: 'http://example.com/hook',
+                })
+                .pipe(Effect.exit)
+        )
+
+        expect(result._tag).toBe('Failure')
+    })
+
+    it('requires a project id for a project channel', async () => {
+        const { service } = makeService()
+        const result = await Effect.runPromise(
+            service
+                .create({
+                    scope: 'project',
+                    kind: 'slack',
+                    name: 'ops',
+                    url: 'https://hooks.slack.com/services/x',
+                })
+                .pipe(Effect.exit)
+        )
+
+        expect(result._tag).toBe('Failure')
+    })
+
+    it('requires recipients for a push channel', async () => {
+        const { service } = makeService()
+        const result = await Effect.runPromise(
+            service
+                .create({ scope: 'platform', kind: 'push', name: 'devices' })
+                .pipe(Effect.exit)
+        )
+
+        expect(result._tag).toBe('Failure')
+    })
+
+    it('refuses an unknown event filter', async () => {
+        const { service } = makeService()
+        const result = await Effect.runPromise(
+            service
+                .create({
+                    scope: 'platform',
+                    kind: 'slack',
+                    name: 'ops',
+                    url: 'https://hooks.slack.com/services/x',
+                    eventTypes: ['deployment.exploded'],
+                })
+                .pipe(Effect.exit)
+        )
+
+        expect(result._tag).toBe('Failure')
+    })
+
+    it('reports a missing channel on update instead of creating one', async () => {
+        const { service } = makeService()
+        const error = await Effect.runPromise(
+            service.update('missing', { name: 'renamed' }).pipe(Effect.flip)
+        )
+
+        expect(error).toBeInstanceOf(NotificationChannelNotFound)
+    })
+})
+
+describe('maskTarget', () => {
+    it('keeps the origin and the last four characters only', () => {
+        expect(maskTarget('https://discord.com/api/webhooks/1/abcdef')).toBe(
+            'https://discord.com/…cdef'
+        )
+        expect(maskTarget(null)).toBeNull()
+        expect(maskTarget('not a url')).toBe('…')
+    })
+})
+
+describe('signWebhookPayload', () => {
+    it('signs timestamp + body with HMAC-SHA256', () => {
+        const timestamp = '2026-11-16T10:00:00.000Z'
+        const body = '{"eventType":"service.down"}'
+        const expected = createHmac('sha256', 'secret')
+            .update(`${timestamp}.${body}`)
+            .digest('hex')
+
+        expect(signWebhookPayload('secret', timestamp, body)).toBe(expected)
+        expect(signWebhookPayload('secret', timestamp, `${body} `)).not.toBe(
+            expected
+        )
+    })
+})

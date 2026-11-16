@@ -1,5 +1,5 @@
 import { Context, Effect } from 'effect'
-import { generateVAPIDKeys } from 'web-push'
+import webpush, { generateVAPIDKeys } from 'web-push'
 
 import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
 
@@ -20,6 +20,7 @@ import { rule } from './push.service.utils'
 
 import type {
     PublicKey,
+    DeliveryReport,
     PushStats,
     PushSubscription,
     SubscribeRequest,
@@ -31,6 +32,13 @@ import type { PushRepositoryFailure } from '../push.failures'
 export type DeliveryOutcome = {
     readonly delivered: boolean
     readonly gone: boolean
+}
+
+/** The message a browser notification renders. Payload shape is the service worker's contract. */
+export type PushNotification = {
+    readonly title: string
+    readonly body: string
+    readonly url?: string
 }
 
 /** What a push use case can fail with: its own refusals, or the database. */
@@ -80,11 +88,34 @@ export type PushServiceShape = {
         id: string,
         outcome: DeliveryOutcome
     ) => Effect.Effect<void, PushFailure, PushRepository | DatabasePort>
+    /**
+     * Deliver a notification to every active device of the named accounts.
+     *
+     * This is the REAL transport (`OBS-008`): one `webpush.sendNotification` per
+     * device, an outcome recorded for each, and a 404/410 retires the endpoint so the
+     * next send does not waste a call on it. It is a platform action (the consumer
+     * runs without a request), so it takes explicit user ids and reads no actor.
+     */
+    readonly sendToUsers: (
+        userIds: readonly string[],
+        notification: PushNotification
+    ) => Effect.Effect<
+        DeliveryReport,
+        PushFailure,
+        PushRepository | DatabasePort
+    >
 }
 
 const actingUserId = Effect.gen(function* () {
     return actorFromCurrent(yield* CurrentActor).userId
 })
+
+/** The HTTP status a `WebPushError` carries; anything else is an unknown transport failure. */
+const pushStatusCode = (error: unknown): number | undefined => {
+    if (error === null || typeof error !== 'object') return undefined
+    const status = (error as { statusCode?: unknown }).statusCode
+    return typeof status === 'number' ? status : undefined
+}
 
 /**
  * The push domain's use cases, composed as Effects.
@@ -261,6 +292,99 @@ export class PushService extends Context.Service<
             const subscriptions = this.subscriptions
             return Effect.gen(function* () {
                 return yield* subscriptions.countDeliverable()
+            })
+        }
+
+        /**
+         * Deliver to every active device of the given accounts, recording each attempt.
+         *
+         * ── WHY A FAILED ENDPOINT IS RETIRED HERE ───────────────────────────────
+         * A push service answers 404/410 only when the subscription is permanently gone
+         * (the browser was uninstalled, the keys rotated). Keeping the row would make
+         * every future send pay for a call that can never succeed, so the outcome is
+         * persisted rather than just counted.
+         */
+        sendToUsers(
+            userIds: readonly string[],
+            notification: PushNotification
+        ): ReturnType<PushServiceShape['sendToUsers']> {
+            const subscriptions = this.subscriptions
+            return Effect.gen(function* () {
+                let success = 0
+                let failed = 0
+                let total = 0
+                let configured = false
+
+                for (const userId of userIds) {
+                    const vapid = yield* subscriptions.findVapidKeys(userId)
+                    // No keypair means this account never subscribed a device: nothing to
+                    // send, and NOT a transport failure the caller should retry.
+                    if (vapid === null) continue
+                    configured = true
+
+                    const devices = yield* subscriptions.listByUser(
+                        userId,
+                        true
+                    )
+                    for (const device of devices) {
+                        total += 1
+                        const attempt = yield* Effect.match(
+                            Effect.tryPromise({
+                                try: () =>
+                                    webpush.sendNotification(
+                                        {
+                                            endpoint: device.endpoint,
+                                            keys: {
+                                                p256dh: device.p256dh,
+                                                auth: device.auth,
+                                            },
+                                        },
+                                        JSON.stringify(notification),
+                                        {
+                                            TTL: 3_600,
+                                            vapidDetails: {
+                                                subject: vapid.subject,
+                                                publicKey: vapid.publicKey,
+                                                privateKey: vapid.privateKey,
+                                            },
+                                        }
+                                    ),
+                                catch: (cause) => cause,
+                            }),
+                            {
+                                onFailure: (cause) => ({
+                                    ok: false as const,
+                                    cause,
+                                }),
+                                onSuccess: () => ({ ok: true as const }),
+                            }
+                        )
+
+                        if (attempt.ok) {
+                            success += 1
+                            yield* subscriptions.markUsed(device.id)
+                            continue
+                        }
+                        failed += 1
+                        const status = pushStatusCode(attempt.cause)
+                        if (status === 404 || status === 410)
+                            yield* subscriptions.deactivate(device.id)
+                    }
+                }
+
+                const reason =
+                    total > 0
+                        ? undefined
+                        : configured
+                          ? 'no active subscriptions'
+                          : 'no VAPID keypair for the recipient'
+                return {
+                    success,
+                    failed,
+                    total,
+                    configured,
+                    ...(reason === undefined ? {} : { reason }),
+                }
             })
         }
 

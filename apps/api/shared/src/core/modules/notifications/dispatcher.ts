@@ -1,0 +1,261 @@
+import { randomUUID } from 'node:crypto'
+
+import { Context, Effect } from 'effect'
+
+import { domainError } from '@n0safe-labs/effect-core'
+
+import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
+
+import { NotificationChannelNotFound } from './errors'
+import { buildNotificationMessage } from './event-message'
+import {
+    isRecoveryEvent,
+    type ChannelTarget,
+    type DeliveryOutcome,
+    type NotificationMessage,
+} from './types'
+
+import type { ChannelAdapterRegistryShape } from './channels/registry'
+import type {
+    NotificationChannelRow,
+    NotificationRepositoryShape,
+} from './repository'
+import type { StorageFailure } from '../database/storage'
+
+/** A service that stays down must not page once a minute: one delivery per cooldown window. */
+export const DEFAULT_COOLDOWN_MS = 15 * 60 * 1000
+
+/**
+ * A channel refused or could not be reached. Internal: it makes the consumer fail so
+ * the outbox retries the row; the message itself carries no secret.
+ */
+export class NotificationDispatchFailed extends domainError(
+    'NotificationDispatchFailed',
+    'dependency_missing'
+)<{
+    readonly channelId: string
+    readonly eventId: string
+    readonly reason: string
+}>() {
+    override publicMessage() {
+        return this.reason
+    }
+}
+
+export type NotificationDispatcherShape = {
+    /** Consumer entry point: one envelope in, at most one delivery per enabled channel. */
+    readonly handle: (
+        event: CoreDomainEventEnvelope
+    ) => Effect.Effect<void, StorageFailure | NotificationDispatchFailed>
+    /** The "Send test" button's real delivery (`OBS-013`): no fabrication. */
+    readonly testChannel: (
+        channelId: string
+    ) => Effect.Effect<
+        DeliveryOutcome,
+        StorageFailure | NotificationChannelNotFound
+    >
+}
+
+const targetOf = (channel: NotificationChannelRow): ChannelTarget => ({
+    kind: channel.kind,
+    url: channel.target,
+    signingSecret: channel.signingSecret,
+    userIds: channel.config.userIds ?? [],
+})
+
+/**
+ * The notification engine: maps events to channels, deduplicates incidents and
+ * records every delivery attempt.
+ *
+ * ── IDEMPOTENCY ────────────────────────────────────────────────────────────
+ * The outbox is at-least-once. A retried event must not re-send to a channel that
+ * already accepted it, so the delivery table is the memo: `(eventId, channelId)` is
+ * unique and a prior `delivered` short-circuits. A failed channel is retried; the
+ * successes beside it are not.
+ *
+ * ── DEDUPE AND RECOVERY (`OBS-023`) ─────────────────────────────────────────
+ * An alert opens/uses ONE incident per (channel, resource). Inside the cooldown it is
+ * suppressed; after it, a repeat notifies again. A recovery event with no open
+ * incident sends nothing (there was never an alert) and one with an incident sends
+ * exactly one "resolved".
+ */
+export class NotificationDispatcher extends Context.Service<
+    NotificationDispatcher,
+    NotificationDispatcherShape
+>()('shared/NotificationDispatcher') {
+    static readonly live = class NotificationDispatcherImpl implements NotificationDispatcherShape {
+        constructor(
+            private readonly repository: NotificationRepositoryShape,
+            private readonly adapters: ChannelAdapterRegistryShape,
+            private readonly cooldownMs: number = DEFAULT_COOLDOWN_MS,
+            private readonly now: () => number = () => Date.now()
+        ) {}
+
+        /** One attempt, memoized per (event, channel). */
+        private send(
+            channel: NotificationChannelRow,
+            message: NotificationMessage,
+            incidentId: string | null
+        ): Effect.Effect<
+            DeliveryOutcome,
+            StorageFailure | NotificationDispatchFailed
+        > {
+            const { repository, adapters } = this
+            return Effect.gen(function* () {
+                const prior = yield* repository.findDelivery(
+                    message.eventId,
+                    channel.id
+                )
+                if (prior?.status === 'delivered') return { delivered: true }
+
+                const adapter = adapters.get(channel.kind)
+                if (adapter === null) {
+                    const reason = `no adapter registered for '${channel.kind}'`
+                    yield* repository.recordDelivery({
+                        eventId: message.eventId,
+                        channelId: channel.id,
+                        incidentId,
+                        status: 'failed',
+                        error: reason,
+                    })
+                    return yield* new NotificationDispatchFailed({
+                        channelId: channel.id,
+                        eventId: message.eventId,
+                        reason,
+                    })
+                }
+
+                const outcome = yield* adapter.send(targetOf(channel), message)
+                yield* repository.recordDelivery({
+                    eventId: message.eventId,
+                    channelId: channel.id,
+                    incidentId,
+                    status: outcome.delivered ? 'delivered' : 'failed',
+                    statusCode: outcome.statusCode,
+                    error: outcome.error,
+                })
+                if (!outcome.delivered)
+                    return yield* new NotificationDispatchFailed({
+                        channelId: channel.id,
+                        eventId: message.eventId,
+                        reason: outcome.error ?? 'delivery failed',
+                    })
+                return outcome
+            })
+        }
+
+        private deliverChannel(
+            channel: NotificationChannelRow,
+            message: NotificationMessage
+        ): Effect.Effect<void, StorageFailure | NotificationDispatchFailed> {
+            const { repository, cooldownMs, now } = this
+            return Effect.gen({ self: this }, function* () {
+                const incident = yield* repository.findOpenIncident(
+                    channel.id,
+                    message.resourceKey
+                )
+
+                if (isRecoveryEvent(message.eventType)) {
+                    // No incident means nothing was ever alerted: a "resolved" now would
+                    // be the first thing the operator hears about a non-event.
+                    if (incident === null) return
+                    yield* this.send(channel, message, incident.id)
+                    yield* repository.resolveIncident(incident.id)
+                    return
+                }
+
+                const last = incident?.lastNotifiedAt ?? null
+                if (last !== null && now() - last.getTime() < cooldownMs) {
+                    yield* repository.recordDelivery({
+                        eventId: message.eventId,
+                        channelId: channel.id,
+                        incidentId: incident?.id ?? null,
+                        status: 'suppressed',
+                        error: 'inside cooldown',
+                    })
+                    return
+                }
+
+                const open =
+                    incident ??
+                    (yield* repository.openIncident({
+                        channelId: channel.id,
+                        resourceKey: message.resourceKey,
+                        eventType: message.eventType,
+                    }))
+
+                yield* this.send(channel, message, open.id)
+                yield* repository.touchIncident(open.id)
+            })
+        }
+
+        handle(
+            event: CoreDomainEventEnvelope
+        ): Effect.Effect<void, StorageFailure | NotificationDispatchFailed> {
+            const message = buildNotificationMessage(event)
+            if (message === null) return Effect.void
+
+            const { repository } = this
+            return Effect.gen({ self: this }, function* () {
+                const channels = yield* repository.findChannelsForEvent({
+                    projectId: message.projectId,
+                    eventType: message.eventType,
+                })
+
+                const failures: NotificationDispatchFailed[] = []
+                yield* Effect.forEach(
+                    channels,
+                    (channel) =>
+                        this.deliverChannel(channel, message).pipe(
+                            Effect.catchIf(
+                                (error) =>
+                                    error instanceof NotificationDispatchFailed,
+                                (failure) =>
+                                    Effect.sync(() => {
+                                        failures.push(failure)
+                                    })
+                            )
+                        ),
+                    { concurrency: 4, discard: true }
+                )
+
+                const first = failures[0]
+                // One failed channel is enough to keep the outbox row for a retry; the
+                // channels that succeeded are skipped by the delivery memo.
+                if (first !== undefined) return yield* Effect.fail(first)
+            })
+        }
+
+        testChannel(
+            channelId: string
+        ): Effect.Effect<
+            DeliveryOutcome,
+            StorageFailure | NotificationChannelNotFound
+        > {
+            const { repository, adapters } = this
+            return Effect.gen(function* () {
+                const channel = yield* repository.findChannel(channelId)
+                if (channel === null)
+                    return yield* new NotificationChannelNotFound({ channelId })
+                const adapter = adapters.get(channel.kind)
+                if (adapter === null)
+                    return {
+                        delivered: false,
+                        error: `no adapter registered for '${channel.kind}'`,
+                    }
+
+                return yield* adapter.send(targetOf(channel), {
+                    eventId: randomUUID(),
+                    eventType: 'notification.test',
+                    severity: 'info',
+                    title: `Test notification — ${channel.name}`,
+                    body: 'This is a real delivery from Deployer: your channel is configured correctly.',
+                    resourceKey: `notification-channel:${channel.id}`,
+                    projectId: channel.projectId,
+                    occurredAt: new Date().toISOString(),
+                    link: null,
+                })
+            })
+        }
+    }
+}

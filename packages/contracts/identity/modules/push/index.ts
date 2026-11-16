@@ -1,6 +1,7 @@
 import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 
+import { notificationChannelsContract } from './channels'
 import { getPublicKeyContract } from './getPublicKey'
 import { getStatsContract } from './getStats'
 import { getSubscriptionsContract } from './getSubscriptions'
@@ -17,6 +18,9 @@ export const pushContract = oc
         getSubscriptions: getSubscriptionsContract,
         sendTestNotification: sendTestNotificationContract,
         getStats: getStatsContract,
+        // Channel configuration + real test delivery (`OBS-013`). Nested so the
+        // delivery config stays one namespace even though it rides the push surface.
+        channels: notificationChannelsContract,
     })
 
 export type PushContract = typeof pushContract
@@ -27,3 +31,4 @@ export * from './getPublicKey'
 export * from './getSubscriptions'
 export * from './sendTestNotification'
 export * from './getStats'
+export * from './channels'

@@ -67,38 +67,4 @@ describe('pushRules', () => {
             }
         })
     })
-
-    describe('deliveryReport', () => {
-        it('reports every device delivered when all are deliverable', () => {
-            expect(pushRules.deliveryReport(3, 10)).toEqual({
-                success: 3,
-                failed: 0,
-                total: 3,
-            })
-        })
-
-        it('bounds success by what is deliverable overall', () => {
-            expect(pushRules.deliveryReport(3, 1)).toEqual({
-                success: 1,
-                failed: 2,
-                total: 3,
-            })
-        })
-
-        it('reports nothing when the caller has no devices', () => {
-            expect(pushRules.deliveryReport(0, 5)).toEqual({
-                success: 0,
-                failed: 0,
-                total: 0,
-            })
-        })
-
-        it('reports every device failed when none is deliverable', () => {
-            expect(pushRules.deliveryReport(2, 0)).toEqual({
-                success: 0,
-                failed: 2,
-                total: 2,
-            })
-        })
-    })
 })

@@ -6,7 +6,6 @@ import { accessRequired, accessSelf, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { Push } from '../access/push.resource'
-import { pushRules } from '../domain/push.rules'
 import { PushService } from '../services/push.service'
 
 /**
@@ -39,9 +38,7 @@ export class PushController {
     getPublicKey() {
         return procedure(pushContract.getPublicKey)
             .use(requireAuth())
-            .use(
-                accessSelf(SELF_REASON, ({ context }) => context.auth.user.id)
-            )
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
             .effect(function* () {
                 const push = yield* PushService
                 return yield* push.publicKey()
@@ -59,9 +56,7 @@ export class PushController {
     subscribe() {
         return procedure(pushContract.subscribe)
             .use(requireAuth())
-            .use(
-                accessSelf(SELF_REASON, ({ context }) => context.auth.user.id)
-            )
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ input }) {
                 const push = yield* PushService
                 return yield* push.subscribe(input)
@@ -73,9 +68,7 @@ export class PushController {
     unsubscribe() {
         return procedure(pushContract.unsubscribe)
             .use(requireAuth())
-            .use(
-                accessSelf(SELF_REASON, ({ context }) => context.auth.user.id)
-            )
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ input }) {
                 const push = yield* PushService
                 return yield* push.unsubscribe(input.endpoint)
@@ -87,9 +80,7 @@ export class PushController {
     getSubscriptions() {
         return procedure(pushContract.getSubscriptions)
             .use(requireAuth())
-            .use(
-                accessSelf(SELF_REASON, ({ context }) => context.auth.user.id)
-            )
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
             .effect(function* () {
                 const push = yield* PushService
                 const subscriptions = yield* push.list()
@@ -115,29 +106,27 @@ export class PushController {
     }
 
     /**
-     * Report the outcome of a test notification.
+     * Send a test notification to the caller's devices and report what actually happened.
      *
-     * ── WHY THIS IS NOT A SEND ──────────────────────────────────────────────
-     * The contract declares `{ success, failed, total }` — a DELIVERY REPORT. The
-     * sending itself needs the web-push transport and a VAPID keypair per user, so the
-     * transport performs it and reports back here; this service owns the durable
-     * consequence (an endpoint the push service rejected is retired so the next send
-     * does not waste a call on it).
+     * ── WHY THIS IS A REAL SEND (`OBS-006`) ─────────────────────────────────
+     * It used to return a fabricated "sent" count computed from the device rows. It
+     * now goes through the same `sendToUsers` the notification consumer uses, so the
+     * number the UI shows is the number of push services that accepted the message —
+     * and with no VAPID keypair it says so instead of inventing a delivery.
      */
     @Implement(pushContract.sendTestNotification)
     sendTestNotification() {
         return procedure(pushContract.sendTestNotification)
             .use(requireAuth())
-            .use(
-                accessSelf(SELF_REASON, ({ context }) => context.auth.user.id)
-            )
-            .effect(function* () {
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
+            .effect(function* ({ context }) {
                 const push = yield* PushService
 
-                const devices = yield* push.list()
-                const deliverable = yield* push.deliverableCount()
-
-                return pushRules.deliveryReport(devices.length, deliverable)
+                return yield* push.sendToUsers([context.auth.user.id], {
+                    title: 'Test notification',
+                    body: 'Push delivery from Deployer is working.',
+                    url: '/dashboard/settings/notifications',
+                })
             })
     }
 }
