@@ -9,6 +9,7 @@ import { EnvModule } from '@deployer/shared/config/env/env.module'
 import { RoleCatalogueModule } from '@deployer/shared/core/authz/role-catalogue.module'
 import { AuthModule } from '@deployer/shared/core/modules/auth/auth.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
 import {
     DEPENDENCIES,
@@ -55,6 +56,8 @@ export class HealthServiceModule extends createModuleContext({
         EnvModule,
         AppLifecycleModule.forRoot(),
         DatabaseModule,
+        // The outbox dispatcher and its consumer registry: health transitions publish onto it.
+        EventsModule,
         // The authz gate decides from the `roles` table; without this it falls back to the code table
         // and would refuse every custom role (`SEC-062`, `SEC-055`).
         RoleCatalogueModule,

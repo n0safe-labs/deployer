@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AppLifecyclePhase, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
 
+import { EventConsumerFailed } from '../consumers/event-consumer-registry'
+
 import { LocalEventOutboxDispatcherService } from './local-event-outbox-dispatcher.service'
 
 import type { LocalEventOutboxRepositoryShape } from './local-event-outbox.repository'
@@ -48,13 +50,16 @@ function createOutboxRepositoryMock() {
             Effect.succeed(rows.find((row) => row.id === id) ?? null)
         ),
         hasSentDuplicateEventId: vi.fn(() => Effect.succeed(false)),
-        markSent: vi.fn((id: string) => {
-            updates.push({ id, state: 'sent' })
-            dispatched.push(id)
-            const row = rows.find((r) => r.id === id)
-            if (row) row.state = 'sent'
-            return Effect.void
-        }),
+        markSent: vi.fn((id: string) =>
+            // Lazy, like the real repository: the effect must not write until it RUNS.
+            Effect.suspend(() => {
+                updates.push({ id, state: 'sent' })
+                dispatched.push(id)
+                const row = rows.find((r) => r.id === id)
+                if (row) row.state = 'sent'
+                return Effect.void
+            })
+        ),
         scheduleRetry: vi.fn(
             (id: string, retryCount: number, maxRetries: number) => {
                 const nextRetryCount = retryCount + 1
@@ -255,6 +260,90 @@ describe('LocalEventOutboxDispatcherService', () => {
         const distinct = new Set(mock.dispatched)
         expect(mock.dispatched).toHaveLength(EVENTS)
         expect(distinct.size).toBe(EVENTS)
+    })
+
+    it('publishes a claimed event to the named consumers before closing the row', async () => {
+        const mock = createOutboxRepositoryMock()
+        const delivered: string[] = []
+        const service = new LocalEventOutboxDispatcherService.live(
+            mock.repository,
+            createLifecycleMock(),
+            undefined,
+            {
+                register: () => Effect.void,
+                names: ['audit'],
+                publish: (event) =>
+                    Effect.sync(() => delivered.push(event.eventType)),
+            }
+        )
+
+        mock.rows.push({
+            id: 'outbox-consumer',
+            state: 'pending',
+            retryCount: 0,
+            payload: {
+                eventId: '44444444-4444-4444-8444-444444444444',
+                aggregateType: 'deployment',
+                aggregateId: 'dep-1',
+                eventType: 'deployment.failed',
+                version: '1',
+                occurredAt: new Date().toISOString(),
+                payload: {},
+                metadata: { source: 'test' },
+            },
+            createdAt: new Date(),
+        })
+
+        await Effect.runPromise(service.dispatchPending(10))
+
+        expect(delivered).toEqual(['deployment.failed'])
+        expect(mock.updates.some((set) => set.state === 'sent')).toBe(true)
+    })
+
+    it('keeps the row for a retry when a consumer fails', async () => {
+        const mock = createOutboxRepositoryMock()
+        const service = new LocalEventOutboxDispatcherService.live(
+            mock.repository,
+            createLifecycleMock(),
+            undefined,
+            {
+                register: () => Effect.void,
+                names: ['notify'],
+                publish: () =>
+                    Effect.fail(
+                        new EventConsumerFailed({
+                            consumer: 'notify',
+                            eventId: '55555555-5555-4555-8555-555555555555',
+                        })
+                    ),
+            }
+        )
+
+        mock.rows.push({
+            id: 'outbox-consumer-failure',
+            state: 'pending',
+            retryCount: 0,
+            payload: {
+                eventId: '55555555-5555-4555-8555-555555555555',
+                aggregateType: 'deployment',
+                aggregateId: 'dep-2',
+                eventType: 'deployment.failed',
+                version: '1',
+                occurredAt: new Date().toISOString(),
+                payload: {},
+                metadata: { source: 'test' },
+            },
+            createdAt: new Date(),
+        })
+
+        await Effect.runPromise(service.dispatchPending(10))
+
+        expect(mock.updates.some((set) => set.state === 'sent')).toBe(false)
+        expect(
+            mock.updates.some(
+                (set) => set.state === 'pending' && set.retryCount === 1
+            )
+        ).toBe(true)
     })
 
     it('does not re-dispatch a row that is already claimed by another dispatcher', async () => {

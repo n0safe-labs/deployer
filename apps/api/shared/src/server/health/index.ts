@@ -18,6 +18,11 @@ export {
     type HealthRegistryShape,
 } from './health-registry.service'
 export {
+    HealthTransitionSubscriber,
+    type HealthEventPublisher,
+    type HealthTransitionSubscriberShape,
+} from './health-transition-subscriber'
+export {
     HealthModule,
     HealthStreamController,
     INDICATORS,

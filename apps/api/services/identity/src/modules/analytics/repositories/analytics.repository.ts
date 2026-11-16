@@ -11,6 +11,7 @@ import {
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { healthChecks } from '@deployer/nest-schema/global/health/health'
 import { analyticsReports } from '@deployer/nest-schema/global/identity/analytics'
 import { analyticsReportConfigs } from '@deployer/nest-schema/global/identity/analytics'
 import {
@@ -57,6 +58,20 @@ export type ServiceRow = {
     readonly id: string
     readonly name: string
     readonly projectId: string
+}
+
+/** The latest stored probe for a service. */
+export type HealthCheckRow = {
+    readonly status: string
+    readonly message: string
+    readonly checkedAt: Date
+    readonly responseTime: number | null
+}
+
+/** Probe counts inside the uptime window. */
+export type HealthCheckStats = {
+    readonly total: number
+    readonly healthy: number
 }
 
 /** The report statuses and formats the columns accept. */
@@ -243,6 +258,78 @@ class AnalyticsQueries {
             }
         }
         return latest
+    }
+
+    /**
+     * The latest probe result per service.
+     *
+     * ── WHY THIS IS ONE QUERY ───────────────────────────────────────────────
+     * The service-health card lists every service, so a per-service lookup is an N+1. Newest-first and a
+     * first-wins reduction give the same answer with one round trip.
+     */
+    async latestHealthCheckPerService(
+        serviceIds: string[]
+    ): Promise<Map<string, HealthCheckRow>> {
+        if (serviceIds.length === 0) return new Map()
+
+        const rows = await this.database.db
+            .select({
+                serviceId: healthChecks.serviceId,
+                status: healthChecks.status,
+                message: healthChecks.message,
+                checkedAt: healthChecks.checkedAt,
+                responseTime: healthChecks.responseTime,
+            })
+            .from(healthChecks)
+            .where(inArray(healthChecks.serviceId, serviceIds))
+            .orderBy(desc(healthChecks.checkedAt))
+
+        const latest = new Map<string, HealthCheckRow>()
+        for (const row of rows) {
+            if (latest.has(row.serviceId)) continue
+            latest.set(row.serviceId, {
+                status: row.status,
+                message: row.message,
+                checkedAt: row.checkedAt,
+                responseTime: row.responseTime,
+            })
+        }
+        return latest
+    }
+
+    /** Probe totals per service in a window, for the uptime ratio. */
+    async healthCheckStatsSince(
+        serviceIds: string[],
+        since: Date
+    ): Promise<Map<string, HealthCheckStats>> {
+        if (serviceIds.length === 0) return new Map()
+
+        const rows = await this.database.db
+            .select({
+                serviceId: healthChecks.serviceId,
+                status: healthChecks.status,
+                value: count(),
+            })
+            .from(healthChecks)
+            .where(
+                and(
+                    inArray(healthChecks.serviceId, serviceIds),
+                    gte(healthChecks.checkedAt, since)
+                )
+            )
+            .groupBy(healthChecks.serviceId, healthChecks.status)
+
+        const stats = new Map<string, { total: number; healthy: number }>()
+        for (const row of rows) {
+            const current = stats.get(row.serviceId) ?? {
+                total: 0,
+                healthy: 0,
+            }
+            current.total += row.value
+            if (row.status === 'healthy') current.healthy += row.value
+            stats.set(row.serviceId, current)
+        }
+        return stats
     }
 
     /** Project names for a set of ids, so a summary can show them. */
@@ -559,6 +646,36 @@ export class AnalyticsRepository extends Context.Service<
                 return yield* attempt(() =>
                     new AnalyticsQueries(database).latestDeploymentPerService(
                         serviceIds
+                    )
+                )
+            })
+        }
+
+        latestHealthCheckPerService(
+            serviceIds: string[]
+        ): ReturnType<
+            AnalyticsRepositoryShape['latestHealthCheckPerService']
+        > {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(() =>
+                    new AnalyticsQueries(database).latestHealthCheckPerService(
+                        serviceIds
+                    )
+                )
+            })
+        }
+
+        healthCheckStatsSince(
+            serviceIds: string[],
+            since: Date
+        ): ReturnType<AnalyticsRepositoryShape['healthCheckStatsSince']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(() =>
+                    new AnalyticsQueries(database).healthCheckStatsSince(
+                        serviceIds,
+                        since
                     )
                 )
             })

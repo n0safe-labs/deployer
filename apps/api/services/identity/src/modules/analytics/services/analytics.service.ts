@@ -365,18 +365,60 @@ const deploymentMetricsImpl = (query: MetricsQuery, period?: ReportPeriod) =>
  * that has never deployed is not unhealthy — it is `unknown`, and marking it red
  * would make red the normal state of a fresh platform.
  */
+/** The window an uptime percentage is computed over. */
+const PROBE_UPTIME_WINDOW_MS = 24 * 60 * 60 * 1000
+
 const serviceHealthImpl = (services?: readonly string[]) =>
     Effect.gen(function* () {
         const repository = yield* AnalyticsRepository
         const rows = yield* repository.serviceRows(
             services === undefined ? undefined : [...services]
         )
-        const latest = yield* repository.latestDeploymentPerService(
-            rows.map((row) => row.id)
-        )
+        const serviceIds = rows.map((row) => row.id)
         const now = new Date()
+        const [latest, probes, stats] = yield* Effect.all([
+            repository.latestDeploymentPerService(serviceIds),
+            repository.latestHealthCheckPerService(serviceIds),
+            repository.healthCheckStatsSince(
+                serviceIds,
+                new Date(now.getTime() - PROBE_UPTIME_WINDOW_MS)
+            ),
+        ])
+        const probed = rows.some((service) => probes.has(service.id))
 
         const data = rows.map((service) => {
+            const probe = probes.get(service.id)
+            if (probe !== undefined) {
+                const status = analyticsRules.statusForProbe(probe.status)
+                const counts = stats.get(service.id)
+                return {
+                    serviceName: service.name,
+                    status,
+                    // Percent of probes that were healthy in the window; 0 only when the
+                    // window really has no samples, never as a placeholder for "untracked".
+                    uptime:
+                        counts === undefined || counts.total === 0
+                            ? 0
+                            : analyticsRules.round1(
+                                  (counts.healthy / counts.total) * 100
+                              ),
+                    lastCheck: probe.checkedAt,
+                    checks: [
+                        {
+                            name: 'health-probe',
+                            status:
+                                status === 'healthy'
+                                    ? ('pass' as const)
+                                    : status === 'unknown'
+                                      ? ('warn' as const)
+                                      : ('fail' as const),
+                            message: probe.message,
+                            timestamp: probe.checkedAt,
+                        },
+                    ],
+                }
+            }
+
             const deployment = latest.get(service.id)
             const status = analyticsRules.statusForLatestDeployment(
                 deployment?.status
@@ -408,7 +450,13 @@ const serviceHealthImpl = (services?: readonly string[]) =>
             }
         })
 
-        return { data, timestamp: now, dataSource: 'services' as const }
+        return {
+            data,
+            timestamp: now,
+            dataSource: probed
+                ? ('probes' as const)
+                : ('services' as const),
+        }
     })
 
 /**

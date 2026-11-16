@@ -1,15 +1,18 @@
 import { Context, Effect } from 'effect'
 
+import { AppLifecyclePhase, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
+
 import { coreDomainEventEnvelopeSchema } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
-import { AppLifecyclePhase, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
+
+import { StorageFailure } from '../../database/storage'
 
 import type {
     LocalEventOutboxRepositoryShape,
     OutboxRow,
 } from './local-event-outbox.repository'
-import type { StorageFailure } from '../../database/storage'
+import type { EventConsumerRegistryShape } from '../consumers/event-consumer-registry'
 
 const POLL_INTERVAL_MS = 3_000
 const MAX_RETRIES = 8
@@ -66,7 +69,8 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
         constructor(
             private readonly outbox: LocalEventOutboxRepositoryShape,
             private readonly lifecycle: Pick<AppLifecycleShape, 'stateNow'>,
-            pollIntervalMs?: number
+            pollIntervalMs?: number,
+            private readonly consumers?: EventConsumerRegistryShape
         ) {
             this.pollIntervalMs = pollIntervalMs ?? POLL_INTERVAL_MS
         }
@@ -75,7 +79,7 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
         private dispatchClaimed(
             row: OutboxRow
         ): Effect.Effect<void, StorageFailure> {
-            const { outbox } = this
+            const { outbox, consumers } = this
             return Effect.gen(function* () {
                 const parsed = coreDomainEventEnvelopeSchema.safeParse(
                     row.payload
@@ -100,10 +104,18 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
                     return
                 }
 
-                // Dispatch bridge placeholder: the canonical payload has been schema-validated above. In this phase,
-                // marking as sent is sufficient to unblock transactional outbox flow. A failure schedules a retry (or
-                // dead-letters).
-                yield* outbox.markSent(row.id).pipe(
+                // Deliver to every named consumer, then close the row. A consumer failure leaves the row unsent so the
+                // retry reaches it again: delivery is at-least-once, and `handle` must be idempotent.
+                const deliver =
+                    consumers === undefined
+                        ? Effect.void
+                        : consumers.publish(parsed.data).pipe(
+                              Effect.mapError(
+                                  (cause) => new StorageFailure({ cause })
+                              )
+                          )
+                yield* deliver.pipe(
+                    Effect.andThen(outbox.markSent(row.id)),
                     Effect.catch((error) =>
                         Effect.gen(function* () {
                             const reason = describeError(error)

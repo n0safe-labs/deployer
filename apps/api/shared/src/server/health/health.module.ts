@@ -5,11 +5,13 @@ import { from } from 'rxjs'
 import { declareModule, serviceLifecycle } from '@deployer/nest-effect'
 
 import { GLOBAL_DATABASE_POOL } from '../../core/modules/database/database-connection'
+import { LocalEventOutboxDispatcherService } from '../../core/modules/events/outbox/local-event-outbox-dispatcher.service'
 
 import {
     HealthRegistry,
     type HealthIndicatorEntry,
 } from './health-registry.service'
+import { HealthTransitionSubscriber } from './health-transition-subscriber'
 import { DatabaseHealthIndicator } from './indicators/database.indicator'
 import { DiskHealthIndicator } from './indicators/disk.indicator'
 import { MemoryHealthIndicator } from './indicators/memory.indicator'
@@ -166,11 +168,30 @@ export class HealthModule {
                             DiskHealthIndicator,
                         ],
                     },
+                    {
+                        // Optional: a service that does not import `EventsModule` still gets the subscriber, and it
+                        // logs transitions without publishing them instead of failing the boot.
+                        provide: HealthTransitionSubscriber,
+                        useFactory: (
+                            registry: HealthRegistry['Service'],
+                            publisher:
+                                | LocalEventOutboxDispatcherService['Service']
+                                | undefined
+                        ) => new HealthTransitionSubscriber.live(registry, publisher ?? null),
+                        inject: [
+                            HealthRegistry,
+                            {
+                                token: LocalEventOutboxDispatcherService,
+                                optional: true,
+                            },
+                        ],
+                    },
                     // The registry declares its own cadence in its shape (`run`/`onModuleDestroy`); one generic runner binds it.
                     serviceLifecycle(HealthRegistry),
+                    serviceLifecycle(HealthTransitionSubscriber),
                 ],
                 controllers: [HealthStreamController],
-                exports: [HealthRegistry],
+                exports: [HealthRegistry, HealthTransitionSubscriber],
             },
             // The claims are what the importer's Effect context is derived from: an empty declaration would make a
             // module that imports `forRoot(...)` contribute nothing, silently, while Nest still resolves it at runtime.
@@ -182,8 +203,9 @@ export class HealthModule {
                     DatabaseHealthIndicator,
                     MigrationsHealthIndicator,
                     HealthRegistry,
+                    HealthTransitionSubscriber,
                 ],
-                exports: [HealthRegistry],
+                exports: [HealthRegistry, HealthTransitionSubscriber],
             }
         )
     }

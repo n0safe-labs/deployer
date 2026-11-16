@@ -19,6 +19,7 @@ import {
     CoreEventStreamPoolService,
     makeCoreEventStreamPoolService,
 } from './base/index'
+import { EventConsumerRegistry } from './consumers/event-consumer-registry'
 import { LocalEventOutboxDispatcherService } from './outbox/local-event-outbox-dispatcher.service'
 import {
     LocalEventOutboxRepository,
@@ -115,12 +116,41 @@ export const EventsModule = createGlobalModule({
             inject: [CoreEventStreamRepository, CoreEventStreamPoolService],
         },
         {
+            provide: EventConsumerRegistry,
+            useFactory: () => {
+                const registry = new EventConsumerRegistry.live()
+                // One built-in consumer so the dispatcher is never a no-op publisher: every dispatched event is logged.
+                // Applications add their own named consumers with `registry.register(...)`.
+                Effect.runSync(
+                    registry.register({
+                        name: 'event.log',
+                        handle: (event) =>
+                            Effect.logDebug(
+                                `event ${event.eventType} (${event.eventId}) for ${event.aggregateType}/${event.aggregateId}`
+                            ),
+                    })
+                )
+                return registry
+            },
+        },
+        {
             provide: LocalEventOutboxDispatcherService,
             useFactory: (
                 outbox: LocalEventOutboxRepositoryShape,
-                lifecycle: AppLifecycleShape
-            ) => new LocalEventOutboxDispatcherService.live(outbox, lifecycle),
-            inject: [LocalEventOutboxRepository, AppLifecycle],
+                lifecycle: AppLifecycleShape,
+                consumers: EventConsumerRegistry['Service']
+            ) =>
+                new LocalEventOutboxDispatcherService.live(
+                    outbox,
+                    lifecycle,
+                    undefined,
+                    consumers
+                ),
+            inject: [
+                LocalEventOutboxRepository,
+                AppLifecycle,
+                EventConsumerRegistry,
+            ],
         },
         serviceLifecycle(LocalEventOutboxDispatcherService),
         {
@@ -155,5 +185,6 @@ export const EventsModule = createGlobalModule({
         CoreEventStreamPoolService,
         CoreEventSyncService,
         LocalEventOutboxDispatcherService,
+        EventConsumerRegistry,
     ],
 })

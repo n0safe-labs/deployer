@@ -257,6 +257,12 @@ export const SHARED_TABLES: readonly SharedTable[] = [
         readers: ['runtime'],
         reason: "runtime asks which node currently owns a resource before it schedules a deployment there. The index is fleet's view of placement, so fleet owns the rows and runtime only reads them to resolve a target.",
     },
+    {
+        table: 'health_checks',
+        writer: 'health',
+        readers: ['identity'],
+        reason: 'health owns probing: it decides what a check is, when it runs and whether a service is healthy, so it writes every row. identity reads the latest result and the probe ratio for the analytics service-health card (status plus 24h uptime); it never writes a check and cannot turn a probe into a second opinion about health.',
+    },
 ]
 
 /** The owner of `table`, or `undefined` if no service has claimed it. */

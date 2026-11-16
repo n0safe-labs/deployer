@@ -13,6 +13,7 @@ import {
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
 
 import { Analytics } from '../access/analytics.resource'
+import { csvOfReportContent } from '../domain/analytics.csv'
 import { AnalyticsFieldRequired } from '../domain/analytics.errors'
 import {
     AnalyticsService,
@@ -449,6 +450,7 @@ export class AnalyticsController {
     getReport() {
         return procedure(analyticsContract.getReport)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 const report = yield* analytics.findReport(
@@ -490,6 +492,7 @@ export class AnalyticsController {
     listReports() {
         return procedure(analyticsContract.listReports)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 const limit = input.query?.limit ?? 20
@@ -539,6 +542,7 @@ export class AnalyticsController {
     downloadReport() {
         return procedure(analyticsContract.downloadReport)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 const report = yield* analytics.downloadReport(
@@ -559,6 +563,7 @@ export class AnalyticsController {
     getReportContent() {
         return procedure(analyticsContract.getReportContent)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 // The service refuses a report that did not complete, so the file a caller saves is never an empty
@@ -566,12 +571,19 @@ export class AnalyticsController {
                 const report = yield* analytics.downloadReport(
                     input.params.reportId
                 )
-                const text = JSON.stringify(report.content ?? {}, null, 2)
+                // The stored format decides the bytes. `pdf` is legacy: generation no longer
+                // accepts it, and an old row is served as JSON rather than pretending to be one.
+                const csv = report.format === 'csv'
+                const text = csv
+                    ? csvOfReportContent(report.content)
+                    : JSON.stringify(report.content ?? {}, null, 2)
                 return new File(
                     [text],
-                    `report-${input.params.reportId}.json`,
+                    `report-${input.params.reportId}.${csv ? 'csv' : 'json'}`,
                     {
-                        type: 'application/json; charset=utf-8',
+                        type: csv
+                            ? 'text/csv; charset=utf-8'
+                            : 'application/json; charset=utf-8',
                     }
                 )
             })
@@ -613,6 +625,7 @@ export class AnalyticsController {
     listReportConfigs() {
         return procedure(analyticsContract.listReportConfigs)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
                 const limit = input.query?.limit ?? 20

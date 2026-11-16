@@ -88,6 +88,37 @@ describe('AnalyticsController.getReportContent', () => {
         expect(JSON.parse(await file.text())).toEqual({ total: 3 })
     })
 
+    it('renders a CSV report as a spreadsheet with one column per field', async () => {
+        downloadReport.mockReturnValue(
+            Effect.succeed({
+                name: 'r',
+                format: 'csv',
+                content: {
+                    deploymentAnalytics: [
+                        {
+                            timestamp: '2026-10-27T12:00:00.000Z',
+                            deploymentsCount: 2,
+                            successRate: 50,
+                        },
+                    ],
+                },
+                sizeBytes: 10,
+            })
+        )
+
+        const file = await run('rep-csv')
+
+        expect(file.name).toBe('report-rep-csv.csv')
+        expect(file.type).toContain('text/csv')
+        const [header, row] = (await file.text()).trim().split(/\r?\n/)
+        expect(header).toBe(
+            'section,timestamp,deploymentsCount,successRate'
+        )
+        expect(row).toBe(
+            'deploymentAnalytics,2026-10-27T12:00:00.000Z,2,50'
+        )
+    })
+
     it('serves an empty object when a completed report has no content', async () => {
         downloadReport.mockReturnValue(
             Effect.succeed({

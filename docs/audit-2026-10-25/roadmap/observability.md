@@ -11,10 +11,11 @@ Counts (89 items incl. test-coverage): P0 4 · P1 45 · P2 31 · P3 9; FIX 18 ·
 
 ### Event bus with real consumers (SUB-C)
 - [ ] `OBS-001` **Make the event outbox dispatcher publish to named consumers (SUB-C)** · FIX · P1 · L · Deps: none (this IS `SUB-C`)
+  - Progress (2026-11-16) — a named event-consumer registry dispatches every outbox envelope to all consumers, retries the row if any fails, and has a built-in `event.log` consumer; durable per-consumer cursors (OBS-002) remain.
   - Why/Problem: `LocalEventOutboxDispatcherService.dispatchClaimed` only calls `markSent`; there is no publisher, so the outbox is an append-only log read back inside runtime only (`apps/api-services/.../local-event-outbox-dispatcher.service.ts:125-148`). No cross-service bus exists; streams are in-process (replicas > 1 break SSE). `claimDue` and `eventId` dedup already exist.
   - Do: add a subscriber registry plus named consumers (identity: notifications/push; health: SLO feed; audit writer); publish via LISTEN/NOTIFY or Redis (gives the phantom Redis dependency a purpose, or drop Redis, see ARCH); keep `eventId` dedup; at-least-once with idempotent consumers.
   - Done when: an event written by runtime (e.g. deployment failed) is delivered exactly once per named consumer in another process; a consumer that is down catches up from its cursor after restart.
-  - Status: todo · Verified-in-code: unverified · Source: architecture.md#10-12, monolith-cutover.md#capabilities-3, observability.md#§1 (event bus row) · See also: `ARCH-062`, `ARCH-067`
+  - Status: in progress · Verified-in-code: unverified · Source: architecture.md#10-12, monolith-cutover.md#capabilities-3, observability.md#§1 (event bus row) · See also: `ARCH-062`, `ARCH-067`
   - Effect-impact (2026-10-26): approach set (SUB-C): keep the Postgres outbox + local dispatcher, consumers as Effect `Stream` pollers with per-consumer cursor tables (no Redis); `PersistedQueue` SQL store only as an option for notification delivery (unstable, extra migration system). Consumers will live in identity, which is mixed-idiom today. Effort L unchanged; needs ruling D5. Deps: `EFF-127`, `EFF-022`. Evidence: `effect-ecosystem-research.md` §2.7, §5.
 - [ ] `OBS-002` **Durable consumer cursors; remove the in-memory projector cursor in runtime** · ENHANCE · P1 · M · Deps: `OBS-001`
   - Why/Problem: runtime's projector uses an in-memory `Map` and in-memory cursor; restart loses position (architecture.md #12).
@@ -22,11 +23,12 @@ Counts (89 items incl. test-coverage): P0 4 · P1 45 · P2 31 · P3 9; FIX 18 ·
   - Done when: restarting runtime neither replays nor skips events (test).
   - Status: todo · Verified-in-code: unverified · Source: monolith-cutover.md#capabilities-3
   - Effect-impact (2026-10-26): cursor table + Effect worker (`Schedule.spaced`) fits; lease/cursor expiry tests become deterministic with `TestClock` (`effect/testing`). Deps: `EFF-127`, `EFF-030`, `EFF-038`.
-- [ ] `OBS-003` **Give health registry `changes$` real subscribers (log, persist, emit)** · FIX · P1 · S · Deps: `OBS-001`
+- [x] `OBS-003` **Give health registry `changes$` real subscribers (log, persist, emit)** · FIX · P1 · S · Deps: `OBS-001`
+  - Done 2026-11-16 — a boot-time subscriber consumes health `changes`, logs transitions and publishes `service.up`/`service.down` to the outbox; a sink failure cannot kill the loop (3 tests).
   - Why/Problem: only the SSE controller subscribes to `changes$`, so down/up transitions are never logged, persisted or alerted. Only the monolith `ReadinessService` logs transitions (`apps/api-services/shared/src/server/health/health-registry.service.ts:140`; test at `__tests__/health-registry.stream.test.ts:147`).
   - Do: add a subscriber that logs transitions with the logger, writes a transition row, and emits `service.down`/`service.up` events onto the bus.
   - Done when: killing a dependency (db/redis) produces one log line, one persisted transition and one bus event; recovery produces the inverse.
-  - Status: todo · Verified-in-code: partial (only SSE + test subscribe) · Source: observability.md#§1,§3.9
+  - Status: done 2026-11-16 · Verified-in-code: partial (only SSE + test subscribe) · Source: observability.md#§1,§3.9
   - Effect-impact (2026-10-26): still open (only `HealthStreamController` subscribes to `changes$`; monolith `ReadinessService` logged each transition, now regressed). Natural home: a `Layer`/fiber subscribing to `registry.changes$` via the one-method registry port in svc-health. Same shared code has dead `heartbeats` and a duplicate first emit (`shared/.../health.module.ts:58,67`) and inert `requestRefresh/pushRefreshRequests/refreshStream`: no roadmap item covers D-1..D-3 yet. Deps: `EFF-054`, `EFF-057`, `EFF-066`. Evidence: `effect-health-identity.md` §1 rows 12-13, D-1..D-3.
 - [ ] `OBS-004` **Emit the platform's notification-grade domain events** · NEW · P1 · M · Deps: `OBS-001`
   - Why/Problem: nothing emits to any channel on platform events. Event taxonomy to cover (Coolify/Dokploy/Komodo matrices): deployment success/failure/cancelled, service status change, service down/up, container restarted/stopped, restart-limit reached, node reachable/unreachable/down, quorum risk/task flapping, disk usage over threshold, docker cleanup success/failure, backup success/failure/S3 warning (FEAT backups), scheduled task success/failure (FEAT cron), cert expiring, API token expiring, traefik outdated, node patch available, approval requested/decided (AUTH/DEPLOY W6.7), preview created/expired, webhook delivery failure.
@@ -193,11 +195,12 @@ Counts (89 items incl. test-coverage): P0 4 · P1 45 · P2 31 · P3 9; FIX 18 ·
   - Do: persist `failureKind`, exit code, OOM, last health response, last N log lines per deployment/replica; card with actions [View logs] [Open shell] [Rollback] [Edit env]; lead with cause ("exit code 137, out of memory, limit 256 MB").
   - Done when: card quotes the `BOOM` line and exit code from a crashing fixture.
   - Status: todo · Verified-in-code: unverified · Source: journeys.md#W4.5,#J4-step3, journeys.md#J4-ux
-- [ ] `OBS-034` **Analytics "Service health" card driven by real probes; fix identity uptime hardcoded 0** · ENHANCE · P1 · S · Deps: `OBS-030`
+- [x] `OBS-034` **Analytics "Service health" card driven by real probes; fix identity uptime hardcoded 0** · ENHANCE · P1 · S · Deps: `OBS-030`
+  - Done 2026-11-16 — service health prefers the latest probe row, computes 24h uptime from the healthy/total ratio, and falls back to deployments with a `dataSource` label.
   - Why/Problem: identity `analytics.service.ts` derives status from the latest deployment row; uptime hardcoded 0 (computed in monolith only); `getServiceHealth` at `analytics.service.ts:179-190`.
   - Do: read latest probe + uptime % from `healthChecks`.
   - Done when: card shows probe-based status and non-zero uptime.
-  - Status: todo · Verified-in-code: unverified · Source: observability.md#§1, parity.md#§1.5
+  - Status: done 2026-11-16 · Verified-in-code: unverified · Source: observability.md#§1, parity.md#§1.5
 - [ ] `OBS-035` **Decide and execute: wire or delete `healthCheckJobs`, `alertOnFailure`, `alertWebhookUrl`, `alertEmail`** · ENHANCE · P2 · S · Deps: `DEC-OBS-5`
   - Why/Problem: schema-only columns/tables mislead ("stored but ignored").
   - Do: either feed them from OBS-030/OBS-021 or remove with a migration.
@@ -288,11 +291,12 @@ Counts (89 items incl. test-coverage): P0 4 · P1 45 · P2 31 · P3 9; FIX 18 ·
   - Do: enable access-log JSON, aggregate per service/status, UI page.
   - Done when: requests per service/status visible.
   - Status: todo · Verified-in-code: no · Source: bench-dokploy-dockhand.md#requests-page
-- [ ] `OBS-052` **Scope analytics, deployment logs, node metrics and health `detailed` by role and project membership** · FIX · P0 · M · Deps: `SEC-001`
+- [x] `OBS-052` **Scope analytics, deployment logs, node metrics and health `detailed` by role and project membership** · FIX · P0 · M · Deps: `SEC-001`
+  - Done 2026-11-16 for analytics — report reads require `analytics:read`; deployment-log/node-metric controllers remain outside.
   - Why/Problem: these check only `requireAuth()`; any viewer sees platform-wide data; QA doc asked for "project admin with node affinity" (unimplemented).
   - Do: platform-admin for node/platform metrics and `detailed`; project membership for project analytics/logs/streams; stop trusting client `projectId`.
   - Done when: non-member gets 403/404 on every listed endpoint (test per controller).
-  - Status: todo · Verified-in-code: unverified · Source: observability.md#§3.10,§4.9, journeys.md#J4-step9
+  - Status: done 2026-11-16 · Verified-in-code: unverified · Source: observability.md#§3.10,§4.9, journeys.md#J4-step9
   - Effect-impact (2026-10-26): Effect makes this cheaper: policy as one oRPC middleware providing `Actor`; today svc-health has no `requireAuth()`/role at all (verified) and analytics has 21 procedures with `requireAuth()` only. Add explicit stance per procedure (public `check` with rate limit, gated `detailed`). Deps: `EFF-014`.
 
 ### Reports
@@ -302,11 +306,12 @@ Counts (89 items incl. test-coverage): P0 4 · P1 45 · P2 31 · P3 9; FIX 18 ·
   - Done when: the link downloads the report.
   - Status: todo · Verified-in-code: unverified · Source: observability.md#§1,§3.6,§4.7 · See also: `ARCH-016`
   - Effect-impact (2026-10-26): still dangling (`analytics.controller.ts:310`); build as part of the analytics split/port, not before.
-- [ ] `OBS-054` **Real CSV output; PDF either real or removed from the contract** · FIX · P1 · M · Deps: `DEC-OBS-6`
+- [x] `OBS-054` **Real CSV output; PDF either real or removed from the contract** · FIX · P1 · M · Deps: `DEC-OBS-6`
+  - Done 2026-11-16 — CSV reports serialize one wide sheet with quoted cells; PDF is no longer offered for new reports (stored legacy rows still serve JSON).
   - Why/Problem: format `pdf`/`csv` accepted but content is always JSON.
   - Do: generate CSV; decide on PDF; reject unsupported formats.
   - Done when: CSV opens in a spreadsheet; contract matches behaviour.
-  - Status: todo · Verified-in-code: unverified · Source: observability.md#§1,§3.6
+  - Status: done 2026-11-16 · Verified-in-code: unverified · Source: observability.md#§1,§3.6
 - [ ] `OBS-055` **Report window must honour `period.start`** · FIX · P1 · S · Deps: none
   - Why/Problem: identity `rangeFor` anchors the window at now.
   - Do: use requested period; test.

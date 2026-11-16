@@ -39,6 +39,12 @@ function makeRepository() {
         latestDeploymentPerService: vi
             .fn()
             .mockReturnValue(Effect.succeed(new Map())),
+        latestHealthCheckPerService: vi
+            .fn()
+            .mockReturnValue(Effect.succeed(new Map())),
+        healthCheckStatsSince: vi
+            .fn()
+            .mockReturnValue(Effect.succeed(new Map())),
         projectNamesByIds: vi.fn().mockReturnValue(Effect.succeed(new Map())),
         insertReport: vi.fn(),
         findReport: vi.fn(),
@@ -304,6 +310,81 @@ describe('AnalyticsService', () => {
 
             const result = await run(service.serviceHealth())
 
+            expect(result.data[0]?.checks[0]?.status).toBe('fail')
+        })
+
+        it('prefers the latest health probe and computes uptime from the window', async () => {
+            repo.serviceRows.mockReturnValue(
+                Effect.succeed([{ id: 's-1', name: 'web', projectId: 'p-1' }])
+            )
+            repo.latestHealthCheckPerService.mockReturnValue(
+                Effect.succeed(
+                    new Map([
+                        [
+                            's-1',
+                            {
+                                status: 'healthy',
+                                message: 'HTTP 200',
+                                checkedAt: minutesAgo(2),
+                                responseTime: 12,
+                            },
+                        ],
+                    ])
+                )
+            )
+            repo.healthCheckStatsSince.mockReturnValue(
+                Effect.succeed(new Map([['s-1', { total: 4, healthy: 3 }]]))
+            )
+
+            const result = await run(service.serviceHealth())
+
+            expect(result.dataSource).toBe('probes')
+            expect(result.data[0]).toMatchObject({
+                serviceName: 'web',
+                status: 'healthy',
+                uptime: 75,
+                lastCheck: minutesAgo(2),
+            })
+            expect(result.data[0]?.checks[0]).toMatchObject({
+                name: 'health-probe',
+                status: 'pass',
+                message: 'HTTP 200',
+            })
+            // The deployment row exists but the probe is the more recent truth.
+            expect(repo.latestDeploymentPerService).toHaveBeenCalledWith([
+                's-1',
+            ])
+        })
+
+        it('maps a starting probe to degraded and an unhealthy one to unhealthy', async () => {
+            repo.serviceRows.mockReturnValue(
+                Effect.succeed([{ id: 's-1', name: 'web', projectId: 'p-1' }])
+            )
+            repo.latestHealthCheckPerService.mockReturnValue(
+                Effect.succeed(
+                    new Map([
+                        [
+                            's-1',
+                            {
+                                status: 'unhealthy',
+                                message: 'connection refused',
+                                checkedAt: minutesAgo(1),
+                                responseTime: null,
+                            },
+                        ],
+                    ])
+                )
+            )
+            repo.healthCheckStatsSince.mockReturnValue(
+                Effect.succeed(new Map([['s-1', { total: 2, healthy: 0 }]]))
+            )
+
+            const result = await run(service.serviceHealth())
+
+            expect(result.data[0]).toMatchObject({
+                status: 'unhealthy',
+                uptime: 0,
+            })
             expect(result.data[0]?.checks[0]?.status).toBe('fail')
         })
     })

@@ -211,6 +211,21 @@ export const analyticsRules = {
         return 'unhealthy'
     },
 
+    /**
+     * The card status a stored probe result maps to.
+     *
+     * `starting` is degraded, not unhealthy: a container inside its start period has not failed yet. `unknown` stays
+     * unknown rather than becoming a warning about a service nobody has probed.
+     */
+    statusForProbe(
+        status: string | undefined
+    ): 'healthy' | 'degraded' | 'unhealthy' | 'unknown' {
+        if (status === 'healthy') return 'healthy'
+        if (status === 'starting') return 'degraded'
+        if (status === 'unhealthy') return 'unhealthy'
+        return 'unknown'
+    },
+
     /** A failure's reason, truncated for a chart label. */
     failureReason(status: string, errorMessage: string | null): string | null {
         if (status !== 'failed') return null

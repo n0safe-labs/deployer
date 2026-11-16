@@ -26,3 +26,10 @@ export type {
 export * from './services/core-event-sync.service'
 export * from './repositories/core-event-stream.repository'
 export * from './outbox/local-event-outbox-dispatcher.service'
+export {
+    EventConsumerRegistry,
+    EventConsumerAlreadyRegistered,
+    EventConsumerFailed,
+    type EventConsumer,
+    type EventConsumerRegistryShape,
+} from './consumers/event-consumer-registry'
