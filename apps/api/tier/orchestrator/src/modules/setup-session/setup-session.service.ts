@@ -57,6 +57,9 @@ class SetupSessionServiceImpl {
                 'Node is configured — arming the handover subscription only'
             )
             this.handover.start()
+            // `setup.<host>` must answer, not 502: rewrite it at the API's done
+            // page. The container that served the wizard has stopped on purpose.
+            await this.handover.withdraw()
             return
         }
 

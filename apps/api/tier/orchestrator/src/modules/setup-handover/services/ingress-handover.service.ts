@@ -314,18 +314,39 @@ class IngressHandoverServiceImpl {
      */
     async pointSetupAtDonePage(apiBackendUrl: string): Promise<void> {
         const file = path.join(this.configDir(), 'dynamic-setup.yml')
+        const rule = `Host(\`${this.setupHostname()}\`)`
+        // ── WHY A `replacePath` MIDDLEWARE AND NOT A SERVER URL WITH A PATH ───
+        // Traefik does not prefix the request path with the loadBalancer server's
+        // path, so `url: http://bff:3005/setup/done` still forwards `/` — and the
+        // API answers `Cannot GET /` with a 404 on the operator's bookmark. The
+        // rewrite is explicit, so ANY path on this hostname lands on the page.
+        const contents =
+            "# Written by the boot authority. Setup is withdrawn: this hostname now\n" +
+            '# serves the API\'s done page, wherever the operator points it.\n' +
+            'http:\n' +
+            '  routers:\n' +
+            '    platform-setup:\n' +
+            `      rule: ${JSON.stringify(rule)}\n` +
+            '      service: platform-setup-svc\n' +
+            '      middlewares:\n' +
+            '        - platform-setup-done\n' +
+            '      entryPoints:\n' +
+            '        - web\n' +
+            `      priority: ${String(IngressHandoverServiceImpl.SETUP_ROUTER_PRIORITY)}\n` +
+            '  middlewares:\n' +
+            '    platform-setup-done:\n' +
+            '      replacePath:\n' +
+            '        path: /setup/done\n' +
+            '  services:\n' +
+            '    platform-setup-svc:\n' +
+            '      loadBalancer:\n' +
+            '        servers:\n' +
+            `          - url: ${JSON.stringify(apiBackendUrl)}\n`
+
         await this.write(
             file,
-            this.document([
-                {
-                    router: 'platform-setup',
-                    rule: `Host(\`${this.setupHostname()}\`)`,
-                    service: 'platform-setup-svc',
-                    backend: `${apiBackendUrl}/setup/done`,
-                    priority: IngressHandoverServiceImpl.SETUP_ROUTER_PRIORITY,
-                },
-            ]),
-            `setup → ${apiBackendUrl}/setup/done`
+            contents,
+            `setup → ${apiBackendUrl}/setup/done (replacePath)`
         )
     }
 

@@ -9,7 +9,10 @@ function harness(setupState: string | null) {
     const ingress = { bootstrap: vi.fn(() => Promise.resolve()) }
     const routes = { bootstrap: vi.fn(() => Promise.resolve()) }
     const gate = { start: vi.fn() }
-    const handover = { start: vi.fn() }
+    const handover = {
+        start: vi.fn(),
+        withdraw: vi.fn(() => Promise.resolve()),
+    }
 
     const service = new SetupSessionService.live(
         ingress as never,
@@ -38,6 +41,7 @@ describe('SetupSessionService', () => {
         expect(routes.bootstrap).toHaveBeenCalledOnce()
         expect(handover.start).toHaveBeenCalledOnce()
         expect(gate.start).toHaveBeenCalledOnce()
+        expect(handover.withdraw).not.toHaveBeenCalled()
     })
 
     /**
@@ -54,6 +58,8 @@ describe('SetupSessionService', () => {
         expect(routes.bootstrap).not.toHaveBeenCalled()
         expect(gate.start).not.toHaveBeenCalled()
         expect(handover.start).toHaveBeenCalledOnce()
+        // The wizard's hostname must still answer: it is rewritten, not deleted.
+        expect(handover.withdraw).toHaveBeenCalledOnce()
     })
 
     it('is idempotent', async () => {

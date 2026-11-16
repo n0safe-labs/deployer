@@ -58,43 +58,29 @@ include:
   - path: ./common/database/global/docker-compose.config.yml
 
 # ══ THE ONBOARDING GATE, DEFINED ONCE ══════════════════════════════════
-# Every `svc-*` and `web-dev` waits for this URL before starting its dev server.
-# Two things about it were wrong, and together they made a RESTARTED service hang
-# FOREVER:
+# Every `svc-*` and `web-dev` used to wait on a URL before starting its dev
+# server. That wait is now EMPTY on purpose: the boot authority replaces it.
 #
-# ── 1. IT POINTED AT A PROCESS THAT EXITS ──────────────────────────────
-# The URL was `http://setup:3016/setup/health`. But `apps/setup` is a ONE-SHOT
-# app: on a successful handover it deliberately stops itself —
+# ── WHY THE OLD SIGNAL DEADLOCKS THE TIER ──────────────────────────────
+# It pointed at `http://bff:3005/health/ready` — "wait until the BFF is ready".
+# The BFF is the app the gate releases LAST, and the gate releases it last
+# because it is the public edge. So the order became:
 #
-#   [IngressHandoverService] Ingress retargeted: setup → http://bff:3005/setup/done
-#   [SetupExitService]      Handover complete — stopping in 2000ms
-#   [SetupApp]              ✅ Handover complete — shutting down the setup app
+#   svc-* waits for bff  →  bff waits for the gate  →  the gate needs svc-*
 #
-# So `setup:3016` answers only DURING onboarding and is gone afterwards. The
-# gate's real condition was therefore "setup is running", not "onboarding is
-# done". A service that starts BEFORE handover waits correctly; one that restarts
-# AFTER it waits forever:
+# which is a ring nothing can break:
 #
-#   [entrypoint:svc-fleet] waiting for onboarding to complete: http://setup:3016/setup/health
-#   (never proceeds → container sits at "Up (health: starting)" indefinitely)
+#   [entrypoint:health] waiting for onboarding to complete: http://bff:3005/health/ready
+#   (the tier sits at "Up (health: starting)" forever, and every log after it is
+#    the boot authority retrying an upstream that will never bind)
 #
-# That is exactly what `up -d --build <one-service>` produces, because the other
-# five are already past the gate while the rebuilt one re-enters it.
-#
-# ── 2. THE RIGHT SIGNAL IS THE BFF'S READINESS ─────────────────────────
-# `bff` is the app that REPLACED the monolith's provisioning entry point, it
-# outlives handover, and its `/health/ready` answers 200 only after preflight
-# passed — database reachable AND migrated. It means "onboarding is done" both
-# during and after the wizard, and it fails CLOSED before that (a 503 and a
-# connection refusal both read as "not open yet", which the entrypoint's
-# `--spider` check already treats identically).
-#
-# One definition for all six apps, so "the platform is ready" cannot drift.
-# `x-` must be TOP LEVEL: compose only permits extension fields there, and
-# nesting it under `services:` fails with
-# `services.x-onboarding-gate.WAIT_FOR_SETUP_URL false schema`.
+# ── WHAT REPLACES IT ────────────────────────────────────────────────────
+# `ORCHESTRATOR_URL` plus `waitForGate` in each app's `main.ts`: an app asks
+# `GET /orchestrator/gate?service=…` before it binds, so the phase machine is the
+# single authority and there is no second, contradictory wait. Unset outside
+# compose/swarm, where the gate is a no-op.
 x-onboarding-gate: &onboarding-gate
-  WAIT_FOR_SETUP_URL: ${WAIT_FOR_SETUP_URL:-http://bff:3005/health/ready}
+  WAIT_FOR_SETUP_URL: ${WAIT_FOR_SETUP_URL:-}
   WAIT_FOR_SETUP_TIMEOUT: ${WAIT_FOR_SETUP_TIMEOUT:-1800}
 
 services:
@@ -252,8 +238,10 @@ services:
         condition: service_healthy
       dependency-builder:
         condition: service_healthy
-      setup-dev:
-        condition: service_healthy
+      # NOT `setup-dev`. Setup is a view + a proxy now; on a configured node it
+      # asks the gate, is told `already-configured`, and exits 0 — so waiting for
+      # it to be HEALTHY waits for a container that has deliberately stopped. The
+      # boot authority below is the only start-order input.
       # The orchestrator releases the tier; a BFF serving before it can answer a
       # gate is a BFF whose services would exit 5 waiting for one.
       svc-orchestrator:

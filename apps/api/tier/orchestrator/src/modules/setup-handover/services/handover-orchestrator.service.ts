@@ -873,6 +873,19 @@ class HandoverOrchestratorServiceImpl {
     timeoutMs(): number {
         return 300_000
     }
+
+    /**
+     * Withdraw the wizard: point `setup.<host>` at the API's done page.
+     *
+     * Called on a CONFIGURED node, where the handover pipeline does not run. The
+     * setup container has deliberately stopped (the gate answers
+     * `already-configured`), so without this the route keeps pointing at it and
+     * the operator's bookmark is a 502. Rewritten, never deleted, so the hostname
+     * stays answerable.
+     */
+    async withdraw(): Promise<void> {
+        await this.ingress.pointSetupAtDonePage(this.apiBackendUrl())
+    }
 }
 
 /** The tag: what a module provides and a consumer asks for (`HandoverOrchestratorService["Service"]` is its type). */

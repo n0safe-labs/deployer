@@ -167,9 +167,13 @@ describe('IngressHandoverService', () => {
 
             expect(yaml).toContain('platform-setup:')
             expect(yaml).toContain('Host(`setup.deployer.localhost`)')
-            // The path matters as much as the host: this is the ROUTE the redirect
-            // sends the operator to, so it must be the controller's actual path.
-            expect(yaml).toContain('http://svc-bff:3005/setup/done')
+            // The path matters as much as the host: this is the page the operator
+            // lands on. It is a `replacePath` middleware because Traefik does not
+            // prefix a request with the server URL's path — the backend stays the
+            // bare origin and `/anything` is rewritten to the controller's path.
+            expect(yaml).toContain('platform-setup-done:')
+            expect(yaml).toContain('path: /setup/done')
+            expect(yaml).toContain('url: "http://svc-bff:3005"')
         })
 
         it('gives the setup router a priority above the API console router', async () => {
