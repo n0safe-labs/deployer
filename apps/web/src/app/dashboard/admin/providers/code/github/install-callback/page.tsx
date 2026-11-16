@@ -26,7 +26,10 @@ import {
 
 import { useGitHubInstallCallback } from '@/domains/github-apps/hooks'
 import { isDefinedORPCError, getErrorMessage } from '@/lib/orpc/typed-errors'
-import { AuthDashboardAdminProvidersCodeGithub } from '@/routes'
+import {
+    AuthDashboardAdminProvidersCodeGithub,
+    AuthDashboardAdminProvidersCodeGithubInstallCallback,
+} from '@/routes'
 
 /**
  * GitHub App installation callback — GitHub redirects here (the manifest's
@@ -148,7 +151,7 @@ function InstallCallbackContent() {
     )
 }
 
-export default function AdminProvidersGithubInstallCallbackPage() {
+function AdminProvidersGithubInstallCallbackPage() {
     return (
         <Suspense
             fallback={
@@ -161,3 +164,7 @@ export default function AdminProvidersGithubInstallCallbackPage() {
         </Suspense>
     )
 }
+
+export default AuthDashboardAdminProvidersCodeGithubInstallCallback.Route(
+    AdminProvidersGithubInstallCallbackPage
+)

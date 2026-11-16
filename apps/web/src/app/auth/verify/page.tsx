@@ -42,7 +42,9 @@ type Outcome =
 function VerifyEmailPage() {
     const [token] = React.useState(readToken)
     const [outcome, setOutcome] = React.useState<Outcome>(
-        token === '' ? { kind: 'error', message: 'This link has no token.' } : { kind: 'checking' }
+        token === ''
+            ? { kind: 'error', message: 'This link has no token.' }
+            : { kind: 'checking' }
     )
 
     React.useEffect(() => {
@@ -118,10 +120,10 @@ function VerifyEmailPage() {
                                 This link could not be verified
                             </AlertTitle>
                             <AlertDescription>
-                                {outcome.message} Verification mail is only
-                                sent when this deployment has a mail transport;
-                                if it does not, an administrator has to confirm
-                                the address.
+                                {outcome.message} Verification mail is only sent
+                                when this deployment has a mail transport; if it
+                                does not, an administrator has to confirm the
+                                address.
                             </AlertDescription>
                         </Alert>
                     )}

@@ -19,7 +19,10 @@ import {
 } from '@/domains/dns-providers/hooks'
 import { useIngress } from '@/domains/reachability/hooks'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
-import { AuthDashboardNetworkIngress } from '@/routes'
+import {
+    AuthDashboardAdminProvidersDnsCloudflare,
+    AuthDashboardNetworkIngress,
+} from '@/routes'
 
 import { RemoveAccountDialog } from '../../_components/remove-account-dialog'
 import {
@@ -35,7 +38,7 @@ import {
 import { CloudflareAddDialog } from './_components/cloudflare-add-dialog'
 import { CloudflareConfigureDialog } from './_components/cloudflare-configure-dialog'
 
-export default function CloudflareIntegrationPage() {
+function CloudflareIntegrationPage() {
     const { data, isLoading, error, refetch, isRefetching } = useDNSProviders()
     const { data: ingress } = useIngress()
     const deleteProvider = useDeleteDNSProvider()
@@ -242,3 +245,7 @@ export default function CloudflareIntegrationPage() {
         </div>
     )
 }
+
+export default AuthDashboardAdminProvidersDnsCloudflare.Route(
+    CloudflareIntegrationPage
+)

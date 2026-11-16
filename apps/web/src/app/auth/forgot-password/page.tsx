@@ -21,11 +21,7 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
 import { authClient } from '@/lib/auth'
-import {
-    AuthForgotPassword,
-    AuthResetPassword,
-    AuthSignin,
-} from '@/routes'
+import { AuthForgotPassword, AuthResetPassword, AuthSignin } from '@/routes'
 
 /**
  * Request a password reset (`AUTH-015`).

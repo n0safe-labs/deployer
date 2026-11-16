@@ -29,6 +29,7 @@ import {
     useGitHubSelfCheck,
 } from '@/domains/github-apps/hooks'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
+import { AuthDashboardAdminProvidersCodeGithub } from '@/routes'
 
 import { RemoveAccountDialog } from '../../_components/remove-account-dialog'
 import {
@@ -60,7 +61,7 @@ function postManifest(target: string, manifest: string): void {
     form.remove()
 }
 
-export default function GithubIntegrationPage() {
+function GithubIntegrationPage() {
     const { data, isLoading, error, refetch, isRefetching } = useGitHubApps()
     const selfCheck = useGitHubSelfCheck()
     const deleteApp = useDeleteGitHubApp()
@@ -271,3 +272,7 @@ export default function GithubIntegrationPage() {
         </div>
     )
 }
+
+export default AuthDashboardAdminProvidersCodeGithub.Route(
+    GithubIntegrationPage
+)

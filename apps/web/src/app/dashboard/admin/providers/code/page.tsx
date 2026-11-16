@@ -5,7 +5,7 @@ import { AuthDashboardAdminProvidersCode } from '@/routes'
 
 import { IntegrationList } from '../_components/integration-list'
 
-export default function CodeIntegrationsPage() {
+function CodeIntegrationsPage() {
     return (
         <div className="space-y-6">
             <PageHeader
@@ -17,3 +17,5 @@ export default function CodeIntegrationsPage() {
         </div>
     )
 }
+
+export default AuthDashboardAdminProvidersCode.Route(CodeIntegrationsPage)

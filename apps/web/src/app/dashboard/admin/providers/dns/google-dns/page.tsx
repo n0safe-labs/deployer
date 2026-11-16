@@ -1,8 +1,11 @@
-import { AuthDashboardAdminProvidersDnsCloudflare } from '@/routes'
+import {
+    AuthDashboardAdminProvidersDnsGoogleDns,
+    AuthDashboardAdminProvidersDnsCloudflare,
+} from '@/routes'
 
 import { UnavailableIntegration } from '../../_components/unavailable-integration'
 
-export default function GoogleDnsIntegrationPage() {
+function GoogleDnsIntegrationPage() {
     return (
         <UnavailableIntegration
             name="Google Cloud DNS"
@@ -17,3 +20,7 @@ export default function GoogleDnsIntegrationPage() {
         />
     )
 }
+
+export default AuthDashboardAdminProvidersDnsGoogleDns.Route(
+    GoogleDnsIntegrationPage
+)

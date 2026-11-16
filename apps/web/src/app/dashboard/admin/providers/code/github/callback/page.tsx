@@ -26,7 +26,10 @@ import {
 
 import { useGitHubManifestCallback } from '@/domains/github-apps/hooks'
 import { isDefinedORPCError, getErrorMessage } from '@/lib/orpc/typed-errors'
-import { AuthDashboardAdminProvidersCodeGithub } from '@/routes'
+import {
+    AuthDashboardAdminProvidersCodeGithub,
+    AuthDashboardAdminProvidersCodeGithubCallback,
+} from '@/routes'
 
 /**
  * GitHub App manifest callback — GitHub redirects the browser HERE (web app
@@ -167,7 +170,7 @@ function GithubManifestCallbackContent() {
     )
 }
 
-export default function AdminProvidersGithubCallbackPage() {
+function AdminProvidersGithubCallbackPage() {
     return (
         <Suspense
             fallback={
@@ -180,3 +183,7 @@ export default function AdminProvidersGithubCallbackPage() {
         </Suspense>
     )
 }
+
+export default AuthDashboardAdminProvidersCodeGithubCallback.Route(
+    AdminProvidersGithubCallbackPage
+)

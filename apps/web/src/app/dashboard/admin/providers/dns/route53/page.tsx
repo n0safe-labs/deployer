@@ -1,8 +1,11 @@
-import { AuthDashboardAdminProvidersDnsCloudflare } from '@/routes'
+import {
+    AuthDashboardAdminProvidersDnsRoute53,
+    AuthDashboardAdminProvidersDnsCloudflare,
+} from '@/routes'
 
 import { UnavailableIntegration } from '../../_components/unavailable-integration'
 
-export default function Route53IntegrationPage() {
+function Route53IntegrationPage() {
     return (
         <UnavailableIntegration
             name="AWS Route 53"
@@ -17,3 +20,7 @@ export default function Route53IntegrationPage() {
         />
     )
 }
+
+export default AuthDashboardAdminProvidersDnsRoute53.Route(
+    Route53IntegrationPage
+)

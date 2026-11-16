@@ -1,8 +1,11 @@
-import { AuthDashboardAdminProvidersCodeGithub } from '@/routes'
+import {
+    AuthDashboardAdminProvidersCodeDockerHub,
+    AuthDashboardAdminProvidersCodeGithub,
+} from '@/routes'
 
 import { UnavailableIntegration } from '../../_components/unavailable-integration'
 
-export default function DockerHubIntegrationPage() {
+function DockerHubIntegrationPage() {
     return (
         <UnavailableIntegration
             name="Docker Hub"
@@ -17,3 +20,7 @@ export default function DockerHubIntegrationPage() {
         />
     )
 }
+
+export default AuthDashboardAdminProvidersCodeDockerHub.Route(
+    DockerHubIntegrationPage
+)
