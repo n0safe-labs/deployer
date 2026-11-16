@@ -30,49 +30,61 @@ export type NodeConfigSnapshotShape = ServiceLifecycleShape & {
     readonly refresh: () => Effect.Effect<NodeConfigRow | null>
 }
 
-export function makeNodeConfigSnapshot(
-    nodeConfig: Pick<NodeConfigRepositoryShape, 'find'>,
-    options: { readonly refreshIntervalMs: number } = {
-        refreshIntervalMs: REFRESH_INTERVAL_MS,
-    }
-): NodeConfigSnapshotShape {
-    let row: NodeConfigRow | null = null
-
-    const refresh: NodeConfigSnapshotShape['refresh'] = () =>
-        nodeConfig.find().pipe(
-            Effect.map((found) => {
-                row = found
-            }),
-            Effect.catch((error: unknown) =>
-                Effect.logWarning(
-                    `Node config refresh failed, keeping the previous value: ${error instanceof Error ? error.message : String(error)}`
-                )
-            ),
-            Effect.map(() => row)
-        )
-
-    return {
-        current: () => row,
-        refresh,
-        onModuleInit: () => Effect.asVoid(refresh()),
-        // The runner owns the fiber and interrupts it at shutdown, so the cache never holds the process open.
-        run: () =>
-            Effect.forever(
-                Effect.sleep(options.refreshIntervalMs).pipe(
-                    Effect.andThen(refresh())
-                )
-            ),
-    }
-}
-
 export class NodeConfigSnapshot extends Context.Service<
     NodeConfigSnapshot,
     NodeConfigSnapshotShape
 >()('shared/NodeConfigSnapshot') {
+    static readonly live = class implements NodeConfigSnapshotShape {
+        private row: NodeConfigRow | null = null
+
+        constructor(
+            private readonly nodeConfig: Pick<
+                NodeConfigRepositoryShape,
+                'find'
+            >,
+            private readonly options: {
+                readonly refreshIntervalMs: number
+            } = { refreshIntervalMs: REFRESH_INTERVAL_MS }
+        ) {}
+
+        current(): NodeConfigRow | null {
+            return this.row
+        }
+
+        refresh(): Effect.Effect<NodeConfigRow | null> {
+            return this.nodeConfig.find().pipe(
+                Effect.map((found) => {
+                    this.row = found
+                }),
+                Effect.catch((error: unknown) =>
+                    Effect.logWarning(
+                        `Node config refresh failed, keeping the previous value: ${error instanceof Error ? error.message : String(error)}`
+                    )
+                ),
+                Effect.map(() => this.row)
+            )
+        }
+
+        onModuleInit(): Effect.Effect<void> {
+            return Effect.asVoid(this.refresh())
+        }
+
+        // The runner owns the fiber and interrupts it at shutdown, so the cache
+        // never holds the process open.
+        run(): Effect.Effect<never> {
+            return Effect.forever(
+                Effect.sleep(this.options.refreshIntervalMs).pipe(
+                    Effect.andThen(this.refresh())
+                )
+            )
+        }
+    }
+
+    /** The one way to build it: `useFactory` and a spec both say `new …live(…)`. */
     static readonly provider = {
         provide: NodeConfigSnapshot,
         useFactory: (nodeConfig: NodeConfigRepositoryShape) =>
-            makeNodeConfigSnapshot(nodeConfig),
+            new NodeConfigSnapshot.live(nodeConfig),
         inject: [NodeConfigRepository],
     }
 }

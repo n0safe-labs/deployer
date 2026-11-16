@@ -7,7 +7,7 @@ import {
     type NodeConfigRow,
 } from '@deployer/node-state'
 
-import { makeNodeConfigSnapshot } from './node-config.snapshot'
+import { NodeConfigSnapshot } from './node-config.snapshot'
 
 const row = (databaseUrl: string): NodeConfigRow => ({
     id: 1,
@@ -60,7 +60,7 @@ function makeRepository(initial: NodeConfigRow | null) {
 describe('NodeConfigSnapshot', () => {
     it('reads null before the first refresh', () => {
         const repo = makeRepository(row('postgres://first'))
-        const snapshot = makeNodeConfigSnapshot(repo.repository)
+        const snapshot =  new NodeConfigSnapshot.live(repo.repository)
 
         expect(snapshot.current()).toBeNull()
         expect(repo.find).not.toHaveBeenCalled()
@@ -68,7 +68,7 @@ describe('NodeConfigSnapshot', () => {
 
     it('loads the row on refresh', async () => {
         const repo = makeRepository(row('postgres://first'))
-        const snapshot = makeNodeConfigSnapshot(repo.repository)
+        const snapshot =  new NodeConfigSnapshot.live(repo.repository)
 
         await Effect.runPromise(snapshot.refresh())
 
@@ -77,7 +77,7 @@ describe('NodeConfigSnapshot', () => {
 
     it('keeps the previous value when a refresh fails', async () => {
         const repo = makeRepository(row('postgres://first'))
-        const snapshot = makeNodeConfigSnapshot(repo.repository)
+        const snapshot =  new NodeConfigSnapshot.live(repo.repository)
         await Effect.runPromise(snapshot.refresh())
 
         repo.failWith(true)
@@ -90,7 +90,7 @@ describe('NodeConfigSnapshot', () => {
 
     it('sees a later write on the next refresh', async () => {
         const repo = makeRepository(row('postgres://first'))
-        const snapshot = makeNodeConfigSnapshot(repo.repository)
+        const snapshot =  new NodeConfigSnapshot.live(repo.repository)
         await Effect.runPromise(snapshot.refresh())
 
         repo.write(row('postgres://second'))
@@ -101,16 +101,16 @@ describe('NodeConfigSnapshot', () => {
 
     it('loads once on start, then refreshes on its own until interrupted', async () => {
         const repo = makeRepository(row('postgres://first'))
-        const snapshot = makeNodeConfigSnapshot(repo.repository, {
+        const snapshot =  new NodeConfigSnapshot.live(repo.repository, {
             refreshIntervalMs: 5,
         })
 
-        await Effect.runPromise(snapshot.onModuleInit?.() ?? Effect.void)
+        await Effect.runPromise(snapshot.onModuleInit())
         expect(snapshot.current()?.databaseUrl).toBe('postgres://first')
         expect(repo.find).toHaveBeenCalledTimes(1)
 
         repo.write(row('postgres://second'))
-        const fiber = Effect.runFork(snapshot.run?.() ?? Effect.void)
+        const fiber = Effect.runFork(snapshot.run())
         await new Promise((resolve) => setTimeout(resolve, 40))
         await Effect.runPromise(Fiber.interrupt(fiber))
 
