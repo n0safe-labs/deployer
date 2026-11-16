@@ -17,7 +17,7 @@
         "build:e2e": "cross-env API_URL=${API_URL:-http://localhost:3001} bun --bun scripts/build.ts",
         "build:static-only": "next-sitemap",
         "build:no:check": "bun --bun generate && cross-env NO_CHECK=true next build",
-        "compile": "next build --experimental-build-mode=compile --turbopack --debug-prerender",
+        "compile": "bun --bun next build --experimental-build-mode=compile --turbopack --debug-prerender",
         "local:build": "bun x @deployer/env mock web --command 'bun run build'",
         "local:compile": "bun x @deployer/env mock web --command 'bun run compile'",
         "generate": "bun --bun openapi && next-sitemap",
