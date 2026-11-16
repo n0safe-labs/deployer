@@ -20,6 +20,10 @@ export const deploymentInvalidations: ReturnType<
 > = defineInvalidations(deploymentEndpoints, {
     trigger: ({ keys }) => [keys.list()],
 
+    // Scaling changes the live workload, not a deployment row: refresh the list
+    // so the header's replica reading catches up.
+    scale: ({ keys }) => [keys.list()],
+
     cancel: ({ input, keys }) => {
         const id = resolveDeploymentId(input)
         return id

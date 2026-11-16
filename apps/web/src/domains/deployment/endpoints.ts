@@ -10,6 +10,7 @@ export const deploymentEndpoints = {
     list: orpc.deployment.list,
     findById: orpc.deployment.findById,
     trigger: orpc.deployment.trigger,
+    scale: orpc.deployment.scale,
     cancel: orpc.deployment.cancel,
     rollback: orpc.deployment.rollback,
     retry: orpc.deployment.retry,

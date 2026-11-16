@@ -93,6 +93,15 @@ export function useTriggerDeployment() {
     )
 }
 
+/** FEAT-034: scale the live swarm service behind a service id. */
+export function useScaleService() {
+    return useMutation(
+        deploymentEndpoints.scale.mutationOptions({
+            onSuccess: enhancedDeployment.scale.withInvalidationOnSuccess(),
+        })
+    )
+}
+
 export function useCancelDeployment() {
     return useMutation(
         deploymentEndpoints.cancel.mutationOptions({

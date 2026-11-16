@@ -132,6 +132,8 @@ describe('DeploymentController', () => {
         const methods: (keyof DeploymentController)[] = [
             'list',
             'findById',
+            'reconcileOrphans',
+            'scale',
             'trigger',
             'triggerFromEvent',
             'cancel',

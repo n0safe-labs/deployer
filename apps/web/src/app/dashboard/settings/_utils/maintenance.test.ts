@@ -18,7 +18,11 @@ describe('retentionRows', () => {
             cleanupSchedule: '0 3 * * *',
         })
 
-        expect(ENFORCED_RETENTION_FIELDS).toEqual([])
+        expect(ENFORCED_RETENTION_FIELDS).toEqual([
+            'maxSuccessfulDeployments',
+            'keepArtifacts',
+            'autoCleanup',
+        ])
         expect(NOT_ENFORCED_LABEL).toBe('Not enforced yet')
         expect(rows.map((row) => row.id)).toEqual([
             'maxSuccessfulDeployments',
@@ -26,7 +30,14 @@ describe('retentionRows', () => {
             'autoCleanup',
             'cleanupSchedule',
         ])
-        expect(rows.every((row) => !row.enforced)).toBe(true)
+        expect(
+            rows.map((row) => [row.id, row.enforced] as const)
+        ).toEqual([
+            ['maxSuccessfulDeployments', true],
+            ['keepArtifacts', true],
+            ['autoCleanup', true],
+            ['cleanupSchedule', false],
+        ])
         expect(rows.map((row) => row.value)).toEqual([
             '5',
             'On',

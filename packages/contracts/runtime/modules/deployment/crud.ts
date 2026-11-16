@@ -410,6 +410,75 @@ export const deploymentRetryContract = deploymentRetryOps
     ])
     .build()
 
+// ─── scale ───────────────────────────────────────────────────────────────────
+
+export const deploymentScaleOutputSchema = z.object({
+    serviceId: z.uuid(),
+    serviceName: z.string(),
+    /** Requested replica count (the swarm service's desired state). */
+    replicas: z.number().int().min(0),
+    /** Tasks the engine reports as running right after the scale call. */
+    runningReplicas: z.number().int().min(0),
+    message: z.string(),
+})
+export type DeploymentScaleOutput = z.infer<typeof deploymentScaleOutputSchema>
+
+const deploymentScaleOps = standard.zod(
+    deploymentScaleOutputSchema,
+    'deploymentScale'
+)
+
+/**
+ * Manual replica scaling (FEAT-034). The service id is the unit: a deployment is one
+ * attempt, the running swarm service is what carries N replicas across deployments.
+ */
+export const deploymentScaleContract = deploymentScaleOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('serviceId', z.uuid())}/scale`)
+            .body(
+                z.object({
+                    replicas: z.number().int().min(0).max(100),
+                })
+            )
+    )
+    .output(deploymentScaleOutputSchema)
+    .errors((e) => [
+        // 404 service not found, 409 no live swarm service or not scalable.
+        ...standardDomainErrorContracts(e),
+    ])
+    .build()
+
+// ─── orphan reconciliation ───────────────────────────────────────────────────
+
+export const deploymentReconcileOrphansOutputSchema = z.object({
+    dryRun: z.boolean(),
+    /** Managed containers whose deployment row no longer exists. */
+    orphanedContainers: z.array(z.string()),
+    /** Managed swarm services whose deployment row no longer exists. */
+    orphanedServices: z.array(z.string()),
+    /** Names actually removed (empty in dry-run mode). */
+    removed: z.array(z.string()),
+})
+export type DeploymentReconcileOrphansOutput = z.infer<
+    typeof deploymentReconcileOrphansOutputSchema
+>
+
+const deploymentReconcileOrphansOps = standard.zod(
+    deploymentReconcileOrphansOutputSchema,
+    'deploymentReconcileOrphans'
+)
+
+/** FEAT-052: remove managed containers/services no deployment row claims. */
+export const deploymentReconcileOrphansContract = deploymentReconcileOrphansOps
+    .create()
+    .path('/reconcile-orphans')
+    .input((b) => b.body(z.object({ dryRun: z.boolean().default(true) })))
+    .output(deploymentReconcileOrphansOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── rollback history ────────────────────────────────────────────────────────
 
 export const deploymentRollbackHistoryOutputSchema = z.object({

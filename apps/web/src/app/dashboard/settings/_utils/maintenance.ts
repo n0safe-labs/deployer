@@ -26,12 +26,15 @@ export interface RetentionRow {
 export const NOT_ENFORCED_LABEL = 'Not enforced yet'
 
 /**
- * Fields a running cleanup job reads. Empty on purpose: `deploymentRetention` is
- * persisted on the service and resolved through the inheritance chain, but no
- * cleanup executor consumes it in `apps/api`. Add a field here only when one does,
- * otherwise the page would claim that toggling it prunes something.
+ * Fields the runtime retention sweep reads (FEAT-050). `cleanupSchedule` stays
+ * out: the sweep runs on a fixed interval, so the stored cron expression still
+ * decides nothing.
  */
-export const ENFORCED_RETENTION_FIELDS: readonly RetentionFieldId[] = []
+export const ENFORCED_RETENTION_FIELDS: readonly RetentionFieldId[] = [
+    'maxSuccessfulDeployments',
+    'keepArtifacts',
+    'autoCleanup',
+]
 
 const FIELD_ORDER: readonly RetentionFieldId[] = [
     'maxSuccessfulDeployments',

@@ -12,7 +12,9 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
+import { DeploymentScaleService } from '../services/deployment-scale.service'
 import { DeploymentService } from '../services/deployment.service'
+import { OrphanReconciliationService } from '../services/orphan-reconciliation.service'
 import { DeploymentEventTriggerService } from '../triggers/deployment-event-trigger.service'
 
 @Controller()
@@ -117,6 +119,43 @@ export class DeploymentController {
                     DeploymentController.resolvePlatformRole(context)
                 )
                 return yield* deployments.getDeploymentById(input.params.id)
+            })
+    }
+
+    /**
+     * FEAT-052: report or remove managed resources no deployment row claims.
+     * Declared BEFORE `trigger`, whose `POST /deployments/:serviceId` would
+     * otherwise capture `POST /deployments/reconcile-orphans`.
+     */
+    @Implement(deploymentContract.reconcileOrphans)
+    reconcileOrphans() {
+        return procedure(deploymentContract.reconcileOrphans)
+            .use(requireAuth())
+            .use(
+                requirePlatformRole(['superAdmin', 'admin', 'operator'])
+            )
+            .effect(function* ({ input }) {
+                const reconciler = yield* OrphanReconciliationService
+                return yield* reconciler.reconcile({
+                    dryRun: input.dryRun,
+                })
+            })
+    }
+
+    /** FEAT-034: scale the live swarm service behind this service id. */
+    @Implement(deploymentContract.scale)
+    scale() {
+        return procedure(deploymentContract.scale)
+            .use(requireAuth())
+            .effect(function* ({ input, context }) {
+                const scaling = yield* DeploymentScaleService
+                return yield* scaling.scale({
+                    serviceId: input.params.serviceId,
+                    replicas: input.body.replicas,
+                    requesterId: callerId(context),
+                    requesterPlatformRole:
+                        DeploymentController.resolvePlatformRole(context),
+                })
             })
     }
 

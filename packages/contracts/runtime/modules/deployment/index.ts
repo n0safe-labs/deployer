@@ -17,6 +17,8 @@ import {
     deploymentGetLogsContract,
     deploymentRetryContract,
     deploymentGetRollbackHistoryContract,
+    deploymentReconcileOrphansContract,
+    deploymentScaleContract,
 } from './crud'
 import {
     deploymentCancelExecutionContract,
@@ -81,6 +83,10 @@ export const deploymentContract = oc
         findById: deploymentFindByIdContract,
         listServicePreviews: listServicePreviewsContract,
         promoteServicePreview: promoteServicePreviewContract,
+        // `/reconcile-orphans` is a literal peer of `POST /deployments/:serviceId`;
+        // the controller declares it BEFORE `trigger` so the param route cannot capture it.
+        reconcileOrphans: deploymentReconcileOrphansContract,
+        scale: deploymentScaleContract,
         trigger: deploymentTriggerContract,
         triggerFromEvent: deploymentTriggerFromEventContract,
         uploadBundle: deploymentUploadBundleContract,

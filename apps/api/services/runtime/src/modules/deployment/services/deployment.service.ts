@@ -580,6 +580,24 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
     }
 
     /**
+     * Mutation access to a service: owner/maintainer/deployer (or a platform
+     * operator). Shared by the scale procedure; the deployment mutations above
+     * resolve the same roles through `assertDeploymentServiceAccess`.
+     */
+    async function assertServiceWriteAccess(
+        serviceId: string,
+        requesterId: string,
+        requesterPlatformRole: PlatformRole | null = null
+    ): Promise<void> {
+        await assertDeploymentServiceAccess(
+            serviceId,
+            requesterId,
+            ['owner', 'maintainer', 'deployer'],
+            requesterPlatformRole
+        )
+    }
+
+    /**
      * Project membership + role for every deployment read, stream, queue and
      * plan endpoint. One resolution ladder because callers know the resource by
      * different ids; a missing scope is refused rather than answered globally.
@@ -3235,6 +3253,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             listServicePreviews,
             getDeploymentById,
             assertReadAccess,
+            assertServiceWriteAccess,
             promoteServicePreview,
             triggerDeployment,
             triggerDeploymentAsSystem,

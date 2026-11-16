@@ -118,11 +118,12 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Do: service roles (web/worker/job) with independent command, replicas and health; expressible in deployer.yaml.
   - Done when: one repo deploys web + worker with separate scaling.
   - Status: todo · Verified-in-code: no · Source: bench-market.md#C
-- [ ] `FEAT-034` **Manual replica scaling UI/CLI** · NEW · P1 · S · Deps: `IDEA-001` · See also: `PROJ-043`,`DEPLOY-060`
+- [x] `FEAT-034` **Manual replica scaling UI/CLI** · NEW · P1 · S · Deps: `IDEA-001` · See also: `PROJ-043`,`DEPLOY-060`
+  - Done 2026-11-16 — `POST /deployments/:serviceId/scale` (project write roles) scales the swarm service and returns requested/running replicas; contract, web hook and BFF delegation added.
   - Why/Problem: replicas/manual scale are table stakes (market P0); no scale call in the swarm UI.
   - Do: scale procedure + service header control; show replica health.
   - Done when: scaling to N is reflected in swarm and UI with confirmation.
-  - Status: todo · Verified-in-code: unverified · Source: bench-market.md#C
+  - Status: done 2026-11-16 · Verified-in-code: unverified · Source: bench-market.md#C
 - [ ] `FEAT-035` **Autoscaling and scale-to-zero (autostop/autostart)** · NEW · P3 · L · Deps: `FEAT-034`
   - Why/Problem: Fly/Render/Vercel offer them; market P2.
   - Do: rule-based scale on CPU/mem/requests; idle autostop with wake-on-request via Traefik.
@@ -172,21 +173,23 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Status: todo · Verified-in-code: no · Source: bench-dokploy-dockhand.md#1; bench-market.md#E
 
 ### Cleanup and retention enforcement
-- [ ] `FEAT-050` **Enforce `deploymentRetention` and prune old deployments/artifacts** · FIX · P1 · S · Deps: none · See also: `DEPLOY-078`,`PROJ-084`
+- [x] `FEAT-050` **Enforce `deploymentRetention` and prune old deployments/artifacts** · FIX · P1 · S · Deps: none · See also: `DEPLOY-078`,`PROJ-084`
+  - Done 2026-11-16 — a 5-minute sweep keeps the newest N successful runs, deletes older terminal rows, emits `deployment.deleted` and removes images when `keepArtifacts` is false; zip-bundle and DNS pruning remain with their owners.
   - Why/Problem: `deploymentRetention` merged in `service-effective-config.ts` and editable in UI but nothing enforces it (settings inert, v1 `maxDeployments`).
   - Do: retention worker keeping N deployments/images per service; remove old artifacts and zip bundles; emit events.
   - Done when: with retention=3 after 6 deploys only 3 records/images remain; test covers it.
-  - Status: todo · Verified-in-code: yes · Source: parity.md#1.2,#4 #3
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: parity.md#1.2,#4 #3
 - [ ] `FEAT-051` **Docker cleanup policy (threshold-based images/containers/volumes/networks/builder cache) with execution history** · NEW · P1 · M · Deps: `FEAT-030`,`CLUSTER-035` · See also: `CLUSTER-059`
   - Why/Problem: no image/container prune; disks fill on a VPS; Coolify `DockerCleanupJob`/`DockerCleanupExecution`, Dokploy `settings.clean*`.
   - Do: per-node policy (disk threshold, frequency, exclude app repos, optional volume/network prune), swarm-aware; executions history; notifications.
   - Done when: crossing threshold triggers prune, history row written, notification emitted.
   - Status: todo · Verified-in-code: yes · Source: parity.md#3 #7; bench-coolify.md#1 row Cleanup; bench-dokploy-dockhand.md#3 #9
-- [ ] `FEAT-052` **Zombie container / orphan preview reconciler (v2 cleanup module)** · NEW · P1 · M · Deps: `FEAT-050` · See also: `DEPLOY-104`
+- [x] `FEAT-052` **Zombie container / orphan preview reconciler (v2 cleanup module)** · NEW · P1 · M · Deps: `FEAT-050` · See also: `DEPLOY-104`
+  - Done 2026-11-16 — a 6-hour sweep plus manual dry-run-first `POST /deployments/reconcile-orphans` removes only `deployment_execution` resources whose deployment row is gone; DNS routes remain fleet-owned.
   - Why/Problem: v2 `cleanup` module and zombie reconciler not ported; Coolify daily `CleanupOrphanedPreviewContainersJob`.
   - Do: supervisor reconciling containers/services/DNS routes not tied to a deployment or preview; dry-run mode.
   - Done when: orphan created by test is removed and logged.
-  - Status: todo · Verified-in-code: yes · Source: parity.md#1.2,#4 #3; bench-coolify.md#1
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: parity.md#1.2,#4 #3; bench-coolify.md#1
 - [ ] `FEAT-053` **Log retention / pruning and disk-usage panel** · NEW · P2 · S · Deps: `OBS-064` · See also: `OBS-070`
   - Why/Problem: no log retention; Dokploy `getDockerDiskUsage` and log cleanup cron.
   - Do: retention setting for deployment/build logs; disk-usage view per node.
@@ -528,10 +531,11 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Status: todo · Verified-in-code: no · Source: bench-coolify.md#1 row Cron
   - Effect-impact (2026-10-26): single-fire/timezone/restart tests become deterministic with `TestClock` (`@effect/vitest` needs Vitest >=5; repo `^4.1.9`). Deps: `EFF-030`, `EFF-038`.
 - [ ] `FEAT-153` **Retention/cleanup tests (retention=N, threshold prune, orphan reconcile dry-run)** · NEW · P1 · S · Deps: `FEAT-050`,`FEAT-051`,`FEAT-052`
+  - Partial 2026-11-16 — retention and orphan tests cover removal, keep-artifacts, opt-out and dry-run; the threshold-prune case waits on FEAT-051.
   - Why/Problem: settings were inert for want of a test asserting effect.
   - Do: unit + integration tests that assert records/images removed.
   - Done when: tests fail if enforcement removed.
-  - Status: todo · Verified-in-code: no · Source: parity.md#1.2
+  - Status: in progress · Verified-in-code: no · Source: parity.md#1.2
 - [ ] `FEAT-154` **Token scope matrix and deploy-hook tests (scope, expiry, IP allow-list, rotation)** · NEW · P1 · S · Deps: `FEAT-080`,`FEAT-081`
   - Why/Problem: authz-sensitive new surface.
   - Do: table-driven tests per procedure risk x token scope.

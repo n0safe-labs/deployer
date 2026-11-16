@@ -87,6 +87,30 @@ export class DeploymentDelegationController {
         )
     }
 
+    @Implement(deploymentContract.reconcileOrphans)
+    reconcileOrphans() {
+        return procedure(deploymentContract.reconcileOrphans).effect(
+            function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('runtime', deploymentContract)
+                    .reconcileOrphans(input)
+            }
+        )
+    }
+
+    @Implement(deploymentContract.scale)
+    scale() {
+        return procedure(deploymentContract.scale).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('runtime', deploymentContract)
+                .scale(input)
+        })
+    }
+
     @Implement(deploymentContract.trigger)
     trigger() {
         return procedure(deploymentContract.trigger).effect(function* ({

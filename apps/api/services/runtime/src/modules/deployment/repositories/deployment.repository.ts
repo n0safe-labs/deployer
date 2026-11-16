@@ -1,6 +1,16 @@
 import { randomUUID } from 'crypto'
 
-import { and, asc, count, desc, eq, notInArray, sql, type SQL } from 'drizzle-orm'
+import {
+    and,
+    asc,
+    count,
+    desc,
+    eq,
+    inArray,
+    notInArray,
+    sql,
+    type SQL,
+} from 'drizzle-orm'
 import { Cause, Effect, Exit } from 'effect'
 
 import {
@@ -1091,6 +1101,69 @@ export class DeploymentRepository {
             deployment: toDto(row.deployment),
             projectId: row.projectId ?? null,
         }))
+    }
+
+    /**
+     * The latest successful row for a service: the deployment that owns the live
+     * workload. Used by scaling, which addresses the swarm service, not a run.
+     */
+    async findLatestSuccessfulDeployment(serviceId: string) {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select()
+            .from(deployments)
+            .where(
+                and(
+                    eq(deployments.serviceId, serviceId),
+                    eq(deployments.status, 'success')
+                )
+            )
+            .orderBy(desc(deployments.createdAt))
+            .limit(1)
+        return row ? toDto(row) : null
+    }
+
+    /** Services carrying a retention policy, for the retention sweep (FEAT-050). */
+    async findRetentionTargets(): Promise<
+        {
+            id: string
+            deploymentRetention:
+                | (typeof services.$inferSelect)['deploymentRetention']
+                | null
+        }[]
+    > {
+        const rows = await this.databaseService.db
+            .select({
+                id: services.id,
+                deploymentRetention: services.deploymentRetention,
+            })
+            .from(services)
+        return rows
+    }
+
+    /** Every deployment of a service, newest first: what the retention policy chooses between. */
+    async findRetentionCandidates(serviceId: string) {
+        const rows = await this.databaseService.db
+            .select({
+                id: deployments.id,
+                status: deployments.status,
+                createdAt: deployments.createdAt,
+                containerImage: deployments.containerImage,
+            })
+            .from(deployments)
+            .where(eq(deployments.serviceId, serviceId))
+            .orderBy(desc(deployments.createdAt))
+        return rows
+    }
+
+    /** Which of `ids` still have a deployment row (orphan reconciliation, FEAT-052). */
+    async findExistingDeploymentIds(ids: readonly string[]): Promise<string[]> {
+        if (ids.length === 0) return []
+        const rows = await this.databaseService.db
+            .select({ id: deployments.id })
+            .from(deployments)
+            .where(inArray(deployments.id, [...ids]))
+        return rows.map((row) => row.id)
     }
 
     async findRecentLogs(filters: StreamFilters, limit: number) {

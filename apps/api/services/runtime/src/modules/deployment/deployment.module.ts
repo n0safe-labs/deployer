@@ -95,6 +95,17 @@ import { makeDeploymentQueueRepository } from './queue/repositories/deployment-q
 import { DeploymentRepository } from './repositories/deployment.repository'
 import { DeploymentContainerLinkService } from './services/container-link.service'
 import {
+    DEPLOYMENT_RETENTION,
+    DeploymentRetentionService,
+    startDeploymentRetention,
+} from './services/deployment-retention.service'
+import { DeploymentScaleService } from './services/deployment-scale.service'
+import {
+    ORPHAN_RECONCILIATION,
+    OrphanReconciliationService,
+    startOrphanReconciliation,
+} from './services/orphan-reconciliation.service'
+import {
     DeploymentExecutionWorkflow,
     makeDeploymentExecutionWorkflow,
 } from './services/deployment-execution-workflow.service'
@@ -421,6 +432,31 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: DeploymentContainerLinkService,
             useValue: DeploymentContainerLinkService.live,
+        },
+        // FEAT-034: manual replica scaling over the swarm service.
+        {
+            provide: DeploymentScaleService,
+            useClass: DeploymentScaleService.live,
+        },
+        // FEAT-050 / FEAT-052: the two sweeps. Each is a service plus a fork
+        // registration; `host.fork` owns interruption, so shutdown awaits it.
+        {
+            provide: DeploymentRetentionService,
+            useClass: DeploymentRetentionService.live,
+        },
+        {
+            provide: DEPLOYMENT_RETENTION,
+            useFactory: startDeploymentRetention,
+            inject: [EffectHost],
+        },
+        {
+            provide: OrphanReconciliationService,
+            useClass: OrphanReconciliationService.live,
+        },
+        {
+            provide: ORPHAN_RECONCILIATION,
+            useFactory: startOrphanReconciliation,
+            inject: [EffectHost],
         },
         {
             provide: CONTAINER_LINK_RESOLVER,
