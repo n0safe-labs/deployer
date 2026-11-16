@@ -8,6 +8,7 @@ import '@deployer/shared/core/orpc/context'
 
 import { apiServicePort } from '@deployer/env'
 import { assertRequirementsMet } from '@deployer/nest-effect'
+import { waitForGate } from '@deployer/orchestrator'
 import {
     DEPENDENCIES,
     DependencyNotReadyError,
@@ -43,12 +44,23 @@ const rootModule = assertRequirementsMet(RuntimeServiceModule)
  * Reads and writes the global Postgres. Redis is required: this service's
  * queues/coordination run through it.
  */
-void bootstrapApiServer({
-    rootModule,
-    port: PORT,
-    name: NAME,
-    dependencies: DEPENDENCIES.platform,
-})
+const gateUrl = process.env.ORCHESTRATOR_URL
+
+void (gateUrl === undefined
+    ? bootstrapApiServer({
+          rootModule,
+          port: PORT,
+          name: NAME,
+          dependencies: DEPENDENCIES.platform,
+      })
+    : waitForGate({ baseUrl: gateUrl, service: 'runtime' }).then(() =>
+          bootstrapApiServer({
+              rootModule,
+              port: PORT,
+              name: NAME,
+              dependencies: DEPENDENCIES.platform,
+          })
+      ))
     .then((app) => {
         // The port is bound and the dependencies are proven: take the runtime into the mesh of its node, if it has an agent.
         const membership = joinRuntimeMesh(app)

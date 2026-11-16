@@ -62,7 +62,8 @@
         "express": "catalog:api:nest",
         "reflect-metadata": "catalog:api:nest",
         "rxjs": "catalog:api:nest",
-        "zod": "catalog:utils"
+        "zod": "catalog:utils",
+        "@deployer/orchestrator": "*"
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",

@@ -74,7 +74,8 @@
         "reflect-metadata": "catalog:api:nest",
         "rxjs": "catalog:api:nest",
         "sonner": "catalog:ui",
-        "zod": "catalog:utils"
+        "zod": "catalog:utils",
+        "@deployer/orchestrator": "*"
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",

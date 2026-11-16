@@ -13,6 +13,7 @@ import {
 } from '@deployer/fleet-contracts'
 import { joinServiceMeshOnNode } from '@deployer/mesh-service'
 import { assertRequirementsMet } from '@deployer/nest-effect'
+import { waitForGate } from '@deployer/orchestrator'
 import {
     DEPENDENCIES,
     DependencyNotReadyError,
@@ -44,12 +45,23 @@ const rootModule = assertRequirementsMet(FleetServiceModule)
  * Reads and writes the global Postgres.
  * No Redis: declaring it would make the service un-startable for a dependency it never uses.
  */
-void bootstrapApiServer({
-    rootModule,
-    port: PORT,
-    name: NAME,
-    dependencies: DEPENDENCIES.database,
-})
+const gateUrl = process.env.ORCHESTRATOR_URL
+
+void (gateUrl === undefined
+    ? bootstrapApiServer({
+          rootModule,
+          port: PORT,
+          name: NAME,
+          dependencies: DEPENDENCIES.database,
+      })
+    : waitForGate({ baseUrl: gateUrl, service: 'fleet' }).then(() =>
+          bootstrapApiServer({
+              rootModule,
+              port: PORT,
+              name: NAME,
+              dependencies: DEPENDENCIES.database,
+          })
+      ))
     .then((app) => {
         // The port is bound and the dependencies are proven: take the service onto the mesh of its node, if it has an agent.
         const membership = joinServiceMeshOnNode({

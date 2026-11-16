@@ -49,7 +49,8 @@
         "rxjs": "catalog:api:nest",
         "systeminformation": "^5.33.15",
         "web-push": "^3.6.7",
-        "zod": "catalog:utils"
+        "zod": "catalog:utils",
+        "@deployer/orchestrator": "*"
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",

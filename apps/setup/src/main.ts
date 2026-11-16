@@ -1,5 +1,6 @@
 import 'reflect-metadata'
 
+import { waitForGate } from '@deployer/orchestrator'
 import { logger } from '@n0safe-labs/logger'
 
 import { createSetupApp, SETUP_PORT, setupPublicUrl } from './app.config'
@@ -26,6 +27,11 @@ import { SetupExitService } from './modules/handover/services/setup-exit.service
 const log = logger.scope('SetupApp')
 
 async function bootstrap(): Promise<void> {
+    // Unset outside compose/swarm: the gate is a no-op there.
+    const gateUrl = process.env.ORCHESTRATOR_URL
+    if (gateUrl !== undefined)
+        await waitForGate({ baseUrl: gateUrl, service: 'setup' })
+
     const app = await createSetupApp()
 
     await app.listen(SETUP_PORT, '0.0.0.0')

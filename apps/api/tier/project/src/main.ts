@@ -8,6 +8,7 @@ import '@deployer/shared/core/orpc/context'
 import { apiServicePort } from '@deployer/env'
 import { joinServiceMeshOnNode } from '@deployer/mesh-service'
 import { assertRequirementsMet } from '@deployer/nest-effect'
+import { waitForGate } from '@deployer/orchestrator'
 import { projectServiceContract } from '@deployer/project-contracts'
 import {
     DEPENDENCIES,
@@ -40,12 +41,23 @@ const NAME = 'svc-project'
  */
 const rootModule = assertRequirementsMet(ProjectServiceModule)
 
-void bootstrapApiServer({
-    rootModule,
-    port: PORT,
-    name: NAME,
-    dependencies: DEPENDENCIES.database,
-})
+const gateUrl = process.env.ORCHESTRATOR_URL
+
+void (gateUrl === undefined
+    ? bootstrapApiServer({
+          rootModule,
+          port: PORT,
+          name: NAME,
+          dependencies: DEPENDENCIES.database,
+      })
+    : waitForGate({ baseUrl: gateUrl, service: 'project' }).then(() =>
+          bootstrapApiServer({
+              rootModule,
+              port: PORT,
+              name: NAME,
+              dependencies: DEPENDENCIES.database,
+          })
+      ))
     .then((app) => {
         // The port is bound and the dependencies are proven: take the service onto the mesh of its node, if it has an agent.
         const membership = joinServiceMeshOnNode({

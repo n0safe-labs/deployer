@@ -6,6 +6,7 @@ import 'reflect-metadata'
 // un-augmented context.
 import '@/core/orpc/context'
 
+import { waitForGate } from '@deployer/orchestrator'
 import {
     bootstrapApiServer,
     DependencyNotReadyError,
@@ -32,15 +33,31 @@ const BFF_PORT = Number(process.env.API_PORT ?? 3005)
  * services that are about to fail them — and being the health roll-up's owner,
  * it would be the thing reporting the platform as fine.
  */
-void bootstrapApiServer({
-    rootModule: BffModule,
-    port: BFF_PORT,
-    name: 'api-bff',
-    dependencies: DEPENDENCIES.platform,
-    // Binds the CALLER's credentials to the request, so every fan-out the BFF makes is made as them. A plain function,
-    // not a Nest middleware: see `service-auth-context.edge.ts` for why it is an edge piece and not a guard.
-    edge: [serviceAuthContextEdge()],
-}).catch((error: unknown) => {
+const gateUrl = process.env.ORCHESTRATOR_URL
+
+void (
+    gateUrl === undefined
+        ? bootstrapApiServer({
+              rootModule: BffModule,
+              port: BFF_PORT,
+              name: 'api-bff',
+              dependencies: DEPENDENCIES.platform,
+              // Binds the CALLER's credentials to the request, so every fan-out the BFF makes is made as them. A plain function,
+              // not a Nest middleware: see `service-auth-context.edge.ts` for why it is an edge piece and not a guard.
+              edge: [serviceAuthContextEdge()],
+          })
+        : waitForGate({ baseUrl: gateUrl, service: 'bff' }).then(() =>
+              bootstrapApiServer({
+                  rootModule: BffModule,
+                  port: BFF_PORT,
+                  name: 'api-bff',
+                  dependencies: DEPENDENCIES.platform,
+                  // Binds the CALLER's credentials to the request, so every fan-out the BFF makes is made as them. A plain function,
+                  // not a Nest middleware: see `service-auth-context.edge.ts` for why it is an edge piece and not a guard.
+                  edge: [serviceAuthContextEdge()],
+              })
+          )
+).catch((error: unknown) => {
     // A missing dependency is a KNOWN, reportable condition — not an
     // unhandled boot crash. Exit 5 (the documented "engine/dependency
     // unavailable" code) so the orchestrator and the swarm can branch on it
