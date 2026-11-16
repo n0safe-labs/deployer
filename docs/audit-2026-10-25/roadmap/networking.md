@@ -12,11 +12,12 @@ Counts are in the Totals section at the end of this file (106 items). Every bug 
 ## Items
 
 ### Authorization, SSRF and secret handling (security first)
-- [ ] `NET-001` **Role-gate every DNS provider, Cloudflare record, tunnel and token procedure** · FIX · P0 · M · Deps: `SEC-001`
+- [x] `NET-001` **Role-gate every DNS provider, Cloudflare record, tunnel and token procedure** · FIX · P0 · M · Deps: `SEC-001`
+  - Done 2026-11-16 — every DNS/Cloudflare/tunnel/provider read requires superAdmin/admin/operator; a spec asserts 403 for viewer and developer across the procedures.
   - Why/Problem: `modules/providers/dns/cloudflare/controllers/cloudflare.controller.ts` (create/delete record `:152,180`, list/create/delete tunnel, `getTunnelToken` `:248-253`) and `modules/providers/dns/shared/controllers/dns-providers.controller.ts` (CRUD of provider accounts holding API tokens) use `requireAuth()` only (verified: every handler at lines 43..251 is `requireAuth()`). A viewer can read the tunnel token, delete the tunnel or edit the zone. Duplicated under `apps/api-services/services/fleet`.
   - Do: `requirePlatformRole(["superAdmin","admin"])` (or the SUB-A policy) on all of them in both trees; add per-account ownership/visibility if accounts become per-user; never expose raw provider tokens on read (mask).
   - Done when: a viewer/developer gets 403 on every DNS/Cloudflare/tunnel/provider-account procedure; controller authorization matrix test (NET-098) is green.
-  - Status: todo · Verified-in-code: yes · Source: networking.md#3.1,#4.1; journeys.md#J3 W3.10
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: networking.md#3.1,#4.1; journeys.md#J3 W3.10
   - See also: `SEC-002`
 
 - [ ] `NET-002` **Stop returning the Cloudflare tunnel token to any client** · FIX · P0 · S · Deps: `NET-001`
@@ -82,30 +83,34 @@ Counts are in the Totals section at the end of this file (106 items). Every bug 
   - Status: todo · Verified-in-code: yes · Source: networking.md#1.4; journeys.md#J3 W3.1, quick win 1
   - See also: `JRN-010`
 
-- [ ] `NET-011` **One source of truth for verification instructions; drop the unowned `deployer.io` CNAME scheme** · FIX · P0 · M · Deps: `NET-010`
+- [x] `NET-011` **One source of truth for verification instructions; drop the unowned `deployer.io` CNAME scheme** · FIX · P0 · M · Deps: `NET-010`
+  - Done 2026-11-16 — one canonical `_deployer-verify.<domain>` TXT record; addProjectDomain renders the verifier instructions and stores `txt_record`. The web form still offers a CNAME selector, which the server ignores.
   - Why/Problem: `addProjectDomain` returns `_deployer-challenge` = `deployer-verification=<token>` / CNAME to `verify.deployer.<token>.acme.` (`domain-project.service.ts:61-85`); the verifier checks TXT `_deployer-verify.<domain>` = bare token or CNAME to `verify-<token>.deployer.io` (`domain-verification.service.ts:72,94,129,234`). They never match; the provider form auto-creates the wrong record; the CNAME method is wrong everywhere (points at a domain the platform does not own).
   - Do: `DomainVerificationService` generates the instructions; `addProjectDomain`, the table, the dialog and the provider form render that same payload; either remove CNAME verification or use `_deployer-verify.<d> CNAME <token>.verify.<platform domain>` (a name the platform controls).
   - Done when: adding a domain on either page shows identical instructions and the records created by the provider form verify.
-  - Status: todo · Verified-in-code: partial · Source: networking.md#1.4,#3.7,#4.2; journeys.md#J3 W3.2
+  - Status: done 2026-11-16 · Verified-in-code: partial · Source: networking.md#1.4,#3.7,#4.2; journeys.md#J3 W3.2
   - See also: `JRN-011`, `WEB-056`
 
-- [ ] `NET-012` **Verification worker with backoff, retry of `failed`, and "what we saw" detail** · FIX · P0 · M · Deps: `NET-011`
+- [x] `NET-012` **Verification worker with backoff, retry of `failed`, and "what we saw" detail** · FIX · P0 · M · Deps: `NET-011`
+  - Done 2026-11-16 — the verification sweep runs every minute over pending/failed rows with per-row retry spacing, verifies on add, keeps ambiguous DNS errors pending, and persists expected/observed evidence.
   - Why/Problem: hourly `setInterval` (`domain-verification.service.ts:24-27`, `@Cron` commented out), selects only `pending` (`:259`) but the first miss sets `failed` (`:163`) and failed rows are never retried; `retryVerification`, `getPendingDomainsCount`, `getVerificationInstructions`, `generateVerificationToken` are dead code.
   - Do: run right after add, then retry with backoff for `pending` and non-definitive `failed` (store `lastVerificationAttempt`, `lastError`, observed value); only mark `failed` for a definitive negative; UI polls and shows per-record status (found / missing / wrong value and what was seen); no Verify click needed.
   - Done when: correct records flip the domain to `verified` within 2 minutes of propagation without clicking; a miss is retried.
-  - Status: todo · Verified-in-code: unverified · Source: networking.md#1.4,#3.7; journeys.md#J3 W3.3, UX
+  - Status: done 2026-11-16 · Verified-in-code: unverified · Source: networking.md#1.4,#3.7; journeys.md#J3 W3.3, UX
 
-- [ ] `NET-013` **Enforce `verified` and ownership at routing and in `addServiceDomain`; global uniqueness of verified domains** · FIX · P0 · M · Deps: `NET-012`,`SEC-001`
+- [x] `NET-013` **Enforce `verified` and ownership at routing and in `addServiceDomain`; global uniqueness of verified domains** · FIX · P0 · M · Deps: `NET-012`,`SEC-001`
+  - Done 2026-11-16 (application level) — route rows join only verified domains; adding a service domain rejects unverified domains, foreign projects and domains verified by another project. A DB uniqueness constraint is still missing.
   - Why/Problem: `findServiceUrlRows` joins `project_domains` with no verified filter (`service-domain-mapping.repository.ts:273-288`); `PlatformRoutesSource`/`serviceConfigRoutes` never check verification; `addServiceDomain` neither requires `verificationStatus === "verified"` nor that the service belongs to the project (`domain-service.service.ts:67-110`). The "verified custom domains" doc claim is false.
   - Do: enforce in `addServiceDomain`, `resolveServiceUrls`, `PlatformRoutesSource`, `serviceConfigRoutes`; service must belong to the project; verified domain unique across projects; unverified domain never appears in `GET /traefik/config`.
   - Done when: a `pending`/`failed` domain never produces a router; mapping a foreign project's service is rejected.
-  - Status: todo · Verified-in-code: unverified · Source: networking.md#1.4,#3.2,#4.2; journeys.md#J3 W3.4, step 7, acceptance 3
+  - Status: done 2026-11-16 · Verified-in-code: unverified · Source: networking.md#1.4,#3.2,#4.2; journeys.md#J3 W3.4, step 7, acceptance 3
 
-- [ ] `NET-014` **Remove the free-text `service.customDomains` bypass (or force it through verification)** · FIX · P0 · S · Deps: `NET-013`
+- [x] `NET-014` **Remove the free-text `service.customDomains` bypass (or force it through verification)** · FIX · P0 · S · Deps: `NET-013`
+  - Done 2026-11-16 — `service.customDomains` is no longer published as a route; hosts derive from verified deployment domain mappings.
   - Why/Problem: `platform-routes-source.service.ts:233` publishes `service.customDomains` as a public host with no verification; the wizard "Domains" step writes it (`apps/web/.../steps/StepDomains.tsx:145`).
   - Do: delete the path or route entries through the verified-domain flow; update wizard.
   - Done when: a hostname typed in the wizard cannot become routable until verified.
-  - Status: todo · Verified-in-code: unverified · Source: journeys.md#J3 step 8, quick win 21, new finding 3
+  - Status: done 2026-11-16 · Verified-in-code: unverified · Source: journeys.md#J3 step 8, quick win 21, new finding 3
   - See also: `JRN-030`, `JRN-039`, `WEB-013`
 
 - [ ] `NET-015` **Build routes from live service-domain mappings; refresh ingress on change; support `basePath` and extra hosts** · FIX · P1 · L · Deps: `NET-013`
@@ -252,11 +257,12 @@ Counts are in the Totals section at the end of this file (106 items). Every bug 
   - Status: todo · Verified-in-code: unverified · Source: networking.md#1.4,#3.12,#4.8; projects-services.md#1.4
   - See also: `DEPLOY-103`, `FEAT-065`
 
-- [ ] `NET-037` **Validate lane domains: reject `private.domain === public.domain`, reserved hosts and overlaps** · FIX · P1 · S · Deps: `NET-006`
+- [x] `NET-037` **Validate lane domains: reject `private.domain === public.domain`, reserved hosts and overlaps** · FIX · P1 · S · Deps: `NET-006`
+  - Done 2026-11-16 — `setLanes` rejects a public `.internal` domain and equal/subset private/public overlaps.
   - Why/Problem: the schema allows `private.domain === public.domain`; the public CNAME and private A plans then fight on every reconcile (`EdgeDnsService.reconcileOne` deletes the other's records); a public domain can overlap platform reserved hosts.
   - Do: server-side validation in `ingress-lanes.service.ts` and UI; also reject `.internal` as a public domain.
   - Done when: invalid configs are rejected with a clear error.
-  - Status: todo · Verified-in-code: unverified · Source: networking.md#3.13,#5; ideas-mesh.md#E15
+  - Status: done 2026-11-16 · Verified-in-code: unverified · Source: networking.md#3.13,#5; ideas-mesh.md#E15
 
 - [ ] `NET-038` **DNS drift display and edge-change dry-run ("what will Cloudflare/DNS change")** · ENHANCE · P2 · M · Deps: none
   - Why/Problem: DNS records show only `synced/manual/error`; switching edge has no preview.

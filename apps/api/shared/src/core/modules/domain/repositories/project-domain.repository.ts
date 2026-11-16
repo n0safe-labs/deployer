@@ -1,4 +1,4 @@
-import { and, eq, ne } from 'drizzle-orm'
+import { and, eq, inArray, ne } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { projectDomains } from '@deployer/nest-schema/global/project/domain'
@@ -29,7 +29,12 @@ export type ProjectDomainRepositoryShape = {
         domain: string,
         excludeId?: string
     ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
-    /** Pending domains, for the auto-verification sweep. */
+    /** Whether ANOTHER project already has this domain verified (a verified name is unique across projects). */
+    readonly isVerifiedInOtherProject: (
+        domain: string,
+        projectId: string
+    ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
+    /** Pending and failed domains, for the auto-verification sweep (the sweep applies per-row backoff). */
     readonly findPending: () => Effect.Effect<
         ProjectDomain[],
         StorageFailure,
@@ -168,6 +173,34 @@ export class ProjectDomainRepository extends Context.Service<
             })
         }
 
+        isVerifiedInOtherProject(
+            domain: string,
+            projectId: string
+        ): ReturnType<
+            ProjectDomainRepositoryShape['isVerifiedInOtherProject']
+        > {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                const rows = yield* storage(database, (db) =>
+                    db
+                        .select({ id: projectDomains.id })
+                        .from(projectDomains)
+                        .where(
+                            and(
+                                eq(projectDomains.domain, domain),
+                                eq(
+                                    projectDomains.verificationStatus,
+                                    'verified'
+                                ),
+                                ne(projectDomains.projectId, projectId)
+                            )
+                        )
+                        .limit(1)
+                )
+                return rows.length > 0
+            })
+        }
+
         findPending(): ReturnType<ProjectDomainRepositoryShape['findPending']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
@@ -175,7 +208,12 @@ export class ProjectDomainRepository extends Context.Service<
                     db
                         .select()
                         .from(projectDomains)
-                        .where(eq(projectDomains.verificationStatus, 'pending'))
+                        .where(
+                            inArray(projectDomains.verificationStatus, [
+                                'pending',
+                                'failed',
+                            ])
+                        )
                 )
             })
         }

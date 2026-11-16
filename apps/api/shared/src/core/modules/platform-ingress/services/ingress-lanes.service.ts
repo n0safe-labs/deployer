@@ -22,9 +22,45 @@ import {
 } from '@deployer/contracts-entities/entities/ingress/index'
 
 import { ClusterSettings } from '../../mesh-node/cluster-settings'
-import { IngressLanesUnavailable } from '../platform-ingress.errors'
+import {
+    IngressLanesInvalid,
+    IngressLanesUnavailable,
+} from '../platform-ingress.errors'
 
 export const INGRESS_LANES_SETTING = 'ingress.lanes'
+
+/** Two domains overlap when one equals or is a subdomain of the other (they would claim the same hostnames). */
+const domainsOverlap = (a: string, b: string): boolean =>
+    a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`)
+
+/**
+ * Reject lane domains that cannot coexist: a public lane must be a real public suffix, and
+ * the private and public lanes must not overlap (their DNS plans would fight on every reconcile).
+ */
+function assertLanesValid(
+    lanes: IngressLanes
+): Effect.Effect<void, IngressLanesInvalid> {
+    const publicDomain = lanes.public?.domain
+    if (lanes.public?.domain.endsWith('.internal')) {
+        return Effect.fail(
+            new IngressLanesInvalid({
+                reason: 'the public lane needs a public domain, not a .internal one',
+            })
+        )
+    }
+    if (
+        publicDomain !== undefined &&
+        lanes.private.enabled &&
+        domainsOverlap(lanes.private.domain, publicDomain)
+    ) {
+        return Effect.fail(
+            new IngressLanesInvalid({
+                reason: `the private domain (${lanes.private.domain}) and public domain (${publicDomain}) overlap`,
+            })
+        )
+    }
+    return Effect.void
+}
 
 export type IngressLanesServiceShape = {
     /** The lanes in effect: the replicated setting, else local-only. */
@@ -35,7 +71,11 @@ export type IngressLanesServiceShape = {
     >
     readonly setLanes: (
         next: IngressLanes
-    ) => Effect.Effect<IngressLanes, IngressLanesUnavailable, ClusterSettings>
+    ) => Effect.Effect<
+        IngressLanes,
+        IngressLanesUnavailable | IngressLanesInvalid,
+        ClusterSettings
+    >
 }
 
 /** Any failure of the cluster store, named by the operation that raised it. */
@@ -72,6 +112,7 @@ export class IngressLanesService extends Context.Service<
             next: IngressLanes
         ): ReturnType<IngressLanesServiceShape['setLanes']> {
             return Effect.gen(function* () {
+                yield* assertLanesValid(next)
                 const settings = yield* ClusterSettings
                 yield* settings
                     .write(INGRESS_LANES_SETTING, next)

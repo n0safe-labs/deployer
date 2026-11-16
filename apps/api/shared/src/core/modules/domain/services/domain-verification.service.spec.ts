@@ -1,12 +1,17 @@
 import { Effect } from 'effect'
-import { describe, expect, it, vi } from 'vitest'
-
-import { ProjectDomainNotFoundError } from '../errors'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '../../database/storage'
+import { ProjectDomainNotFoundError } from '../errors'
+import type { ProjectDomainRepositoryShape } from '../repositories/project-domain.repository'
+
 import { makeDomainVerificationService } from './domain-verification.service'
 
-import type { ProjectDomainRepositoryShape } from '../repositories/project-domain.repository'
+const resolveTxt = vi.fn()
+
+vi.mock('dns/promises', () => ({
+    resolveTxt: (name: string) => resolveTxt(name),
+}))
 
 const verified = {
     id: 'd1',
@@ -14,12 +19,21 @@ const verified = {
     domain: 'a.test',
     verificationStatus: 'verified',
     verifiedAt: new Date(0),
+    verificationToken: 'token',
+    metadata: {},
 }
 
-function service(domain: unknown) {
+function service(domain: unknown, pending: unknown[] = []) {
     const repository = {
-        findById: vi.fn(() => Effect.succeed(domain)),
+        findById: vi.fn((id: string) => {
+            const own = (domain as { id?: string }).id
+            if (id === own) return Effect.succeed(domain)
+            return Effect.succeed(
+                pending.find((row) => (row as { id: string }).id === id) ?? null
+            )
+        }),
         update: vi.fn(() => Effect.succeed(domain)),
+        findPending: vi.fn(() => Effect.succeed(pending)),
         findByProjectId: vi.fn(() =>
             Effect.succeed([
                 { verificationStatus: 'pending' },
@@ -33,6 +47,17 @@ function service(domain: unknown) {
     }
 }
 
+const pending = {
+    id: 'd2',
+    projectId: 'p1',
+    domain: 'b.test',
+    verificationStatus: 'pending',
+    verifiedAt: null,
+    verificationToken: 'token',
+    lastVerificationAttempt: null,
+    metadata: {},
+}
+
 /**
  * Runs an operation with the database port its repository leaves open; the fake repository never
  * touches it, and providing it is what discharges the channel.
@@ -41,6 +66,10 @@ const run = <A, E>(effect: Effect.Effect<A, E, DatabasePort>): Promise<A> =>
     Effect.runPromise(Effect.provideService(effect, DatabasePort, {} as never))
 
 describe('DomainVerificationService', () => {
+    beforeEach(() => {
+        resolveTxt.mockReset()
+    })
+
     it('fails with ProjectDomainNotFoundError when the domain belongs to another project', async () => {
         const error = await run(
             Effect.flip(
@@ -55,12 +84,93 @@ describe('DomainVerificationService', () => {
         const result = await run(t.service.verifyProjectDomain('p1', 'd1'))
         expect(result).toMatchObject({ success: true, status: 'verified' })
         expect(t.repository.update).not.toHaveBeenCalled()
+        expect(resolveTxt).not.toHaveBeenCalled()
+    })
+
+    it('generates the ONE canonical TXT record under _deployer-verify', () => {
+        const instructions = service(
+            verified
+        ).service.getVerificationInstructions('a.test', 'token')
+        expect(instructions).toMatchObject({
+            method: 'txt_record',
+            recordName: '_deployer-verify.a.test',
+            recordValue: 'token',
+        })
+    })
+
+    it('verifies when the TXT record carries the token, and records what it saw', async () => {
+        resolveTxt.mockResolvedValueOnce([['token']])
+        const t = service(pending)
+        const result = await run(t.service.verifyProjectDomain('p1', 'd2'))
+        expect(result).toMatchObject({ success: true, status: 'verified' })
+        expect(t.repository.update).toHaveBeenCalledWith(
+            'd2',
+            expect.objectContaining({
+                verificationStatus: 'verified',
+                metadata: expect.objectContaining({
+                    verification: expect.objectContaining({
+                        observed: ['token'],
+                        status: 'found',
+                    }),
+                }),
+            })
+        )
+    })
+
+    it('marks a definitively missing record failed', async () => {
+        resolveTxt.mockRejectedValueOnce(
+            Object.assign(new Error('not found'), { code: 'ENOTFOUND' })
+        )
+        const t = service(pending)
+        const result = await run(t.service.verifyProjectDomain('p1', 'd2'))
+        expect(result).toMatchObject({ success: false, status: 'failed' })
+        expect(t.repository.update).toHaveBeenCalledWith(
+            'd2',
+            expect.objectContaining({ verificationStatus: 'failed' })
+        )
+    })
+
+    it('keeps the domain pending when DNS did not answer', async () => {
+        resolveTxt.mockRejectedValueOnce(
+            Object.assign(new Error('timeout'), { code: 'ETIMEOUT' })
+        )
+        const t = service(pending)
+        const result = await run(t.service.verifyProjectDomain('p1', 'd2'))
+        expect(result).toMatchObject({ success: false, status: 'pending' })
+        expect(t.repository.update).toHaveBeenCalledWith(
+            'd2',
+            expect.objectContaining({ verificationStatus: 'pending' })
+        )
     })
 
     it('counts pending domains', async () => {
         expect(
             await run(service(verified).service.getPendingDomainsCount('p1'))
         ).toBe(1)
+    })
+
+    it('retries recent failures only after the backoff', async () => {
+        resolveTxt.mockResolvedValue([['other']])
+        const justTried = {
+            ...pending,
+            verificationStatus: 'failed',
+            lastVerificationAttempt: new Date(),
+        }
+        const t = service(verified, [justTried])
+        await run(t.service.autoVerifyPendingDomains())
+        expect(resolveTxt).not.toHaveBeenCalled()
+    })
+
+    it('retries a failed row whose backoff elapsed', async () => {
+        resolveTxt.mockResolvedValue([['other']])
+        const old = {
+            ...pending,
+            verificationStatus: 'failed',
+            lastVerificationAttempt: new Date(Date.now() - 10 * 60_000),
+        }
+        const t = service(verified, [old])
+        await run(t.service.autoVerifyPendingDomains())
+        expect(resolveTxt).toHaveBeenCalledWith('_deployer-verify.b.test')
     })
 
     it('declares its sweep in the shape, and no onModuleInit', () => {

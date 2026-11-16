@@ -89,7 +89,12 @@ export type ServiceDomainMappingRepositoryShape = {
         projectDomainId: string,
         subdomain: string | null
     ) => Effect.Effect<ServiceDomainMapping[], Failure, DatabasePort>
-    /** Mapping + project-domain rows of a service, oldest first. */
+    /** Whether the service exists inside the project (a mapping may never target a foreign project's service). */
+    readonly serviceBelongsToProject: (
+        serviceId: string,
+        projectId: string
+    ) => Effect.Effect<boolean, Failure, DatabasePort>
+    /** Mapping + project-domain rows of a service, oldest first. Only VERIFIED domains route. */
     readonly findServiceUrlRows: (
         serviceId: string
     ) => Effect.Effect<ServiceUrlRow[], Failure, DatabasePort>
@@ -443,6 +448,30 @@ export class ServiceDomainMappingRepository extends Context.Service<
             })
         }
 
+        serviceBelongsToProject(
+            serviceId: string,
+            projectId: string
+        ): ReturnType<
+            ServiceDomainMappingRepositoryShape['serviceBelongsToProject']
+        > {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                const rows = yield* storage(database, (db) =>
+                    db
+                        .select({ id: services.id })
+                        .from(services)
+                        .where(
+                            and(
+                                eq(services.id, serviceId),
+                                eq(services.projectId, projectId)
+                            )
+                        )
+                        .limit(1)
+                )
+                return rows.length > 0
+            })
+        }
+
         findServiceUrlRows(
             serviceId: string
         ): ReturnType<
@@ -469,7 +498,15 @@ export class ServiceDomainMappingRepository extends Context.Service<
                                 projectDomains.id
                             )
                         )
-                        .where(eq(serviceDomainMappings.serviceId, serviceId))
+                        .where(
+                            and(
+                                eq(serviceDomainMappings.serviceId, serviceId),
+                                eq(
+                                    projectDomains.verificationStatus,
+                                    'verified'
+                                )
+                            )
+                        )
                         .orderBy(serviceDomainMappings.createdAt)
                 )
             })

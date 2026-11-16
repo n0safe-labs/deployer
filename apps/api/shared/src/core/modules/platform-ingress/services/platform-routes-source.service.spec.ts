@@ -118,7 +118,7 @@ describe('PlatformRoutesSource', () => {
         expect(routes).toHaveLength(1)
         expect(routes[0]).toMatchObject({
             label: 'web-my-app',
-            hosts: ['app.example.com', 'alt.example.com'],
+            hosts: ['app.example.com'],
             visibility: 'private',
             source: 'deployment',
             target: { kind: 'container', name: 'myapp-web-abc', port: 3000 },

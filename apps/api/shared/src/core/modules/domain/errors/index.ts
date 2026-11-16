@@ -21,6 +21,7 @@ export {
 export {
     ServiceDomainMappingNotFoundError,
     ServiceMappingMismatchError,
+    ServiceProjectMismatchError,
     SubdomainConflictError,
     SubdomainNotAllowedError,
     InvalidSubdomainFormatError,

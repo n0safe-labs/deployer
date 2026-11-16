@@ -1,0 +1,123 @@
+import { Context, Effect } from 'effect'
+import { describe, expect, it, vi } from 'vitest'
+
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
+import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification.service'
+import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
+import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
+
+import { DomainProjectServiceImpl } from './domain-project.service'
+
+const now = new Date('2026-11-16T10:00:00.000Z')
+
+const row = {
+    id: 'd1',
+    projectId: 'p1',
+    domain: 'a.example.com',
+    verificationStatus: 'pending' as const,
+    verificationMethod: 'txt_record' as const,
+    verificationToken: 'token',
+    dnsRecordChecked: false,
+    lastVerificationAttempt: null,
+    verifiedAt: null,
+    allowedSubdomains: [],
+    isPrimary: false,
+    createdAt: now,
+    updatedAt: now,
+    metadata: {},
+}
+
+const instructions = {
+    method: 'txt_record' as const,
+    recordName: '_deployer-verify.a.example.com',
+    recordValue: 'token',
+    instructions: 'add the TXT record',
+}
+
+function world(overrides: Record<string, unknown> = {}) {
+    const repository = {
+        findByProjectAndDomain: vi.fn(() => Effect.succeed(null)),
+        isVerifiedInOtherProject: vi.fn(() => Effect.succeed(false)),
+        create: vi.fn((data: Record<string, unknown>) =>
+            Effect.succeed({ ...row, ...data })
+        ),
+        findById: vi.fn(() => Effect.succeed(row)),
+        ...overrides,
+    }
+    const verification = {
+        getVerificationInstructions: vi.fn(() => instructions),
+        verifyProjectDomain: vi.fn(() =>
+            Effect.succeed({
+                success: false,
+                status: 'pending' as const,
+                message: 'waiting for DNS',
+            })
+        ),
+        ...overrides,
+    }
+    const access = {
+        assertProjectAccess: vi.fn(() => Effect.void),
+    }
+    return {
+        repository,
+        verification,
+        access,
+        effect: Effect.provide(
+            new DomainProjectServiceImpl().addProjectDomain(
+                {
+                    projectId: 'p1',
+                    domain: 'a.example.com',
+                    verificationMethod: 'cname_record',
+                    allowedSubdomains: [],
+                    isPrimary: false,
+                },
+                'u1'
+            ),
+            Context.make(ProjectDomainRepository, repository as never).pipe(
+                Context.add(DomainVerificationService, verification as never),
+                Context.add(ProjectAccessService, access as never),
+                Context.add(DatabasePort, {} as never),
+                Context.add(ProjectAccessRepository, {} as never)
+            )
+        ),
+    }
+}
+
+describe('DomainProjectService.addProjectDomain', () => {
+    it('renders the verifier instructions and stores the canonical TXT method', async () => {
+        const t = world()
+        const result = await Effect.runPromise(t.effect)
+
+        expect(result.verificationInstructions).toEqual(instructions)
+        expect(t.verification.getVerificationInstructions).toHaveBeenCalledWith(
+            'a.example.com',
+            expect.any(String)
+        )
+        expect(t.repository.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                verificationMethod: 'txt_record',
+                domain: 'a.example.com',
+            })
+        )
+    })
+
+    it('verifies immediately after creating the row', async () => {
+        const t = world()
+        await Effect.runPromise(t.effect)
+        expect(t.verification.verifyProjectDomain).toHaveBeenCalledWith(
+            'p1',
+            'd1'
+        )
+    })
+
+    it('refuses a domain another project already verified', async () => {
+        const t = world({
+            isVerifiedInOtherProject: () => Effect.succeed(true),
+        })
+        await expect(Effect.runPromise(t.effect)).rejects.toThrow(
+            /already owns domain/
+        )
+        expect(t.repository.create).not.toHaveBeenCalled()
+    })
+})

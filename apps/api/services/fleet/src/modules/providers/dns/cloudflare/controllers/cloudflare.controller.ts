@@ -46,6 +46,7 @@ export class CloudflareController {
     listZones() {
         return procedure(providersContract.dns.cloudflare.listZones)
             .use(requireAuth())
+            .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const dns = yield* CloudflareDnsProviderService
                 return yield* dns
@@ -79,6 +80,7 @@ export class CloudflareController {
     listRecords() {
         return procedure(providersContract.dns.cloudflare.listRecords)
             .use(requireAuth())
+            .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const dns = yield* CloudflareDnsProviderService
                 const { params } = input
@@ -136,6 +138,7 @@ export class CloudflareController {
     checkRecord() {
         return procedure(providersContract.dns.cloudflare.checkRecord)
             .use(requireAuth())
+            .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* CloudflareAppService
                 const { params } = input
@@ -260,6 +263,7 @@ export class CloudflareController {
     listTunnels() {
         return procedure(providersContract.dns.cloudflare.listTunnels)
             .use(requireAuth())
+            .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const tunnels = yield* CloudflareTunnelService
                 return yield* tunnels.listTunnels(input.params.providerId)
@@ -270,6 +274,7 @@ export class CloudflareController {
     getTunnel() {
         return procedure(providersContract.dns.cloudflare.getTunnel)
             .use(requireAuth())
+            .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const tunnels = yield* CloudflareTunnelService
                 return yield* tunnels.getTunnel(

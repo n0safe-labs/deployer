@@ -1,0 +1,145 @@
+import '@orpc/effect/extensions/effect'
+
+import { Context } from 'effect'
+import { describe, expect, it, vi } from 'vitest'
+
+import { effectContext } from '@deployer/nest-effect/testing'
+import { callProcedure } from '@deployer/orpc-utils/testing'
+
+import { CloudflareController } from '../../cloudflare/controllers/cloudflare.controller'
+
+import { DnsProvidersController } from './dns-providers.controller'
+
+// The session is already resolved at the BFF boundary; only the role gate is under test.
+vi.mock(
+    '@deployer/shared/core/modules/auth/orpc/middlewares',
+    async (importOriginal) => {
+        const actual =
+            await importOriginal<
+                typeof import('@deployer/shared/core/modules/auth/orpc/middlewares')
+            >()
+        const { os } = await import('@orpc/server')
+        return {
+            ...actual,
+            requireAuth: () => os.$context().middleware(({ next }) => next()),
+        }
+    }
+)
+
+const asRole = (role: string) => ({
+    ...effectContext(Context.empty()),
+    auth: {
+        isLoggedIn: true,
+        session: { id: 's1' },
+        user: { id: 'u1', role },
+    },
+})
+
+const call = (implementation: unknown, input: unknown, role: string) =>
+    callProcedure(implementation, input, asRole(role))
+
+const cloudflare = new CloudflareController()
+const providers = new DnsProvidersController()
+
+/** Every DNS/provider/tunnel procedure, with an input the contract accepts. */
+const cloudflareCalls: [string, () => unknown, unknown][] = [
+    [
+        'listZones',
+        () => cloudflare.listZones(),
+        { params: { providerId: 'p1' } },
+    ],
+    [
+        'listRecords',
+        () => cloudflare.listRecords(),
+        { params: { providerId: 'p1', zoneId: 'z1' } },
+    ],
+    [
+        'checkRecord',
+        () => cloudflare.checkRecord(),
+        {
+            params: { providerId: 'p1', zoneId: 'z1' },
+            query: { recordName: 'a.example.com' },
+        },
+    ],
+    [
+        'createRecord',
+        () => cloudflare.createRecord(),
+        {
+            params: { providerId: 'p1', zoneId: 'z1' },
+            body: { type: 'TXT', name: 'a', content: 'b' },
+        },
+    ],
+    [
+        'deleteRecord',
+        () => cloudflare.deleteRecord(),
+        { params: { providerId: 'p1', zoneId: 'z1', id: 'r1' } },
+    ],
+    [
+        'listTunnels',
+        () => cloudflare.listTunnels(),
+        { params: { providerId: 'p1' } },
+    ],
+    [
+        'getTunnel',
+        () => cloudflare.getTunnel(),
+        { params: { providerId: 'p1', id: 't1' } },
+    ],
+    [
+        'createTunnel',
+        () => cloudflare.createTunnel(),
+        { params: { providerId: 'p1' }, body: { name: 'stack' } },
+    ],
+    [
+        'deleteTunnel',
+        () => cloudflare.deleteTunnel(),
+        { params: { providerId: 'p1', id: 't1' } },
+    ],
+    [
+        'getTunnelToken',
+        () => cloudflare.getTunnelToken(),
+        { params: { providerId: 'p1', id: 't1' } },
+    ],
+]
+
+describe('DNS provider authorization', () => {
+    it.each(cloudflareCalls)(
+        'refuses %s to a viewer (403)',
+        async (_name, build, input) => {
+            await expect(call(build(), input, 'viewer')).rejects.toMatchObject({
+                code: 'FORBIDDEN',
+            })
+        }
+    )
+
+    it.each(cloudflareCalls)(
+        'refuses %s to a developer (403)',
+        async (_name, build, input) => {
+            await expect(
+                call(build(), input, 'developer')
+            ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        }
+    )
+
+    it.each([
+        ['list', () => providers.list(), {}],
+        ['checkState', () => providers.checkState(), { params: { id: 'a1' } }],
+        [
+            'create',
+            () => providers.create(),
+            { name: 'cf', providerType: 'cloudflare', apiToken: 't' },
+        ],
+        [
+            'update',
+            () => providers.update(),
+            { params: { id: 'a1' }, body: { name: 'cf2' } },
+        ],
+        ['delete', () => providers.delete(), { params: { id: 'a1' } }],
+    ])(
+        'refuses provider-account %s to a viewer (403)',
+        async (_name, build, input) => {
+            await expect(call(build(), input, 'viewer')).rejects.toMatchObject({
+                code: 'FORBIDDEN',
+            })
+        }
+    )
+})

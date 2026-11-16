@@ -5,25 +5,29 @@ import { Context, Effect } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
-import { ProjectDomainNotFoundError, VerificationAttemptError } from '../errors'
-
 import { DatabasePort, type StorageFailure } from '../../database/storage'
+
+import { ProjectDomainNotFoundError, VerificationAttemptError } from '../errors'
 import type {
     VerificationInstructions,
     VerifyDomainResult,
 } from '../interfaces'
 import type { ProjectDomainRepositoryShape } from '../repositories/project-domain.repository'
 
-const AUTO_VERIFICATION_INTERVAL = '1 hour'
+/** Sweep often enough that a propagated record verifies within ~2 minutes. Per-row backoff is applied in the sweep. */
+const AUTO_VERIFICATION_INTERVAL = '1 minute'
+/** A missing record may appear at any moment (propagation): retry every sweep. */
+const PENDING_RETRY_MS = 30_000
+/** A negative is retried too (rate-limited, not exponential: no attempt counter is stored), so a late fix needs no click. */
+const FAILED_RETRY_MS = 60_000
 
 export type DomainVerificationServiceShape = ServiceLifecycleShape & {
     /** `deployer-verify-{random}-{domain}`: the domain is in the token so a token cannot be reused for another one. Pure. */
     readonly generateVerificationToken: (registeredDomain: string) => string
-    /** The DNS record the owner must add. Pure. */
+    /** The ONE canonical DNS record the owner must add. Pure. */
     readonly getVerificationInstructions: (
         domain: string,
-        token: string,
-        method: 'txt_record' | 'cname_record'
+        token: string
     ) => VerificationInstructions
     /** Check the domain's DNS record and record the outcome. A missing or wrong record is `success: false`, not a failure. */
     readonly verifyProjectDomain: (
@@ -52,9 +56,9 @@ export type DomainVerificationServiceShape = ServiceLifecycleShape & {
         never,
         DatabasePort
     >
-    /** The hourly sweep. Never completes; `serviceLifecycle` forks it and interrupts it on stop. */
+    /** The periodic sweep. Never completes; `serviceLifecycle` forks it and interrupts it on stop. */
     /**
-     * The hourly sweep. `ServiceLifecycleShape` gives a lifecycle member an empty requirement channel, so
+     * The periodic sweep. `ServiceLifecycleShape` gives a lifecycle member an empty requirement channel, so
      * the port its repository needs is settled once where the loop is built (see the returned `run`).
      */
     readonly run: () => Effect.Effect<void>
@@ -64,21 +68,21 @@ const generateVerificationToken = (registeredDomain: string): string =>
     `deployer-verify-${randomBytes(16).toString('hex')}-${registeredDomain}`
 
 /**
- * Get DNS verification instructions for a domain
+ * The single canonical verification record: `_deployer-verify.<domain>` TXT = token.
+ *
+ * CNAME verification was removed: its target named a domain the platform does not
+ * own, so it could never be checked. One record, one verifier, one dialog.
  */
 function getVerificationInstructions(
     domain: string,
-    token: string,
-    method: 'txt_record' | 'cname_record'
+    token: string
 ): VerificationInstructions {
     const recordName = `_deployer-verify.${domain}`
-
-    if (method === 'txt_record') {
-        return {
-            method: 'txt_record',
-            recordName,
-            recordValue: token,
-            instructions: `
+    return {
+        method: 'txt_record',
+        recordName,
+        recordValue: token,
+        instructions: `
 Add the following TXT record to your DNS configuration:
 
 Record Type: TXT
@@ -86,55 +90,44 @@ Name: ${recordName}
 Value: ${token}
 TTL: 3600 (or minimum allowed)
 
-The verification will be checked automatically within an hour, or you can trigger manual verification.
+The record is checked automatically; you can also trigger verification manually.
       `.trim(),
-        }
-    } else {
-        return {
-            method: 'cname_record',
-            recordName,
-            recordValue: `verify-${token}.deployer.io`,
-            instructions: `
-Add the following CNAME record to your DNS configuration:
-
-Record Type: CNAME
-Name: ${recordName}
-Value: verify-${token}.deployer.io
-TTL: 3600 (or minimum allowed)
-
-The verification will be checked automatically within an hour, or you can trigger manual verification.
-      `.trim(),
-        }
     }
 }
 
-/** A DNS record that is absent or unreadable is "not verified", never a failure. */
-const lookupMatches = (
-    what: string,
-    lookup: () => Promise<boolean>
-): Effect.Effect<boolean> =>
-    Effect.tryPromise(lookup).pipe(
-        Effect.catch((error) =>
-            Effect.logDebug(
-                `${what} lookup failed: ${String(error.cause)}`
-            ).pipe(Effect.as(false))
-        )
+type TxtLookup =
+    | { status: 'found'; observed: string[] }
+    | { status: 'missing'; observed: string[] }
+    | { status: 'unknown'; observed: string[]; error: string }
+
+/** A DNS lookup distinguishes "the record is absent" (definitive) from "DNS did not answer" (retry). */
+const lookupTxt = (recordName: string): Effect.Effect<TxtLookup> =>
+    Effect.tryPromise(async () => {
+        const records = await dns.resolveTxt(recordName)
+        return records.map((record) => record.join(''))
+    }).pipe(
+        Effect.map((observed): TxtLookup => ({ status: 'found', observed })),
+        Effect.catch((failure): Effect.Effect<TxtLookup> => {
+            const cause: unknown = failure.cause
+            const code =
+                typeof cause === 'object' && cause !== null
+                    ? (cause as { code?: unknown }).code
+                    : undefined
+            const observed: string[] = []
+            // ENOTFOUND/ENODATA mean "no such record"; timeouts and SERVFAIL mean "ask again later".
+            return Effect.succeed(
+                code === 'ENOTFOUND' || code === 'ENODATA'
+                    ? { status: 'missing', observed }
+                    : {
+                          status: 'unknown',
+                          observed,
+                          error: String(failure.cause),
+                      }
+            )
+        })
     )
 
-const verifyTxtRecord = (recordName: string, expectedToken: string) =>
-    lookupMatches(`TXT ${recordName}`, async () => {
-        const records = await dns.resolveTxt(recordName)
-        // TXT records are returned as arrays of strings
-        return records.some((record) => record.join('') === expectedToken)
-    })
-
-const verifyCnameRecord = (recordName: string, expectedToken: string) =>
-    lookupMatches(`CNAME ${recordName}`, async () => {
-        const records = await dns.resolveCname(recordName)
-        return records.includes(`verify-${expectedToken}.deployer.io`)
-    })
-
-/** Stateful (it owns the hourly sweep), so it is built once over a repository whose requirements are already settled. */
+/** Stateful (it owns the periodic sweep), so it is built once over a repository whose requirements are already settled. */
 export function makeDomainVerificationService(
     projectDomains: ProjectDomainRepositoryShape,
     database: Context.Service.Shape<typeof DatabasePort>
@@ -161,18 +154,24 @@ export function makeDomainVerificationService(
                 }
 
                 const recordName = `_deployer-verify.${projectDomain.domain}`
+                const lookup = yield* lookupTxt(recordName)
                 const verified =
-                    projectDomain.verificationMethod === 'txt_record'
-                        ? yield* verifyTxtRecord(
-                              recordName,
-                              projectDomain.verificationToken
-                          )
-                        : yield* verifyCnameRecord(
-                              recordName,
-                              projectDomain.verificationToken
-                          )
+                    lookup.status === 'found' &&
+                    lookup.observed.includes(projectDomain.verificationToken)
 
                 const now = new Date()
+                // "What we saw" is kept on the row so the UI can explain a miss without another DNS call.
+                const metadata = {
+                    ...(projectDomain.metadata ?? {}),
+                    verification: {
+                        checkedAt: now.toISOString(),
+                        status: lookup.status,
+                        observed: lookup.observed,
+                        ...(lookup.status === 'unknown'
+                            ? { error: lookup.error }
+                            : {}),
+                    },
+                }
                 // Recording the outcome is the only step that can fail here: it is the attempt that failed.
                 const record = (
                     patch: Parameters<typeof projectDomains.update>[1]
@@ -180,6 +179,7 @@ export function makeDomainVerificationService(
                     projectDomains
                         .update(domainId, {
                             ...patch,
+                            metadata,
                             dnsRecordChecked: true,
                             lastVerificationAttempt: now,
                             updatedAt: now,
@@ -211,6 +211,26 @@ export function makeDomainVerificationService(
                     } satisfies VerifyDomainResult
                 }
 
+                const seen =
+                    lookup.observed.length > 0
+                        ? lookup.observed.join(', ')
+                        : 'no TXT record'
+
+                // A lookup that did not answer proves nothing: keep the domain pending and retry.
+                if (lookup.status === 'unknown') {
+                    yield* record({ verificationStatus: 'pending' })
+                    return {
+                        success: false,
+                        status: 'pending',
+                        message:
+                            'DNS lookup failed; verification will be retried',
+                        error: {
+                            code: 'DNS_LOOKUP_FAILED',
+                            details: `Could not read ${recordName}: ${lookup.error}. We will retry automatically.`,
+                        },
+                    } satisfies VerifyDomainResult
+                }
+
                 yield* record({ verificationStatus: 'failed' })
                 return {
                     success: false,
@@ -218,8 +238,7 @@ export function makeDomainVerificationService(
                     message: 'DNS record not found or token mismatch',
                     error: {
                         code: 'DNS_VERIFICATION_FAILED',
-                        details:
-                            'Please check your DNS configuration and try again. DNS changes can take up to 48 hours to propagate.',
+                        details: `Expected TXT ${recordName} to contain "${projectDomain.verificationToken}". We saw: ${seen}. DNS changes can take up to 48 hours to propagate; verification is retried automatically.`,
                     },
                 } satisfies VerifyDomainResult
             })
@@ -233,9 +252,20 @@ export function makeDomainVerificationService(
             yield* Effect.logInfo(
                 'Running auto-verification for pending domains...'
             )
-            const pending = yield* projectDomains.findPending()
+            const candidates = yield* projectDomains.findPending()
+            const now = Date.now()
+            // `findPending` returns pending AND failed rows; back off per row instead of skipping failed forever.
+            const pending = candidates.filter((domain) => {
+                const last = domain.lastVerificationAttempt?.getTime()
+                if (last === undefined) return true
+                const interval =
+                    domain.verificationStatus === 'failed'
+                        ? FAILED_RETRY_MS
+                        : PENDING_RETRY_MS
+                return now - last >= interval
+            })
             yield* Effect.logInfo(
-                `Found ${String(pending.length)} pending domains to verify`
+                `Found ${String(pending.length)} due domains to verify (of ${String(candidates.length)})`
             )
             yield* Effect.forEach(pending, (domain) =>
                 verifyProjectDomain(domain.projectId, domain.id).pipe(

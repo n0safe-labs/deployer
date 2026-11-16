@@ -31,6 +31,7 @@ export class DnsProvidersController {
     list() {
         return procedure(providersContract.dns.list)
             .use(requireAuth())
+            .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* () {
                 const apps = yield* CloudflareAppService
                 const providers = yield* apps.listApps()
@@ -82,6 +83,7 @@ export class DnsProvidersController {
     checkState() {
         return procedure(providersContract.dns.checkState)
             .use(requireAuth())
+            .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* CloudflareAppService
                 return yield* apps.getLiveState(input.params.id, true)

@@ -19,3 +19,13 @@ export class PlatformRoutesInvalid extends domainError(
         return 'The platform routes could not be built.'
     }
 }
+
+/** The lanes the operator asked for would publish a hostname twice, or expose a non-public suffix. */
+export class IngressLanesInvalid extends domainError(
+    'IngressLanesInvalid',
+    'validation'
+)<{ readonly reason: string }>() {
+    override publicMessage() {
+        return `Invalid ingress lanes: ${this.reason}`
+    }
+}

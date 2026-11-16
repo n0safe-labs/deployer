@@ -2,11 +2,13 @@ import { Context, Effect } from 'effect'
 
 import { DomainAdapter } from '@deployer/shared/core/modules/domain/adapters/domain.adapter'
 import {
+    DomainNotVerifiedError,
     ProjectDomainNotFoundError,
     ServiceDomainMappingDeletionError,
     ServiceDomainMappingNotFoundError,
     ServiceDomainMappingUpdateError,
     ServiceMappingMismatchError,
+    ServiceProjectMismatchError,
     SetPrimaryDomainError,
     SubdomainConflictError,
 } from '@deployer/shared/core/modules/domain/errors/index'
@@ -15,7 +17,7 @@ import { ServiceDomainMappingRepository } from '@deployer/shared/core/modules/do
 import { DomainConflictService } from '@deployer/shared/core/modules/domain/services/domain-conflict.service'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { attempt, toFailure, refuse } from '@/modules/project/project-effects'
+import { toFailure, refuse } from '@/modules/project/project-effects'
 
 export type CheckSubdomainInput = {
     readonly projectDomainId: string
@@ -130,6 +132,33 @@ export class DomainServiceServiceImpl {
             }
 
             yield* assertAccess(projectDomain.projectId, requesterId)
+
+            if (projectDomain.verificationStatus !== 'verified') {
+                return yield* Effect.fail(
+                    toFailure(
+                        new DomainNotVerifiedError({
+                            domain: projectDomain.domain,
+                        })
+                    )
+                )
+            }
+
+            const ownsService = yield* refuse(
+                mappings.serviceBelongsToProject(
+                    input.serviceId,
+                    projectDomain.projectId
+                )
+            )
+            if (!ownsService) {
+                return yield* Effect.fail(
+                    toFailure(
+                        new ServiceProjectMismatchError({
+                            serviceId: input.serviceId,
+                            projectId: projectDomain.projectId,
+                        })
+                    )
+                )
+            }
 
             const availability = yield* refuse(
                 conflicts.checkSubdomainAvailability(

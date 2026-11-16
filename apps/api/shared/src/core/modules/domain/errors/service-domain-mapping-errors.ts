@@ -23,6 +23,19 @@ export class ServiceMappingMismatchError extends domainError(
     }
 }
 
+/** A mapping may only target a service that lives in the project that owns the domain. */
+export class ServiceProjectMismatchError extends domainError(
+    'ServiceProjectMismatchError',
+    'validation'
+)<{
+    readonly serviceId: string
+    readonly projectId: string
+}>() {
+    override publicMessage() {
+        return `Service '${this.serviceId}' does not belong to project '${this.projectId}'`
+    }
+}
+
 export class SubdomainConflictError extends domainError(
     'SubdomainConflictError',
     'conflict'

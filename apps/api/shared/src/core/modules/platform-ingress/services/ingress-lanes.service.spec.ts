@@ -1,11 +1,12 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { provideTo } from '@n0safe-labs/effect-core'
+
 import {
     defaultIngressLanes,
     type IngressLanes,
 } from '@deployer/contracts-entities/entities/ingress/index'
-import { provideTo } from '@n0safe-labs/effect-core'
 
 import { ClusterSettings } from '../../mesh-node/cluster-settings'
 
@@ -54,6 +55,57 @@ describe('IngressLanesService', () => {
     it('writes the lanes under the replicated key', async () => {
         const store = settings(undefined)
         const lanes = defaultIngressLanes(80)
+        await Effect.runPromise(serviceOver(store).setLanes(lanes))
+        expect(store.write).toHaveBeenCalledWith(INGRESS_LANES_SETTING, lanes)
+    })
+
+    const publicLane = (domain: string) => ({
+        provider: 'cloudflare-tunnel',
+        domain,
+        acknowledgedInboundPorts: false,
+        options: {},
+    })
+
+    it('rejects a public lane on a .internal domain', async () => {
+        const store = settings(undefined)
+        const lanes = {
+            ...defaultIngressLanes(80),
+            public: publicLane('apps.internal'),
+        }
+        await expect(
+            Effect.runPromise(serviceOver(store).setLanes(lanes))
+        ).rejects.toThrow(/public domain/)
+        expect(store.write).not.toHaveBeenCalled()
+    })
+
+    it('rejects overlapping private and public domains', async () => {
+        const store = settings(undefined)
+        const lanes: IngressLanes = {
+            ...defaultIngressLanes(80),
+            private: {
+                enabled: true,
+                domain: 'apps.example.com',
+                exposeOnLan: false,
+            },
+            public: publicLane('example.com'),
+        }
+        await expect(
+            Effect.runPromise(serviceOver(store).setLanes(lanes))
+        ).rejects.toThrow(/overlap/)
+        expect(store.write).not.toHaveBeenCalled()
+    })
+
+    it('accepts distinct private and public domains', async () => {
+        const store = settings(undefined)
+        const lanes: IngressLanes = {
+            ...defaultIngressLanes(80),
+            private: {
+                enabled: true,
+                domain: 'deployer.internal',
+                exposeOnLan: false,
+            },
+            public: publicLane('apps.example.com'),
+        }
         await Effect.runPromise(serviceOver(store).setLanes(lanes))
         expect(store.write).toHaveBeenCalledWith(INGRESS_LANES_SETTING, lanes)
     })

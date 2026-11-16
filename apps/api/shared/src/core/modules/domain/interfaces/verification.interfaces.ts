@@ -45,7 +45,7 @@ export type VerifyDomainResult = {
     /** Whether the verification was successful */
     success: boolean
     /** Current verification status */
-    status: 'verified' | 'failed'
+    status: 'pending' | 'verified' | 'failed'
     /** Human-readable message about the result */
     message: string
     /** Timestamp when domain was verified (only present on success) */

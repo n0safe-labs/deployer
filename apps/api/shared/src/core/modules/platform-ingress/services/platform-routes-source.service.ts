@@ -17,8 +17,9 @@
  *      `deployer.sebille.net`, kind "hostname") or a tunnel hostname exists,
  *      `Host(<address>)` → this API.
  *   2. DEPLOYMENTS  — successful deployments with a container name and domain
- *      (`deployments.domainUrl`, service `customDomains`) → the container
- *      over the platform network at the service port.
+ *      (`deployments.domainUrl`) → the container over the platform network at the
+ *      service port. `service.customDomains` is NOT a route source: hostnames
+ *      must come from a verified domain mapping.
  *   3. PREVIEWS  — active preview environments (`preview_environments` +
  *      their successful deployment + service port) → the deployment's
  *      container.
@@ -250,10 +251,8 @@ export function makePlatformRoutesSource(
             const hosts: string[] = []
             const fromDomainUrl = hostnameOf(deployment.domainUrl ?? '')
             if (fromDomainUrl !== null) hosts.push(fromDomainUrl)
-            for (const custom of service.customDomains ?? []) {
-                const host = hostnameOf(custom)
-                if (host !== null) hosts.push(host)
-            }
+            // Free-text `service.customDomains` is NOT routable: a hostname becomes a
+            // route only through a verified project domain + service mapping.
             const label = dnsLabel(service.name, project.name)
             routes.push({
                 name: routeNameFromHost(label),

@@ -12,7 +12,7 @@ import { ServiceDomainMappingRepository } from '@deployer/shared/core/modules/do
 import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification.service'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { attempt, toFailure, refuse } from '@/modules/project/project-effects'
+import { toFailure, refuse } from '@/modules/project/project-effects'
 
 export type AddProjectDomainInput = {
     readonly projectId: string
@@ -62,12 +62,28 @@ export class DomainProjectServiceImpl {
                 )
             }
 
+            const verification = yield* DomainVerificationService
+            const verifiedElsewhere = yield* refuse(
+                domains.isVerifiedInOtherProject(input.domain, input.projectId)
+            )
+            if (verifiedElsewhere) {
+                return yield* Effect.fail(
+                    toFailure(
+                        new DomainAlreadyExistsError({
+                            projectId: input.projectId,
+                            domain: input.domain,
+                        })
+                    )
+                )
+            }
+
             const verificationToken = crypto.randomUUID().replace(/-/g, '')
             const projectDomain = yield* refuse(
                 domains.create({
                     projectId: input.projectId,
                     domain: input.domain,
-                    verificationMethod: input.verificationMethod,
+                    // Verification is TXT-only: one record, one verifier, one dialog.
+                    verificationMethod: 'txt_record',
                     verificationToken,
                     dnsRecordChecked: false,
                     verificationStatus: 'pending',
@@ -76,23 +92,28 @@ export class DomainProjectServiceImpl {
                 })
             )
 
-            const recordName =
-                input.verificationMethod === 'cname_record'
-                    ? `_deployer.${input.domain}`
-                    : '_deployer-challenge'
-            const recordValue =
-                input.verificationMethod === 'cname_record'
-                    ? `verify.deployer.${verificationToken}.acme.`
-                    : `deployer-verification=${verificationToken}`
+            // One source of truth: the verifier generates the instructions the dialog and the DNS form render.
+            const verificationInstructions =
+                verification.getVerificationInstructions(
+                    input.domain,
+                    verificationToken
+                )
 
-            const contract =
-                DomainAdapter.toProjectDomainContract(projectDomain)
-            const verificationInstructions = {
-                method: input.verificationMethod,
-                recordName,
-                recordValue,
-                instructions: `Create a ${input.verificationMethod.toUpperCase()} record: name "${recordName}" -> value "${recordValue}", then verify.`,
-            }
+            // Check immediately; a miss is retried by the sweep, so the operator never has to click Verify.
+            yield* verification
+                .verifyProjectDomain(input.projectId, projectDomain.id)
+                .pipe(
+                    Effect.catch((error) =>
+                        Effect.logWarning(
+                            `Initial verification of ${input.domain} failed: ${error.message}`
+                        )
+                    )
+                )
+
+            const refreshed = yield* refuse(domains.findById(projectDomain.id))
+            const contract = DomainAdapter.toProjectDomainContract(
+                refreshed ?? projectDomain
+            )
 
             return {
                 projectDomain: { ...contract, verificationInstructions },
