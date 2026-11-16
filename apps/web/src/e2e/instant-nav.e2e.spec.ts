@@ -101,19 +101,29 @@ describe('instant navigation — static shell contracts', () => {
         )
     })
 
-    it('docker dashboard keeps its skeleton fallback shell for dynamic routes', async () => {
-        // The [projectId] fallback shells contain real loading skeletons —
-        // verify the prerendered fallback asset on disk still has them, so a
-        // lost prerender (empty shell) is caught without needing auth.
+    it('dynamic dashboard routes keep a real loading skeleton', async () => {
+        // Under `cacheComponents` these routes are dynamic, so there is no
+        // prerendered fallback HTML on disk any more — the shell a navigation sees
+        // is the route's `loading.tsx`. Assert that boundary still has real
+        // skeleton placeholders, and that the page it wraps is a server component
+        // (a client page cannot stream a fallback).
         const { readFileSync } = await import('node:fs')
         const { resolve } = await import('node:path')
-        const cwd = process.cwd()
-        const fallbackPath = resolve(
-            cwd,
-            '.next/server/app/dashboard/projects/[projectId]/team.html'
+        const cwd = resolve(import.meta.dirname, '../..')
+
+        const loading = readFileSync(
+            resolve(cwd, 'src/app/dashboard/projects/[projectId]/loading.tsx'),
+            'utf-8'
         )
-        const fallbackHtml = readFileSync(fallbackPath, 'utf-8')
-        // Skeleton placeholders (animate-pulse) prove the fallback shell is real.
-        expect(fallbackHtml).toContain('animate-pulse')
+        // The boundary renders the shared Skeleton primitive, whose own styles
+        // carry the pulse. Asserting the component (not a class name) is what
+        // survives a restyle.
+        expect(loading).toContain('Skeleton')
+
+        const page = readFileSync(
+            resolve(cwd, 'src/app/dashboard/projects/[projectId]/team/page.tsx'),
+            'utf-8'
+        )
+        expect(page).not.toContain("'use client'")
     })
 })
