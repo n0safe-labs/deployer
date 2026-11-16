@@ -29,23 +29,6 @@ import 'reflect-metadata'
  */
 process.env.NODE_ENV = 'test'
 
-/**
- * Redirect the local SQLite file away from the container path.
- *
- * The schema defaults to `/app/data/local.db` — correct INSIDE the container,
- * and unwritable everywhere else. Without this the check dies with
- * `EACCES: permission denied, mkdir '/app/data'` on a developer's machine and in
- * CI, which says nothing about the DI graph it exists to verify.
- *
- * This is the same override, for the same reason, as `vitest.setup.ts` — which
- * also notes the second benefit: a real path would run the app's migrations
- * against a shared database.
- *
- * `??` so an explicit value in the environment still wins.
- */
-process.env.NODE_LOCAL_DB_PATH =
-    process.env.NODE_LOCAL_DB_PATH ?? '/tmp/deployer-setup-compile-local.db'
-
 async function main(): Promise<void> {
     // Imported AFTER NODE_ENV is set: the env schema is parsed at module load, so
     // the order here decides which environment the check runs as.

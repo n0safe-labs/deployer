@@ -9,7 +9,7 @@ import {
     type NodeConfigRepositoryShape,
 } from '@deployer/node-state'
 import type { PersistedSetupState, RuntimeMode } from '@deployer/orchestrator'
-import { EnvService } from '@deployer/shared/config/env/env.module'
+import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 
 import {
     ApiServiceProvisioner,
@@ -54,7 +54,13 @@ function asSetupState(value: string | null | undefined): PersistedSetupState | n
 
 export class OrchestratorDomainModule extends createModuleContext(
     {
+        // The domain runs in its own Nest context, so the modules its providers
+        // inject are imported here rather than relying on the host's graph.
+        imports: [EnvModule],
         controllers: [OrchestratorController],
+        // The setup handover is in this process now, so it calls these two
+        // services directly instead of POSTing to `/orchestrator/handover`.
+        exports: [OrchestratorService, SetupCompletionService],
         providers: [
             {
                 provide: OrchestratorService,

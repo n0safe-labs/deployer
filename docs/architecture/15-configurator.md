@@ -144,6 +144,32 @@ provider names) travel normally over the TLS hop.
 import it; the relay validates against it without interpreting it. The message
 shapes remain those in [03](./03-configurator-protocol.md) §3.5.
 
+## 15.9 What "setup" is, and what it is not
+
+`apps/setup` is the wizard's **presentation**: static/SSR views, the form, and a
+session client. It holds no state and performs no work. Every decision — is this
+node configured, is the form valid, which cluster, which database, when to
+provision, when to retarget the ingress, when to withdraw — belongs to the
+orchestrator and is read back as a session snapshot plus events.
+
+| Concern | Owner |
+|---|---|
+| render the form, submit it, show progress | setup |
+| validate, persist, provision, advance phases | orchestrator |
+| decide that setup is done and withdraw it | orchestrator |
+| Docker, swarm, ingress, migrations | orchestrator |
+
+Locally, setup runs as a compose container with the same restricted permissions
+as the hosted build: no Docker socket, no volumes, no `node_config`, no ingress
+files. The only difference between the two deployments is transport — the compose
+network locally, the relay in the cloud.
+
+Transport is deliberately not part of the UI: the orchestrator serves its session
+over localhost HTTP (snapshot, apply, SSE events), the CLI adapts that to the
+configurator `Channel` over its outbound WSS, and the relay forwards frames
+without interpreting them. A UI that spoke only WebSocket to the relay and a UI
+proxied to localhost therefore run the same code.
+
 ## See also
 
 - [03 — Configurator protocol](./03-configurator-protocol.md) — messages,

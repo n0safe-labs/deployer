@@ -10,6 +10,7 @@ import { bootstrapApiServer } from '@deployer/shared/server'
 
 import { OrchestratorServiceModule } from './app.module'
 import { PhaseRunner } from './modules/orchestrator/phase-runner'
+import { SetupSessionService } from './modules/setup-session/setup-session.service'
 
 import type { Server } from 'node:http'
 
@@ -24,8 +25,16 @@ void bootstrapApiServer({
     name: NAME,
     dependencies: [],
 })
-    .then((app) => {
+    .then(async (app) => {
         // Listening first: the poller only has work once the orchestrator serves.
+        // The setup session is released explicitly — no module does this work at
+        // boot — and only after the port is bound, so the wizard is reachable.
+        await app
+            .get<typeof SetupSessionService, SetupSessionService['Service']>(
+                SetupSessionService
+            )
+            .start()
+
         const runner = app.get(PhaseRunner)
         runner.start()
 

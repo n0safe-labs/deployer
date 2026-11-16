@@ -13,10 +13,17 @@ import {
     DEPENDENCIES,
     PreflightModule,
     ServiceHealthModule,
-    createOrpcModule,
+    createInternalOrpcModule,
 } from '@deployer/shared/server'
 
 import { OrchestratorDomainModule } from './modules/orchestrator/orchestrator.module'
+import { SetupClusterModule } from './modules/setup-cluster/cluster.module'
+import { HandoverModule } from './modules/setup-handover/handover.module'
+import { SetupHealthModule } from './modules/setup-health/setup-health.module'
+import { SetupIngressModule } from './modules/setup-ingress/setup-ingress.module'
+import { SetupProgressModule } from './modules/setup-progress/progress.module'
+import { SetupSessionModule } from './modules/setup-session/setup-session.module'
+import { WizardModule } from './modules/setup-wizard/wizard.module'
 
 registerSchemaCodecs()
 
@@ -39,7 +46,7 @@ export class OrchestratorServiceModule extends createModuleContext({
         PreflightModule.forRoot({ dependencies: DEPENDENCIES.none }),
         ServiceHealthModule,
         EffectHostModule,
-        createOrpcModule({
+        createInternalOrpcModule({
             boundary: { service: 'svc-orchestrator' },
             extraContext: {
                 inject: [EffectHost],
@@ -51,6 +58,19 @@ export class OrchestratorServiceModule extends createModuleContext({
             },
         }),
         EffectRuntimeModule,
+        // ── THE SETUP WIZARD'S SERVER SURFACE ──────────────────────────────
+        // The wizard page stays in `apps/setup`; everything it reads or writes
+        // (state, gate, stream, mesh, cluster founding, handover, ingress) is
+        // owned here. Same module/controller/HTTP paths as before.
+        SetupIngressModule,
+        SetupHealthModule,
+        SetupProgressModule,
+        SetupClusterModule,
+        WizardModule,
+        HandoverModule,
+        // The only module that STARTS the setup side effects. Everything it
+        // imports is inert until `SetupSessionService.start()` is called.
+        SetupSessionModule,
         OrchestratorDomainModule,
     ],
 }) {}

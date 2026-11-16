@@ -169,6 +169,25 @@ export const apiEnvSchema = zod
         // shared package no longer reads an env var or guesses a default path.
         NODE_LOCAL_DB_PATH: zod.string().default('/app/data/local.db'),
 
+        // ─── Setup onboarding (hosted by the orchestrator) ─────────────────
+        // The setup app is a view + proxy now; the wizard's state, gate, stream,
+        // cluster and handover live in the orchestrator. These keys are NOT
+        // repeated in the setup app's own schema.
+        //
+        /** Port the setup UI listens on. Internal only — Traefik fronts it. */
+        SETUP_APP_PORT: zod.coerce
+            .number()
+            .int()
+            .positive()
+            .default(3016),
+        /**
+         * `dev` waits for the API (compose manages it); `prod` creates the API as a
+         * swarm service from `DEPLOYER_API_IMAGE`.
+         */
+        SETUP_MODE: zod.enum(['dev', 'prod']).default('dev'),
+        /** Where the full API answers, in dev. Unused in prod (setup creates it). */
+        SETUP_API_URL: zod.string().optional(),
+
         // API
         API_PORT: zod.coerce
             .number()

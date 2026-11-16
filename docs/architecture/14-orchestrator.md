@@ -44,10 +44,16 @@ readiness of the orchestrator is the gate for everyone else.
 
 ## 14.3 Ownership
 
-It owns setup-vs-tier, the phase and the gate. Swarm provisioning of
-infrastructure and services is its **target** (today: the supervisors); compose
-owns container creation in compose mode. The BFF owns the HTTP edge, auth and
-composition.
+It owns setup-vs-tier, the phase, the gate, and — since the tier moved off setup
+— Docker and swarm convergence: it ensures the overlay, schedules the services,
+and schedules the BFF last.
+
+It also owns the **setup session**: the wizard's state, the form it receives, its
+validation, its persistence, the stream the UI renders, the ingress retarget and
+the readiness a handover waits for. `apps/setup` is the presentation only.
+
+The BFF owns the HTTP edge, auth and composition. Compose owns container creation
+in compose mode, where the gate is a permission to serve rather than a scheduler.
 
 ## 14.4 Phases
 
@@ -61,7 +67,9 @@ inactive → collecting → clustering → launching → ready → running
 - `clustering` — setup is founding/joining the swarm.
 - `launching` — Postgres, Redis, Traefik.
 - `ready` — health, identity, project, fleet, runtime.
-- `running` — BFF, then web. Setup is withdrawn here.
+- `running` — BFF, then web. Setup is already withdrawn: the gate refuses it
+  from `ready` on (`already-configured`), so a restarted setup container exits
+  cleanly instead of serving a wizard on a configured node.
 
 `advance()` enforces forward-only transitions (`NEXT`): an out-of-order advance
 is ignored rather than rewinding the node. `failed` is reachable from any phase.
@@ -144,9 +152,9 @@ a no-op, so dev and CI need no orchestrator.
 
 ## 14.9 Remaining
 
-- **Swarm provisioning** is moving from the API tier's supervisors into the
-  orchestrator; until then swarm mode gates order and creates nothing.
-- **The wizard** is moving out of `apps/setup` to a hosted UI + CLI tunnel
-  ([15](./15-configurator.md)).
-- **The gate `code`** is not on the wire yet: `orchestratorGateOutputSchema`
-  validates only `{ allowed, phase, reason }`.
+- **The wizard's server half** is moving out of `apps/setup` into this app; setup
+  keeps the views and a thin session client ([15](./15-configurator.md)).
+- **Compose parity**: until the move lands, setup still holds the engine socket
+  and its volumes in the supervised profile. Both are removed with the move.
+- **Swarm mode** converges the tier but does not yet reconcile drift on a running
+  cluster (a service removed by hand stays removed until the next boot).

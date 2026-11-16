@@ -4,8 +4,10 @@ import { ORPCModule } from '@orpc/nest'
 import { ORPCError, type DefaultInitialContext } from '@orpc/server'
 import { RequestCompressionHandlerPlugin } from '@orpc/server/plugins'
 import { ZodToJsonSchemaConverter } from '@orpc/zod'
+import { Context } from 'effect'
 
 import { domainErrorInterceptor } from '@deployer/effect-orpc'
+import { configureBoundary, type BoundaryOptions } from '@deployer/nest-effect'
 
 import { makeInternalErrorInsightService } from '../core/middlewares/internal-error/internal-error-insight.service'
 import {
@@ -71,8 +73,19 @@ export function meshCredentialInterceptor(
 }
 
 type ExtraTokens = readonly (abstract new (...args: never[]) => unknown)[]
+
+/**
+ * The value a token provides: an Effect tag injects its SHAPE, not the class
+ * (the same rule `createOrpcModule` uses).
+ */
+type ProvidedBy<T> = T extends Context.Service.Any
+    ? Context.Service.Shape<T>
+    : InstanceType<T & ExtraToken>
+
+type ExtraToken = abstract new (...args: never[]) => unknown
+
 type ExtraInstances<D extends ExtraTokens> = {
-    [K in keyof D]: InstanceType<D[K]>
+    [K in keyof D]: ProvidedBy<D[K]>
 }
 
 export type CreateMeshOrpcModuleOptions<ExtraD extends ExtraTokens = []> = {
@@ -84,6 +97,61 @@ export type CreateMeshOrpcModuleOptions<ExtraD extends ExtraTokens = []> = {
             ...deps: ExtraInstances<ExtraD>
         ) => Promise<Record<string, unknown>> | Record<string, unknown>
     }
+}
+
+/**
+ * The oRPC host for an app with neither a user session nor a mesh credential.
+ *
+ * The orchestrator is that app: every container on the platform network asks it
+ * for permission BEFORE it can serve, and on a fresh node none of them has a
+ * credential to present — the gate is the thing that decides whether auth is
+ * reachable at all. So this host refuses nothing, and the port it listens on is
+ * published nowhere (`3100` exists only on the compose network).
+ *
+ * Everything else is the shared transport policy: the same error mapping, the
+ * same compression decision (see the note in `createOrpcModule`), the same
+ * per-request Effect context.
+ */
+export type CreateInternalOrpcModuleOptions<ExtraD extends ExtraTokens = []> =
+    CreateMeshOrpcModuleOptions<ExtraD> & { readonly boundary?: BoundaryOptions }
+
+export function createInternalOrpcModule<ExtraD extends ExtraTokens = []>(
+    options: CreateInternalOrpcModuleOptions<ExtraD> = {}
+): DynamicModule {
+    const extra = options.extraContext
+    if (options.boundary !== undefined) configureBoundary(options.boundary)
+
+    return ORPCModule.forRootAsync({
+        useFactory: (...deps: ExtraInstances<ExtraD>) => {
+            const insight = makeInternalErrorInsightService()
+
+            const context = async (
+                executionContext: ExecutionContext
+            ): Promise<DefaultInitialContext> => ({
+                request: executionContext.switchToHttp().getRequest<Request>(),
+                auth: meshAuthContext,
+                ...(extra
+                    ? await extra.resolve(executionContext, ...deps)
+                    : {}),
+            })
+
+            return {
+                interceptors: [
+                    transformDomainErrorToOrpcError(),
+                    logOrpcErrors(new Logger('ORPC Errors'), insight),
+                    domainErrorInterceptor(),
+                ],
+                plugins: [
+                    new RequestCompressionHandlerPlugin(),
+                    new SmartCoercionHandlerPlugin<ORPCGlobalContext>({
+                        converters: [new ZodToJsonSchemaConverter()],
+                    }),
+                ],
+                context,
+            }
+        },
+        inject: [...(extra?.inject ?? [])],
+    })
 }
 
 /**

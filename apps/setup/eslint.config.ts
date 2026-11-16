@@ -37,13 +37,13 @@ export default defineConfig([
         extends: [nestjsConfig.configs.controllersUseProcedure()],
     },
     // These two routes are not a documented HTTP API: setup ships no
-    // `@nestjs/swagger` dependency, and the routes are the compose health gate
-    // and the SSR wizard page. OpenAPI decorators here would add a dependency
-    // for documentation nobody consumes.
+    // `@nestjs/swagger` dependency, and the routes are the SSR wizard page and
+    // the `/setup/*` proxy. OpenAPI decorators here would add a dependency for
+    // documentation nobody consumes.
     {
         files: [
-            'src/modules/health/setup-health.controller.ts',
-            'src/modules/wizard/wizard-page.controller.ts',
+            'src/modules/wizard-page/wizard-page.controller.ts',
+            'src/modules/session-proxy/session-proxy.controller.ts',
         ],
         rules: {
             '@darraghor/nestjs-typed/api-method-should-specify-api-response':
