@@ -39,4 +39,31 @@ describe('PlatformHealthService', () => {
             health.services.every((service) => service.latencyMs === undefined)
         ).toBe(true)
     })
+
+    /**
+     * The compose dev profile schedules no node agent; the agent is one-per-node and
+     * brings up the mesh address the swarm binds in prod. Its absence was reported
+     * as a degraded platform, which made the wizard's handover time out on a stack
+     * where every API service was green.
+     */
+    it('stays healthy when only the node agent is absent', async () => {
+        const fetchReady = ((input: string | URL | Request) => {
+            const url =
+                typeof input === 'string'
+                    ? input
+                    : input instanceof URL
+                      ? input.href
+                      : input.url
+            return url.includes('svc-node-agent')
+                ? Promise.reject(new Error('ENOTFOUND'))
+                : Promise.resolve(new Response(null, { status: 200 }))
+        }) as unknown as typeof fetch
+
+        const health = await run(fetchReady)
+
+        expect(health.state).toBe('healthy')
+        expect(
+            health.services.find((service) => service.name === 'node-agent')
+        ).toMatchObject({ healthy: false })
+    })
 })

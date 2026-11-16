@@ -39,6 +39,18 @@ export class PlatformHealthService extends Context.Service<
         makePlatformHealthService(globalThis.fetch)
 }
 
+/**
+ * Services whose absence must not fail the platform verdict.
+ *
+ * `node-agent` is one-per-node and scheduled per deployment: the compose dev
+ * profile has no agent at all, and the agent brings up the mesh address the swarm
+ * binds in prod. Probing it is still useful (it is listed, with its reason), but a
+ * deployment that does not run one is not a degraded platform — treating it as one
+ * made the wizard's handover report failure on a stack where every API service was
+ * green.
+ */
+const OPTIONAL_SERVICES: ReadonlySet<string> = new Set(['node-agent'])
+
 export function makePlatformHealthService(
     fetchReady: typeof fetch
 ): PlatformHealthServiceShape {
@@ -90,11 +102,16 @@ export function makePlatformHealthService(
                 const reachable = results.filter(
                     (result) => result.latencyMs !== undefined
                 )
+                // The verdict ignores the optional services: an agent this
+                // deployment never scheduled is not a platform fault.
+                const required = results.filter(
+                    (result) => !OPTIONAL_SERVICES.has(result.name)
+                )
                 const state =
-                    reachable.length === 0
-                        ? 'unreachable'
-                        : results.every((result) => result.healthy)
-                          ? 'healthy'
+                    required.every((result) => result.healthy)
+                        ? 'healthy'
+                        : reachable.length === 0
+                          ? 'unreachable'
                           : 'degraded'
 
                 return {
