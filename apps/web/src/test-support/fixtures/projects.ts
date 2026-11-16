@@ -1,4 +1,25 @@
+import { errorQuery, loadingQuery, successQuery } from '../query-results'
+import { ERROR_MESSAGE, type Scenario } from '../scenario'
+
 import { listOf, minutesAgo, daysAgo, type FixtureMap } from './types'
+
+/**
+ * A plural hook returns one query result PER id (`useQueries`), not a single
+ * query. `raw` is how a fixture answers that shape: same state, one stub per
+ * requested id, so a page that maps over them renders the state it asked for.
+ */
+const perProjectQuery =
+    (state: Scenario, rows: unknown) =>
+    (args: unknown[]): unknown[] => {
+        const ids = Array.isArray(args[0]) ? (args[0] as string[]) : []
+        return ids.map(() =>
+            state === 'loading'
+                ? loadingQuery()
+                : state === 'error'
+                  ? errorQuery(ERROR_MESSAGE)
+                  : successQuery(state === 'empty' ? [] : rows)
+        )
+    }
 
 export const PROJECT_ID = '0190b000-0000-7000-8000-000000000001'
 export const PROJECT_ID_2 = '0190b000-0000-7000-8000-000000000002'
@@ -256,6 +277,29 @@ export const projectsFixtures: FixtureMap = {
     useCheckDomainGate: {
         empty: { allowed: true, reason: null },
         populated: { allowed: true, reason: null },
+    },
+    // The cross-project inventory (WEB-057) reads one query per project id.
+    useProjectDomainsForProjects: {
+        empty: [],
+        raw: (state, args) =>
+            perProjectQuery(state, [
+                projectDomain(),
+                projectDomain({
+                    id: '0190f000-0000-7000-8000-000000000002',
+                    domain: 'www.example.test',
+                    verificationStatus: 'pending',
+                    isPrimary: false,
+                    verifiedAt: null,
+                }),
+            ])(args),
+    },
+    useProjectDomainMappingsForProjects: {
+        empty: [],
+        raw: (state, args) =>
+            perProjectQuery(
+                state,
+                [projectDomain({ domain: 'app.example.test' })],
+            )(args),
     },
     useServiceDomains: { empty: [], populated: [] },
 }

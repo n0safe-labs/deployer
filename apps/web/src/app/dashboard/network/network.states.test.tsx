@@ -56,18 +56,18 @@ describePageStates('Network domains', {
     variants: [
         {
             name: 'projects exist, no domains',
-            hooks: { useProjectDomains: 'empty' },
+            hooks: { useProjectDomainsForProjects: 'empty' },
             expect: 'empty',
             empty: { action: /add domain/i },
         },
         {
             name: 'projects exist, domains query fails',
-            hooks: { useProjectDomains: 'error' },
+            hooks: { useProjectDomainsForProjects: 'error' },
             expect: 'error',
         },
         {
             name: 'projects exist, domains loading',
-            hooks: { useProjectDomains: 'loading' },
+            hooks: { useProjectDomainsForProjects: 'loading' },
             expect: 'loading',
         },
     ],
