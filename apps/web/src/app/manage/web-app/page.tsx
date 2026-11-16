@@ -64,7 +64,7 @@ import {
     UNKNOWN_ORPC_ERROR_MESSAGE,
     getErrorMessage,
 } from '@/lib/orpc/typed-errors'
-import { AuthDashboardNetworkIngress } from '@/routes'
+import { AuthDashboardNetworkIngress, ManageWebApp } from '@/routes'
 
 type LedTone = 'green' | 'amber' | 'red' | 'gray'
 
@@ -172,7 +172,7 @@ function AdministratorsOnly({ signedIn }: { signedIn: boolean }) {
     )
 }
 
-export default function ManageWebAppPage() {
+function ManageWebAppPage() {
     const { data: session, isPending: sessionPending } = useSession()
     const isAdmin = useIsPlatformAdmin()
     const { data, isLoading, isError, error, refetch } = useManagedWebState()
@@ -619,3 +619,5 @@ export default function ManageWebAppPage() {
         </main>
     )
 }
+
+export default ManageWebApp.Route(ManageWebAppPage)

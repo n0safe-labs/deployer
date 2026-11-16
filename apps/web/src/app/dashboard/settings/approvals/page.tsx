@@ -26,6 +26,7 @@ import {
 } from '@/domains/approvals/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
+import { AuthDashboardSettingsApprovals } from '@/routes'
 
 /**
  * Settings → Approvals (`SEC-072`).
@@ -34,7 +35,7 @@ import { getErrorMessage } from '@/lib/orpc/typed-errors'
  * replayed for a different resource. Deciding needs `approval:approve` and a fresh passkey proof; the API refuses your
  * own requests, so a self-approval never reaches this page.
  */
-export default function SettingsApprovalsPage() {
+function SettingsApprovalsPage() {
     const canRead = useCan('approval:read')
     const canApprove = useCan('approval:approve')
     const query = usePendingApprovals({ enabled: canRead })
@@ -191,3 +192,5 @@ export default function SettingsApprovalsPage() {
         </div>
     )
 }
+
+export default AuthDashboardSettingsApprovals.Route(SettingsApprovalsPage)

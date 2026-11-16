@@ -67,7 +67,7 @@ import {
     SecurityPostureCard,
 } from '@/components/account/security-cards'
 import { authClient, useSession } from '@/lib/auth'
-import { AuthDashboardSettingsAccount } from '@/routes'
+import { AuthDashboardSettingsAccount, AuthMe } from '@/routes'
 
 import { AccountsSection } from './_components/accounts-section'
 
@@ -882,4 +882,4 @@ const ProfilePage: React.FC = () => {
     )
 }
 
-export default ProfilePage
+export default AuthMe.Route(ProfilePage)

@@ -10,6 +10,7 @@ import {
 
 import { PageHeader, ScopeLabel } from '@/components/dashboard'
 import { NodeNetworkConfig } from '@/components/dashboard/system/NodeNetworkConfig'
+import { AuthDashboardSettingsNode } from '@/routes'
 
 import { useIsPlatformAdmin } from '../_components/use-is-admin'
 
@@ -21,7 +22,7 @@ import { NodeConfigCard } from './_components/node-config-card'
  * Settings → This node. The identity, address, database and persisted
  * configuration of the node serving this dashboard.
  */
-export default function SettingsNodePage() {
+function SettingsNodePage() {
     const isAdmin = useIsPlatformAdmin()
 
     if (!isAdmin) {
@@ -69,3 +70,5 @@ export default function SettingsNodePage() {
         </div>
     )
 }
+
+export default AuthDashboardSettingsNode.Route(SettingsNodePage)

@@ -21,7 +21,7 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
 import { authClient } from '@/lib/auth'
-import { AuthSignin } from '@/routes'
+import { AuthResetPassword, AuthSignin } from '@/routes'
 
 /** The reset token, read once from the URL (same reason as the device page: no prerender-time suspension). */
 function readToken(): string {
@@ -35,7 +35,7 @@ function readToken(): string {
  * The token is Better Auth's: single-use and expiring. On success we send the person to sign in rather than minting a
  * session here, so the new password is exercised once on purpose.
  */
-export default function ResetPasswordPage() {
+function ResetPasswordPage() {
     const [token] = React.useState(readToken)
     const [password, setPassword] = React.useState('')
     const [busy, setBusy] = React.useState(false)
@@ -131,3 +131,5 @@ export default function ResetPasswordPage() {
         </div>
     )
 }
+
+export default AuthResetPassword.Route(ResetPasswordPage)

@@ -11,7 +11,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 
 import { PageTimingLogger } from '@/lib/timing'
-import { AuthSignin } from '@/routes'
+import { AuthSignin, Home } from '@/routes'
 
 import type { Metadata } from 'next'
 import type { JSX } from 'react'
@@ -49,7 +49,7 @@ function FeatureCard({
     )
 }
 
-export default function Page(): JSX.Element {
+function Page(): JSX.Element {
     return (
         <div className="container mx-auto space-y-12 px-4 py-12 md:py-16 lg:py-20">
             <section className="space-y-6 text-center">
@@ -121,6 +121,8 @@ export default function Page(): JSX.Element {
         </div>
     )
 }
+
+export default Home.Route(Page)
 
 export const metadata: Metadata = {
     // `absolute` opts out of the root template (`%s · Deployer`). Without it

@@ -45,6 +45,7 @@ import {
 } from '@/domains/secrets/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
+import { AuthDashboardSettingsSecrets } from '@/routes'
 
 type Status = 'current' | 'stale' | 'missing'
 
@@ -68,7 +69,7 @@ const STATUS_VARIANT: Record<Status, 'secondary' | 'destructive' | 'outline'> =
  * nodes hold. `platform.secret:read` is the capability the API checks, so the page cannot open for someone the API would
  * refuse.
  */
-export default function SettingsSecretsPage() {
+function SettingsSecretsPage() {
     const canRead = useCan('platform.secret:read')
     const canRotate = useCan('platform.secret:rotate')
     const canRetire = useCan('platform.secret:retire')
@@ -387,3 +388,5 @@ export default function SettingsSecretsPage() {
         </div>
     )
 }
+
+export default AuthDashboardSettingsSecrets.Route(SettingsSecretsPage)

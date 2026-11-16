@@ -1,9 +1,9 @@
 import '@/test-support/mocks'
 import { describePageStates } from '@/test-support'
 
-import DashboardServicesPage from './page'
+import { ServicesView } from './services-view'
 
 describePageStates('Services list', {
-    page: () => <DashboardServicesPage />,
+    page: () => <ServicesView />,
     empty: { action: /create|project|add|new/i },
 })

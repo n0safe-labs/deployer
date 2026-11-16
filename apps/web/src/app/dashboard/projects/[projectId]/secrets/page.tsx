@@ -11,11 +11,9 @@ import { DashboardProjectSecretsView } from './secrets-view'
  * means the references render immediately, and the client's `useServiceList()`
  * repaints from the hydrated cache (same query options, same key).
  *
- * Authenticated, per-user data: the response must not be cached by the browser
- * or an intermediary, so the route is dynamic and only the CLIENT cache is
- * fresh.
+ * Authenticated, per-node data: under `cacheComponents` the page is dynamic by
+ * default, so the loader runs per request; only the CLIENT cache is fresh.
  */
-export const dynamic = 'force-dynamic'
 
 export default AuthDashboardProjectsProjectIdSecrets.Route(
     page(

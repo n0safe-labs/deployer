@@ -38,7 +38,7 @@ import {
     liveNodeIds,
     nodePresence,
 } from './_utils/node-presence'
-import { useNow } from './_utils/use-now'
+import { useNow } from '@/components/dashboard/use-now'
 
 type PresenceFilter = 'all' | 'online' | 'offline'
 

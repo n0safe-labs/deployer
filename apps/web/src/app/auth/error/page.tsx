@@ -1,5 +1,7 @@
 import { Suspense } from 'react'
 
+import { AuthError } from '@/routes'
+
 import { AuthErrorContent } from './auth-error-content'
 
 import type { Metadata } from 'next'
@@ -11,7 +13,7 @@ import type { Metadata } from 'next'
  * route stays prerenderable — the error content streams in after the search
  * params resolve.
  */
-export default function AuthErrorPage() {
+function AuthErrorPage() {
     return (
         <Suspense
             fallback={
@@ -24,6 +26,8 @@ export default function AuthErrorPage() {
         </Suspense>
     )
 }
+
+export default AuthError.Route(AuthErrorPage)
 
 export const metadata: Metadata = {
     title: 'Authentication error',

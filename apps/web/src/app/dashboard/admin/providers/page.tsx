@@ -1,6 +1,7 @@
 'use client'
 
 import { PageHeader, StatStrip, StatStripItem } from '@/components/dashboard'
+import { AuthDashboardAdminProviders } from '@/routes'
 
 import {
     IntegrationList,
@@ -28,7 +29,7 @@ function GroupHeading({
  * Statuses come from the API's own data — a service is only "Connected" when a
  * live check said so.
  */
-export default function IntegrationsPage() {
+function IntegrationsPage() {
     const summary = useIntegrationSummary()
     return (
         <div className="space-y-6">
@@ -72,3 +73,5 @@ export default function IntegrationsPage() {
         </div>
     )
 }
+
+export default AuthDashboardAdminProviders.Route(IntegrationsPage)

@@ -39,7 +39,10 @@ import {
 } from '@/domains/project/hooks'
 import { useServiceList } from '@/domains/service/hooks'
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
-import { AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral } from '@/routes'
+import {
+    AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral,
+    AuthDashboardSettingsMaintenance,
+} from '@/routes'
 
 import { QueryError } from '../_components/query-error'
 import { useIsPlatformAdmin } from '../_components/use-is-admin'
@@ -412,7 +415,7 @@ function RetentionCard() {
  * Settings → Maintenance. What the engine reports as on-disk and the retention
  * values the API stores — with the controls that do not exist left out.
  */
-export default function SettingsMaintenancePage() {
+function SettingsMaintenancePage() {
     const isAdmin = useIsPlatformAdmin()
 
     if (!isAdmin) {
@@ -444,3 +447,5 @@ export default function SettingsMaintenancePage() {
         </div>
     )
 }
+
+export default AuthDashboardSettingsMaintenance.Route(SettingsMaintenancePage)

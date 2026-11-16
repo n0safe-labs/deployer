@@ -34,7 +34,7 @@ import { CopyableMono } from '../../network/_components/copy-button'
 import { PresenceBadge } from '../_components/presence-badge'
 import { nodeEngineState } from '../_utils/node-engine-state'
 import { liveNodeIds, nodePresence } from '../_utils/node-presence'
-import { useNow } from '../_utils/use-now'
+import { useNow } from '@/components/dashboard/use-now'
 
 import { NodeConfigTab } from './_components/node-config-tab'
 import {

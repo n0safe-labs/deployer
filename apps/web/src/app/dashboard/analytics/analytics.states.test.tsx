@@ -1,7 +1,9 @@
 import '@/test-support/mocks'
-import { describePageStates } from '@/test-support'
+import { asComponent, describePageStates } from '@/test-support'
 
-import AnalyticsPage from './page'
+import AnalyticsPageRaw from './page'
+
+const AnalyticsPage = asComponent(AnalyticsPageRaw)
 
 describePageStates('Analytics', {
     page: () => <AnalyticsPage />,

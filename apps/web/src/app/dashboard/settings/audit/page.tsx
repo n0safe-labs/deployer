@@ -41,6 +41,7 @@ import { PageErrorState, PageHeader } from '@/components/dashboard'
 import { useAuditEvents, useAuditExport } from '@/domains/audit/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
+import { AuthDashboardSettingsAudit } from '@/routes'
 
 import { AuditActorCell } from './_components/audit-actor-cell'
 import { auditActor } from './_utils/audit-actor'
@@ -64,7 +65,7 @@ function downloadCsv(csv: string): void {
  * `audit:read` is the same capability the API checks, so a custom role that holds it can open the page. The rows name
  * actors and targets, which is why the API gates the read at all.
  */
-export default function SettingsAuditPage() {
+function SettingsAuditPage() {
     const canRead = useCan('audit:read')
     const canExport = useCan('audit:export')
     const [action, setAction] = useState('')
@@ -349,3 +350,5 @@ export default function SettingsAuditPage() {
         </div>
     )
 }
+
+export default AuthDashboardSettingsAudit.Route(SettingsAuditPage)

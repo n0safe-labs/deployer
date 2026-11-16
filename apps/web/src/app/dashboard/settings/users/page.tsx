@@ -38,6 +38,7 @@ import { usePlatformRoles } from '@/domains/role/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { isPlatformRole } from '@/lib/access/platform-role.rules'
 import { useSession } from '@/lib/auth'
+import { AuthDashboardSettingsUsers } from '@/routes'
 
 import { InviteUserDialog } from './_components/invite-user-dialog'
 import { RequestApprovalDialog } from './_components/request-approval-dialog'
@@ -49,7 +50,7 @@ import {
     SetPasswordDialog,
 } from './_components/user-dialogs'
 
-export default function SettingsUsersPage() {
+function SettingsUsersPage() {
     const { data: session } = useSession()
     const currentUserId = session?.user.id
     const [page, setPage] = useState(0)
@@ -698,3 +699,5 @@ export default function SettingsUsersPage() {
         </div>
     )
 }
+
+export default AuthDashboardSettingsUsers.Route(SettingsUsersPage)

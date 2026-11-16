@@ -21,7 +21,11 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
 import { authClient } from '@/lib/auth'
-import { AuthResetPassword, AuthSignin } from '@/routes'
+import {
+    AuthForgotPassword,
+    AuthResetPassword,
+    AuthSignin,
+} from '@/routes'
 
 /**
  * Request a password reset (`AUTH-015`).
@@ -29,7 +33,7 @@ import { AuthResetPassword, AuthSignin } from '@/routes'
  * The answer is the same whether or not the address exists — an endpoint that says "no such account" is an account
  * enumerator. Whether a message actually leaves depends on the deployment's transport; this page never claims delivery.
  */
-export default function ForgotPasswordPage() {
+function ForgotPasswordPage() {
     const [email, setEmail] = useState('')
     const [sent, setSent] = useState(false)
     const [busy, setBusy] = useState(false)
@@ -110,3 +114,5 @@ export default function ForgotPasswordPage() {
         </div>
     )
 }
+
+export default AuthForgotPassword.Route(ForgotPasswordPage)

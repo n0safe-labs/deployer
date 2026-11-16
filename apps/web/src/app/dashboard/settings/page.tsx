@@ -19,6 +19,7 @@ import {
     AuthDashboardNetwork,
     AuthDashboardNodesCapacity,
     AuthDashboardProjects,
+    AuthDashboardSettings,
     AuthDashboardSettingsAccount,
     AuthDashboardSettingsMaintenance,
     AuthDashboardSettingsNode,
@@ -50,7 +51,7 @@ function GroupHeading({
  * that deliberately live next to what they configure. This page is what makes
  * settings findable — if you do not know where something is, start here.
  */
-export default function SettingsPage() {
+function SettingsPage() {
     const isAdmin = useIsPlatformAdmin()
     const integrations = useIntegrationSummary()
     const integrationsStatus =
@@ -155,3 +156,5 @@ export default function SettingsPage() {
         </div>
     )
 }
+
+export default AuthDashboardSettings.Route(SettingsPage)

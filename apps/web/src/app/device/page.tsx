@@ -41,6 +41,7 @@ import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import { authClient } from '@/lib/auth'
+import { Device } from '@/routes'
 
 type Outcome =
     | { kind: 'idle' }
@@ -275,7 +276,7 @@ function DeviceApprovalForm() {
     )
 }
 
-export default function DevicePage() {
+function DevicePage() {
     return (
         <div className="flex min-h-dvh items-center justify-center p-6">
             <Card className="w-full max-w-md">
@@ -336,3 +337,5 @@ function CurrentIdentity() {
         </div>
     )
 }
+
+export default Device.Route(DevicePage)

@@ -30,6 +30,7 @@ import {
     useServiceHealth,
 } from '@/domains/analytics/hooks'
 import type { Granularity, TimeRange } from '@/domains/analytics/types'
+import { DashboardAnalytics } from '@/routes'
 
 import { InlineError } from '../projects/_components/workload/WorkloadStates'
 
@@ -59,7 +60,7 @@ const GRANULARITY_LABELS: Record<Granularity, string> = {
  * what it did over a range (deployments). The range and bucket size apply to the
  * deployment cards only; resources are a live reading.
  */
-export default function AnalyticsPage() {
+function AnalyticsPage() {
     const [timeRange, setTimeRange] = useState<TimeRange>('1d')
     const [requestedGranularity, setGranularity] = useState<Granularity>('hour')
     const granularity = coerceGranularity(timeRange, requestedGranularity)
@@ -352,3 +353,5 @@ export default function AnalyticsPage() {
         </div>
     )
 }
+
+export default DashboardAnalytics.Route(AnalyticsPage)

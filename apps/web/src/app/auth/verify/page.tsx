@@ -18,7 +18,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 
 import { authClient } from '@/lib/auth'
-import { AuthSignin } from '@/routes'
+import { AuthSignin, AuthVerifyEmail } from '@/routes'
 
 /** The verification token, read once from the URL (no prerender-time suspension). */
 function readToken(): string {
@@ -39,7 +39,7 @@ type Outcome =
  * without that mail, so the page never offers to resend one; it states the
  * outcome and the way to sign in.
  */
-export default function VerifyEmailPage() {
+function VerifyEmailPage() {
     const [token] = React.useState(readToken)
     const [outcome, setOutcome] = React.useState<Outcome>(
         token === '' ? { kind: 'error', message: 'This link has no token.' } : { kind: 'checking' }
@@ -133,3 +133,5 @@ export default function VerifyEmailPage() {
         </div>
     )
 }
+
+export default AuthVerifyEmail.Route(VerifyEmailPage)

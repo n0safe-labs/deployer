@@ -5,6 +5,7 @@ import {
     QueryClient,
     dehydrate,
 } from '@tanstack/react-query'
+import { connection } from 'next/server'
 
 import type { ComponentType } from 'react'
 
@@ -30,13 +31,12 @@ import type { ComponentType } from 'react'
  *
  *   - `cache` here is the CLIENT's staleness: how long the hydrated data is
  *     considered fresh before a background refetch.
- *   - the HTTP response is controlled by the route itself, because Next reads
- *     `export const revalidate` from the page FILE, not from a wrapper. Declare it
- *     next to the page: `export const revalidate = 15`, or `dynamic = 'force-dynamic'`
- *     for authenticated, per-user data.
- *
- * An authenticated page is always `force-dynamic`: caching a response whose body
- * depends on the caller's cookie is how one operator sees another's data.
+ *   - server caching is OPT-IN, not configured here. This app runs with
+ *     `cacheComponents: true`, so every page is dynamic by default and the loader
+ *     runs per request — and Next REJECTS an `export const dynamic`/`revalidate`
+ *     segment config under that flag. To cache a read, wrap THAT read in
+ *     `'use cache'` with `cacheLife`/`cacheTag`; never wrap a loader that reads the
+ *     caller's session, because that is how one operator sees another's data.
  */
 export interface LoaderCachePolicy {
     /** Client staleness for the prefetched queries, in ms. Default 0 (always refetch in the background). */
@@ -84,6 +84,13 @@ export function page<Props extends object>(
         })
 
         if (options.loader !== undefined) {
+            // ── WHY `connection()` ────────────────────────────────────────────
+            // `cacheComponents` prerenders every route that does not read a
+            // dynamic input, and prerendering rejects `Date.now()`/`crypto` in the
+            // tree (clocks in a relative time, ids in a client component). A loader
+            // exists precisely because this page's data belongs to the request, so
+            // say so instead of letting Next try to prerender it and fail.
+            await connection()
             await options.loader({ queryClient, props })
         }
 

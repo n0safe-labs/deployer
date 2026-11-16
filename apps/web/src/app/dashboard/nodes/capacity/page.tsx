@@ -27,7 +27,7 @@ import {
     nodePresence,
     type NodePresence,
 } from '../_utils/node-presence'
-import { useNow } from '../_utils/use-now'
+import { useNow } from '@/components/dashboard/use-now'
 
 import { AdmissionsPanel } from './_components/admissions-panel'
 import { AllocationsSection } from './_components/allocations-section'

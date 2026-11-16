@@ -4,9 +4,13 @@ import '@/test-support/mocks'
 import { asComponent, describePageStates, sessionFor } from '@/test-support'
 
 import SettingsAccountPage from './account/page'
-import SettingsNodePage from './node/page'
-import SettingsPage from './page'
-import SettingsUsersPage from './users/page'
+import SettingsNodePageRaw from './node/page'
+import SettingsPageRaw from './page'
+import SettingsUsersPageRaw from './users/page'
+
+const SettingsNodePage = asComponent(SettingsNodePageRaw)
+const SettingsPage = asComponent(SettingsPageRaw)
+const SettingsUsersPage = asComponent(SettingsUsersPageRaw)
 
 describePageStates('Settings hub', {
     page: () => <SettingsPage />,

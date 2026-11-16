@@ -21,7 +21,7 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
 import { authClient } from '@/lib/auth'
-import { AuthDashboard } from '@/routes'
+import { AuthDashboard, Invite } from '@/routes'
 
 type Phase =
     | { kind: 'checking' }
@@ -52,7 +52,7 @@ function readToken(): string {
  * page proves the token, sets the name and password, and signs in. The token is spent by the plugin BEFORE any account
  * write, so a double submit cannot provision twice.
  */
-export default function InvitePage() {
+function InvitePage() {
     const [token] = React.useState(readToken)
     // A missing token is known before the first paint, so it must not be set from inside the effect (which would be a
     // synchronous setState during render) — it is the initial state instead.
@@ -249,3 +249,5 @@ export default function InvitePage() {
         </div>
     )
 }
+
+export default Invite.Route(InvitePage)
