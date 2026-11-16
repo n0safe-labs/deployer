@@ -1,8 +1,13 @@
 'use server'
 
-export default async function HealthCheckPage(props: {
-    searchParams?: Promise<{ json?: string }>
-}) {
-    const searchParams = await props.searchParams
-    return searchParams?.json ?? '{status: "ko"}'
-}
+import { InternalMiddlewareErrorHealthCheck } from '@/routes'
+
+export default InternalMiddlewareErrorHealthCheck.Route(
+    function HealthCheckPage({
+        searchParams,
+    }: {
+        searchParams: { json?: string }
+    }) {
+        return searchParams.json ?? '{status: "ko"}'
+    }
+)

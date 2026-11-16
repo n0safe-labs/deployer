@@ -32,9 +32,8 @@ export default AuthDashboardNetwork.Route(
                     .catch(() => undefined)
             },
         },
-        (_props: {
-            params: Record<string, never>
-            searchParams: Record<string, never>
-        }) => <NetworkOverviewView />
+        (_props: typeof AuthDashboardNetwork.$Infer.Props) => (
+            <NetworkOverviewView />
+        )
     )
 )

@@ -8,5 +8,6 @@ export const Route = {
     params: z.object({}),
     search: z.object({
         from: z.string().optional(),
+        redirect: z.string().optional(),
     }),
 }

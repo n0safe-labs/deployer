@@ -1,7 +1,6 @@
 'use client'
 
 import { Building2, CircleAlert, Globe, Plus, Siren } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -36,7 +35,12 @@ import {
     getErrorMessage,
     UNKNOWN_ORPC_ERROR_MESSAGE,
 } from '@/lib/orpc/typed-errors'
-import { AuthDashboardNetworkIngress, AuthDashboardProjects } from '@/routes'
+import {
+    AuthDashboardNetworkDomains,
+    AuthDashboardNetworkIngress,
+    AuthDashboardProjects,
+} from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 import { AddDomainDialog } from './_components/add-domain-dialog'
 import { DnsCheckDialog, RemoveDomainDialog } from './_components/dialogs'
@@ -73,8 +77,10 @@ interface SetupTarget {
  * actually lands on this stack. Certificate expiry and redirect policy are not
  * in the domain contract, so the table names that instead of inventing them.
  */
-export default function NetworkDomainsPage() {
-    const router = useRouter()
+export default AuthDashboardNetworkDomains.Route(function NetworkDomainsPage(
+    _props: typeof AuthDashboardNetworkDomains.$Infer.Props
+) {
+    const pushProjects = usePush(AuthDashboardProjects)
     const {
         data: projectsData,
         isLoading: projectsLoading,
@@ -291,7 +297,7 @@ export default function NetworkDomainsPage() {
                     action={{
                         label: 'Create a project',
                         onClick: () => {
-                            router.push(AuthDashboardProjects())
+                            pushProjects({})
                         },
                     }}
                 />
@@ -454,4 +460,4 @@ export default function NetworkDomainsPage() {
             ) : null}
         </div>
     )
-}
+})

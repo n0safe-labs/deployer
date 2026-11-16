@@ -17,6 +17,7 @@ import {
     useClusterNodes,
     useClusterSnapshot,
 } from '@/domains/cluster/hooks'
+import { AuthDashboardCluster } from '@/routes'
 
 import { ClusterNodesTable } from './_components/cluster-nodes-table'
 import { FleetWorkloadsPanel } from './_components/fleet-workloads-panel'
@@ -30,7 +31,9 @@ import { SwarmEventFeedPanel } from './_components/swarm-event-feed-panel'
  * the elected controlling master, and the fleet node inventory with
  * role + ingress controls.
  */
-export default function DashboardClusterPage() {
+export default AuthDashboardCluster.Route(function DashboardClusterPage(
+    _props: typeof AuthDashboardCluster.$Infer.Props
+) {
     const {
         data: snapshot,
         isLoading: snapshotLoading,
@@ -139,4 +142,4 @@ export default function DashboardClusterPage() {
             </p>
         </div>
     )
-}
+})

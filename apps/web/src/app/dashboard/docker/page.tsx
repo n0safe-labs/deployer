@@ -32,6 +32,7 @@ import type { DockerRuntimeSseState } from '@/domains/docker/hooks'
 import { useDockerLiveRefetch } from '@/domains/docker/use-docker-live'
 import {
     AuthDashboardCluster,
+    AuthDashboardDocker,
     AuthDashboardDockerContainers,
     AuthDashboardNodesDiagnostics,
     AuthDashboardProjects,
@@ -88,7 +89,9 @@ function fallbackImageRefFromId(imageId: string | null): string {
     return imageId.slice(0, 18)
 }
 
-export default function DashboardDockerPage() {
+export default AuthDashboardDocker.Route(function DashboardDockerPage(
+    _props: typeof AuthDashboardDocker.$Infer.Props
+) {
     const containerListQuery = useDockerContainerList(DOCKER_LIST_INPUT)
     const imageListQuery = useDockerImageList(DOCKER_LIST_INPUT)
     const serviceListQuery = useDockerServiceList(SERVICE_LIST_INPUT)
@@ -343,4 +346,4 @@ export default function DashboardDockerPage() {
             </section>
         </div>
     )
-}
+})

@@ -1,17 +1,20 @@
 import '@/test-support/mocks'
 import { asComponent, describePageStates } from '@/test-support'
 
-import DashboardDockerActivityPage from './activity/page'
+import { DockerActivityView } from './activity/activity-view'
 import DashboardDockerContainersPage from './containers/page'
 import DashboardDockerImagesPage from './images/page'
-import DashboardDockerLogsPage from './logs/page'
-import DashboardDockerNetworksPage from './networks/page'
+import { DockerLogsView } from './logs/logs-view'
+import { DockerNetworksView } from './networks/networks-view'
 import DashboardDockerPage from './page'
-import DashboardDockerShellPage from './shell/page'
-import DashboardDockerVolumesPage from './volumes/page'
+import { DockerShellView } from './shell/shell-view'
+import { DockerVolumesView } from './volumes/volumes-view'
 
 describePageStates('Docker overview', {
-    page: () => <DashboardDockerPage />,
+    page: () => {
+        const Page = asComponent(DashboardDockerPage)
+        return <Page />
+    },
     empty: { action: /all containers|projects|cluster/i },
 })
 describePageStates('Docker containers', {
@@ -29,22 +32,22 @@ describePageStates('Docker images', {
     empty: { action: /pull|create|run|deploy/i },
 })
 describePageStates('Docker networks', {
-    page: () => <DashboardDockerNetworksPage />,
+    page: () => <DockerNetworksView />,
     empty: { action: /refresh|create/i },
 })
 describePageStates('Docker volumes', {
-    page: () => <DashboardDockerVolumesPage />,
+    page: () => <DockerVolumesView />,
     empty: { action: /refresh|create/i },
 })
 describePageStates('Docker logs', {
-    page: () => <DashboardDockerLogsPage />,
+    page: () => <DockerLogsView />,
     empty: { action: /containers|deploy|projects/i },
 })
 describePageStates('Docker activity', {
-    page: () => <DashboardDockerActivityPage />,
+    page: () => <DockerActivityView />,
     empty: { action: /.+/ },
 })
 describePageStates('Docker shell', {
-    page: () => <DashboardDockerShellPage />,
+    page: () => <DockerShellView />,
     empty: { action: /containers|deploy|projects/i },
 })

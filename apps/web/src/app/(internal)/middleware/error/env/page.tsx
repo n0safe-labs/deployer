@@ -8,6 +8,8 @@ import {
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 
+import { InternalMiddlewareErrorEnv } from '@/routes'
+
 import RedirectAfterDelay from './RedirectAfterDelay'
 
 import type { Metadata } from 'next'
@@ -47,10 +49,11 @@ function renderByCode(issue: $ZodIssue) {
     }
 }
 
-export default async function EnvPage(props: {
-    searchParams: Promise<{ redirect?: string }>
+export default InternalMiddlewareErrorEnv.Route(function EnvPage({
+    searchParams,
+}: {
+    searchParams: { redirect?: string }
 }) {
-    const searchParams = await props.searchParams
     const parsedEnv = validateEnvSafe(process.env)
     if (parsedEnv.success) {
         return (
@@ -100,7 +103,7 @@ export default async function EnvPage(props: {
             ))}
         </div>
     )
-}
+})
 
 export const metadata: Metadata = {
     title: 'Configuration error',

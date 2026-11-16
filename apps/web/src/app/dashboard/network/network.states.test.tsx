@@ -1,11 +1,11 @@
 import '@/test-support/mocks'
-import { describePageStates } from '@/test-support'
+import { asComponent, describePageStates } from '@/test-support'
 import { emptyIngress } from '@/test-support/fixtures/platform'
 
-import NetworkDnsPage from './dns/page'
+import { NetworkDnsView } from './dns/dns-view'
 import NetworkDomainsPage from './domains/page'
-import NetworkIngressPage from './ingress/page'
-import NetworkMeshPage from './mesh/page'
+import { NetworkIngressView } from './ingress/ingress-view'
+import { NetworkMeshView } from './mesh/mesh-view'
 import { NetworkOverviewView } from './network-view'
 
 describePageStates('Network overview', {
@@ -14,13 +14,13 @@ describePageStates('Network overview', {
 })
 
 describePageStates('Network ingress & edge', {
-    page: () => <NetworkIngressPage />,
+    page: () => <NetworkIngressView />,
     empty: { action: /turn on|enable|set up|configure|add|choose/i },
     adminOnly: /enable|save|set up|choose|apply|change|tear/i,
 })
 
 describePageStates('Network mesh', {
-    page: () => <NetworkMeshPage />,
+    page: () => <NetworkMeshView />,
     empty: { action: /settings|join|connect|add|invite/i },
     variants: [
         {
@@ -43,12 +43,15 @@ describePageStates('Network mesh', {
 })
 
 describePageStates('Network DNS', {
-    page: () => <NetworkDnsPage />,
+    page: () => <NetworkDnsView />,
     empty: { action: /provider|configure|connect|add/i },
 })
 
 describePageStates('Network domains', {
-    page: () => <NetworkDomainsPage />,
+    page: () => {
+        const Page = asComponent(NetworkDomainsPage)
+        return <Page />
+    },
     empty: { action: /create.*project|new project/i },
     variants: [
         {

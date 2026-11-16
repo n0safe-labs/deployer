@@ -4,7 +4,11 @@ import { WifiOff, RefreshCw } from 'lucide-react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
-export default function OfflinePage() {
+import { Offline } from '@/routes'
+
+export default Offline.Route(function OfflinePage(
+    _props: typeof Offline.$Infer.Props
+) {
     return (
         <div className="flex min-h-screen flex-col items-center justify-center p-4">
             <div role="status" className="text-center">
@@ -35,4 +39,4 @@ export default function OfflinePage() {
             </div>
         </div>
     )
-}
+})
