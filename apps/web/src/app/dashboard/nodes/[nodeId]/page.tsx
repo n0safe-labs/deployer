@@ -3,6 +3,7 @@ import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { fleetEndpoints } from '@/domains/fleet/endpoints'
 import { meshEndpoints } from '@/domains/mesh/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch, prefetchAll, prefetchAndGet } from '@/lib/server/query'
 import { AuthDashboardNodesNodeId } from '@/routes'
 
 import { NodeDetailView } from './node-detail-view'
@@ -17,6 +18,8 @@ import { NodeDetailView } from './node-detail-view'
  * All reads are node/permission scoped: per request, never server-cached.
  */
 
+export const instant = false
+
 export default AuthDashboardNodesNodeId.Route(
     page<typeof AuthDashboardNodesNodeId.$Infer.Props>(
         {
@@ -24,66 +27,49 @@ export default AuthDashboardNodesNodeId.Route(
             loader: async ({ queryClient, props }) => {
                 const nodeId = props.params.nodeId
 
-                const [localNode] = await Promise.all([
-                    queryClient
-                        .query(
-                            meshEndpoints.getLocalNode.queryOptions({
-                                input: {},
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            fleetEndpoints.listServers.queryOptions({
-                                input: {},
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            fleetEndpoints.listAllocations.queryOptions({
-                                input: { query: { serverNodeId: nodeId } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            clusterEndpoints.listNodes.queryOptions({
-                                input: { includeDown: true },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            deploymentEndpoints.list.queryOptions({
-                                input: {
-                                    query: {
-                                        filter: {
-                                            nodeId: {
-                                                operator: 'eq',
-                                                value: nodeId,
-                                            },
-                                        },
-                                        limit: 10,
-                                        offset: 0,
+                const localNode = await prefetchAndGet<{ nodeId?: string }>(
+                    queryClient,
+                    meshEndpoints.getLocalNode.queryOptions({
+                        input: {},
+                    })
+                )
+
+                await prefetchAll(queryClient, [
+                    fleetEndpoints.listServers.queryOptions({
+                        input: {},
+                    }),
+                    fleetEndpoints.listAllocations.queryOptions({
+                        input: { query: { serverNodeId: nodeId } },
+                    }),
+                    clusterEndpoints.listNodes.queryOptions({
+                        input: { includeDown: true },
+                    }),
+                    deploymentEndpoints.list.queryOptions({
+                        input: {
+                            query: {
+                                filter: {
+                                    nodeId: {
+                                        operator: 'eq',
+                                        value: nodeId,
                                     },
                                 },
-                            })
-                        )
-                        .catch(() => undefined),
+                                limit: 10,
+                                offset: 0,
+                            },
+                        },
+                    }),
                 ])
 
                 if (localNode?.nodeId === nodeId) {
-                    await queryClient
-                        .query(
-                            meshEndpoints.getNodeConfig.queryOptions({
-                                input: {},
-                            })
-                        )
-                        .catch(() => undefined)
+                    await prefetch(
+                        queryClient,
+                        meshEndpoints.getNodeConfig.queryOptions({
+                            input: {},
+                        })
+                    )
                 }
             },
         },
-        NodeDetailView
+        () => <NodeDetailView />
     )
 )

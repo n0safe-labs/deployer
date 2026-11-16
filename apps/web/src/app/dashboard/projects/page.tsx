@@ -2,6 +2,7 @@ import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardProjects } from '@/routes'
 
 import { DEPLOYMENT_WINDOW, DashboardProjectsView } from './projects-view'
@@ -18,6 +19,8 @@ import { DEPLOYMENT_WINDOW, DashboardProjectsView } from './projects-view'
  * default, so the loader runs per request; only the CLIENT cache is fresh.
  */
 
+export const instant = false
+
 export default AuthDashboardProjects.Route(
     page(
         {
@@ -25,33 +28,21 @@ export default AuthDashboardProjects.Route(
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                await Promise.all([
-                    queryClient
-                        .query(
-                            projectEndpoints.list.queryOptions({
-                                input: { query: { limit: 100, offset: 0 } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            serviceEndpoints.crud.list.queryOptions({
-                                input: { query: { limit: 100, offset: 0 } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            deploymentEndpoints.list.queryOptions({
-                                input: {
-                                    query: {
-                                        limit: DEPLOYMENT_WINDOW,
-                                        offset: 0,
-                                    },
-                                },
-                            })
-                        )
-                        .catch(() => undefined),
+                await prefetchAll(queryClient, [
+                    projectEndpoints.list.queryOptions({
+                        input: { query: { limit: 100, offset: 0 } },
+                    }),
+                    serviceEndpoints.crud.list.queryOptions({
+                        input: { query: { limit: 100, offset: 0 } },
+                    }),
+                    deploymentEndpoints.list.queryOptions({
+                        input: {
+                            query: {
+                                limit: DEPLOYMENT_WINDOW,
+                                offset: 0,
+                            },
+                        },
+                    }),
                 ])
             },
         },

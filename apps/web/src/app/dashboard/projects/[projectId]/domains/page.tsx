@@ -1,6 +1,7 @@
 import { domainEndpoints } from '@/domains/domain/endpoints'
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdDomains } from '@/routes'
 
 import { ProjectDomainsView } from './domains-view'
@@ -13,6 +14,8 @@ import { ProjectDomainsView } from './domains-view'
  * `queryOptions({ input })` the view's `useProjectDomains` / `useProject` use.
  */
 
+export const instant = false
+
 export default AuthDashboardProjectsProjectIdDomains.Route(
     page(
         {
@@ -21,21 +24,13 @@ export default AuthDashboardProjectsProjectIdDomains.Route(
                 const projectId = props.params.projectId
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                await Promise.all([
-                    queryClient
-                        .query(
-                            projectEndpoints.findById.queryOptions({
-                                input: { params: { id: projectId } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            domainEndpoints.listProjectDomains.queryOptions({
-                                input: { params: { projectId } },
-                            })
-                        )
-                        .catch(() => undefined),
+                await prefetchAll(queryClient, [
+                    projectEndpoints.findById.queryOptions({
+                        input: { params: { id: projectId } },
+                    }),
+                    domainEndpoints.listProjectDomains.queryOptions({
+                        input: { params: { projectId } },
+                    }),
                 ])
             },
         },

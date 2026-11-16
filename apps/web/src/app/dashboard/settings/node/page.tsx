@@ -3,6 +3,7 @@ import { meshEndpoints } from '@/domains/mesh/endpoints'
 import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
 import { setupEndpoints } from '@/domains/setup/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardSettingsNode } from '@/routes'
 
 import { SettingsNodeView } from './node-view'
@@ -26,6 +27,8 @@ import { SettingsNodeView } from './node-view'
  */
 const NODE_STATUS_KEY = ['setup', 'nodeStatus'] as const
 
+export const instant = false
+
 export default AuthDashboardSettingsNode.Route(
     page(
         {
@@ -33,49 +36,45 @@ export default AuthDashboardSettingsNode.Route(
                 // The client owns the error: a failed prefetch must not fail the
                 // render — each card owns its error state.
                 const [nodeStatus] = await Promise.all([
-                    setupEndpoints.getNodeStatus.call({}).catch(() => undefined),
-                    queryClient
-                        .query(
-                            reachabilityEndpoints.listNodeNetworkConfigs.queryOptions(
-                                { input: {} }
-                            )
-                        )
+                    setupEndpoints.getNodeStatus
+                        .call({})
                         .catch(() => undefined),
-                    queryClient
-                        .query(
-                            fleetEndpoints.listServers.queryOptions({
-                                input: {},
-                            })
+                    prefetch(
+                        queryClient,
+                        reachabilityEndpoints.listNodeNetworkConfigs.queryOptions(
+                            { input: {} }
                         )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            reachabilityEndpoints.checkDomainGate.queryOptions({
-                                input: {},
-                            })
+                    ),
+                    prefetch(
+                        queryClient,
+                        fleetEndpoints.listServers.queryOptions({
+                            input: {},
+                        })
+                    ),
+                    prefetch(
+                        queryClient,
+                        reachabilityEndpoints.checkDomainGate.queryOptions({
+                            input: {},
+                        })
+                    ),
+                    prefetch(
+                        queryClient,
+                        reachabilityEndpoints.getNodeNetworkConfig.queryOptions(
+                            { input: { nodeId: undefined } }
                         )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            reachabilityEndpoints.getNodeNetworkConfig.queryOptions(
-                                { input: { nodeId: undefined } }
-                            )
+                    ),
+                    prefetch(
+                        queryClient,
+                        meshEndpoints.getNodeConfig.queryOptions({
+                            input: {},
+                        })
+                    ),
+                    prefetch(
+                        queryClient,
+                        reachabilityEndpoints.getPublicAccessPoint.queryOptions(
+                            { input: {} }
                         )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            meshEndpoints.getNodeConfig.queryOptions({
-                                input: {},
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            reachabilityEndpoints.getPublicAccessPoint.queryOptions(
-                                { input: {} }
-                            )
-                        )
-                        .catch(() => undefined),
+                    ),
                 ])
 
                 if (nodeStatus !== undefined) {

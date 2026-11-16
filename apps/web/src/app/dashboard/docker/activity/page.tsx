@@ -1,5 +1,6 @@
 import { dockerEndpoints } from '@/domains/docker/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardDockerActivity } from '@/routes'
 
 import { DockerActivityView } from './activity-view'
@@ -16,6 +17,8 @@ import { DockerActivityView } from './activity-view'
  * default, so the loader runs per request; only the CLIENT cache is fresh.
  */
 
+export const instant = false
+
 export default AuthDashboardDockerActivity.Route(
     page(
         {
@@ -23,23 +26,22 @@ export default AuthDashboardDockerActivity.Route(
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.
-                await queryClient
-                    .query(
-                        dockerEndpoints.runtime.activity.list.queryOptions({
-                            // Same input as `useActivityFeed`'s history read in the
-                            // view; a different key would hydrate nothing and fetch
-                            // twice.
-                            input: {
-                                query: {
-                                    limit: 300,
-                                    offset: 0,
-                                    sortBy: 'occurredAt',
-                                    sortDirection: 'desc',
-                                },
+                await prefetch(
+                    queryClient,
+                    dockerEndpoints.runtime.activity.list.queryOptions({
+                        // Same input as `useActivityFeed`'s history read in the
+                        // view; a different key would hydrate nothing and fetch
+                        // twice.
+                        input: {
+                            query: {
+                                limit: 300,
+                                offset: 0,
+                                sortBy: 'occurredAt',
+                                sortDirection: 'desc',
                             },
-                        })
-                    )
-                    .catch(() => undefined)
+                        },
+                    })
+                )
             },
         },
         (_props: typeof AuthDashboardDockerActivity.$Infer.Props) => (

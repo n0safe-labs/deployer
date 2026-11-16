@@ -1,5 +1,6 @@
 import { approvalEndpoints } from '@/domains/approvals/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardSettingsApprovals } from '@/routes'
 
 import { SettingsApprovalsView } from './approvals-view'
@@ -15,6 +16,8 @@ import { SettingsApprovalsView } from './approvals-view'
  * per request for the whole subtree, and `useCan('approval:read')` reads it to
  * decide between the queue and the "not for this account" notice.
  */
+export const instant = false
+
 export default AuthDashboardSettingsApprovals.Route(
     page(
         {
@@ -22,13 +25,12 @@ export default AuthDashboardSettingsApprovals.Route(
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                await queryClient
-                    .query(
-                        approvalEndpoints.list.queryOptions({
-                            input: { query: { status: 'pending', limit: 50 } },
-                        })
-                    )
-                    .catch(() => undefined)
+                await prefetch(
+                    queryClient,
+                    approvalEndpoints.list.queryOptions({
+                        input: { query: { status: 'pending', limit: 50 } },
+                    })
+                )
             },
         },
         (_props: typeof AuthDashboardSettingsApprovals.$Infer.Props) => (

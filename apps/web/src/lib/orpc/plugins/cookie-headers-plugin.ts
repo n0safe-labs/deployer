@@ -47,31 +47,47 @@ export class CookieHeadersPlugin<
 
                     // Server-side specific handling
                     if (typeof window === 'undefined') {
-                        try {
-                            // Import Next.js headers and get cookies
-                            const nh = await import('next/headers')
-                            headers.cookie = (await nh.cookies()).toString()
-                        } catch {
-                            cookieLogger.log.warn(
-                                'next/headers could not be imported. Are you running in a non-Next.js environment?'
-                            )
+                        // ── AN EXPLICIT COOKIE WINS ──────────────────────────────
+                        // A `'use cache'` function cannot await `next/headers`: it
+                        // runs outside a request scope on a cache hit, so reading
+                        // `cookies()` there throws. A cached read therefore takes
+                        // the cookie as an argument and passes it through the
+                        // context; only a caller that has no cookie in hand falls
+                        // back to the request API.
+                        const explicit = Array.isArray(options.context.cookie)
+                            ? options.context.cookie.filter(Boolean).join('; ')
+                            : options.context.cookie
+                        if (explicit !== undefined && explicit.length > 0) {
+                            headers.cookie = explicit
+                        } else {
+                            try {
+                                // Import Next.js headers and get cookies
+                                const nh = await import('next/headers')
+                                headers.cookie = (await nh.cookies()).toString()
+                            } catch {
+                                cookieLogger.log.warn(
+                                    'next/headers could not be imported. Are you running in a non-Next.js environment?'
+                                )
 
-                            // Fallback: merge context cookies with existing cookies
-                            const existing = Array.isArray(headers.cookie)
-                                ? headers.cookie.filter(Boolean)
-                                : headers.cookie
-                                  ? [headers.cookie]
-                                  : []
+                                // Fallback: merge context cookies with existing cookies
+                                const existing = Array.isArray(headers.cookie)
+                                    ? headers.cookie.filter(Boolean)
+                                    : headers.cookie
+                                      ? [headers.cookie]
+                                      : []
 
-                            const ctx = Array.isArray(options.context.cookie)
-                                ? options.context.cookie.filter(Boolean)
-                                : options.context.cookie
-                                  ? [options.context.cookie]
-                                  : []
+                                const ctx = Array.isArray(
+                                    options.context.cookie
+                                )
+                                    ? options.context.cookie.filter(Boolean)
+                                    : options.context.cookie
+                                      ? [options.context.cookie]
+                                      : []
 
-                            const merged = [...existing, ...ctx]
-                            headers.cookie =
-                                merged.length > 0 ? merged : undefined
+                                const merged = [...existing, ...ctx]
+                                headers.cookie =
+                                    merged.length > 0 ? merged : undefined
+                            }
                         }
 
                         // Set Content-Type for server-side requests

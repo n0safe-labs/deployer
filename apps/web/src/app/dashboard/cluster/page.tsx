@@ -1,5 +1,6 @@
 import { clusterEndpoints } from '@/domains/cluster/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardCluster } from '@/routes'
 
 import { ClusterView } from './cluster-view'
@@ -13,58 +14,38 @@ import { ClusterView } from './cluster-view'
  * nothing is server-cached.
  */
 
+export const instant = false
+
 export default AuthDashboardCluster.Route(
     page<typeof AuthDashboardCluster.$Infer.Props>(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             loader: async ({ queryClient }) => {
-                await Promise.all(
-                    [
-                        queryClient
-                            .query(
-                                clusterEndpoints.getSnapshot.queryOptions({
-                                    input: {},
-                                })
-                            )
-                            .catch(() => undefined),
-                        queryClient
-                            .query(
-                                clusterEndpoints.listNodes.queryOptions({
-                                    input: { includeDown: true },
-                                })
-                            )
-                            .catch(() => undefined),
-                        queryClient
-                            .query(
-                                clusterEndpoints.getMaster.queryOptions({
-                                    input: {},
-                                })
-                            )
-                            .catch(() => undefined),
-                        // Rendered by FleetWorkloadsPanel on the same page.
-                        queryClient
-                            .query(
-                                clusterEndpoints.services.list.queryOptions({
-                                    input: {},
-                                })
-                            )
-                            .catch(() => undefined),
-                        queryClient
-                            .query(
-                                clusterEndpoints.tasks.list.queryOptions({
-                                    input: {
-                                        query: {
-                                            serviceId: undefined,
-                                            nodeId: undefined,
-                                        },
-                                    },
-                                })
-                            )
-                            .catch(() => undefined),
-                    ]
-                )
+                await prefetchAll(queryClient, [
+                    clusterEndpoints.getSnapshot.queryOptions({
+                        input: {},
+                    }),
+                    clusterEndpoints.listNodes.queryOptions({
+                        input: { includeDown: true },
+                    }),
+                    clusterEndpoints.getMaster.queryOptions({
+                        input: {},
+                    }),
+                    // Rendered by FleetWorkloadsPanel on the same page.
+                    clusterEndpoints.services.list.queryOptions({
+                        input: {},
+                    }),
+                    clusterEndpoints.tasks.list.queryOptions({
+                        input: {
+                            query: {
+                                serviceId: undefined,
+                                nodeId: undefined,
+                            },
+                        },
+                    }),
+                ])
             },
         },
-        ClusterView
+        () => <ClusterView />
     )
 )

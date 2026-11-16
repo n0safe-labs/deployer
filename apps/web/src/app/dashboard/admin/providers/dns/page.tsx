@@ -1,5 +1,6 @@
 import { dnsProviderEndpoints } from '@/domains/dns-providers/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardAdminProvidersDns } from '@/routes'
 
 import { DnsIntegrationsView } from './dns-view'
@@ -12,6 +13,8 @@ import { DnsIntegrationsView } from './dns-view'
  * client's `useDNSProviders()` repaints from the hydrated cache (same query
  * options, same key).
  */
+export const instant = false
+
 export default AuthDashboardAdminProvidersDns.Route(
     page(
         {
@@ -19,11 +22,10 @@ export default AuthDashboardAdminProvidersDns.Route(
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.
-                await queryClient
-                    .query(
-                        dnsProviderEndpoints.list.queryOptions({ input: {} })
-                    )
-                    .catch(() => undefined)
+                await prefetch(
+                    queryClient,
+                    dnsProviderEndpoints.list.queryOptions({ input: {} })
+                )
             },
         },
         (_props: typeof AuthDashboardAdminProvidersDns.$Infer.Props) => (

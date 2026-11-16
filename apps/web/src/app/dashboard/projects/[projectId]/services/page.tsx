@@ -2,6 +2,7 @@ import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdServices } from '@/routes'
 
 import { DashboardProjectServicesView } from './services-view'
@@ -19,6 +20,8 @@ import { DashboardProjectServicesView } from './services-view'
  * state that does not exist at request time.
  */
 
+export const instant = false
+
 export default AuthDashboardProjectsProjectIdServices.Route(
     page(
         {
@@ -27,46 +30,32 @@ export default AuthDashboardProjectsProjectIdServices.Route(
                 const projectId = props.params.projectId
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                await Promise.all([
-                    queryClient
-                        .query(
-                            serviceEndpoints.crud.list.queryOptions({
-                                input: { query: { limit: 100, offset: 0 } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            deploymentEndpoints.list.queryOptions({
-                                input: {
-                                    query: {
-                                        filter: {
-                                            projectId: {
-                                                operator: 'eq',
-                                                value: projectId,
-                                            },
-                                        },
-                                        limit: 50,
-                                        offset: 0,
+                await prefetchAll(queryClient, [
+                    serviceEndpoints.crud.list.queryOptions({
+                        input: { query: { limit: 100, offset: 0 } },
+                    }),
+                    deploymentEndpoints.list.queryOptions({
+                        input: {
+                            query: {
+                                filter: {
+                                    projectId: {
+                                        operator: 'eq',
+                                        value: projectId,
                                     },
                                 },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            projectEndpoints.listServiceEnvironmentLinks.queryOptions(
-                                {
-                                    input: { params: { id: projectId } },
-                                }
-                            )
-                        )
-                        .catch(() => undefined),
+                                limit: 50,
+                                offset: 0,
+                            },
+                        },
+                    }),
+                    projectEndpoints.listServiceEnvironmentLinks.queryOptions({
+                        input: { params: { id: projectId } },
+                    }),
                 ])
             },
         },
-        (_props: typeof AuthDashboardProjectsProjectIdServices.$Infer.Props) => (
-            <DashboardProjectServicesView />
-        )
+        (
+            _props: typeof AuthDashboardProjectsProjectIdServices.$Infer.Props
+        ) => <DashboardProjectServicesView />
     )
 )

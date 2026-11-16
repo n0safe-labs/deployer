@@ -73,6 +73,10 @@ export default function RootLayout({
     return (
         <html
             lang="en"
+            // The CSS sets `scroll-behavior: smooth`; Next asks for this attribute
+            // so a route transition can suppress it while the new page mounts,
+            // instead of animating the scroll position across a navigation.
+            data-scroll-behavior="smooth"
             // next-themes (ThemeProvider with attribute="class" + enableSystem)
             // applies the `dark` class and `color-scheme` style on the client
             // BEFORE hydration. Without suppressHydrationWarning, React logs a

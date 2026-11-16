@@ -34,8 +34,53 @@ deploymentEndpoints.list.queryOptions({ query: { limit: 20, offset: 0 } })
 A different input, or a hand-written key, is silent: the page hydrates, the client
 ignores the cache, and the request happens twice. Nothing fails; it is just slower.
 
-Several reads in the first paint are one loader with `Promise.all`, not several
+Several reads in the first paint are one loader with `prefetchAll`, not several
 wrappers.
+
+## 16.2.1 A failed server read
+
+`prefetch(queryClient, options)` is the only way to prefetch. On failure it:
+
+1. **removes** the query from the client (`removeQueries`, exact key) — a failed
+   `query()` leaves an `error` entry behind, and dehydrating that hydrates the error
+   into the browser, so the client would never ask the API itself;
+2. **warns** with the query key and the message, so the failure is visible in the
+   server log without becoming the operator's verdict.
+
+With no cache entry the client runs the query on mount, and the page's own error
+boundary handles a failure that is real. The same rule applies to
+`hydrateCached` / `hydratePrivateCached`.
+
+Two variants exist because a plain prefetch cannot express them:
+
+| Helper | Use |
+|---|---|
+| `prefetchAll(queryClient, [options…])` | several independent first-paint reads |
+| `prefetchAndGet<T>(queryClient, options)` | a chained read: the next input needs this value |
+| `prefetchInfinite(queryClient, options)` | an `useInfiniteQuery`'s first page — under the infinite key, never `query()` |
+
+## 16.2.2 A loaded page is a blocking route
+
+A page that awaits its loader before rendering must say so: `export const
+instant = false`. Without it, `cacheComponents` rejects the render with
+"Next.js encountered uncached data during prerendering or a navigation".
+
+That is the deliberate trade: the first byte waits for the data, and the operator
+sees the real page instead of a skeleton. A read slow enough to hurt gets a
+`<Suspense fallback>` around the part that needs it, and only that part stream.
+
+## 16.2.3 State that survives a refresh lives in the URL
+
+A filter, a view mode, a page number the operator chose is **URL state**, not
+component state: it must survive a reload, a share, and the back button. Declare
+it in the route's `route.info.ts` (`search: z.object({...})`), read it from the
+route wrapper's validated `searchParams`, and use it to build the loader's
+`queryOptions({ input })` — so the server prefetches exactly what the URL asks
+for, and the client's first render matches without a second request.
+
+`usePersistedViewState` remains for preferences that are not part of the address
+(column density, a collapsed panel): persisting those in the URL makes every
+toggle a navigation.
 
 ## 16.3 Cache control (`cacheComponents: true`)
 

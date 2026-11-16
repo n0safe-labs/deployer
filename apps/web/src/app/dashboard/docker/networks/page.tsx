@@ -1,5 +1,6 @@
 import { dockerEndpoints } from '@/domains/docker/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardDockerNetworks } from '@/routes'
 
 import { DockerNetworksView } from './networks-view'
@@ -16,6 +17,8 @@ import { DockerNetworksView } from './networks-view'
  * default, so the loader runs per request; only the CLIENT cache is fresh.
  */
 
+export const instant = false
+
 export default AuthDashboardDockerNetworks.Route(
     page(
         {
@@ -23,15 +26,14 @@ export default AuthDashboardDockerNetworks.Route(
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.
-                await queryClient
-                    .query(
-                        dockerEndpoints.networks.list.queryOptions({
-                            // Same input as `useDockerNetworkList` in the view; a
-                            // different key would hydrate nothing and fetch twice.
-                            input: { query: { limit: 100, offset: 0 } },
-                        })
-                    )
-                    .catch(() => undefined)
+                await prefetch(
+                    queryClient,
+                    dockerEndpoints.networks.list.queryOptions({
+                        // Same input as `useDockerNetworkList` in the view; a
+                        // different key would hydrate nothing and fetch twice.
+                        input: { query: { limit: 100, offset: 0 } },
+                    })
+                )
             },
         },
         (_props: typeof AuthDashboardDockerNetworks.$Infer.Props) => (

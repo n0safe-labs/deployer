@@ -39,10 +39,20 @@ export async function hydrateCached<T>(
     queryKey: QueryKey,
     read: () => Promise<T>
 ): Promise<void> {
-    const data = await read().catch(() => undefined)
+    const data = await read().catch((error: unknown) => {
+        console.warn(
+            `[web] cached server read failed; the client will retry: ${JSON.stringify(queryKey)}`,
+            error instanceof Error ? error.message : error
+        )
+        return undefined
+    })
     if (data !== undefined) {
         queryClient.setQueryData(queryKey, data)
+        return
     }
+    // No entry at all, so the client runs the query on mount and its own error
+    // boundary owns a second failure. An errored entry would hydrate the error.
+    queryClient.removeQueries({ queryKey, exact: true })
 }
 
 /**

@@ -1,5 +1,6 @@
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdSecrets } from '@/routes'
 
 import { DashboardProjectSecretsView } from './secrets-view'
@@ -15,6 +16,8 @@ import { DashboardProjectSecretsView } from './secrets-view'
  * default, so the loader runs per request; only the CLIENT cache is fresh.
  */
 
+export const instant = false
+
 export default AuthDashboardProjectsProjectIdSecrets.Route(
     page(
         {
@@ -22,13 +25,12 @@ export default AuthDashboardProjectsProjectIdSecrets.Route(
             loader: async ({ queryClient }) => {
                 // Same input as `useServiceList` in the view: a different key
                 // would hydrate nothing and fetch twice.
-                await queryClient
-                    .query(
-                        serviceEndpoints.crud.list.queryOptions({
-                            input: { query: { limit: 100, offset: 0 } },
-                        })
-                    )
-                    .catch(() => undefined)
+                await prefetch(
+                    queryClient,
+                    serviceEndpoints.crud.list.queryOptions({
+                        input: { query: { limit: 100, offset: 0 } },
+                    })
+                )
             },
         },
         (_props: {

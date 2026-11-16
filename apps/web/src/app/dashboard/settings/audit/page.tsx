@@ -1,5 +1,6 @@
 import { auditEndpoints } from '@/domains/audit/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchInfinite } from '@/lib/server/query'
 import { AuthDashboardSettingsAudit } from '@/routes'
 
 import { SettingsAuditView } from './audit-view'
@@ -17,6 +18,8 @@ import { SettingsAuditView } from './audit-view'
  * per request for the whole subtree, and `useCan('audit:read')` reads it to
  * decide whether the filters and rows render at all.
  */
+export const instant = false
+
 export default AuthDashboardSettingsAudit.Route(
     page(
         {
@@ -24,26 +27,22 @@ export default AuthDashboardSettingsAudit.Route(
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                await queryClient
-                    .infiniteQuery({
-                        ...auditEndpoints.list.infiniteOptions({
-                            input: (beforeId: number | undefined) => ({
-                                query: {
-                                    limit: 50,
-                                    ...(beforeId === undefined
-                                        ? {}
-                                        : { beforeId }),
-                                },
-                            }),
-                            initialPageParam: undefined as number | undefined,
-                            getNextPageParam: (last) =>
-                                last.meta.hasMore
-                                    ? (last.data.at(-1)?.id ?? undefined)
-                                    : undefined,
+                await prefetchInfinite(queryClient, {
+                    ...auditEndpoints.list.infiniteOptions({
+                        input: (beforeId: number | undefined) => ({
+                            query: {
+                                limit: 50,
+                                ...(beforeId === undefined ? {} : { beforeId }),
+                            },
                         }),
-                        pages: 1,
-                    })
-                    .catch(() => undefined)
+                        initialPageParam: undefined as number | undefined,
+                        getNextPageParam: (last) =>
+                            last.meta.hasMore
+                                ? (last.data.at(-1)?.id ?? undefined)
+                                : undefined,
+                    }),
+                    pages: 1,
+                })
             },
         },
         (_props: typeof AuthDashboardSettingsAudit.$Infer.Props) => (

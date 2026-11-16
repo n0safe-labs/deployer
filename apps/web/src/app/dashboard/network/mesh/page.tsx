@@ -1,5 +1,6 @@
 import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardNetworkMesh } from '@/routes'
 
 import { NetworkMeshView } from './mesh-view'
@@ -15,6 +16,8 @@ import { NetworkMeshView } from './mesh-view'
  * default, so the loader runs per request; only the CLIENT cache is fresh.
  */
 
+export const instant = false
+
 export default AuthDashboardNetworkMesh.Route(
     page(
         {
@@ -22,13 +25,12 @@ export default AuthDashboardNetworkMesh.Route(
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.
-                await queryClient
-                    .query(
-                        reachabilityEndpoints.getIngress.queryOptions({
-                            input: {},
-                        })
-                    )
-                    .catch(() => undefined)
+                await prefetch(
+                    queryClient,
+                    reachabilityEndpoints.getIngress.queryOptions({
+                        input: {},
+                    })
+                )
             },
         },
         (_props: typeof AuthDashboardNetworkMesh.$Infer.Props) => (

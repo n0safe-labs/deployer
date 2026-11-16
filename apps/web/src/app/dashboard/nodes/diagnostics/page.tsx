@@ -12,6 +12,6 @@ import { DiagnosticsView } from './diagnostics-view'
 export default AuthDashboardNodesDiagnostics.Route(
     page<typeof AuthDashboardNodesDiagnostics.$Infer.Props>(
         {},
-        DiagnosticsView
+        () => <DiagnosticsView />
     )
 )

@@ -3,6 +3,7 @@ import { projectEndpoints } from '@/domains/project/endpoints'
 import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch, prefetchAll, prefetchAndGet } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdServicesServiceId } from '@/routes'
 
 import { DashboardServiceOverviewView } from './service-overview-view'
@@ -19,6 +20,8 @@ import { DashboardServiceOverviewView } from './service-overview-view'
  * request; only the CLIENT cache is fresh.
  */
 
+export const instant = false
+
 export default AuthDashboardProjectsProjectIdServicesServiceId.Route(
     page(
         {
@@ -27,73 +30,52 @@ export default AuthDashboardProjectsProjectIdServicesServiceId.Route(
                 const { projectId, serviceId } = props.params
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                const [service] = await Promise.all([
-                    queryClient
-                        .query(
-                            serviceEndpoints.crud.findById.queryOptions({
-                                input: { params: { id: serviceId } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            projectEndpoints.findById.queryOptions({
-                                input: { params: { id: projectId } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            projectEndpoints.listServiceEnvironmentLinks.queryOptions(
-                                {
-                                    input: { params: { id: projectId } },
-                                }
-                            )
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            serviceEndpoints.dependencies.list.queryOptions({
-                                input: { params: { id: serviceId } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            reachabilityEndpoints.getIngress.queryOptions({
-                                input: {},
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            deploymentEndpoints.list.queryOptions({
-                                input: {
-                                    query: {
-                                        filter: {
-                                            serviceId: {
-                                                operator: 'eq',
-                                                value: serviceId,
-                                            },
-                                        },
-                                        limit: 20,
-                                        offset: 0,
+                const service = await prefetchAndGet<{
+                    parentId?: string | null
+                }>(
+                    queryClient,
+                    serviceEndpoints.crud.findById.queryOptions({
+                        input: { params: { id: serviceId } },
+                    })
+                )
+
+                await prefetchAll(queryClient, [
+                    projectEndpoints.findById.queryOptions({
+                        input: { params: { id: projectId } },
+                    }),
+                    projectEndpoints.listServiceEnvironmentLinks.queryOptions({
+                        input: { params: { id: projectId } },
+                    }),
+                    serviceEndpoints.dependencies.list.queryOptions({
+                        input: { params: { id: serviceId } },
+                    }),
+                    reachabilityEndpoints.getIngress.queryOptions({
+                        input: {},
+                    }),
+                    deploymentEndpoints.list.queryOptions({
+                        input: {
+                            query: {
+                                filter: {
+                                    serviceId: {
+                                        operator: 'eq',
+                                        value: serviceId,
                                     },
                                 },
-                            })
-                        )
-                        .catch(() => undefined),
+                                limit: 20,
+                                offset: 0,
+                            },
+                        },
+                    }),
                 ])
 
                 const parentId = service?.parentId
                 if (parentId) {
-                    await queryClient
-                        .query(
-                            serviceEndpoints.crud.findById.queryOptions({
-                                input: { params: { id: parentId } },
-                            })
-                        )
-                        .catch(() => undefined)
+                    await prefetch(
+                        queryClient,
+                        serviceEndpoints.crud.findById.queryOptions({
+                            input: { params: { id: parentId } },
+                        })
+                    )
                 }
             },
         },

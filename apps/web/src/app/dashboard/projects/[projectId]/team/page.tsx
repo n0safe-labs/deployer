@@ -1,5 +1,6 @@
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdTeam } from '@/routes'
 
 import { ProjectTeamView } from './team-view'
@@ -16,6 +17,8 @@ import { ProjectTeamView } from './team-view'
  * by default, so the loader runs per request; only the CLIENT cache is fresh.
  */
 
+export const instant = false
+
 export default AuthDashboardProjectsProjectIdTeam.Route(
     page(
         {
@@ -23,13 +26,12 @@ export default AuthDashboardProjectsProjectIdTeam.Route(
             loader: async ({ queryClient, props }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                await queryClient
-                    .query(
-                        projectEndpoints.getCollaborators.queryOptions({
-                            input: { params: { id: props.params.projectId } },
-                        })
-                    )
-                    .catch(() => undefined)
+                await prefetch(
+                    queryClient,
+                    projectEndpoints.getCollaborators.queryOptions({
+                        input: { params: { id: props.params.projectId } },
+                    })
+                )
             },
         },
         (_props: typeof AuthDashboardProjectsProjectIdTeam.$Infer.Props) => (

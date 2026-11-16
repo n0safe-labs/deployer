@@ -3,6 +3,7 @@ import { createSessionQueryOptions } from '@deployer/auth/react/session/server'
 import { managedWebEndpoints } from '@/domains/managed-web/endpoints'
 import { getSessionFromCookie } from '@/lib/auth/cookie-session'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { ManageWebApp } from '@/routes'
 
 import { ManageWebAppView } from './web-app-view'
@@ -24,21 +25,19 @@ const session = createSessionQueryOptions({
     fetchSession: getSessionFromCookie,
 })
 
+export const instant = false
+
 export default ManageWebApp.Route(
     page(
         {
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the console shows its own "unreachable" state.
-                await Promise.all([
-                    queryClient.query(session).catch(() => undefined),
-                    queryClient
-                        .query(
-                            managedWebEndpoints.getState.queryOptions({
-                                input: {},
-                            })
-                        )
-                        .catch(() => undefined),
+                await prefetchAll(queryClient, [
+                    session,
+                    managedWebEndpoints.getState.queryOptions({
+                        input: {},
+                    }),
                 ])
             },
         },

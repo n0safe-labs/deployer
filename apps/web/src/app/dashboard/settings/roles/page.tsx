@@ -1,5 +1,6 @@
 import { roleEndpoints } from '@/domains/roles/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardSettingsRoles } from '@/routes'
 
 import { SettingsRolesView } from './roles-view'
@@ -11,6 +12,8 @@ import { SettingsRolesView } from './roles-view'
  * of four skeletons. The view's `useManagedRoles` keeps its own 60s freshness,
  * and reads the same `{ query: {} }` input, so it hits the hydrated entry.
  */
+export const instant = false
+
 export default AuthDashboardSettingsRoles.Route(
     page(
         {
@@ -18,13 +21,12 @@ export default AuthDashboardSettingsRoles.Route(
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                await queryClient
-                    .query(
-                        roleEndpoints.list.queryOptions({
-                            input: { query: {} },
-                        })
-                    )
-                    .catch(() => undefined)
+                await prefetch(
+                    queryClient,
+                    roleEndpoints.list.queryOptions({
+                        input: { query: {} },
+                    })
+                )
             },
         },
         (_props: typeof AuthDashboardSettingsRoles.$Infer.Props) => (

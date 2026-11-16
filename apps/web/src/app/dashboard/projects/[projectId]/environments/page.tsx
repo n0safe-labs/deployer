@@ -1,6 +1,7 @@
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdEnvironments } from '@/routes'
 
 import { DashboardProjectEnvironmentsView } from './environments-view'
@@ -17,6 +18,8 @@ import { DashboardProjectEnvironmentsView } from './environments-view'
  * request; only the CLIENT cache is fresh.
  */
 
+export const instant = false
+
 export default AuthDashboardProjectsProjectIdEnvironments.Route(
     page(
         {
@@ -25,48 +28,22 @@ export default AuthDashboardProjectsProjectIdEnvironments.Route(
                 const projectId = props.params.projectId
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                await Promise.all([
-                    queryClient
-                        .query(
-                            projectEndpoints.listEnvironments.queryOptions({
-                                input: { params: { id: projectId }, query: {} },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            projectEndpoints.getAllEnvironmentStatuses.queryOptions(
-                                {
-                                    input: { params: { id: projectId } },
-                                }
-                            )
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            projectEndpoints.listServiceEnvironmentLinks.queryOptions(
-                                {
-                                    input: { params: { id: projectId } },
-                                }
-                            )
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            serviceEndpoints.crud.list.queryOptions({
-                                input: { query: { limit: 100, offset: 0 } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            projectEndpoints.listVariableTemplates.queryOptions(
-                                {
-                                    input: { params: { id: projectId } },
-                                }
-                            )
-                        )
-                        .catch(() => undefined),
+                await prefetchAll(queryClient, [
+                    projectEndpoints.listEnvironments.queryOptions({
+                        input: { params: { id: projectId }, query: {} },
+                    }),
+                    projectEndpoints.getAllEnvironmentStatuses.queryOptions({
+                        input: { params: { id: projectId } },
+                    }),
+                    projectEndpoints.listServiceEnvironmentLinks.queryOptions({
+                        input: { params: { id: projectId } },
+                    }),
+                    serviceEndpoints.crud.list.queryOptions({
+                        input: { query: { limit: 100, offset: 0 } },
+                    }),
+                    projectEndpoints.listVariableTemplates.queryOptions({
+                        input: { params: { id: projectId } },
+                    }),
                 ])
             },
         },

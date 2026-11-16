@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 
 import { dnsProviderEndpoints } from '@/domains/dns-providers/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardAdminProvidersDnsCloudflareProviderId } from '@/routes'
 
 import { CloudflareAccountView } from './cloudflare-account-view'
@@ -18,6 +19,8 @@ import CloudflareDetailLoading from './loading'
  * route is prerendered; the boundary lets the shell commit behind the same
  * skeleton `loading.tsx` renders.
  */
+export const instant = false
+
 export default AuthDashboardAdminProvidersDnsCloudflareProviderId.Route(
     page(
         {
@@ -25,11 +28,10 @@ export default AuthDashboardAdminProvidersDnsCloudflareProviderId.Route(
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.
-                await queryClient
-                    .query(
-                        dnsProviderEndpoints.list.queryOptions({ input: {} })
-                    )
-                    .catch(() => undefined)
+                await prefetch(
+                    queryClient,
+                    dnsProviderEndpoints.list.queryOptions({ input: {} })
+                )
             },
         },
         (

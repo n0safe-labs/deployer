@@ -2,6 +2,7 @@ import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdDeployments } from '@/routes'
 
 import { ProjectDeploymentsView } from './deployments-view'
@@ -18,6 +19,8 @@ import { ProjectDeploymentsView } from './deployments-view'
  * graph on the Dependencies tab, not this page, so they are left to the client.
  */
 
+export const instant = false
+
 export default AuthDashboardProjectsProjectIdDeployments.Route(
     page(
         {
@@ -26,51 +29,35 @@ export default AuthDashboardProjectsProjectIdDeployments.Route(
                 const projectId = props.params.projectId
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                await Promise.all([
-                    queryClient
-                        .query(
-                            projectEndpoints.findById.queryOptions({
-                                input: { params: { id: projectId } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            serviceEndpoints.crud.list.queryOptions({
-                                input: { query: { limit: 100, offset: 0 } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            deploymentEndpoints.list.queryOptions({
-                                input: {
-                                    query: {
-                                        filter: {
-                                            projectId: {
-                                                operator: 'eq',
-                                                value: projectId,
-                                            },
-                                        },
-                                        limit: 50,
-                                        offset: 0,
+                await prefetchAll(queryClient, [
+                    projectEndpoints.findById.queryOptions({
+                        input: { params: { id: projectId } },
+                    }),
+                    serviceEndpoints.crud.list.queryOptions({
+                        input: { query: { limit: 100, offset: 0 } },
+                    }),
+                    deploymentEndpoints.list.queryOptions({
+                        input: {
+                            query: {
+                                filter: {
+                                    projectId: {
+                                        operator: 'eq',
+                                        value: projectId,
                                     },
                                 },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            projectEndpoints.listEnvironments.queryOptions({
-                                input: { params: { id: projectId }, query: {} },
-                            })
-                        )
-                        .catch(() => undefined),
+                                limit: 50,
+                                offset: 0,
+                            },
+                        },
+                    }),
+                    projectEndpoints.listEnvironments.queryOptions({
+                        input: { params: { id: projectId }, query: {} },
+                    }),
                 ])
             },
         },
-        (_props: typeof AuthDashboardProjectsProjectIdDeployments.$Infer.Props) => (
-            <ProjectDeploymentsView />
-        )
+        (
+            _props: typeof AuthDashboardProjectsProjectIdDeployments.$Infer.Props
+        ) => <ProjectDeploymentsView />
     )
 )

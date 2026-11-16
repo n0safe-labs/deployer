@@ -1,6 +1,10 @@
 import { adminEndpoints } from '@/domains/admin/endpoints'
 import { roleEndpoints } from '@/domains/role/endpoints'
+import { hydrateCached } from '@/lib/server/cache'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
+import { platformRoles } from '@/lib/server/reads/roles'
+import { cookieHeader } from '@/lib/server/reads/session'
 import { AuthDashboardSettingsUsers } from '@/routes'
 
 import { SettingsUsersView } from './users-view'
@@ -18,28 +22,29 @@ import { SettingsUsersView } from './users-view'
  * hydrated per request by `dashboard/layout.tsx`; `useSession()`'s id marks the
  * "You" row and `useCan(...)` hides actions.
  */
+export const instant = false
+
 export default AuthDashboardSettingsUsers.Route(
     page(
         {
             cache: { staleTime: 120_000 },
             loader: async ({ queryClient }) => {
-                // The client owns the error: a failed prefetch must not fail the
-                // render — the page's own error state shows it.
+                const roles = roleEndpoints.list.queryOptions({
+                    input: { query: { scope: 'platform' } },
+                })
+                const cookie = await cookieHeader()
                 await Promise.all([
-                    queryClient
-                        .query(
-                            adminEndpoints.listUsers.queryOptions({
-                                input: { query: { limit: 20, offset: 0 } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            roleEndpoints.list.queryOptions({
-                                input: { query: { scope: 'platform' } },
-                            })
-                        )
-                        .catch(() => undefined),
+                    // Caller-scoped: per request, never shared.
+                    prefetch(
+                        queryClient,
+                        adminEndpoints.listUsers.queryOptions({
+                            input: { query: { limit: 20, offset: 0 } },
+                        })
+                    ),
+                    // Shared cache, keyed by the credential the read presents.
+                    hydrateCached(queryClient, roles.queryKey, () =>
+                        platformRoles(cookie)
+                    ),
                 ])
             },
         },

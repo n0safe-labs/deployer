@@ -2,6 +2,7 @@ import { domainEndpoints } from '@/domains/domain/endpoints'
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll, prefetchAndGet } from '@/lib/server/query'
 import { AuthDashboardNetworkDomains } from '@/routes'
 
 import { DomainsView } from './domains-view'
@@ -21,78 +22,57 @@ import { DomainsView } from './domains-view'
 
 const PROJECT_LIST_INPUT = { query: { limit: 100, offset: 0 } } as const
 
+export const instant = false
+
 export default AuthDashboardNetworkDomains.Route(
     page<typeof AuthDashboardNetworkDomains.$Infer.Props>(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             loader: async ({ queryClient }) => {
-                const projects = await queryClient
-                    .query(
-                        projectEndpoints.list.queryOptions({
-                            input: PROJECT_LIST_INPUT,
-                        })
-                    )
-                    .catch(() => undefined)
+                const projects = await prefetchAndGet<{
+                    data: { id: string }[]
+                }>(
+                    queryClient,
+                    projectEndpoints.list.queryOptions({
+                        input: PROJECT_LIST_INPUT,
+                    })
+                )
 
                 const projectIds = (projects?.data ?? []).map(
                     (project) => project.id
                 )
 
-                await Promise.all([
-                    queryClient
-                        .query(
-                            reachabilityEndpoints.checkDomainGate.queryOptions({
-                                input: {},
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            reachabilityEndpoints.getPublicIp.queryOptions({
-                                input: {},
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            reachabilityEndpoints.getNodeNetworkConfig.queryOptions(
-                                { input: { nodeId: undefined } }
-                            )
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            reachabilityEndpoints.getPublicAccessPoint.queryOptions(
-                                { input: {} }
-                            )
-                        )
-                        .catch(() => undefined),
+                await prefetchAll(queryClient, [
+                    reachabilityEndpoints.checkDomainGate.queryOptions({
+                        input: {},
+                    }),
+                    reachabilityEndpoints.getPublicIp.queryOptions({
+                        input: {},
+                    }),
+                    reachabilityEndpoints.getNodeNetworkConfig.queryOptions({
+                        input: { nodeId: undefined },
+                    }),
+                    reachabilityEndpoints.getPublicAccessPoint.queryOptions({
+                        input: {},
+                    }),
                     ...projectIds.map((projectId) =>
-                        queryClient
-                            .query(
-                                domainEndpoints.listProjectDomains.queryOptions({
-                                    input: { params: { projectId } },
-                                })
-                            )
-                            .catch(() => undefined)
+                        domainEndpoints.listProjectDomains.queryOptions({
+                            input: { params: { projectId } },
+                        })
                     ),
                     ...projectIds.map((projectId) =>
-                        queryClient
-                            .query(
-                                domainEndpoints.getAvailableDomainsForService.queryOptions(
-                                    {
-                                        input: {
-                                            params: { projectId },
-                                            query: {},
-                                        },
-                                    }
-                                )
-                            )
-                            .catch(() => undefined)
+                        domainEndpoints.getAvailableDomainsForService.queryOptions(
+                            {
+                                input: {
+                                    params: { projectId },
+                                    query: {},
+                                },
+                            }
+                        )
                     ),
                 ])
             },
         },
-        DomainsView
+        () => <DomainsView />
     )
 )

@@ -1,5 +1,6 @@
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdConfiguration } from '@/routes'
 
 import { DashboardProjectConfigurationView } from './configuration-view'
@@ -16,6 +17,8 @@ import { DashboardProjectConfigurationView } from './configuration-view'
  * default, so the loader runs per request; only the CLIENT cache is fresh.
  */
 
+export const instant = false
+
 export default AuthDashboardProjectsProjectIdConfiguration.Route(
     page(
         {
@@ -23,13 +26,12 @@ export default AuthDashboardProjectsProjectIdConfiguration.Route(
             loader: async ({ queryClient, props }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.
-                await queryClient
-                    .query(
-                        projectEndpoints.findById.queryOptions({
-                            input: { params: { id: props.params.projectId } },
-                        })
-                    )
-                    .catch(() => undefined)
+                await prefetch(
+                    queryClient,
+                    projectEndpoints.findById.queryOptions({
+                        input: { params: { id: props.params.projectId } },
+                    })
+                )
             },
         },
         (_props: {

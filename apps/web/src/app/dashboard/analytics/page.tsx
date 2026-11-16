@@ -1,5 +1,6 @@
 import { analyticsEndpoints } from '@/domains/analytics/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { DashboardAnalytics } from '@/routes'
 
 import { AnalyticsView } from './analytics-view'
@@ -17,6 +18,8 @@ import { AnalyticsView } from './analytics-view'
 
 const DEFAULT_QUERY = { timeRange: '1d', granularity: 'hour' } as const
 
+export const instant = false
+
 export default DashboardAnalytics.Route(
     page<typeof DashboardAnalytics.$Infer.Props>(
         {
@@ -24,33 +27,19 @@ export default DashboardAnalytics.Route(
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render.
-                await Promise.all(
-                    [
-                        queryClient
-                            .query(
-                                analyticsEndpoints.getApplicationMetrics.queryOptions(
-                                    { input: { query: DEFAULT_QUERY } }
-                                )
-                            )
-                            .catch(() => undefined),
-                        queryClient
-                            .query(
-                                analyticsEndpoints.getDatabaseMetrics.queryOptions({
-                                    input: { query: DEFAULT_QUERY },
-                                })
-                            )
-                            .catch(() => undefined),
-                        queryClient
-                            .query(
-                                analyticsEndpoints.listReports.queryOptions({
-                                    input: { query: { limit: 20, offset: 0 } },
-                                })
-                            )
-                            .catch(() => undefined),
-                    ]
-                )
+                await prefetchAll(queryClient, [
+                    analyticsEndpoints.getApplicationMetrics.queryOptions({
+                        input: { query: DEFAULT_QUERY },
+                    }),
+                    analyticsEndpoints.getDatabaseMetrics.queryOptions({
+                        input: { query: DEFAULT_QUERY },
+                    }),
+                    analyticsEndpoints.listReports.queryOptions({
+                        input: { query: { limit: 20, offset: 0 } },
+                    }),
+                ])
             },
         },
-        AnalyticsView
+        () => <AnalyticsView />
     )
 )

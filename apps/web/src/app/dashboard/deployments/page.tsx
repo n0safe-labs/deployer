@@ -1,6 +1,7 @@
 import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardDeployments } from '@/routes'
 
 import { DeploymentsView } from './deployments-view'
@@ -16,33 +17,25 @@ import { DeploymentsView } from './deployments-view'
 
 const WINDOW = 100
 
+export const instant = false
+
 export default AuthDashboardDeployments.Route(
     page<typeof AuthDashboardDeployments.$Infer.Props>(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             loader: async ({ queryClient }) => {
-                await Promise.all(
-                    [
-                        queryClient
-                            .query(
-                                deploymentEndpoints.list.queryOptions({
-                                    input: {
-                                        query: { limit: WINDOW, offset: 0 },
-                                    },
-                                })
-                            )
-                            .catch(() => undefined),
-                        queryClient
-                            .query(
-                                serviceEndpoints.crud.list.queryOptions({
-                                    input: { query: { limit: 100, offset: 0 } },
-                                })
-                            )
-                            .catch(() => undefined),
-                    ]
-                )
+                await prefetchAll(queryClient, [
+                    deploymentEndpoints.list.queryOptions({
+                        input: {
+                            query: { limit: WINDOW, offset: 0 },
+                        },
+                    }),
+                    serviceEndpoints.crud.list.queryOptions({
+                        input: { query: { limit: 100, offset: 0 } },
+                    }),
+                ])
             },
         },
-        DeploymentsView
+        () => <DeploymentsView />
     )
 )

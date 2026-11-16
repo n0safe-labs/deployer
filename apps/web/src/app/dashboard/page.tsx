@@ -6,6 +6,7 @@ import { projectEndpoints } from '@/domains/project/endpoints'
 import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboard } from '@/routes'
 
 import { DashboardOverviewView } from './dashboard-view'
@@ -29,69 +30,39 @@ import type { Metadata } from 'next'
  * per request for the whole subtree, and doing it again would hit the auth API
  * twice.
  */
+export const instant = false
+
 export default AuthDashboard.Route(
     page(
         {
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — each card shows its own error state.
-                await Promise.all([
-                    queryClient
-                        .query(
-                            clusterEndpoints.getSnapshot.queryOptions({
-                                input: {},
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            clusterEndpoints.listNodes.queryOptions({
-                                input: { includeDown: true },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            fleetEndpoints.listAdmissionRequests.queryOptions({
-                                input: { query: { status: 'pending' } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            deploymentEndpoints.list.queryOptions({
-                                input: { query: { limit: 50, offset: 0 } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            projectEndpoints.list.queryOptions({
-                                input: { query: { limit: 100, offset: 0 } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            serviceEndpoints.crud.list.queryOptions({
-                                input: { query: { limit: 100, offset: 0 } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            reachabilityEndpoints.getIngress.queryOptions({
-                                input: {},
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            githubAppEndpoints.list.queryOptions({
-                                input: {},
-                            })
-                        )
-                        .catch(() => undefined),
+                await prefetchAll(queryClient, [
+                    clusterEndpoints.getSnapshot.queryOptions({
+                        input: {},
+                    }),
+                    clusterEndpoints.listNodes.queryOptions({
+                        input: { includeDown: true },
+                    }),
+                    fleetEndpoints.listAdmissionRequests.queryOptions({
+                        input: { query: { status: 'pending' } },
+                    }),
+                    deploymentEndpoints.list.queryOptions({
+                        input: { query: { limit: 50, offset: 0 } },
+                    }),
+                    projectEndpoints.list.queryOptions({
+                        input: { query: { limit: 100, offset: 0 } },
+                    }),
+                    serviceEndpoints.crud.list.queryOptions({
+                        input: { query: { limit: 100, offset: 0 } },
+                    }),
+                    reachabilityEndpoints.getIngress.queryOptions({
+                        input: {},
+                    }),
+                    githubAppEndpoints.list.queryOptions({
+                        input: {},
+                    }),
                 ])
             },
         },

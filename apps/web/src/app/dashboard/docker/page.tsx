@@ -1,6 +1,7 @@
 import { dockerEndpoints } from '@/domains/docker/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardDocker } from '@/routes'
 
 import { DockerView } from './docker-view'
@@ -14,53 +15,37 @@ import { DockerView } from './docker-view'
  * The engine surface is node-scoped: per request, never server-cached.
  */
 
+export const instant = false
+
 export default AuthDashboardDocker.Route(
     page<typeof AuthDashboardDocker.$Infer.Props>(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             loader: async ({ queryClient }) => {
-                await Promise.all(
-                    [
-                        queryClient
-                            .query(
-                                dockerEndpoints.containers.list.queryOptions({
-                                    input: {
-                                        query: {
-                                            limit: 100,
-                                            offset: 0,
-                                            sortBy: undefined,
-                                            sortDirection: undefined,
-                                            filter: {},
-                                        },
-                                    },
-                                })
-                            )
-                            .catch(() => undefined),
-                        queryClient
-                            .query(
-                                dockerEndpoints.images.list.queryOptions({
-                                    input: { query: { limit: 100, offset: 0 } },
-                                })
-                            )
-                            .catch(() => undefined),
-                        queryClient
-                            .query(
-                                serviceEndpoints.crud.list.queryOptions({
-                                    input: { query: { limit: 100, offset: 0 } },
-                                })
-                            )
-                            .catch(() => undefined),
-                        queryClient
-                            .query(
-                                dockerEndpoints.runtime.snapshot.queryOptions({
-                                    input: { query: {} },
-                                })
-                            )
-                            .catch(() => undefined),
-                    ]
-                )
+                await prefetchAll(queryClient, [
+                    dockerEndpoints.containers.list.queryOptions({
+                        input: {
+                            query: {
+                                limit: 100,
+                                offset: 0,
+                                sortBy: undefined,
+                                sortDirection: undefined,
+                                filter: {},
+                            },
+                        },
+                    }),
+                    dockerEndpoints.images.list.queryOptions({
+                        input: { query: { limit: 100, offset: 0 } },
+                    }),
+                    serviceEndpoints.crud.list.queryOptions({
+                        input: { query: { limit: 100, offset: 0 } },
+                    }),
+                    dockerEndpoints.runtime.snapshot.queryOptions({
+                        input: { query: {} },
+                    }),
+                ])
             },
         },
-        DockerView
+        () => <DockerView />
     )
 )

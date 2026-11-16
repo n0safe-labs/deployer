@@ -3,6 +3,7 @@ import { projectEndpoints } from '@/domains/project/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { hydratePrivateCached } from '@/lib/server/cache'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { projectById } from '@/lib/server/reads/projects'
 import { AuthDashboardProjectsProjectId } from '@/routes'
 
@@ -20,6 +21,8 @@ import { DashboardProjectOverviewView } from './overview-view'
  * Under `cacheComponents` the page is dynamic by default, so the loader runs per
  * request; only the CLIENT cache is fresh.
  */
+
+export const instant = false
 
 export default AuthDashboardProjectsProjectId.Route(
     page(
@@ -40,38 +43,35 @@ export default AuthDashboardProjectsProjectId.Route(
                         }).queryKey,
                         () => projectById(projectId)
                     ),
-                    queryClient
-                        .query(
-                            serviceEndpoints.crud.list.queryOptions({
-                                input: { query: { limit: 100, offset: 0 } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            projectEndpoints.listEnvironments.queryOptions({
-                                input: { params: { id: projectId }, query: {} },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            deploymentEndpoints.list.queryOptions({
-                                input: {
-                                    query: {
-                                        filter: {
-                                            projectId: {
-                                                operator: 'eq',
-                                                value: projectId,
-                                            },
+                    prefetch(
+                        queryClient,
+                        serviceEndpoints.crud.list.queryOptions({
+                            input: { query: { limit: 100, offset: 0 } },
+                        })
+                    ),
+                    prefetch(
+                        queryClient,
+                        projectEndpoints.listEnvironments.queryOptions({
+                            input: { params: { id: projectId }, query: {} },
+                        })
+                    ),
+                    prefetch(
+                        queryClient,
+                        deploymentEndpoints.list.queryOptions({
+                            input: {
+                                query: {
+                                    filter: {
+                                        projectId: {
+                                            operator: 'eq',
+                                            value: projectId,
                                         },
-                                        limit: 50,
-                                        offset: 0,
                                     },
+                                    limit: 50,
+                                    offset: 0,
                                 },
-                            })
-                        )
-                        .catch(() => undefined),
+                            },
+                        })
+                    ),
                 ])
             },
         },

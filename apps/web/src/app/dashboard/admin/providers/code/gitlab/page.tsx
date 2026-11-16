@@ -1,5 +1,6 @@
 import { gitlabAppEndpoints } from '@/domains/gitlab/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardAdminProvidersCodeGitlab } from '@/routes'
 
 import { GitlabIntegrationView } from './gitlab-view'
@@ -12,6 +13,8 @@ import { GitlabIntegrationView } from './gitlab-view'
  * client's `useGitlabApps()` repaints from the hydrated cache (same query
  * options, same key).
  */
+export const instant = false
+
 export default AuthDashboardAdminProvidersCodeGitlab.Route(
     page(
         {
@@ -19,9 +22,10 @@ export default AuthDashboardAdminProvidersCodeGitlab.Route(
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.
-                await queryClient
-                    .query(gitlabAppEndpoints.list.queryOptions({ input: {} }))
-                    .catch(() => undefined)
+                await prefetch(
+                    queryClient,
+                    gitlabAppEndpoints.list.queryOptions({ input: {} })
+                )
             },
         },
         (_props: typeof AuthDashboardAdminProvidersCodeGitlab.$Infer.Props) => (

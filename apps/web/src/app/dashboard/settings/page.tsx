@@ -2,6 +2,7 @@ import { dnsProviderEndpoints } from '@/domains/dns-providers/endpoints'
 import { githubAppEndpoints } from '@/domains/github-apps/endpoints'
 import { gitlabAppEndpoints } from '@/domains/gitlab/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardSettings } from '@/routes'
 
 import { SettingsView } from './settings-view'
@@ -17,24 +18,18 @@ import { SettingsView } from './settings-view'
  * The session is not prefetched here: `dashboard/layout.tsx` already hydrates it
  * per request for the whole subtree, which is what `useIsPlatformAdmin` reads.
  */
+export const instant = false
+
 export default AuthDashboardSettings.Route(
     page(
         {
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the hub only drops that status line.
-                await Promise.all([
-                    queryClient
-                        .query(githubAppEndpoints.list.queryOptions({ input: {} }))
-                        .catch(() => undefined),
-                    queryClient
-                        .query(gitlabAppEndpoints.list.queryOptions({ input: {} }))
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            dnsProviderEndpoints.list.queryOptions({ input: {} })
-                        )
-                        .catch(() => undefined),
+                await prefetchAll(queryClient, [
+                    githubAppEndpoints.list.queryOptions({ input: {} }),
+                    gitlabAppEndpoints.list.queryOptions({ input: {} }),
+                    dnsProviderEndpoints.list.queryOptions({ input: {} }),
                 ])
             },
         },

@@ -1,5 +1,6 @@
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId } from '@/routes'
 
 import { DashboardProjectEnvironmentView } from './environment-view'
@@ -12,6 +13,8 @@ import { DashboardProjectEnvironmentView } from './environment-view'
  * `useProjectEnvironment` / `useProject` use.
  */
 
+export const instant = false
+
 export default AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Route(
     page(
         {
@@ -20,23 +23,15 @@ export default AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmen
                 const { projectId, environmentId } = props.params
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                await Promise.all([
-                    queryClient
-                        .query(
-                            projectEndpoints.findById.queryOptions({
-                                input: { params: { id: projectId } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            projectEndpoints.getEnvironment.queryOptions({
-                                input: {
-                                    params: { id: projectId, environmentId },
-                                },
-                            })
-                        )
-                        .catch(() => undefined),
+                await prefetchAll(queryClient, [
+                    projectEndpoints.findById.queryOptions({
+                        input: { params: { id: projectId } },
+                    }),
+                    projectEndpoints.getEnvironment.queryOptions({
+                        input: {
+                            params: { id: projectId, environmentId },
+                        },
+                    }),
                 ])
             },
         },

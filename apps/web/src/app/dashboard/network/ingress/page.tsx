@@ -1,5 +1,6 @@
 import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardNetworkIngress } from '@/routes'
 
 import { NetworkIngressView } from './ingress-view'
@@ -15,6 +16,8 @@ import { NetworkIngressView } from './ingress-view'
  * default, so the loader runs per request; only the CLIENT cache is fresh.
  */
 
+export const instant = false
+
 export default AuthDashboardNetworkIngress.Route(
     page(
         {
@@ -22,13 +25,12 @@ export default AuthDashboardNetworkIngress.Route(
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.
-                await queryClient
-                    .query(
-                        reachabilityEndpoints.getIngress.queryOptions({
-                            input: {},
-                        })
-                    )
-                    .catch(() => undefined)
+                await prefetch(
+                    queryClient,
+                    reachabilityEndpoints.getIngress.queryOptions({
+                        input: {},
+                    })
+                )
             },
         },
         (_props: typeof AuthDashboardNetworkIngress.$Infer.Props) => (

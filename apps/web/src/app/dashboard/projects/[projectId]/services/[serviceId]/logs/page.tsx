@@ -1,6 +1,7 @@
 import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { dockerEndpoints } from '@/domains/docker/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdServicesServiceIdLogs } from '@/routes'
 
 import { DashboardServiceLogsView, LIST_INPUT } from './logs-view'
@@ -17,6 +18,8 @@ import { DashboardServiceLogsView, LIST_INPUT } from './logs-view'
  * request-time read.
  */
 
+export const instant = false
+
 export default AuthDashboardProjectsProjectIdServicesServiceIdLogs.Route(
     page(
         {
@@ -24,23 +27,15 @@ export default AuthDashboardProjectsProjectIdServicesServiceIdLogs.Route(
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                await Promise.all([
-                    queryClient
-                        .query(
-                            deploymentEndpoints.list.queryOptions({
-                                input: LIST_INPUT,
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            dockerEndpoints.containers.list.queryOptions({
-                                input: {
-                                    query: { ...LIST_INPUT.query, filter: {} },
-                                },
-                            })
-                        )
-                        .catch(() => undefined),
+                await prefetchAll(queryClient, [
+                    deploymentEndpoints.list.queryOptions({
+                        input: LIST_INPUT,
+                    }),
+                    dockerEndpoints.containers.list.queryOptions({
+                        input: {
+                            query: { ...LIST_INPUT.query, filter: {} },
+                        },
+                    }),
                 ])
             },
         },

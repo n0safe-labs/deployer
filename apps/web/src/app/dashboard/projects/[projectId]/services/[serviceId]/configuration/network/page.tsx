@@ -2,6 +2,7 @@ import { dnsProviderEndpoints } from '@/domains/dns-providers/endpoints'
 import { domainEndpoints } from '@/domains/domain/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwork } from '@/routes'
 
 import { DashboardServiceConfigurationNetworkView } from './network-view'
@@ -18,6 +19,8 @@ import { DashboardServiceConfigurationNetworkView } from './network-view'
  * operator picks a provider override in the form, which is client-only state.
  */
 
+export const instant = false
+
 export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwork.Route(
     page(
         {
@@ -26,35 +29,19 @@ export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwo
                 const { projectId, serviceId } = props.params
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                await Promise.all([
-                    queryClient
-                        .query(
-                            serviceEndpoints.network.get.queryOptions({
-                                input: { params: { id: serviceId } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            dnsProviderEndpoints.list.queryOptions({
-                                input: {},
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            domainEndpoints.listProjectDomains.queryOptions({
-                                input: { params: { projectId } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            domainEndpoints.listServiceDomains.queryOptions({
-                                input: { params: { serviceId } },
-                            })
-                        )
-                        .catch(() => undefined),
+                await prefetchAll(queryClient, [
+                    serviceEndpoints.network.get.queryOptions({
+                        input: { params: { id: serviceId } },
+                    }),
+                    dnsProviderEndpoints.list.queryOptions({
+                        input: {},
+                    }),
+                    domainEndpoints.listProjectDomains.queryOptions({
+                        input: { params: { projectId } },
+                    }),
+                    domainEndpoints.listServiceDomains.queryOptions({
+                        input: { params: { serviceId } },
+                    }),
                 ])
             },
         },

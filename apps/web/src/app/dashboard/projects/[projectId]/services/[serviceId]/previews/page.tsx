@@ -2,6 +2,7 @@ import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { domainEndpoints } from '@/domains/domain/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdServicesServiceIdPreviews } from '@/routes'
 
 import { DashboardServicePreviewsView } from './previews-view'
@@ -15,6 +16,8 @@ import { DashboardServicePreviewsView } from './previews-view'
  * `queryOptions({ input })` the view's hooks use.
  */
 
+export const instant = false
+
 export default AuthDashboardProjectsProjectIdServicesServiceIdPreviews.Route(
     page(
         {
@@ -23,48 +26,30 @@ export default AuthDashboardProjectsProjectIdServicesServiceIdPreviews.Route(
                 const { projectId, serviceId } = props.params
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                await Promise.all([
-                    queryClient
-                        .query(
-                            serviceEndpoints.crud.findById.queryOptions({
-                                input: { params: { id: serviceId } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            domainEndpoints.listServiceDomains.queryOptions({
-                                input: { params: { serviceId } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            deploymentEndpoints.list.queryOptions({
-                                input: {
-                                    query: {
-                                        filter: {
-                                            projectId: {
-                                                operator: 'eq',
-                                                value: projectId,
-                                            },
-                                        },
-                                        limit: 50,
-                                        offset: 0,
+                await prefetchAll(queryClient, [
+                    serviceEndpoints.crud.findById.queryOptions({
+                        input: { params: { id: serviceId } },
+                    }),
+                    domainEndpoints.listServiceDomains.queryOptions({
+                        input: { params: { serviceId } },
+                    }),
+                    deploymentEndpoints.list.queryOptions({
+                        input: {
+                            query: {
+                                filter: {
+                                    projectId: {
+                                        operator: 'eq',
+                                        value: projectId,
                                     },
                                 },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            deploymentEndpoints.listServicePreviews.queryOptions(
-                                {
-                                    input: { params: { serviceId } },
-                                }
-                            )
-                        )
-                        .catch(() => undefined),
+                                limit: 50,
+                                offset: 0,
+                            },
+                        },
+                    }),
+                    deploymentEndpoints.listServicePreviews.queryOptions({
+                        input: { params: { serviceId } },
+                    }),
                 ])
             },
         },

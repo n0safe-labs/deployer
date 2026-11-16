@@ -27,12 +27,13 @@ import type { ComponentType } from 'react'
  * `endpoint.queryOptions({ input })` the hook uses.
  *
  * ── MANY READS, AND READS THE SERVER MAY CACHE ─────────────────────────────
- * One loader can prefetch everything the first paint needs: run the prefetches in
- * `Promise.all` inside it. A read that does NOT depend on the caller (a role
- * catalogue, a provider list) can be cached by Next across requests and then
- * hydrated per request — see `hydrateCached` in `lib/server/cache.ts`, which is the
- * only supported way to combine `'use cache'` + `cacheLife`/`cacheTag` with a
- * TanStack query key. Never cache a session-, permission- or node-scoped read.
+ * One loader can prefetch everything the first paint needs: pass the options to
+ * `prefetchAll(queryClient, [...])` (lib/server/query.ts), which removes a failed
+ * read from the cache — so the client retries it — and warns with its key. A read
+ * that does NOT depend on the caller can be cached across requests and then
+ * hydrated per request; see `hydrateCached` / `hydratePrivateCached` in
+ * `lib/server/cache.ts`. Never cache a session-, permission- or node-scoped read
+ * without the private variant.
  *
  * ── CACHE CONTROL ─────────────────────────────────────────────────────────
  * Two layers, and they are not interchangeable:

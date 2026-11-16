@@ -1,5 +1,6 @@
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdServicesServiceIdConfigurationPreview } from '@/routes'
 
 import { DashboardServiceConfigurationPreviewView } from './preview-view'
@@ -15,6 +16,8 @@ import { DashboardServiceConfigurationPreviewView } from './preview-view'
  * default, so the loader runs per request; only the CLIENT cache is fresh.
  */
 
+export const instant = false
+
 export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationPreview.Route(
     page(
         {
@@ -22,13 +25,12 @@ export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationPrevi
             loader: async ({ queryClient, props }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.
-                await queryClient
-                    .query(
-                        serviceEndpoints.crud.findById.queryOptions({
-                            input: { params: { id: props.params.serviceId } },
-                        })
-                    )
-                    .catch(() => undefined)
+                await prefetch(
+                    queryClient,
+                    serviceEndpoints.crud.findById.queryOptions({
+                        input: { params: { id: props.params.serviceId } },
+                    })
+                )
             },
         },
         (_props: {

@@ -2,6 +2,7 @@ import { clusterEndpoints } from '@/domains/cluster/endpoints'
 import { fleetEndpoints } from '@/domains/fleet/endpoints'
 import { meshEndpoints } from '@/domains/mesh/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardNodes } from '@/routes'
 
 import { NodesView } from './nodes-view'
@@ -14,47 +15,31 @@ import { NodesView } from './nodes-view'
  * The registry/allocations are caller-scoped and stay per request.
  */
 
+export const instant = false
+
 export default AuthDashboardNodes.Route(
     page<typeof AuthDashboardNodes.$Infer.Props>(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             loader: async ({ queryClient }) => {
-                await Promise.all(
-                    [
-                        queryClient
-                            .query(
-                                fleetEndpoints.listServers.queryOptions({
-                                    input: {},
-                                })
-                            )
-                            .catch(() => undefined),
-                        queryClient
-                            .query(
-                                fleetEndpoints.listAllocations.queryOptions({
-                                    input: {
-                                        query: { serverNodeId: undefined },
-                                    },
-                                })
-                            )
-                            .catch(() => undefined),
-                        queryClient
-                            .query(
-                                clusterEndpoints.listNodes.queryOptions({
-                                    input: { includeDown: true },
-                                })
-                            )
-                            .catch(() => undefined),
-                        queryClient
-                            .query(
-                                meshEndpoints.getLocalNode.queryOptions({
-                                    input: {},
-                                })
-                            )
-                            .catch(() => undefined),
-                    ]
-                )
+                await prefetchAll(queryClient, [
+                    fleetEndpoints.listServers.queryOptions({
+                        input: {},
+                    }),
+                    fleetEndpoints.listAllocations.queryOptions({
+                        input: {
+                            query: { serverNodeId: undefined },
+                        },
+                    }),
+                    clusterEndpoints.listNodes.queryOptions({
+                        input: { includeDown: true },
+                    }),
+                    meshEndpoints.getLocalNode.queryOptions({
+                        input: {},
+                    }),
+                ])
             },
         },
-        NodesView
+        () => <NodesView />
     )
 )

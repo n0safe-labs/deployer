@@ -2,6 +2,7 @@ import { dockerEndpoints } from '@/domains/docker/endpoints'
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
+import { prefetch, prefetchAll, prefetchAndGet } from '@/lib/server/query'
 import { AuthDashboardSettingsMaintenance } from '@/routes'
 
 import { SettingsMaintenanceView } from './maintenance-view'
@@ -18,47 +19,42 @@ import { SettingsMaintenanceView } from './maintenance-view'
  * Session- and permission-scoped (platform administrators only): the session is
  * hydrated per request by `dashboard/layout.tsx` for the whole subtree.
  */
+export const instant = false
+
 export default AuthDashboardSettingsMaintenance.Route(
     page(
         {
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — each card owns its error state.
-                const [projects] = await Promise.all([
-                    queryClient
-                        .query(
-                            projectEndpoints.list.queryOptions({
-                                input: { query: { limit: 100, offset: 0 } },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            dockerEndpoints.runtime.snapshot.queryOptions({
-                                input: { query: {} },
-                            })
-                        )
-                        .catch(() => undefined),
-                    queryClient
-                        .query(
-                            serviceEndpoints.crud.list.queryOptions({
-                                input: { query: { limit: 100, offset: 0 } },
-                            })
-                        )
-                        .catch(() => undefined),
+                const projects = await prefetchAndGet<{
+                    data: { id: string }[]
+                }>(
+                    queryClient,
+                    projectEndpoints.list.queryOptions({
+                        input: { query: { limit: 100, offset: 0 } },
+                    })
+                )
+
+                await prefetchAll(queryClient, [
+                    dockerEndpoints.runtime.snapshot.queryOptions({
+                        input: { query: {} },
+                    }),
+                    serviceEndpoints.crud.list.queryOptions({
+                        input: { query: { limit: 100, offset: 0 } },
+                    }),
                 ])
 
                 // Dependent read: the cleanup card selects the first project
                 // until one is chosen, so key its config exactly as the hook will.
                 const projectId = projects?.data[0]?.id
                 if (projectId !== undefined) {
-                    await queryClient
-                        .query(
-                            projectEndpoints.getDeploymentConfig.queryOptions({
-                                input: { params: { id: projectId } },
-                            })
-                        )
-                        .catch(() => undefined)
+                    await prefetch(
+                        queryClient,
+                        projectEndpoints.getDeploymentConfig.queryOptions({
+                            input: { params: { id: projectId } },
+                        })
+                    )
                 }
             },
         },
