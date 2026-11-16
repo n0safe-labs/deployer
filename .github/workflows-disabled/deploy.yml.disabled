@@ -1,52 +1,95 @@
 # NOTE(split): this workflow lives in the Deployer product and is INACTIVE while the product sits inside the
-# monorepo (GitHub only reads the repo-root .github/). Paths are relative to the PRODUCT root. When the product is
-# its own repo, add a first step that makes the org packages available (registry install, or checking out the org
-# superproject with this repo mounted at products/internal/deployer) before `bun install`.
-# Deploy Pipeline - Build & Push the API tier images
+# monorepo (GitHub only reads the repo-root .github/), so it must not deploy anything. Set the
+# `DEPLOYER_PRODUCT_DIR` repository variable (e.g. `products/internal/deployer`) when re-enabling it from the
+# monorepo, or leave it unset once this is its own repository. When the product is its own repo, add a first step
+# that makes the org packages available (registry install, or checking out the org superproject with this repo
+# mounted at products/internal/deployer) before `bun install`.
 #
-# Builds the six production tier images (BFF + five services) from
-# infra/docker/builder/api/Dockerfile.api.prod and pushes them to GitHub
-# Container Registry. `apps/setup` schedules them on the swarm from the
-# DEPLOYER_BFF_IMAGE / DEPLOYER_SVC_*_IMAGE tags.
+# Deploy Pipeline - Build & Push the platform images
 #
-# Triggers:
-#   - Push of a version tag (v*)
-#   - Manual trigger via workflow_dispatch
+# Builds every image the prod flow needs and pushes them to GitHub Container Registry:
 #
-# Image tagging scheme (one repository per tier app):
-#   ghcr.io/<owner>/<repo>/<app>:latest      — latest build
-#   ghcr.io/<owner>/<repo>/<app>:<version>   — semantic version (e.g., 1.2.3)
-#   ghcr.io/<owner>/<repo>/<app>:<sha>       — git commit SHA
-# where <app> is one of svc-bff, svc-health, svc-identity, svc-project,
-# svc-fleet, svc-runtime.
+#   tier (one repository per app)   svc-bff, svc-health, svc-identity, svc-project, svc-fleet, svc-runtime
+#   platform                        svc-node-agent, setup, web, doc, scanner-runner
+#
+# Each image is multi-arch (linux/amd64 + linux/arm64) and pushed under three tags:
+#
+#   ghcr.io/<owner>/<repo>/<app>:latest    — latest build
+#   ghcr.io/<owner>/<repo>/<app>:<version> — release version (the v* tag, or the BFF package version)
+#   ghcr.io/<owner>/<repo>/<app>:<sha8>    — git commit
+#
+# Tags are mutable; the IMMUTABLE pin is the digest. Every build records
+# `image@sha256:…` in a release manifest artifact, and the GitHub release lists
+# those pinned references so a host can pull byte-identical images:
+#
+#   DEPLOYER_BFF_IMAGE=ghcr.io/<owner>/<repo>/svc-bff@sha256:…
+#
+# GATING: a tag (or a manual run) publishes only when `.github/workflows/ci.yml`
+# already PASSED for the same commit. A tag on a red or unverified commit fails
+# in `ci-gate` before any build starts.
 
 name: Deploy
 
 on:
   push:
     tags:
-      - "v*"  # Trigger on version tags (v1.0.0, v2.3.4-alpha, etc.)
+      - "v*" # Trigger on version tags (v1.0.0, v2.3.4-alpha, etc.)
   workflow_dispatch:
     inputs:
       tag:
-        description: "Docker image tag (defaults to git SHA)"
+        description: "Image tag (defaults to the BFF package version)"
         required: false
         default: ""
 
 env:
-  # GitHub Container Registry settings
   REGISTRY: ghcr.io
-  # Bun version must match the Dockerfile base image
+  # Bun version must match the Dockerfile base image.
   BUN_VERSION: "1.4.4"
+  # Root of the product inside the checkout. `.` once this is its own repository.
+  PRODUCT_DIR: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
+  # The only compose file a release host ever needs.
+  COMPOSE_FILE: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}/infra/docker/compose/docker-compose.prod.yml
 
 jobs:
-  # ── Job 1: Extract version from package.json ──────────────────────────────
-  version:
-    name: 📦 Extract Version
+  # ── Job 1: Require a green CI run for the commit being published ──────────
+  ci-gate:
+    name: ✅ Require green CI
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: 🚦 Verify ci.yml passed for ${{ github.sha }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # `head_sha` filters server-side, so one page is enough; sorting here
+          # picks the newest run when a commit was retried.
+          latest=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&per_page=100" \
+            --jq '[.workflow_runs[]
+                   | select(.path == ".github/workflows/ci.yml")
+                   | select(.event != "workflow_dispatch")
+                   | {status, conclusion, created_at}]
+                 | sort_by(.created_at) | last // {}')
+          status=$(jq -r '.status // "missing"' <<<"$latest")
+          conclusion=$(jq -r '.conclusion // "missing"' <<<"$latest")
+          echo "CI for $SHA — status=$status conclusion=$conclusion"
+          if [ "$status" != "completed" ] || [ "$conclusion" != "success" ]; then
+            echo "::error::No successful ci.yml run for $SHA (status=$status, conclusion=$conclusion). A tag on an unverified commit does not publish."
+            exit 1
+          fi
+
+  # ── Job 2: Resolve the release version ────────────────────────────────────
+  version:
+    name: 📦 Resolve version
+    runs-on: ubuntu-latest
+    needs: [ci-gate]
     outputs:
-      version: ${{ steps.extract-version.outputs.version }}
-      is_release: ${{ steps.extract-version.outputs.is_release }}
+      version: ${{ steps.resolve.outputs.version }}
+      is_release: ${{ steps.resolve.outputs.is_release }}
       git_sha: ${{ github.sha }}
     steps:
       - name: 📚 Checkout repository
@@ -54,58 +97,82 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 🏷️ Extract version from the BFF package.json
-        id: extract-version
+      - name: 🏷️ Resolve version
+        id: resolve
         run: |
-          # The BFF is the platform's public API surface and carries its release version
-          VERSION=$(jq -r '.version' apps/api/bff/package.json)
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-
-          # Determine if this is a release (tag matches version)
-          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            TAG_VERSION="${{ github.ref_name }}"
-            TAG_VERSION="${TAG_VERSION#v}"  # Remove v prefix
-            if [ "$TAG_VERSION" = "$VERSION" ]; then
-              echo "is_release=true" >> $GITHUB_OUTPUT
-            else
-              echo "is_release=false" >> $GITHUB_OUTPUT
+          set -euo pipefail
+          # The BFF package carries the platform's release version. A tag is the
+          # authority for a release and must agree with it, so a mistyped tag fails
+          # here instead of publishing images whose version contradicts the tree.
+          pkg_version=$(jq -r '.version' "${PRODUCT_DIR}/apps/api/bff/package.json")
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            if [ "$version" != "$pkg_version" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match apps/api/bff/package.json ($pkg_version)."
+              exit 1
             fi
+            is_release=true
           else
-            echo "is_release=false" >> $GITHUB_OUTPUT
+            version="${INPUT_TAG:-$pkg_version}"
+            is_release=false
           fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "is_release=$is_release" >> "$GITHUB_OUTPUT"
+          echo "📦 Version: $version (release: $is_release)"
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
 
-          echo "📦 App version: $VERSION"
-
-      - name: 📋 Print version info
-        run: |
-          echo "Version: ${{ steps.extract-version.outputs.version }}"
-          echo "Is Release: ${{ steps.extract-version.outputs.is_release }}"
-          echo "Git SHA: ${{ github.sha }}"
-
-  # ── Job 2: Build and push the six tier images ────────────────────────────
-  build-and-push:
-    name: 🐳 Build & Push ${{ matrix.app }}
+  # ── Job 3: Build and push the six BFF-tier images ─────────────────────────
+  build-tier:
+    name: 🐳 ${{ matrix.app }}
     runs-on: ubuntu-latest
     needs: [version]
     permissions:
       contents: read
-      packages: write  # Needed to push to GHCR
+      packages: write # Needed to push to GHCR
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { app: svc-bff, scope: "@deployer/bff", dir: apps/api/bff, port: "3005" }
-          - { app: svc-health, scope: "@deployer/svc-health", dir: apps/api/services/health, port: "3101" }
-          - { app: svc-identity, scope: "@deployer/svc-identity", dir: apps/api/services/identity, port: "3102" }
-          - { app: svc-project, scope: "@deployer/svc-project", dir: apps/api/services/project, port: "3103" }
-          - { app: svc-fleet, scope: "@deployer/svc-fleet", dir: apps/api/services/fleet, port: "3104" }
-          - { app: svc-runtime, scope: "@deployer/svc-runtime", dir: apps/api/services/runtime, port: "3105" }
+          - app: svc-bff
+            build-args: |
+              PRUNE_SCOPE=@deployer/bff
+              APP_DIR=apps/api/bff
+              APP_PORT=3005
+          - app: svc-health
+            build-args: |
+              PRUNE_SCOPE=@deployer/svc-health
+              APP_DIR=apps/api/services/health
+              APP_PORT=3101
+          - app: svc-identity
+            build-args: |
+              PRUNE_SCOPE=@deployer/svc-identity
+              APP_DIR=apps/api/services/identity
+              APP_PORT=3102
+          - app: svc-project
+            build-args: |
+              PRUNE_SCOPE=@deployer/svc-project
+              APP_DIR=apps/api/services/project
+              APP_PORT=3103
+          - app: svc-fleet
+            build-args: |
+              PRUNE_SCOPE=@deployer/svc-fleet
+              APP_DIR=apps/api/services/fleet
+              APP_PORT=3104
+          - app: svc-runtime
+            build-args: |
+              PRUNE_SCOPE=@deployer/svc-runtime
+              APP_DIR=apps/api/services/runtime
+              APP_PORT=3105
 
     steps:
       - name: 📚 Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: 🐰 Setup QEMU
+        uses: docker/setup-qemu-action@v3
 
       - name: 🐰 Setup Buildx
         uses: docker/setup-buildx-action@v3
@@ -117,65 +184,90 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 🏷️ Build image tags
+      - name: 🏷️ Resolve image tags
         id: meta
         run: |
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          REPO=$(echo "${{ github.repository }}" | cut -d'/' -f2)
-          BASE="${{ env.REGISTRY }}/$OWNER/$REPO/${{ matrix.app }}"
+          set -euo pipefail
+          OWNER=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
+          REPO=$(echo "${GITHUB_REPOSITORY}" | cut -d'/' -f2)
+          BASE="${REGISTRY}/$OWNER/$REPO/${{ matrix.app }}"
           VERSION="${{ needs.version.outputs.version }}"
           SHA="${{ needs.version.outputs.git_sha }}"
-
           TAGS="$BASE:latest,$BASE:$VERSION,$BASE:${SHA:0:8}"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+          echo "🐳 $TAGS"
 
-          echo "tags=$TAGS" >> $GITHUB_OUTPUT
-          echo "base=$BASE" >> $GITHUB_OUTPUT
-          echo "🐳 Image tags: $TAGS"
-
-      - name: 🐳 Build and push Docker image
-        uses: docker/build-push-action@v5
+      - name: 🐳 Build and push
+        id: push
+        uses: docker/build-push-action@v6
         with:
-          context: .
-          file: ./infra/docker/builder/api/Dockerfile.api.prod
+          context: ${{ env.PRODUCT_DIR }}
+          file: ${{ env.PRODUCT_DIR }}/infra/docker/builder/api/Dockerfile.api.prod
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-          # One cache scope per app: the six builds share the base layers but
-          # diverge at the pruned workspace, and a shared scope would thrash.
-          cache-from: type=gha,scope=${{ matrix.app }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
           build-args: |
             BUILDKIT_INLINE_CACHE=1
-            PRUNE_SCOPE=${{ matrix.scope }}
-            APP_DIR=${{ matrix.dir }}
-            APP_PORT=${{ matrix.port }}
+            ${{ matrix.build-args }}
+          # One cache scope per app: the builds share base layers but diverge at
+          # the pruned workspace, and a shared scope would thrash.
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
           secrets: |
             turbo_token=${{ secrets.TURBO_TOKEN }}
             turbo_team=${{ vars.TURBO_TEAM }}
             turbo_api=${{ vars.TURBO_API }}
 
-      - name: 📋 Generate deployment summary
+      - name: 🧾 Record digest
         run: |
-          {
-            echo "### 🐳 ${{ matrix.app }}"
-            echo ""
-            echo "| Field | Value |"
-            echo "|-------|-------|"
-            echo "| **Image** | ${{ steps.meta.outputs.base }} |"
-            echo "| **Tags** | ${{ steps.meta.outputs.tags }} |"
-            echo "| **App Version** | ${{ needs.version.outputs.version }} |"
-            echo "| **Git SHA** | ${{ github.sha }} |"
-            echo "| **Trigger** | ${{ github.event_name }} (${{ github.ref_name }}) |"
-            echo ""
-          } >> $GITHUB_STEP_SUMMARY
+          set -euo pipefail
+          jq -n \
+            --arg app "${{ matrix.app }}" \
+            --arg image "${{ steps.meta.outputs.base }}" \
+            --arg tags "${{ steps.meta.outputs.tags }}" \
+            --arg digest "${{ steps.push.outputs.digest }}" \
+            '{app:$app, image:$image, tags:($tags|split(",")), digest:$digest, pinned:($image + "@" + $digest)}' \
+            > "digest-${{ matrix.app }}.json"
+          cat "digest-${{ matrix.app }}.json"
 
-  # ── Job 3: Create GitHub Release (only for version tags) ──────────────────
-  release:
-    name: 📝 Create GitHub Release
+      - name: ⬆️ Upload digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.app }}
+          path: digest-${{ matrix.app }}.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # ── Job 4: Build and push setup, web, doc, node-agent, scanner-runner ─────
+  build-platform:
+    name: 🐳 ${{ matrix.app }}
     runs-on: ubuntu-latest
-    needs: [version, build-and-push]
-    if: needs.version.outputs.is_release == 'true'
+    needs: [version]
     permissions:
-      contents: write  # Needed to create releases
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: setup
+            context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
+            file: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}/infra/docker/builder/setup/Dockerfile.setup.prod
+          - app: web
+            context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
+            file: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}/infra/docker/builder/web/Dockerfile.web.runtime.prod
+          - app: doc
+            context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
+            file: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}/infra/docker/builder/doc/Dockerfile.doc.runtime.prod
+          - app: svc-node-agent
+            context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
+            file: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}/infra/docker/builder/node-agent/Dockerfile.svc-node-agent
+          # The scanner runner is standalone: its Dockerfile sits outside the
+          # product's build context and copies only `infra/docker/scanner-runner`.
+          - app: scanner-runner
+            context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}/infra/docker/scanner-runner
+            file: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}/infra/docker/scanner-runner/Dockerfile
 
     steps:
       - name: 📚 Checkout repository
@@ -183,25 +275,151 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: 🐰 Setup QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: 🐰 Setup Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 🔑 Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🏷️ Resolve image tags
+        id: meta
+        run: |
+          set -euo pipefail
+          OWNER=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
+          REPO=$(echo "${GITHUB_REPOSITORY}" | cut -d'/' -f2)
+          BASE="${REGISTRY}/$OWNER/$REPO/${{ matrix.app }}"
+          VERSION="${{ needs.version.outputs.version }}"
+          SHA="${{ needs.version.outputs.git_sha }}"
+          TAGS="$BASE:latest,$BASE:$VERSION,$BASE:${SHA:0:8}"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+          echo "🐳 $TAGS"
+
+      - name: 🐳 Build and push
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            BUILDKIT_INLINE_CACHE=1
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+          secrets: |
+            turbo_token=${{ secrets.TURBO_TOKEN }}
+            turbo_team=${{ vars.TURBO_TEAM }}
+            turbo_api=${{ vars.TURBO_API }}
+
+      - name: 🧾 Record digest
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg app "${{ matrix.app }}" \
+            --arg image "${{ steps.meta.outputs.base }}" \
+            --arg tags "${{ steps.meta.outputs.tags }}" \
+            --arg digest "${{ steps.push.outputs.digest }}" \
+            '{app:$app, image:$image, tags:($tags|split(",")), digest:$digest, pinned:($image + "@" + $digest)}' \
+            > "digest-${{ matrix.app }}.json"
+          cat "digest-${{ matrix.app }}.json"
+
+      - name: ⬆️ Upload digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.app }}
+          path: digest-${{ matrix.app }}.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # ── Job 5: Aggregate digests into the release manifest ────────────────────
+  manifest:
+    name: 🧾 Release manifest
+    runs-on: ubuntu-latest
+    needs: [version, build-tier, build-platform]
+    steps:
+      - name: ⬇️ Download digests
+        uses: actions/download-artifact@v4
+        with:
+          path: digests
+          pattern: digest-*
+
+      - name: 🧾 Write release-manifest.json
+        run: |
+          set -euo pipefail
+          jq -s \
+            --arg version "${{ needs.version.outputs.version }}" \
+            --arg gitSha "${{ needs.version.outputs.git_sha }}" \
+            '{version: $version, gitSha: $gitSha,
+              images: (map({key: .app, value: {image: .image, tags: .tags, digest: .digest, pinned: .pinned}}) | from_entries)}' \
+            digests/*/digest-*.json > release-manifest.json
+          cat release-manifest.json
+
+      - name: ⬆️ Upload manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest
+          path: release-manifest.json
+          if-no-files-found: error
+          retention-days: 90
+
+  # ── Job 6: Create GitHub Release (version tags only) ──────────────────────
+  release:
+    name: 📝 Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: [version, manifest]
+    if: needs.version.outputs.is_release == 'true'
+    permissions:
+      contents: write # Needed to create releases
+
+    steps:
+      - name: 📚 Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: ⬇️ Download manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: release-manifest
+          path: release
+
       - name: 🔖 Generate release notes
         id: release-notes
         run: |
+          set -euo pipefail
           VERSION="${{ needs.version.outputs.version }}"
-          echo "## 🚀 Deployer v$VERSION" > /tmp/release-notes.md
-          echo "" >> /tmp/release-notes.md
-          echo "### 📦 Docker Images" >> /tmp/release-notes.md
-          echo "" >> /tmp/release-notes.md
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          REPO=$(echo "${{ github.repository }}" | cut -d'/' -f2)
-          echo '```bash' >> /tmp/release-notes.md
-          for APP in svc-bff svc-health svc-identity svc-project svc-fleet svc-runtime; do
-            echo "docker pull ${{ env.REGISTRY }}/$OWNER/$REPO/$APP:$VERSION" >> /tmp/release-notes.md
-          done
-          echo '```' >> /tmp/release-notes.md
-          echo "" >> /tmp/release-notes.md
-          echo "### 📋 Changes" >> /tmp/release-notes.md
-          echo "" >> /tmp/release-notes.md
-          git log --oneline "$(git describe --tags --abbrev=0 HEAD~1 2>/dev/null || git rev-list --max-parents=0 HEAD)..HEAD" --format="* %s" >> /tmp/release-notes.md
+          MANIFEST="release/release-manifest.json"
+          {
+            echo "## 🚀 Deployer v$VERSION"
+            echo ""
+            echo "Multi-arch (linux/amd64, linux/arm64). Pull by digest — tags are mutable."
+            echo ""
+            echo "### 📦 Pinned images"
+            echo ""
+            echo '```text'
+            jq -r '.images | to_entries[] | "\(.key): \(.value.pinned)"' "$MANIFEST"
+            echo '```'
+            echo ""
+            echo "### 🧩 Compose"
+            echo ""
+            echo '```bash'
+            echo "docker compose -f ${COMPOSE_FILE} --profile all pull"
+            echo '```'
+            echo ""
+            echo "### 📋 Changes"
+            echo ""
+            git log --oneline "$(git describe --tags --abbrev=0 HEAD~1 2>/dev/null || git rev-list --max-parents=0 HEAD)..HEAD" --format="* %s"
+          } > /tmp/release-notes.md
+          cat /tmp/release-notes.md
 
       - name: 📝 Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -209,5 +427,6 @@ jobs:
           tag_name: v${{ needs.version.outputs.version }}
           name: v${{ needs.version.outputs.version }}
           body_path: /tmp/release-notes.md
+          files: release/release-manifest.json
           draft: true
           prerelease: false

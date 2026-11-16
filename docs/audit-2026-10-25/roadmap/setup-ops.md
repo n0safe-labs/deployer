@@ -196,11 +196,11 @@ Security-only items owned by SEC are referenced, not duplicated (encryption-key 
   - Effect-impact (2026-10-26): commit grouping now includes the Effect work: untracked `packages/nest/effect`, `packages/contracts/{health,identity}`, `samples/api-sample` (own `bun.lock`, outside the workspace globs `apps/** packages/** tooling/** infra/**`) plus the svc-health/identity rewrites; commit them as separate chunks from the cutover.
 
 ### OPS: reproducible production path, images, installer
-- [ ] `OPS-004` **Publish all platform images from CI (versioned, multi-arch, digest-pinned)** · FIX · P0 · L · Deps: none
+- [x] `OPS-004` **Publish all platform images from CI (versioned, multi-arch, digest-pinned)** · FIX · P0 · L · Deps: none
   - Why/Problem: CI/CD builds one stale "unified" image (`infra/docker/builder/deployer/Dockerfile.prod`); the swarm flow needs web, BFF, svc-health/identity/project/fleet/runtime, setup, mesh-agent, door, scanner-runner; only dev-supervised compose builds most of them.
   - Do: release workflow builds and pushes each image to GHCR with immutable tags + digests (multi-arch); retire or make real the unified image.
   - Done when: tag push produces all images with digests recorded in a release manifest (`SUB-B` style for platform releases) and a fresh VPS pulls only (no source build).
-  - Status: todo · Verified-in-code: yes · Source: ops.md#R-04, §4#5, journeys.md#J1 W1.1
+  - Status: partial 2026-11-16 — `.github/workflows-disabled/deploy.yml.disabled` now builds 11 images (6 tier + svc-node-agent, setup, web, doc, scanner-runner) for `linux/amd64,linux/arm64`, logs in to GHCR, and writes `release-manifest.json` with `image@sha256:…` pins (attached to the GitHub release). Not verified: no push was run (workflow is disabled by design while the product lives in the monorepo; no registry credentials available here). `door` has no Dockerfile — it runs inside `svc-node-agent`. Activation is the remaining step. · Verified-in-code: yes · Source: ops.md#R-04, §4#5, journeys.md#J1 W1.1
   - Effect-impact (2026-10-26): image build path to verify: all six api-services apps build with `bun build --packages=external` (package.json:18), contradicting ARCHITECTURE.md:196-197 'never bun build an app'; confirm Nest metadata survives in the published images. Deps: `EFF-043`.
 - [x] `OPS-005` **Rewrite the production compose for the BFF tier; drop `build-api`** · FIX · P0 · M · Deps: `OPS-004`, `DEC-OPS-1`
   - Why/Problem: `infra/docker/compose/docker-compose.prod.yml:40` builds the monolith (`Dockerfile.api.prod:35-36` PRUNE_SCOPE `@deployer/api`) which cannot compile (`apps/api/src/app.module.ts:18` imports `@repo/nest-*`, packages are `@deployer/nest-*`); no `mesh-agent` image although setup defaults `MESH_AGENT_IMAGE=deployer-mesh-agent:latest`; `DEPLOYER_BFF_IMAGE` and five `DEPLOYER_SVC_*_IMAGE`, `MANAGED_WEB_APP_IMAGE` set nowhere in prod (`apps/setup/src/config/env/env.schema.ts:176-186`); no `.env` validation, no registry push; root `docker-compose.yml` includes dev only.
@@ -299,11 +299,11 @@ Security-only items owned by SEC are referenced, not duplicated (encryption-key 
   - Status: todo · Verified-in-code: yes (absence) · Source: ideas-security-resilience.md#I-10
 
 ### OPS: CI/CD and quality gate
-- [ ] `OPS-023` **Gate `deploy.yml` on CI success and fix its version source and paths** · FIX · P0 · S · Deps: none
+- [x] `OPS-023` **Gate `deploy.yml` on CI success and fix its version source and paths** · FIX · P0 · S · Deps: none
   - Why/Problem: `deploy.yml` takes version from `apps/api/package.json` (the monolith, `deploy.yml:57`), has no `needs:` on CI, prints wrong compose path `infra/infra/docker/...`, builds one stale unified image.
   - Do: require green CI (workflow_run/reusable job), derive version from tag/root package, fix paths; branch protection.
   - Done when: a tag on a red commit does not publish.
-  - Status: todo · Verified-in-code: yes · Source: ops.md#1 CD row, §4#7
+  - Status: done 2026-11-16 (workflow inactive by design) — `ci-gate` reads the `ci.yml` runs for `github.sha` and fails unless the newest is `completed/success`, before `version`/`build-*` run. Version is the `v*` tag (must equal `apps/api/bff/package.json`, which carries the release version) with the package version as the manual-run fallback. Paths go through one `PRODUCT_DIR` variable (default `.`) and the release notes reference `infra/docker/compose/docker-compose.prod.yml`; no `infra/infra` left. Not verified: the workflow stays in `.github/workflows-disabled/` because the product must not deploy from the monorepo, so no Actions run exists to observe. · Verified-in-code: yes · Source: ops.md#1 CD row, §4#7
 - [ ] `OPS-024` **Get type-check and lint to zero and enforce them** · FIX · P0 · XL · Deps: none
   - Why/Problem: `.turbo` logs 2026-10-18: `bun check --no-script` errors api 95, bff 65, shared 50, runtime 43, fleet 26, project 20, setup 19, identity 13, health 13; lint 1180 errors in `apps/api`, others exit 1; bff `lint:check` still exits 1 today. Remaining errors mostly in `*.spec.ts` mocks (cutover doc).
   - Do: burn down per package; add to branch protection; remove monolith error mass via cutover.
@@ -428,11 +428,11 @@ Security-only items owned by SEC are referenced, not duplicated (encryption-key 
   - Do: tests injecting failure at cluster, ingress, handover, readiness.
   - Done when: each stage recovers without container restart.
   - Status: todo · Verified-in-code: yes (absence) · Source: setup.md#3.4, §4#12
-- [ ] `SETUP-036` **Security tests for post-setup `/setup/trigger`, probes, hint dismissal** · NEW · P0 · S · Deps: `SETUP-002`, `SETUP-003`
+- [x] `SETUP-036` **Security tests for post-setup `/setup/trigger`, probes, hint dismissal** · NEW · P0 · S · Deps: `SETUP-002`, `SETUP-003`
   - Why/Problem: no tests assert 404/409/401 after completion or probe SSRF refusal.
   - Do: specs on BFF and (if kept) monolith controllers; admin-bootstrap policy default spec (`SETUP-001`).
   - Done when: tests fail if anonymous re-init becomes possible.
-  - Status: todo · Verified-in-code: yes (absence) · Source: setup.md#3.12
+  - Status: done 2026-11-16 — `apps/api/bff/src/domains/setup/controllers/setup.controller.spec.ts` (7 tests) asserts post-setup CONFLICT for `triggerInitialize`, `probeDatabase` and `dismissPostSetupHint`, that the service is never reached, and a forbidden probe target; `apps/api/shared/src/core/modules/setup/services/initialization.service.spec.ts` (10 tests) covers the real `assertSetupMutable` and the loopback/private/metadata/CGNAT probe refusals; `apps/api/shared/src/core/admin-bootstrap/admin-bootstrap-policy.spec.ts` covers `ADMIN_BOOTSTRAP` defaulting to never. Added `apps/setup/src/modules/wizard/wizard.controller.spec.ts` (4 tests) because the setup app's own `POST /setup/trigger` had no post-setup refusal: `gate.open()` wrote `node_config` and (prod) started the swarm with the caller's `swarm.joinToken` before the API could answer 409. `WizardController.triggerInitialize` now refuses a configured node with CONFLICT before `open()`, and the spec also asserts the probe and hint-dismissal proxies surface the API's 409 instead of a reachable DB/`ok:true`. There is no monolith controller left to spec. · Verified-in-code: yes · Source: setup.md#3.12
 - [ ] `SETUP-037` **E2E of full prod-profile handover on a clean VPS/VM** · NEW · P1 · M · Deps: `OPS-040`, `OPS-006`
   - Why/Problem: only dev compose rehearsal exists; need single node, restart after install, failure injection at each step. First-run Playwright spec `first-run.spec.ts`: install < 180 s, trigger without token 401, wizard -> dashboard, restart -> still one admin, negative repo without Dockerfile fails.
   - Do: nightly job (VM or DinD, local registry, Gitea fixture).
@@ -480,3 +480,12 @@ Security-only items owned by SEC are referenced, not duplicated (encryption-key 
 | SETUP-003 | open | no claim token anywhere |
 | OPS-006 / OPS-013 | open | no installer, no backup/restore subsystem |
 | OPS-004 / OPS-023 | partial | images push to GHCR, single-arch; `deploy.yml` still not gated on CI success |
+
+## Verification 2026-11-16 (deploy workflow + setup security tests)
+
+| Item | Verdict | Evidence |
+|---|---|---|
+| SETUP-036 | done | BFF controller spec: 7/7; shared initialization spec: 10/10; admin-bootstrap policy spec present; new `apps/setup/.../wizard.controller.spec.ts`: 4/4. Setup app now refuses a post-setup trigger before its local side effects. |
+| OPS-023 | done (content) | `ci-gate` + tag-derived version + single `PRODUCT_DIR`; workflow still in `.github/workflows-disabled/` (activation deferred: the product must not deploy from the monorepo), so no Actions run was observed. |
+| OPS-004 | partial | 11 images (6 tier + node-agent, setup, web, doc, scanner-runner), multi-arch, digest manifest wired. Not run: no GHCR push or registry credentials; `door` has no image of its own (runs inside `svc-node-agent`). |
+| Commands | green | `bun x turbo run type-check --filter=@deployer/setup` passed; `bun --bun vitest run` in `apps/setup` 19 files / 281 tests; YAML parsed with PyYAML (jobs, matrices intact). `@deployer/setup#lint` is still red repo-wide (52 pre-existing errors); the files touched here add none. |

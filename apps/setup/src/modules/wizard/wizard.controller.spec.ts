@@ -1,0 +1,142 @@
+import { describe, beforeEach, expect, it, vi } from 'vitest'
+
+import { WizardController } from './wizard.controller'
+
+/**
+ * Every handler the controller registers, in order.
+ *
+ * `procedure(...).handler(fn)` is reachable only through `@orpc/server`'s
+ * `implement()`, which is mocked below; recording the callback is how a spec
+ * invokes an endpoint without an HTTP server.
+ */
+const registered: ((args: unknown) => Promise<unknown>)[] = []
+
+const implementChainable = {
+    use: vi.fn().mockReturnThis(),
+    handler: vi.fn((fn: (args: unknown) => Promise<unknown>) => {
+        registered.push(fn)
+        return { handler: fn }
+    }),
+    effect: vi.fn((fn: unknown) => ({ effect: fn })),
+}
+
+vi.mock('@orpc/nest', () => ({
+    Implement: vi.fn(() => () => undefined),
+}))
+
+vi.mock('@orpc/server', async (importOriginal) => ({
+    // Spread the REAL module: the controller imports `ORPCError` from here and
+    // the assertions below match on its `code`.
+    ...(await importOriginal<typeof import('@orpc/server')>()),
+    implement: vi.fn(() => implementChainable),
+}))
+
+interface Mocks {
+    upstream: { forward: ReturnType<typeof vi.fn>; urlFor: ReturnType<typeof vi.fn> }
+    gate: { open: ReturnType<typeof vi.fn> }
+    state: { getNodeStatus: ReturnType<typeof vi.fn> }
+}
+
+describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => {
+    let mocks: Mocks
+    let controller: WizardController
+
+    const lastHandler = () => {
+        const handler = registered.at(-1)
+        if (handler === undefined) throw new Error('no handler registered')
+        return handler
+    }
+
+    const upstreamResponse = (status: number, body = '') => ({
+        ok: status >= 200 && status < 300,
+        status,
+        text: () => Promise.resolve(body),
+        json: () => Promise.resolve(JSON.parse(body || '{}') as unknown),
+    })
+
+    beforeEach(() => {
+        registered.length = 0
+        mocks = {
+            upstream: {
+                forward: vi.fn(),
+                urlFor: vi.fn((path: string) => `http://bff:3005${path}`),
+            },
+            gate: { open: vi.fn(() => Promise.resolve()) },
+            state: { getNodeStatus: vi.fn(() => ({ isConfigured: false })) },
+        }
+
+        controller = new WizardController(
+            mocks.upstream as never,
+            {} as never,
+            mocks.gate as never,
+            mocks.state as never,
+            {} as never,
+            {} as never,
+            {} as never
+        )
+    })
+
+    it('refuses the trigger once the node is configured, without opening the gate', async () => {
+        mocks.state.getNodeStatus.mockReturnValue({ isConfigured: true })
+
+        controller.triggerInitialize()
+
+        await expect(
+            lastHandler()({ input: { strategy: 'local' } })
+        ).rejects.toMatchObject({ code: 'CONFLICT' })
+        expect(mocks.gate.open).not.toHaveBeenCalled()
+        expect(mocks.upstream.forward).not.toHaveBeenCalled()
+    })
+
+    it('still opens the gate on a node that is not configured', async () => {
+        mocks.upstream.forward.mockResolvedValue(upstreamResponse(201))
+
+        controller.triggerInitialize()
+
+        await expect(
+            lastHandler()({ input: { strategy: 'local' } })
+        ).resolves.toMatchObject({
+            status: 201,
+            body: { accepted: true, delivered: true },
+        })
+        expect(mocks.gate.open).toHaveBeenCalledOnce()
+    })
+
+    it('does not dial a database probe the API refuses', async () => {
+        // The API answers 409 once setup is done; the proxy must surface that as
+        // a refusal instead of reporting a reachable database.
+        mocks.upstream.forward.mockResolvedValue(
+            upstreamResponse(409, 'Setup is already complete on this node')
+        )
+
+        controller.probeDatabase()
+
+        await expect(
+            lastHandler()({
+                input: {
+                    databaseUrl: 'postgresql://u:p@169.254.169.254:5432/db',
+                },
+            })
+        ).rejects.toMatchObject({ code: 'BAD_GATEWAY' })
+        expect(mocks.upstream.forward).toHaveBeenCalledWith(
+            '/setup/probe/database',
+            expect.anything()
+        )
+    })
+
+    it('does not dismiss a hint the API refuses', async () => {
+        mocks.upstream.forward.mockResolvedValue(
+            upstreamResponse(409, 'Setup is already complete on this node')
+        )
+
+        controller.dismissPostSetupHint()
+
+        await expect(
+            lastHandler()({ input: { hintId: 'scanning' } })
+        ).rejects.toMatchObject({ code: 'BAD_GATEWAY' })
+        expect(mocks.upstream.forward).toHaveBeenCalledWith(
+            '/setup/post-setup/hints/dismiss',
+            expect.anything()
+        )
+    })
+})

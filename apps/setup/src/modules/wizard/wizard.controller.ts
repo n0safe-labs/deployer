@@ -184,6 +184,18 @@ export class WizardController {
     triggerInitialize() {
         return procedure(setupAppContract.triggerInitialize).handler(
             async ({ input }) => {
+                // SEC-012 / SETUP-002 — this surface is anonymous, so it must stop
+                // being a mutation surface once the node has a platform. The API
+                // refuses the forwarded trigger too, but that is too late for the
+                // LOCAL side effects here: `gate.open()` writes `node_config` and
+                // (in prod) starts the swarm with whatever `swarm.joinToken` the
+                // caller supplied. Refusing before `open()` is what keeps a
+                // configured node from being re-pointed at another cluster.
+                if (this.state.getNodeStatus().isConfigured) {
+                    throw new ORPCError('CONFLICT', {
+                        message: 'Setup is already complete on this node',
+                    })
+                }
                 await this.gate.open(input)
                 const delivered = await this.tryForwardTrigger(input)
                 return {
