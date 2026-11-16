@@ -26,6 +26,8 @@ describePageStates('Nodes capacity & admissions', {
     page: () => <CapacityView />,
     empty: { action: /add|reserve|allocate|create|node/i },
     adminOnly: /edit limits|save allocation|approve/i,
+    statesHandledByBoundary:
+        'the fleet registry suspends: page.tsx owns the fallback and the error boundary',
 })
 
 describePageStates('Nodes diagnostics', {

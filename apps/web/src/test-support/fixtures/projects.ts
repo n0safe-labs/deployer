@@ -185,6 +185,19 @@ export const projectsFixtures: FixtureMap = {
             }),
         ]),
     },
+    useProjectListSuspense: {
+        empty: listOf([]),
+        populated: listOf([
+            project(),
+            project({
+                id: PROJECT_ID_2,
+                name: 'Internal tools',
+                description: null,
+                _count: { services: 0, deployments: 0, collaborators: 1 },
+                latestDeployment: null,
+            }),
+        ]),
+    },
     useProject: { empty: project(), populated: project() },
     useServiceList: {
         empty: listOf([]),
@@ -200,6 +213,18 @@ export const projectsFixtures: FixtureMap = {
     },
     useService: { empty: service(), populated: service() },
     useDeploymentList: {
+        empty: listOf([]),
+        populated: listOf([
+            deployment(),
+            deployment({
+                id: '0190d000-0000-7000-8000-000000000002',
+                status: 'failed',
+                errorMessage: 'build failed',
+                createdAt: minutesAgo(90),
+            }),
+        ]),
+    },
+    useDeploymentListSuspense: {
         empty: listOf([]),
         populated: listOf([
             deployment(),

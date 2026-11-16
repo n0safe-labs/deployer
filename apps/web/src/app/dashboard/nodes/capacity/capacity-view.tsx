@@ -5,7 +5,6 @@ import { Cpu, Inbox, Server } from 'lucide-react'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import {
-    PageErrorState,
     PageHeader,
     ScopeLabel,
     StatStrip,
@@ -15,7 +14,7 @@ import { useNow } from '@/components/dashboard/use-now'
 import {
     useFleetAdmissionRequests,
     useFleetAllocations,
-    useFleetServers,
+    useFleetServersSuspense,
 } from '@/domains/fleet/hooks'
 import { useMeshLocalNode, useMeshSseState } from '@/domains/mesh/hooks'
 import { useHydrated } from '@/lib/use-hydrated'
@@ -31,6 +30,27 @@ import {
 import { AdmissionsPanel } from './_components/admissions-panel'
 import { AllocationsSection } from './_components/allocations-section'
 import { NodeCapacityCards } from './_components/node-capacity-cards'
+
+export function CapacitySkeleton() {
+    return (
+        <div
+            className="space-y-6"
+            aria-busy="true"
+            aria-label="Loading capacity"
+        >
+            <div className="space-y-2">
+                <Skeleton className="h-3 w-16" />
+                <Skeleton className="h-8 w-64" />
+                <Skeleton className="h-4 w-96 max-w-full" />
+            </div>
+            <Skeleton className="h-12 w-full rounded-xl" />
+            <div className="grid gap-4 lg:grid-cols-2">
+                <Skeleton className="h-52 rounded-xl" />
+                <Skeleton className="h-52 rounded-xl" />
+            </div>
+        </div>
+    )
+}
 
 function SectionIntro({
     title,
@@ -54,7 +74,7 @@ function SectionIntro({
  */
 export function CapacityView() {
     const hydrated = useHydrated()
-    const { data: serversData, isLoading, error, refetch } = useFleetServers()
+    const { data: serversData } = useFleetServersSuspense()
     const { data: allocationsData } = useFleetAllocations()
     const { data: pendingData } = useFleetAdmissionRequests({
         status: 'pending',
@@ -63,36 +83,8 @@ export function CapacityView() {
     const { state: meshEvent } = useMeshSseState()
     const now = useNow()
 
-    if (!hydrated || isLoading) {
-        return (
-            <div
-                className="space-y-6"
-                aria-busy="true"
-                aria-label="Loading capacity"
-            >
-                <div className="space-y-2">
-                    <Skeleton className="h-3 w-16" />
-                    <Skeleton className="h-8 w-64" />
-                    <Skeleton className="h-4 w-96 max-w-full" />
-                </div>
-                <Skeleton className="h-12 w-full rounded-xl" />
-                <div className="grid gap-4 lg:grid-cols-2">
-                    <Skeleton className="h-52 rounded-xl" />
-                    <Skeleton className="h-52 rounded-xl" />
-                </div>
-            </div>
-        )
-    }
-    if (error) {
-        return (
-            <PageErrorState
-                title="Could not load nodes"
-                message="The fleet list is unavailable right now."
-                onRetry={() => {
-                    void refetch()
-                }}
-            />
-        )
+    if (!hydrated) {
+        return <CapacitySkeleton />
     }
 
     const live = liveNodeIds(meshEvent?.nodes ?? [])
@@ -108,7 +100,7 @@ export function CapacityView() {
             localNode?.nodeId
         )
     // Online nodes first: an offline row in the registry is rarely what the operator came to size.
-    const servers = [...(serversData?.items ?? [])]
+    const servers = [...serversData.items]
         .map((node) => ({
             node,
             presence: presenceOf(node.nodeId, node.lastSeenAt, node.status),

@@ -1,6 +1,6 @@
 'use client'
 
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import {
     createContext,
     createElement,
@@ -94,37 +94,54 @@ interface DockerContainerGroupedListContractInput {
     query?: Partial<DockerContainerGroupedListQueryInput>
 }
 
+function dockerContainerListOptions(
+    input?: DockerContainerListContractInput & { projectId?: string }
+) {
+    const query = input?.query
+
+    return dockerEndpoints.containers.list.queryOptions({
+        input: {
+            query: {
+                limit: query?.limit ?? 100,
+                offset: query?.offset ?? 0,
+                sortBy: query?.sortBy,
+                sortDirection: query?.sortDirection,
+                filter: {
+                    ...(query?.filter ?? {}),
+                    ...(input?.projectId
+                        ? {
+                              projectId: {
+                                  operator: 'eq',
+                                  value: input.projectId,
+                              },
+                          }
+                        : {}),
+                },
+            },
+        },
+        refetchInterval: false,
+    })
+}
+
 export function useDockerContainerList(
     input?: DockerContainerListContractInput & { projectId?: string },
     options?: { enabled?: boolean }
 ) {
-    const query = input?.query
+    return useQuery({
+        ...dockerContainerListOptions(input),
+        enabled: options?.enabled ?? true,
+    })
+}
 
-    return useQuery(
-        dockerEndpoints.containers.list.queryOptions({
-            input: {
-                query: {
-                    limit: query?.limit ?? 100,
-                    offset: query?.offset ?? 0,
-                    sortBy: query?.sortBy,
-                    sortDirection: query?.sortDirection,
-                    filter: {
-                        ...(query?.filter ?? {}),
-                        ...(input?.projectId
-                            ? {
-                                  projectId: {
-                                      operator: 'eq',
-                                      value: input.projectId,
-                                  },
-                              }
-                            : {}),
-                    },
-                },
-            },
-            enabled: options?.enabled ?? true,
-            refetchInterval: false,
-        })
-    )
+/**
+ * The same read, SUSPENDING instead of returning `isPending`. The streamed page
+ * serialized this entry's promise; behind a `<Suspense>` boundary nothing is
+ * fetched twice.
+ */
+export function useDockerContainerListSuspense(
+    input?: DockerContainerListContractInput & { projectId?: string }
+) {
+    return useSuspenseQuery(dockerContainerListOptions(input))
 }
 
 export function useDockerContainerGroupedList(
@@ -170,33 +187,49 @@ export function useDockerContainerLinkedList(
     )
 }
 
+function dockerImageListOptions(input?: QueryInput & { projectId?: string }) {
+    return dockerEndpoints.images.list.queryOptions({
+        input: {
+            query: {
+                limit: input?.query?.limit ?? 100,
+                offset: input?.query?.offset ?? 0,
+                ...(input?.projectId
+                    ? {
+                          filter: {
+                              projectId: {
+                                  operator: 'eq',
+                                  value: input.projectId,
+                              },
+                          },
+                      }
+                    : {}),
+            },
+        },
+    })
+}
+
 export function useDockerImageList(
     input?: QueryInput & { projectId?: string }
 ) {
-    return useQuery(
-        dockerEndpoints.images.list.queryOptions({
-            input: {
-                query: {
-                    limit: input?.query?.limit ?? 100,
-                    offset: input?.query?.offset ?? 0,
-                    ...(input?.projectId
-                        ? {
-                              filter: {
-                                  projectId: {
-                                      operator: 'eq',
-                                      value: input.projectId,
-                                  },
-                              },
-                          }
-                        : {}),
-                },
-            },
-            staleTime: 0,
-            refetchOnMount: 'always',
-            refetchOnWindowFocus: true,
-            refetchInterval: false,
-        })
-    )
+    return useQuery({
+        ...dockerImageListOptions(input),
+        staleTime: 0,
+        refetchOnMount: 'always',
+        refetchOnWindowFocus: true,
+        refetchInterval: false,
+    })
+}
+
+/** The same read, SUSPENDING — see `useDockerContainerListSuspense`. */
+export function useDockerImageListSuspense(
+    input?: QueryInput & { projectId?: string }
+) {
+    return useSuspenseQuery({
+        ...dockerImageListOptions(input),
+        staleTime: 0,
+        refetchOnMount: 'always',
+        refetchOnWindowFocus: true,
+    })
 }
 
 export function useDockerNetworkList(input?: QueryInput) {

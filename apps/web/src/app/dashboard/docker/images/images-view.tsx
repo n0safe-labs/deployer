@@ -17,7 +17,7 @@ import {
 import {
     useDockerDeploymentList,
     useDockerImageEventsStream,
-    useDockerImageList,
+    useDockerImageListSuspense,
 } from '@/domains/docker/hooks'
 
 import { DockerCreateContainerModal } from '../_components/docker-create-container-modal'
@@ -63,6 +63,15 @@ const IMAGE_LIST_QUERY_SCHEMA = z.object({
     pageSize: z.number().int().min(10).max(100).default(20),
 })
 
+export function ImagesSkeleton() {
+    return (
+        <DockerPageSkeleton
+            label="Loading images from this node's engine…"
+            columns={5}
+        />
+    )
+}
+
 export function ImagesView() {
     const [listQuery, setListQuery] = useSafeQueryParamStatesFromZod(
         IMAGE_LIST_QUERY_SCHEMA
@@ -76,14 +85,14 @@ export function ImagesView() {
     >('run')
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
     const deploymentQuery = useDockerDeploymentList(DEPLOYMENT_LIST_INPUT)
-    const imageQuery = useDockerImageList(DEPLOYMENT_LIST_INPUT)
+    const imageQuery = useDockerImageListSuspense(DEPLOYMENT_LIST_INPUT)
     useDockerImageEventsStream({ query: {} })
     const deployments = useMemo(
         () => deploymentQuery.data?.data ?? [],
         [deploymentQuery.data]
     )
     const imageEntities = useMemo(
-        () => imageQuery.data?.data ?? [],
+        () => imageQuery.data.data,
         [imageQuery.data]
     )
 
@@ -177,9 +186,6 @@ export function ImagesView() {
     const failedImages = filteredGroups.filter(
         (group) => group.failed > 0
     ).length
-    const isInitialLoading =
-        (deploymentQuery.isLoading || imageQuery.isLoading) &&
-        imageGroups.length === 0
     const loadError = imageQuery.error ?? deploymentQuery.error
     const isRefreshing = imageQuery.isFetching || deploymentQuery.isFetching
     const filtering = searchTerm.trim() !== '' || savedView !== 'all'
@@ -189,14 +195,6 @@ export function ImagesView() {
         void deploymentQuery.refetch()
         toast.success('Refreshing image inventory')
     }
-
-    if (isInitialLoading)
-        return (
-            <DockerPageSkeleton
-                label="Loading images from this node's engine…"
-                columns={5}
-            />
-        )
 
     return (
         <div className="space-y-4">

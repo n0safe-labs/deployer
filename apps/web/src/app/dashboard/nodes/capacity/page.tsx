@@ -1,10 +1,12 @@
+import { Suspense } from 'react'
+
 import { fleetEndpoints } from '@/domains/fleet/endpoints'
 import { meshEndpoints } from '@/domains/mesh/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardNodesCapacity } from '@/routes'
 
-import { CapacityView } from './capacity-view'
+import { CapacitySkeleton, CapacityView } from './capacity-view'
 
 /**
  * Nodes capacity — the fleet, its allocations, the pending admission queue and
@@ -14,14 +16,15 @@ import { CapacityView } from './capacity-view'
  * Capacity and admission reads are operator-scoped; nothing is server-cached.
  */
 
-export const instant = false
-
 export default AuthDashboardNodesCapacity.Route(
     page<typeof AuthDashboardNodesCapacity.$Infer.Props>(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
-            loader: async ({ queryClient }) => {
-                await prefetchAll(queryClient, [
+            // Streamed: the view suspends on the fleet registry; allocations and
+            // the admission queue fill in behind it.
+            stream: true,
+            loader: ({ queryClient }) => {
+                void prefetchAll(queryClient, [
                     fleetEndpoints.listServers.queryOptions({
                         input: {},
                     }),
@@ -39,6 +42,10 @@ export default AuthDashboardNodesCapacity.Route(
                 ])
             },
         },
-        () => <CapacityView />
+        () => (
+            <Suspense fallback={<CapacitySkeleton />}>
+                <CapacityView />
+            </Suspense>
+        )
     )
 )

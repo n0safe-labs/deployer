@@ -6,7 +6,6 @@ import {
     Freshness,
     PageHeader,
     PageLoadingState,
-    PageErrorState,
     StatStrip,
     StatStripItem,
     StatusBadge,
@@ -15,13 +14,17 @@ import { MeshPulse } from '@/components/dashboard/MeshPulse'
 import {
     useClusterMaster,
     useClusterNodes,
-    useClusterSnapshot,
+    useClusterSnapshotSuspense,
 } from '@/domains/cluster/hooks'
 
 import { ClusterNodesTable } from './_components/cluster-nodes-table'
 import { FleetWorkloadsPanel } from './_components/fleet-workloads-panel'
 import { SwarmConfigPanel } from './_components/swarm-config-panel'
 import { SwarmEventFeedPanel } from './_components/swarm-event-feed-panel'
+
+export function ClusterSkeleton() {
+    return <PageLoadingState label="Loading cluster state…" />
+}
 
 /**
  * Cluster — the Swarm cluster view.
@@ -31,37 +34,12 @@ import { SwarmEventFeedPanel } from './_components/swarm-event-feed-panel'
  * role + ingress controls.
  */
 export function ClusterView() {
-    const {
-        data: snapshot,
-        isLoading: snapshotLoading,
-        error: snapshotError,
-        dataUpdatedAt: snapshotUpdatedAt,
-        refetch,
-    } = useClusterSnapshot()
-    const {
-        data: nodesData,
-        isLoading: nodesLoading,
-        error: nodesError,
-    } = useClusterNodes({ includeDown: true })
+    const { data: snapshot, dataUpdatedAt: snapshotUpdatedAt } =
+        useClusterSnapshotSuspense()
+    const { data: nodesData } = useClusterNodes({ includeDown: true })
     const { data: master } = useClusterMaster()
 
-    const isLoading = snapshotLoading || nodesLoading
-    const error = snapshotError ?? nodesError
-
-    if (isLoading) return <PageLoadingState label="Loading cluster state…" />
-    if (error) {
-        return (
-            <PageErrorState
-                title="Unable to load cluster state"
-                message={String(error)}
-                onRetry={() => {
-                    void refetch()
-                }}
-            />
-        )
-    }
-
-    const localState = snapshot?.localNodeState ?? 'inactive'
+    const localState = snapshot.localNodeState
 
     return (
         <div className="flex flex-col gap-6">
@@ -81,7 +59,7 @@ export function ClusterView() {
                     label="Cluster state"
                     value={<StatusBadge status={localState} />}
                     hint={
-                        snapshot?.clusterId
+                        snapshot.clusterId
                             ? `${snapshot.clusterId.slice(0, 12)}…`
                             : undefined
                     }
@@ -89,8 +67,8 @@ export function ClusterView() {
                 <StatStripItem
                     icon={Server}
                     label="Nodes"
-                    value={String(snapshot?.nodeCount ?? 0)}
-                    hint={`${String(snapshot?.managerCount ?? 0)} managers`}
+                    value={String(snapshot.nodeCount)}
+                    hint={`${String(snapshot.managerCount)} managers`}
                 />
                 <StatStripItem
                     icon={Crown}

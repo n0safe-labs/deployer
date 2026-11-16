@@ -31,7 +31,6 @@ import {
 
 import {
     PageHeader,
-    PageErrorState,
     ScopeLabel,
     EmptyState,
     FilteredEmptyState,
@@ -42,7 +41,7 @@ import { usePersistedViewState } from '@/components/dashboard/persisted-state'
 import { PageSkeleton } from '@/components/dashboard/Skeletons'
 import { useNow } from '@/components/dashboard/use-now'
 import {
-    useDeploymentList,
+    useDeploymentListSuspense,
     useRetryDeployment,
 } from '@/domains/deployment/hooks'
 import { useNodeScope } from '@/domains/node/node-context'
@@ -53,7 +52,6 @@ import { usePush } from '@/routes/hooks'
 
 import {
     errorReason,
-    useSlowLoading,
     InlineError,
 } from '../projects/_components/workload/WorkloadStates'
 import {
@@ -78,6 +76,10 @@ import {
 } from './_models/deployment-view-state'
 
 const WINDOW = 100
+
+export function DeploymentsSkeleton() {
+    return <PageSkeleton label="Loading deployments" blocks={1} />
+}
 
 export function DeploymentsView() {
     const pushProjects = usePush(AuthDashboardProjects)
@@ -143,13 +145,12 @@ export function DeploymentsView() {
         }),
         [nodeId]
     )
-    const deploymentsQuery = useDeploymentList(deploymentInput)
+    const deploymentsQuery = useDeploymentListSuspense(deploymentInput)
     const servicesQuery = useServiceList({ query: { limit: 100, offset: 0 } })
     const retryDeployment = useRetryDeployment()
-    const slow = useSlowLoading(deploymentsQuery.isLoading)
 
     const deployments = useMemo(
-        () => deploymentsQuery.data?.data ?? [],
+        () => deploymentsQuery.data.data,
         [deploymentsQuery.data]
     )
     const services = useMemo(
@@ -192,33 +193,6 @@ export function DeploymentsView() {
         () => summarizeDeployments(deployments),
         [deployments]
     )
-
-    if (deploymentsQuery.error) {
-        return (
-            <PageErrorState
-                title="Could not load deployments"
-                message={errorReason(deploymentsQuery.error)}
-                onRetry={() => void deploymentsQuery.refetch()}
-            />
-        )
-    }
-
-    if (deploymentsQuery.isLoading) {
-        return (
-            <div className="space-y-4">
-                <PageSkeleton label="Loading deployments" blocks={1} />
-                {slow ? (
-                    <p
-                        role="status"
-                        className="text-status-pending text-sm font-medium"
-                    >
-                        Still loading — waiting on the platform API to return
-                        deployment runs. It may be starting.
-                    </p>
-                ) : null}
-            </div>
-        )
-    }
 
     const handleRetry = async (id: string) => {
         try {

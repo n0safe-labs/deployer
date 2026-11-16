@@ -32,7 +32,6 @@ import {
 
 import {
     PageHeader,
-    PageErrorState,
     EmptyState,
     FilteredEmptyState,
     ScopeLabel,
@@ -43,7 +42,7 @@ import {
 import { PageSkeleton } from '@/components/dashboard/Skeletons'
 import { useDeploymentList } from '@/domains/deployment/hooks'
 import {
-    useProjectList,
+    useProjectListSuspense,
     useCreateProject,
     useUpdateProject,
     useDeleteProject,
@@ -61,10 +60,7 @@ import {
 } from './_components/list/project-dialogs'
 import { IdChip } from './_components/workload/CopyButton'
 import { RelativeTime } from './_components/workload/RelativeTime'
-import {
-    useSlowLoading,
-    errorReason,
-} from './_components/workload/WorkloadStates'
+import { errorReason } from './_components/workload/WorkloadStates'
 import {
     buildProjectGlance,
     matchesProjectQuery,
@@ -80,8 +76,16 @@ type DialogState =
 
 export const DEPLOYMENT_WINDOW = 100
 
+export function ProjectsSkeleton() {
+    return (
+        <PageSkeleton label="Loading projects" blocks={1} withStrip={false} />
+    )
+}
+
 export function DashboardProjectsView() {
-    const projectsQuery = useProjectList({ query: { limit: 100, offset: 0 } })
+    const projectsQuery = useProjectListSuspense({
+        query: { limit: 100, offset: 0 },
+    })
     const servicesQuery = useServiceList({ query: { limit: 100, offset: 0 } })
     const deploymentsQuery = useDeploymentList({
         query: { limit: DEPLOYMENT_WINDOW, offset: 0 },
@@ -95,7 +99,7 @@ export function DashboardProjectsView() {
     const [dialog, setDialog] = useState<DialogState>({ kind: 'none' })
 
     const projects = useMemo(
-        () => projectsQuery.data?.data ?? [],
+        () => projectsQuery.data.data,
         [projectsQuery.data]
     )
     const services = useMemo(
@@ -120,39 +124,6 @@ export function DashboardProjectsView() {
             ),
         [projects, search, sort, glance]
     )
-
-    const slow = useSlowLoading(projectsQuery.isLoading)
-
-    if (projectsQuery.error) {
-        return (
-            <PageErrorState
-                title="Could not load projects"
-                message={errorReason(projectsQuery.error)}
-                onRetry={() => void projectsQuery.refetch()}
-            />
-        )
-    }
-
-    if (projectsQuery.isLoading) {
-        return (
-            <div className="space-y-4">
-                <PageSkeleton
-                    label="Loading projects"
-                    blocks={1}
-                    withStrip={false}
-                />
-                {slow ? (
-                    <p
-                        role="status"
-                        className="text-status-pending text-sm font-medium"
-                    >
-                        Still loading — waiting on the platform API to return
-                        your projects. It may be starting.
-                    </p>
-                ) : null}
-            </div>
-        )
-    }
 
     const editing =
         dialog.kind === 'edit'

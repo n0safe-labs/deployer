@@ -294,6 +294,19 @@ export const platformFixtures: FixtureMap = {
         },
         populated: clusterSnapshot,
     },
+    // The suspense variant returns the same snapshot; the test stub resolves it
+    // synchronously so a bare view render still sees it.
+    useClusterSnapshotSuspense: {
+        empty: {
+            ...clusterSnapshot,
+            nodeCount: 0,
+            managerCount: 0,
+            localNodeState: 'inactive',
+            controlAvailable: false,
+            master: null,
+        },
+        populated: clusterSnapshot,
+    },
     useIngress: { empty: emptyIngress, populated: populatedIngress },
     useGetPublicIp: { empty: { ip: null }, populated: { ip: '203.0.113.7' } },
     useNodeNetworkConfig: {

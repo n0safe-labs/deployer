@@ -6,7 +6,7 @@
  * React hooks for project management with automatic cache invalidation.
  */
 
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useQuery, useMutation, useSuspenseQuery } from '@tanstack/react-query'
 
 import { wrapWithInvalidations } from '../shared/helpers'
 
@@ -34,6 +34,13 @@ export function useProjectList(
     input: Parameters<typeof projectEndpoints.list.call>[0]
 ) {
     return useQuery(projectEndpoints.list.queryOptions({ input }))
+}
+
+/** The same read, SUSPENDING — see `useFleetServersSuspense`. */
+export function useProjectListSuspense(
+    input: Parameters<typeof projectEndpoints.list.call>[0]
+) {
+    return useSuspenseQuery(projectEndpoints.list.queryOptions({ input }))
 }
 
 export function useProject(projectId: string) {

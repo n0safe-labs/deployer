@@ -23,7 +23,7 @@ import {
     type StatusTone,
 } from '@/components/dashboard'
 import {
-    useDockerContainerList,
+    useDockerContainerListSuspense,
     useDockerImageList,
     useDockerRuntimeSnapshot,
     useDockerRuntimeSseState,
@@ -90,7 +90,7 @@ function fallbackImageRefFromId(imageId: string | null): string {
 }
 
 export function DockerView() {
-    const containerListQuery = useDockerContainerList(DOCKER_LIST_INPUT)
+    const containerListQuery = useDockerContainerListSuspense(DOCKER_LIST_INPUT)
     const imageListQuery = useDockerImageList(DOCKER_LIST_INPUT)
     const serviceListQuery = useDockerServiceList(SERVICE_LIST_INPUT)
     const runtimeSnapshotQuery = useDockerRuntimeSnapshot()
@@ -127,7 +127,7 @@ export function DockerView() {
     const { data: serviceData } = serviceListQuery
 
     const containerEntities = useMemo(
-        () => containerEntityData?.data ?? [],
+        () => containerEntityData.data,
         [containerEntityData]
     )
     const containerEntityById = useMemo(
@@ -186,8 +186,7 @@ export function DockerView() {
         serviceListQuery.error ??
         runtimeSnapshotQuery.error
     const isContainerTableLoading =
-        (containerListQuery.isLoading || imageListQuery.isLoading) &&
-        containers.length === 0
+        imageListQuery.isLoading && containers.length === 0
     const retryAll = () => {
         void containerListQuery.refetch()
         void imageListQuery.refetch()
@@ -227,9 +226,7 @@ export function DockerView() {
                 <StatStripItem
                     icon={Boxes}
                     label="Containers"
-                    value={
-                        containerListQuery.isLoading ? '…' : containers.length
-                    }
+                    value={containers.length}
                     hint={`${String(runningCount)} running`}
                 />
                 <StatStripItem

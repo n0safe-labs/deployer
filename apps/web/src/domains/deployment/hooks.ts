@@ -6,7 +6,7 @@
  * React hooks for deployment management with automatic cache invalidation.
  */
 
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useQuery, useMutation, useSuspenseQuery } from '@tanstack/react-query'
 
 import { wrapWithInvalidations } from '../shared/helpers'
 
@@ -34,6 +34,13 @@ export function useDeploymentList(
     input: Parameters<typeof deploymentEndpoints.list.call>[0]
 ) {
     return useQuery(deploymentEndpoints.list.queryOptions({ input }))
+}
+
+/** The same read, SUSPENDING — see `useFleetServersSuspense`. */
+export function useDeploymentListSuspense(
+    input: Parameters<typeof deploymentEndpoints.list.call>[0]
+) {
+    return useSuspenseQuery(deploymentEndpoints.list.queryOptions({ input }))
 }
 
 /** Preview environments read model for a service (preview_environments table). */

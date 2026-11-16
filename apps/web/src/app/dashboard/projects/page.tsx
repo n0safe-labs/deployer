@@ -1,3 +1,5 @@
+import { Suspense } from 'react'
+
 import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
@@ -5,7 +7,11 @@ import { page } from '@/lib/server/loader'
 import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardProjects } from '@/routes'
 
-import { DEPLOYMENT_WINDOW, DashboardProjectsView } from './projects-view'
+import {
+    DEPLOYMENT_WINDOW,
+    DashboardProjectsView,
+    ProjectsSkeleton,
+} from './projects-view'
 
 /**
  * Projects list.
@@ -19,16 +25,15 @@ import { DEPLOYMENT_WINDOW, DashboardProjectsView } from './projects-view'
  * default, so the loader runs per request; only the CLIENT cache is fresh.
  */
 
-export const instant = false
-
 export default AuthDashboardProjects.Route(
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
-            loader: async ({ queryClient }) => {
-                // The client owns the error: a failed prefetch must not fail the
-                // render — the page's own error state shows it.
-                await prefetchAll(queryClient, [
+            // Streamed: the view suspends on the project list; services and
+            // deployments fill the per-row columns behind it.
+            stream: true,
+            loader: ({ queryClient }) => {
+                void prefetchAll(queryClient, [
                     projectEndpoints.list.queryOptions({
                         input: { query: { limit: 100, offset: 0 } },
                     }),
@@ -47,7 +52,9 @@ export default AuthDashboardProjects.Route(
             },
         },
         (_props: typeof AuthDashboardProjects.$Infer.Props) => (
-            <DashboardProjectsView />
+            <Suspense fallback={<ProjectsSkeleton />}>
+                <DashboardProjectsView />
+            </Suspense>
         )
     )
 )

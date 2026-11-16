@@ -153,6 +153,21 @@ export const dockerFixtures: FixtureMap = {
             }),
         ]),
     },
+    // The suspense variant returns the same data; a stub is not a promise, so a
+    // view rendered outside a Suspense boundary still sees it synchronously.
+    useDockerContainerListSuspense: {
+        empty: dockerList([]),
+        populated: dockerList([
+            container(),
+            container({
+                id: 'c-db-1',
+                name: 'deployer-db',
+                status: 'exited',
+                health: 'none',
+                updatedAt: minutesAgo(60),
+            }),
+        ]),
+    },
     useDockerContainerGroupedList: {
         empty: dockerList([]),
         populated: dockerList([]),
@@ -162,6 +177,13 @@ export const dockerFixtures: FixtureMap = {
         populated: dockerList([]),
     },
     useDockerImageList: {
+        empty: dockerList([]),
+        populated: dockerList([
+            image(),
+            image({ id: 'img-2', repository: 'library/postgres', tag: '16' }),
+        ]),
+    },
+    useDockerImageListSuspense: {
         empty: dockerList([]),
         populated: dockerList([
             image(),

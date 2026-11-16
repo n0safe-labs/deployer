@@ -15,6 +15,8 @@ const params = { projectId: PROJECT_ID }
 describePageStates('Projects list', {
     page: () => <DashboardProjectsView />,
     empty: { action: /create your first project|new project/i },
+    statesHandledByBoundary:
+        'the project list suspends: page.tsx owns the fallback and the error boundary',
 })
 
 describePageStates('Project overview', {

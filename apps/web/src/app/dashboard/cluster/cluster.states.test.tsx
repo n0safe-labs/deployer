@@ -20,6 +20,8 @@ describePageStates('Cluster', {
     page: () => <ClusterView />,
     empty: { action: /add|join|connect|node|swarm/i },
     adminOnly: /apply changes/i,
+    statesHandledByBoundary:
+        'the snapshot read suspends: page.tsx owns the fallback and the error boundary',
 })
 
 describe('Cluster node role controls', () => {

@@ -1,10 +1,12 @@
+import { Suspense } from 'react'
+
 import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardDeployments } from '@/routes'
 
-import { DeploymentsView } from './deployments-view'
+import { DeploymentsSkeleton, DeploymentsView } from './deployments-view'
 
 /**
  * Deployments — the run list and the service names its rows read are prefetched.
@@ -17,14 +19,15 @@ import { DeploymentsView } from './deployments-view'
 
 const WINDOW = 100
 
-export const instant = false
-
 export default AuthDashboardDeployments.Route(
     page<typeof AuthDashboardDeployments.$Infer.Props>(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
-            loader: async ({ queryClient }) => {
-                await prefetchAll(queryClient, [
+            // Streamed: the page suspends on the run window; service names arrive
+            // behind it.
+            stream: true,
+            loader: ({ queryClient }) => {
+                void prefetchAll(queryClient, [
                     deploymentEndpoints.list.queryOptions({
                         input: {
                             query: { limit: WINDOW, offset: 0 },
@@ -36,6 +39,10 @@ export default AuthDashboardDeployments.Route(
                 ])
             },
         },
-        () => <DeploymentsView />
+        () => (
+            <Suspense fallback={<DeploymentsSkeleton />}>
+                <DeploymentsView />
+            </Suspense>
+        )
     )
 )

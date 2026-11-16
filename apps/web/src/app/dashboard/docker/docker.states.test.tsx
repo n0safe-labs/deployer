@@ -13,6 +13,8 @@ import { DockerVolumesView } from './volumes/volumes-view'
 describePageStates('Docker overview', {
     page: () => <DockerView />,
     empty: { action: /all containers|projects|cluster/i },
+    statesHandledByBoundary:
+        'the container list suspends: page.tsx owns the fallback and the error boundary',
 })
 describePageStates('Docker containers', {
     page: () => <ContainersView />,
@@ -21,6 +23,8 @@ describePageStates('Docker containers', {
 describePageStates('Docker images', {
     page: () => <ImagesView />,
     empty: { action: /pull|create|run|deploy/i },
+    statesHandledByBoundary:
+        'the image inventory suspends: page.tsx owns the fallback and the error boundary',
 })
 describePageStates('Docker networks', {
     page: () => <DockerNetworksView />,

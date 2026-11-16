@@ -1,6 +1,6 @@
 'use client'
 
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 
 import type { SwarmConfigView } from '@deployer/contracts-entities'
 import type { SwarmParticipationInput } from '@deployer/contracts-entities'
@@ -55,6 +55,36 @@ export function useClusterSnapshot(options?: { enabled?: boolean }) {
         ),
         isPending: queryResult.isPending && !streamData,
         isError: queryResult.isError && !streamData,
+    }
+}
+
+/**
+ * The same read, SUSPENDING instead of returning `isPending`. The REST snapshot is
+ * the streamed primary read; the live stream still overlays it when it arrives.
+ */
+export function useClusterSnapshotSuspense() {
+    const queryResult = useSuspenseQuery(
+        enhancedCluster.getSnapshot.queryOptions({
+            input: {},
+            refetchInterval: false,
+        })
+    )
+
+    const streamResult = useQuery(
+        clusterEndpoints.streamSnapshot.experimental_liveObservableOptions({
+            input: {},
+        })
+    )
+
+    const streamData = streamResult.data
+
+    return {
+        ...queryResult,
+        data: streamData ?? queryResult.data,
+        dataUpdatedAt: Math.max(
+            queryResult.dataUpdatedAt,
+            streamResult.dataUpdatedAt
+        ),
     }
 }
 
