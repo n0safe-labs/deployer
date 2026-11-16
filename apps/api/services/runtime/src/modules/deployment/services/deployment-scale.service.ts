@@ -69,12 +69,10 @@ export class DeploymentScaleService extends Context.Service<
         ): ReturnType<DeploymentScaleShape['scale']> {
             return Effect.gen(function* () {
                 const deployments = yield* DeploymentService
-                yield* attempt(() =>
-                    deployments.assertServiceWriteAccess(
-                        input.serviceId,
-                        input.requesterId,
-                        input.requesterPlatformRole
-                    )
+                yield* deployments.assertServiceWriteAccess(
+                    input.serviceId,
+                    input.requesterId,
+                    input.requesterPlatformRole
                 )
 
                 const repository = yield* DeploymentRepositoryPort
