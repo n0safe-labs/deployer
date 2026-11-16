@@ -1,7 +1,9 @@
 'use client'
 
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { Cpu, Globe, Info, Network, Server, WifiOff } from 'lucide-react'
 import { useMemo, useState } from 'react'
+
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -17,7 +19,6 @@ import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 import {
     Freshness,
     PageHeader,
-    PageErrorState,
     ScopeLabel,
     StatStrip,
     StatStripItem,
@@ -25,7 +26,7 @@ import {
 } from '@/components/dashboard'
 import { useNow } from '@/components/dashboard/use-now'
 import { useClusterNodes } from '@/domains/cluster/hooks'
-import { useFleetServers, useFleetAllocations } from '@/domains/fleet/hooks'
+import { useFleetAllocations, useFleetServersSuspense } from '@/domains/fleet/hooks'
 import { useMeshLocalNode, useMeshSseState } from '@/domains/mesh/hooks'
 import { AuthDashboardNodesNodeId } from '@/routes'
 import { usePush } from '@/routes/hooks'
@@ -48,7 +49,7 @@ const FILTERS: readonly { id: PresenceFilter; label: string }[] = [
     { id: 'offline', label: 'Offline' },
 ]
 
-function PageSkeleton() {
+export function NodesSkeleton() {
     return (
         <div className="space-y-5" aria-busy="true" aria-label="Loading nodes">
             <div className="space-y-2">
@@ -73,13 +74,11 @@ function PageSkeleton() {
  */
 export function NodesView() {
     const pushNode = usePush(AuthDashboardNodesNodeId)
-    const {
-        data: serversData,
-        isLoading,
-        error,
-        dataUpdatedAt,
-        refetch,
-    } = useFleetServers()
+    // ── THE ONE READ THIS PAGE CANNOT PAINT WITHOUT ────────────────────────
+    // `useSuspenseQuery` awaits the promise the server streamed for the same
+    // cache entry, so the shell above renders immediately and this component
+    // suspends until the registry arrives — without a second request.
+    const { data: serversData, dataUpdatedAt } = useFleetServersSuspense()
     const { data: allocationsData } = useFleetAllocations()
     const { data: clusterNodes } = useClusterNodes({ includeDown: true })
     const { data: localNode } = useMeshLocalNode()
@@ -96,7 +95,7 @@ export function NodesView() {
         const engineBySwarmId = new Map(
             (clusterNodes ?? []).map((node) => [node.nodeId, node])
         )
-        return (serversData?.items ?? [])
+        return serversData.items
             .map((item) => ({
                 node: item,
                 presence: nodePresence(item, now, live, localId),
@@ -116,17 +115,9 @@ export function NodesView() {
             }))
     }, [serversData, clusterNodes, meshEvent, localNode, now])
 
-    if (isLoading) return <PageSkeleton />
-
-    if (error) {
-        return (
-            <PageErrorState
-                title="Failed to load nodes"
-                message="The node registry could not be fetched. Check that the API is reachable, then retry."
-                onRetry={() => void refetch()}
-            />
-        )
-    }
+    // No loading/error branch here: the suspense boundary owns the fallback, and a
+    // rejected read throws to the page's error boundary instead of rendering a
+    // second, competing verdict.
 
     const onlineCount = rows.filter((r) => isPresent(r.presence)).length
     const offlineCount = rows.length - onlineCount

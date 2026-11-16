@@ -37,6 +37,12 @@ export interface PageStatesSpec {
     /** Skip the error test (page has no data it can fail to load). Give the reason. */
     skipError?: string
     /**
+     * The page's first read SUSPENDS: loading and error are the Suspense and error
+     * boundaries' concern (in page.tsx), so mounting the view alone would render it
+     * without data. Skips both states, with the reason.
+     */
+    statesHandledByBoundary?: string
+    /**
      * A state whose check currently fails because of a real bug in a file this task may not edit.
      * The test is registered with `it.fails` (green while the bug exists, red the day it is fixed,
      * which is the cue to delete the entry). Give the bug.
@@ -143,9 +149,13 @@ export function describePageStates(name: string, spec: PageStatesSpec): void {
             }
         }
 
-        testFor('loading')(
-            'loading: renders a skeleton or labelled loading region',
-            async () => {
+        const boundary = spec.statesHandledByBoundary
+        const mountable = (state: Scenario, title: string, fn: () => Promise<void>) => {
+            if (boundary === undefined) return testFor(state)(title, fn)
+            it.skip(`${title} [boundary: ${boundary}]`, fn)
+        }
+
+        mountable('loading', 'loading: renders a skeleton or labelled loading region', async () => {
                 arrange(spec, 'loading')
                 const { container } = await mount(spec)
                 if (spec.skipLoading === undefined)
@@ -155,9 +165,7 @@ export function describePageStates(name: string, spec: PageStatesSpec): void {
             }
         )
 
-        testFor('error')(
-            'error: shows a readable message and a Retry control that refetches',
-            async () => {
+        mountable('error', 'error: shows a readable message and a Retry control that refetches', async () => {
                 arrange(spec, 'error')
                 const { container } = await mount(spec)
                 spec.checks?.error?.(container)

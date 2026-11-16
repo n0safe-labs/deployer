@@ -139,6 +139,9 @@ function sseState(state: Scenario) {
 
 export const fleetFixtures: FixtureMap = {
     useFleetServers: { empty: { items: [] }, populated: fleetServers },
+    // The suspense variant returns the same data; a stub is not a promise, so a
+    // view rendered outside a Suspense boundary still sees it synchronously.
+    useFleetServersSuspense: { empty: { items: [] }, populated: fleetServers },
     useFleetAllocations: {
         empty: { items: [] },
         populated: {

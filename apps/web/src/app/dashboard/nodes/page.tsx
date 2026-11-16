@@ -1,3 +1,5 @@
+import { Suspense } from 'react'
+
 import { clusterEndpoints } from '@/domains/cluster/endpoints'
 import { fleetEndpoints } from '@/domains/fleet/endpoints'
 import { meshEndpoints } from '@/domains/mesh/endpoints'
@@ -5,7 +7,7 @@ import { page } from '@/lib/server/loader'
 import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardNodes } from '@/routes'
 
-import { NodesView } from './nodes-view'
+import { NodesSkeleton, NodesView } from './nodes-view'
 
 /**
  * Nodes — the registry, allocations, Swarm inventory and local mesh identity are
@@ -15,14 +17,17 @@ import { NodesView } from './nodes-view'
  * The registry/allocations are caller-scoped and stay per request.
  */
 
-export const instant = false
-
 export default AuthDashboardNodes.Route(
     page<typeof AuthDashboardNodes.$Infer.Props>(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
-            loader: async ({ queryClient }) => {
-                await prefetchAll(queryClient, [
+            // Streamed: the shell renders now, the registry's promise is serialized
+            // into the stream, and `NodesView` suspends on it. No blocking route and
+            // no second request.
+            stream: true,
+            loader: ({ queryClient }) => {
+                // Started, not awaited: `page()` dehydrates the pending queries.
+                void prefetchAll(queryClient, [
                     fleetEndpoints.listServers.queryOptions({
                         input: {},
                     }),
@@ -40,6 +45,10 @@ export default AuthDashboardNodes.Route(
                 ])
             },
         },
-        () => <NodesView />
+        () => (
+            <Suspense fallback={<NodesSkeleton />}>
+                <NodesView />
+            </Suspense>
+        )
     )
 )

@@ -59,11 +59,51 @@ Two variants exist because a plain prefetch cannot express them:
 | `prefetchAndGet<T>(queryClient, options)` | a chained read: the next input needs this value |
 | `prefetchInfinite(queryClient, options)` | an `useInfiniteQuery`'s first page — under the infinite key, never `query()` |
 
-## 16.2.2 A loaded page is a blocking route
+## 16.2.2 Two ways a loaded page can render
 
-A page that awaits its loader before rendering must say so: `export const
-instant = false`. Without it, `cacheComponents` rejects the render with
-"Next.js encountered uncached data during prerendering or a navigation".
+**Blocking** — the default. The page awaits the loader, emits one document, and
+must declare it:
+
+```tsx
+export const instant = false
+```
+
+Without that, `cacheComponents` rejects the render with "Next.js encountered
+uncached data during prerendering or a navigation". The trade: the first byte
+waits for the data, so header, nav and frame wait too. Right for a page whose
+every pixel is data (a detail view).
+
+**Streaming** — `page({ stream: true })`. The loader is STARTED, not awaited:
+
+```tsx
+page(
+    { stream: true, loader: ({ queryClient }) => { void prefetchAll(queryClient, [ … ]) } },
+    () => (
+        <Suspense fallback={<NodesSkeleton />}>
+            <NodesView />
+        </Suspense>
+    )
+)
+```
+
+`dehydrate` then serializes the **pending** queries — promises included — into the
+RSC stream, and `NodesView` reads its primary query with a suspense hook
+(`useFleetServersSuspense` → `useSuspenseQuery`). The shell paints immediately,
+the boundary shows its fallback, and the component resolves from the streamed
+promise without a second request. No `instant = false` is needed.
+
+Requirements:
+
+| Requirement | Why |
+|---|---|
+| a suspense hook for the awaited read | `useQuery` renders `isPending` instead of suspending |
+| a `<Suspense>` with a real fallback | that fallback is what the shell shows |
+| an error boundary around it | a rejected streamed promise throws where it was awaited |
+| `prefetch` for the reads | it removes a failed query, so the client retries |
+
+Chained reads (`prefetchAndGet`) still await their first value server-side, so a
+page using one stays blocking until the chain moves into the client.
+
 
 That is the deliberate trade: the first byte waits for the data, and the operator
 sees the real page instead of a skeleton. A read slow enough to hurt gets a

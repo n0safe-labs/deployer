@@ -18,6 +18,8 @@ import { NodesView } from './nodes-view'
 describePageStates('Nodes list', {
     page: () => <NodesView />,
     empty: { action: /add|connect|join|node/i },
+    statesHandledByBoundary:
+        'the registry read suspends: page.tsx owns the fallback and the error boundary',
 })
 
 describePageStates('Nodes capacity & admissions', {
