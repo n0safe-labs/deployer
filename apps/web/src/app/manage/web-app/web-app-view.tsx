@@ -64,7 +64,7 @@ import {
     UNKNOWN_ORPC_ERROR_MESSAGE,
     getErrorMessage,
 } from '@/lib/orpc/typed-errors'
-import { AuthDashboardNetworkIngress, ManageWebApp } from '@/routes'
+import { AuthDashboardNetworkIngress } from '@/routes'
 
 type LedTone = 'green' | 'amber' | 'red' | 'gray'
 
@@ -620,4 +620,4 @@ function ManageWebAppPage() {
     )
 }
 
-export default ManageWebApp.Route(ManageWebAppPage)
+export { ManageWebAppPage as ManageWebAppView }

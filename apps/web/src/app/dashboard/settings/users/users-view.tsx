@@ -4,7 +4,6 @@ import { Ban, Eye, ShieldCheck, UserX, RefreshCw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import type { PlatformRole } from '@deployer/auth'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -32,13 +31,14 @@ import {
     TableRow,
 } from '@n0safe-labs/ui/components/shadcn/table'
 
+import type { PlatformRole } from '@deployer/auth'
+
 import { PageHeader, PageErrorState } from '@/components/dashboard'
 import { useAdminListUsers, useAdminActions } from '@/domains/admin/hooks'
 import { usePlatformRoles } from '@/domains/role/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { isPlatformRole } from '@/lib/access/platform-role.rules'
 import { useSession } from '@/lib/auth'
-import { AuthDashboardSettingsUsers } from '@/routes'
 
 import { InviteUserDialog } from './_components/invite-user-dialog'
 import { RequestApprovalDialog } from './_components/request-approval-dialog'
@@ -700,4 +700,4 @@ function SettingsUsersPage() {
     )
 }
 
-export default AuthDashboardSettingsUsers.Route(SettingsUsersPage)
+export { SettingsUsersPage as SettingsUsersView }

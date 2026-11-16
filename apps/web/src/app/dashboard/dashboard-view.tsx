@@ -10,6 +10,7 @@ import { useDeploymentList } from '@/domains/deployment/hooks'
 import { useFleetAdmissionRequests } from '@/domains/fleet/hooks'
 import { useIngress } from '@/domains/reachability/hooks'
 import { useServiceList } from '@/domains/service/hooks'
+import { useSession } from '@/lib/auth'
 
 import { OnboardingChecklist } from './_components/onboarding-checklist'
 import { PlatformVitals, type Vitals } from './_components/platform-vitals'
@@ -35,11 +36,11 @@ const toIso = (value: string | Date): string => new Date(value).toISOString()
  *  2. Platform vitals, each explained; vitals with no data source are omitted.
  *  3. Mesh pulse + recent deployments, each with a real empty state.
  */
-export function DashboardOverviewClient({
-    operatorName,
-}: {
-    operatorName: string
-}) {
+export function DashboardOverviewView() {
+    // Hydrated per request by the page loader: the greeting is the first thing
+    // painted, so it must not wait for Better Auth's client resolution.
+    const { data: session } = useSession()
+    const operatorName = session?.user.name ?? 'Operator'
     // A ticking clock so node staleness is re-evaluated without a refetch.
     const [now, setNow] = useState(() => Date.now())
     useEffect(() => {

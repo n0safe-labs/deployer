@@ -41,7 +41,6 @@ import { useServiceList } from '@/domains/service/hooks'
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
 import {
     AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral,
-    AuthDashboardSettingsMaintenance,
 } from '@/routes'
 
 import { QueryError } from '../_components/query-error'
@@ -448,4 +447,4 @@ function SettingsMaintenancePage() {
     )
 }
 
-export default AuthDashboardSettingsMaintenance.Route(SettingsMaintenancePage)
+export { SettingsMaintenancePage as SettingsMaintenanceView }

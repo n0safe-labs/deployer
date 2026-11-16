@@ -19,7 +19,6 @@ import {
     AuthDashboardNetwork,
     AuthDashboardNodesCapacity,
     AuthDashboardProjects,
-    AuthDashboardSettings,
     AuthDashboardSettingsAccount,
     AuthDashboardSettingsMaintenance,
     AuthDashboardSettingsNode,
@@ -157,4 +156,4 @@ function SettingsPage() {
     )
 }
 
-export default AuthDashboardSettings.Route(SettingsPage)
+export { SettingsPage as SettingsView }

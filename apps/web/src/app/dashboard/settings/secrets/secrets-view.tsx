@@ -45,7 +45,6 @@ import {
 } from '@/domains/secrets/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
-import { AuthDashboardSettingsSecrets } from '@/routes'
 
 type Status = 'current' | 'stale' | 'missing'
 
@@ -389,4 +388,4 @@ function SettingsSecretsPage() {
     )
 }
 
-export default AuthDashboardSettingsSecrets.Route(SettingsSecretsPage)
+export { SettingsSecretsPage as SettingsSecretsView }

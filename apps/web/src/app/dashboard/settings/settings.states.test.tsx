@@ -4,16 +4,14 @@ import '@/test-support/mocks'
 import { asComponent, describePageStates, sessionFor } from '@/test-support'
 
 import SettingsAccountPage from './account/page'
-import SettingsNodePageRaw from './node/page'
-import SettingsPageRaw from './page'
-import SettingsUsersPageRaw from './users/page'
+import { SettingsNodeView } from './node/node-view'
+import { SettingsView } from './settings-view'
+import { SettingsUsersView } from './users/users-view'
 
-const SettingsNodePage = asComponent(SettingsNodePageRaw)
-const SettingsPage = asComponent(SettingsPageRaw)
-const SettingsUsersPage = asComponent(SettingsUsersPageRaw)
+const SettingsAccount = asComponent<{ session: unknown }>(SettingsAccountPage)
 
 describePageStates('Settings hub', {
-    page: () => <SettingsPage />,
+    page: () => <SettingsView />,
     skipLoading:
         'static navigation page: it renders at once; only secondary status lines wait on data',
     skipError:
@@ -36,20 +34,19 @@ describePageStates('Settings hub', {
 
 describePageStates('Settings account', {
     page: () => {
-        const Page = asComponent<{ session: unknown }>(SettingsAccountPage)
-        return <Page session={sessionFor('admin').data} />
+        return <SettingsAccount session={sessionFor('admin').data} />
     },
     empty: { action: /add|create|save|enable|register/i },
 })
 
 describePageStates('Settings users & access', {
-    page: () => <SettingsUsersPage />,
+    page: () => <SettingsUsersView />,
     skipEmpty:
         'an empty user list cannot occur: the signed-in admin is always a user; the table only runs out of rows by paging past the end',
 })
 
 describePageStates('Settings this node', {
-    page: () => <SettingsNodePage />,
+    page: () => <SettingsNodeView />,
     empty: { action: /edit|save|test|regenerate/i },
     adminOnly: /edit config|regenerate|test connection/i,
 })

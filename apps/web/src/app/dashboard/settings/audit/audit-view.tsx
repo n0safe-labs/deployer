@@ -4,7 +4,6 @@ import { Download, Info, RefreshCw, ShieldAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { AUTH_AUDIT_ACTIONS } from '@deployer/auth/audit'
 import {
     Alert,
     AlertDescription,
@@ -37,11 +36,12 @@ import {
     TableRow,
 } from '@n0safe-labs/ui/components/shadcn/table'
 
+import { AUTH_AUDIT_ACTIONS } from '@deployer/auth/audit'
+
 import { PageErrorState, PageHeader } from '@/components/dashboard'
 import { useAuditEvents, useAuditExport } from '@/domains/audit/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
-import { AuthDashboardSettingsAudit } from '@/routes'
 
 import { AuditActorCell } from './_components/audit-actor-cell'
 import { auditActor } from './_utils/audit-actor'
@@ -351,4 +351,4 @@ function SettingsAuditPage() {
     )
 }
 
-export default AuthDashboardSettingsAudit.Route(SettingsAuditPage)
+export { SettingsAuditPage as SettingsAuditView }

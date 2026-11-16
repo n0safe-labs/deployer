@@ -10,7 +10,6 @@ import {
 
 import { PageHeader, ScopeLabel } from '@/components/dashboard'
 import { NodeNetworkConfig } from '@/components/dashboard/system/NodeNetworkConfig'
-import { AuthDashboardSettingsNode } from '@/routes'
 
 import { useIsPlatformAdmin } from '../_components/use-is-admin'
 
@@ -71,4 +70,4 @@ function SettingsNodePage() {
     )
 }
 
-export default AuthDashboardSettingsNode.Route(SettingsNodePage)
+export { SettingsNodePage as SettingsNodeView }

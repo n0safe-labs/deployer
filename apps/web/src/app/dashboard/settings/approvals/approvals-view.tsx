@@ -26,7 +26,6 @@ import {
 } from '@/domains/approvals/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
-import { AuthDashboardSettingsApprovals } from '@/routes'
 
 /**
  * Settings → Approvals (`SEC-072`).
@@ -193,4 +192,4 @@ function SettingsApprovalsPage() {
     )
 }
 
-export default AuthDashboardSettingsApprovals.Route(SettingsApprovalsPage)
+export { SettingsApprovalsPage as SettingsApprovalsView }
