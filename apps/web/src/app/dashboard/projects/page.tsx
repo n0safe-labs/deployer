@@ -51,6 +51,7 @@ import {
 import { useServiceList } from '@/domains/service/hooks'
 import {
     AuthDashboardDeployments,
+    AuthDashboardProjects,
     AuthDashboardProjectsProjectId,
     AuthDashboardProjectsProjectIdConfiguration,
 } from '@/routes'
@@ -80,7 +81,7 @@ type DialogState =
 
 const DEPLOYMENT_WINDOW = 100
 
-export default function DashboardProjectsPage() {
+function DashboardProjectsPage() {
     const projectsQuery = useProjectList({ query: { limit: 100, offset: 0 } })
     const servicesQuery = useServiceList({ query: { limit: 100, offset: 0 } })
     const deploymentsQuery = useDeploymentList({
@@ -563,3 +564,5 @@ export default function DashboardProjectsPage() {
         </div>
     )
 }
+
+export default AuthDashboardProjects.Route(DashboardProjectsPage)

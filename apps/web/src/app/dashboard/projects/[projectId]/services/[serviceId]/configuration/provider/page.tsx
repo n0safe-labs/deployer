@@ -2,7 +2,6 @@
 
 import { useForm } from '@tanstack/react-form'
 import { Save } from 'lucide-react'
-import { useParams } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -51,6 +50,8 @@ import {
     UNKNOWN_ORPC_ERROR_MESSAGE,
     getErrorMessage,
 } from '@/lib/orpc/typed-errors'
+import { AuthDashboardProjectsProjectIdServicesServiceIdConfigurationProvider } from '@/routes'
+import { useParams } from '@/routes/hooks'
 
 import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
 
@@ -58,11 +59,10 @@ type UpdateInput = Parameters<
     ReturnType<typeof useUpdateService>['mutateAsync']
 >[0]
 
-export default function DashboardServiceConfigurationProviderPage() {
-    const { projectId, serviceId } = useParams<{
-        projectId: string
-        serviceId: string
-    }>()
+function DashboardServiceConfigurationProviderPage() {
+    const { projectId, serviceId } = useParams(
+        AuthDashboardProjectsProjectIdServicesServiceIdConfigurationProvider
+    )
 
     const serviceQuery = useService(serviceId)
     const updateService = useUpdateService()
@@ -516,3 +516,7 @@ export default function DashboardServiceConfigurationProviderPage() {
         </div>
     )
 }
+
+export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationProvider.Route(
+    DashboardServiceConfigurationProviderPage
+)

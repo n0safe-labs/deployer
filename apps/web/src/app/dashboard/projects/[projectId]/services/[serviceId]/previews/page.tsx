@@ -1,7 +1,6 @@
 'use client'
 
 import { Eye, ExternalLink, Globe, Timer, Webhook, ArrowUp } from 'lucide-react'
-import { useParams } from 'next/navigation'
 import { useMemo } from 'react'
 import { toast } from 'sonner'
 
@@ -39,6 +38,8 @@ import {
     UNKNOWN_ORPC_ERROR_MESSAGE,
     getErrorMessage,
 } from '@/lib/orpc/typed-errors'
+import { AuthDashboardProjectsProjectIdServicesServiceIdPreviews } from '@/routes'
+import { useParams } from '@/routes/hooks'
 
 import { IdChip } from '../../../../_components/workload/CopyButton'
 import { RelativeTime } from '../../../../_components/workload/RelativeTime'
@@ -76,8 +77,10 @@ function daysLeft(expiresAt: string | null, now: number): number | null {
     return Math.ceil(diff / (24 * 60 * 60 * 1000))
 }
 
-export default function DashboardServicePreviewsPage() {
-    const params = useParams<{ projectId: string; serviceId: string }>()
+function DashboardServicePreviewsPage() {
+    const params = useParams(
+        AuthDashboardProjectsProjectIdServicesServiceIdPreviews
+    )
     const projectId = params.projectId
     const serviceId = params.serviceId
 
@@ -393,3 +396,7 @@ export default function DashboardServicePreviewsPage() {
         </div>
     )
 }
+
+export default AuthDashboardProjectsProjectIdServicesServiceIdPreviews.Route(
+    DashboardServicePreviewsPage
+)

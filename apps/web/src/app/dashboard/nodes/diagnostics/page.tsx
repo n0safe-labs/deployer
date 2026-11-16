@@ -13,7 +13,11 @@ import {
 } from '@/components/dashboard'
 import { useMeshSseState } from '@/domains/mesh/hooks'
 import { useHydrated } from '@/lib/use-hydrated'
-import { AuthDashboardNetworkMesh, AuthDashboardNodes } from '@/routes'
+import {
+    AuthDashboardNetworkMesh,
+    AuthDashboardNodes,
+    AuthDashboardNodesDiagnostics,
+} from '@/routes'
 
 import { DecisionsCard } from './_components/decisions-card'
 import {
@@ -33,7 +37,7 @@ import { ReplicasCard } from './_components/replicas-card'
  * This is NOT the WireGuard network (Network → Mesh). The map of node positions
  * and link latency lives on the Nodes overview.
  */
-export default function NodesDiagnosticsPage() {
+function NodesDiagnosticsPage() {
     const hydrated = useHydrated()
     const {
         state: meshState,
@@ -155,3 +159,5 @@ export default function NodesDiagnosticsPage() {
         </div>
     )
 }
+
+export default AuthDashboardNodesDiagnostics.Route(NodesDiagnosticsPage)

@@ -1,9 +1,13 @@
 import { cleanup, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { renderPage } from '@/test-support'
+import {
+    asComponent, renderPage } from '@/test-support'
 
-import DashboardServiceLogsPage from './page'
+import DashboardServiceLogsPageRaw from './page'
+
+const DashboardServiceLogsPage = asComponent(DashboardServiceLogsPageRaw)
+
 
 /**
  * WEB-122: the service Logs tab is an ACTIVITY view (WEB-001 tracks the real
@@ -16,6 +20,7 @@ vi.mock('next/navigation', () => ({
         projectId: '0190b000-0000-7000-8000-000000000001',
         serviceId: '0190c000-0000-7000-8000-000000000001',
     }),
+    useRouter: () => ({ push: () => undefined }),
     useSearchParams: () => new URLSearchParams(),
 }))
 vi.mock('@/domains/docker/hooks', () => {

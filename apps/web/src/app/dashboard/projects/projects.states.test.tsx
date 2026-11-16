@@ -1,14 +1,32 @@
 import '@/test-support/mocks'
-import { describePageStates } from '@/test-support'
+import {
+    asComponent,
+    describePageStates,
+} from '@/test-support'
 import { PROJECT_ID } from '@/test-support/fixtures/projects'
 
-import ProjectDeploymentsPage from './[projectId]/deployments/page'
-import ProjectDomainsPage from './[projectId]/domains/page'
-import DashboardProjectEnvironmentsPage from './[projectId]/environments/page'
-import DashboardProjectOverviewPage from './[projectId]/page'
-import DashboardProjectServicesPage from './[projectId]/services/page'
-import ProjectTeamPage from './[projectId]/team/page'
-import DashboardProjectsPage from './page'
+import ProjectDeploymentsPageRaw from './[projectId]/deployments/page'
+import ProjectDomainsPageRaw from './[projectId]/domains/page'
+import DashboardProjectEnvironmentsPageRaw from './[projectId]/environments/page'
+import DashboardProjectOverviewPageRaw from './[projectId]/page'
+import DashboardProjectServicesPageRaw from './[projectId]/services/page'
+import ProjectTeamPageRaw from './[projectId]/team/page'
+import DashboardProjectsPageRaw from './page'
+
+const ProjectDeploymentsPage = asComponent(ProjectDeploymentsPageRaw)
+const ProjectDomainsPage = asComponent(ProjectDomainsPageRaw)
+const DashboardProjectEnvironmentsPage = asComponent(
+    DashboardProjectEnvironmentsPageRaw
+)
+const DashboardProjectOverviewPage = asComponent(
+    DashboardProjectOverviewPageRaw
+)
+const DashboardProjectServicesPage = asComponent(
+    DashboardProjectServicesPageRaw
+)
+const ProjectTeamPage = asComponent(ProjectTeamPageRaw)
+const DashboardProjectsPage = asComponent(DashboardProjectsPageRaw)
+
 
 const params = { projectId: PROJECT_ID }
 

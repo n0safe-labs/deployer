@@ -9,7 +9,7 @@ import {
     Search,
     WrapText,
 } from 'lucide-react'
-import { useParams, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
@@ -30,6 +30,8 @@ import {
 } from '@/domains/docker/hooks'
 import { useMeshSseState } from '@/domains/mesh/hooks'
 import { formatDateTime as formatDate } from '@/lib/format/date'
+import { AuthDashboardProjectsProjectIdServicesServiceIdLogs } from '@/routes'
+import { useParams } from '@/routes/hooks'
 
 import {
     InlineError,
@@ -53,8 +55,10 @@ const LIST_INPUT = {
     },
 } as const
 
-export default function DashboardServiceLogsPage() {
-    const params = useParams<{ projectId: string; serviceId: string }>()
+function DashboardServiceLogsPage() {
+    const params = useParams(
+        AuthDashboardProjectsProjectIdServicesServiceIdLogs
+    )
     const searchParams = useSearchParams()
     const projectId = params.projectId
     const serviceId = params.serviceId
@@ -548,3 +552,7 @@ export default function DashboardServiceLogsPage() {
         </div>
     )
 }
+
+export default AuthDashboardProjectsProjectIdServicesServiceIdLogs.Route(
+    DashboardServiceLogsPage
+)

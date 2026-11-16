@@ -1,68 +1,42 @@
-'use client'
+import { projectEndpoints } from '@/domains/project/endpoints'
+import { page } from '@/lib/server/loader'
+import { AuthDashboardProjectsProjectIdConfiguration } from '@/routes'
 
-import { useParams } from 'next/navigation'
-
-import { PageSkeleton } from '@/components/dashboard'
-import { useProject } from '@/domains/project/hooks'
-
-import { GeneralConfigCard } from '../../_components/configuration/GeneralConfigCard'
-import {
-    DeploymentConfigCard,
-    NotificationConfigCard,
-    ResourceConfigCard,
-    SecurityConfigCard,
-} from '../../_components/configuration/ProjectConfigSections'
-import { InlineError } from '../../_components/workload/WorkloadStates'
-import { ProjectContractsCard } from '../_components/project-contracts-card'
+import { DashboardProjectConfigurationView } from './configuration-view'
 
 /**
- * Project settings — PROJECT-LEVEL configuration only: identity, deployment
- * defaults, security, resource defaults and notifications. Environments and
- * services have their own pages.
+ * Project settings.
+ *
+ * The project read is the surface's first paint: prefetching it on the server
+ * means the operator sees the real settings instead of a skeleton, and the
+ * client's `useProject()` repaints from the hydrated cache (same query options,
+ * same key).
+ *
+ * Authenticated, per-user data: the response must not be cached by the browser
+ * or an intermediary, so the route is dynamic and only the CLIENT cache is
+ * fresh.
  */
-export default function DashboardProjectConfigurationPage() {
-    const { projectId } = useParams<{ projectId: string }>()
-    const projectQuery = useProject(projectId)
+export const dynamic = 'force-dynamic'
 
-    if (projectQuery.isLoading)
-        return (
-            <PageSkeleton
-                blocks={3}
-                withStrip={false}
-                label="Loading project settings"
-            />
-        )
-    if (projectQuery.error) {
-        return (
-            <InlineError
-                title="Could not load the project"
-                error={projectQuery.error}
-                onRetry={() => {
-                    void projectQuery.refetch()
-                }}
-            />
-        )
-    }
-    const project = projectQuery.data
-    if (!project) {
-        return (
-            <InlineError
-                title="Project not found"
-                error={
-                    new Error('The project does not exist or has been deleted.')
-                }
-            />
-        )
-    }
-
-    return (
-        <div className="space-y-6">
-            <GeneralConfigCard projectId={projectId} project={project} />
-            <DeploymentConfigCard projectId={projectId} />
-            <SecurityConfigCard projectId={projectId} />
-            <ResourceConfigCard projectId={projectId} />
-            <NotificationConfigCard projectId={projectId} />
-            <ProjectContractsCard projectId={projectId} />
-        </div>
+export default AuthDashboardProjectsProjectIdConfiguration.Route(
+    page(
+        {
+            cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            loader: async ({ queryClient, props }) => {
+                // The client owns the error: a failed prefetch must not fail the
+                // render — the page's own error boundary shows it.
+                await queryClient
+                    .query(
+                        projectEndpoints.findById.queryOptions({
+                            input: { params: { id: props.params.projectId } },
+                        })
+                    )
+                    .catch(() => undefined)
+            },
+        },
+        (_props: {
+            params: { projectId: string }
+            searchParams: Record<string, never>
+        }) => <DashboardProjectConfigurationView />
     )
-}
+)

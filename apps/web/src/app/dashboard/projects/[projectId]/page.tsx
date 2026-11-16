@@ -1,7 +1,6 @@
 'use client'
 
 import { ArrowUpRight, Rocket } from 'lucide-react'
-import { useParams, useRouter } from 'next/navigation'
 import { useMemo } from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -27,12 +26,14 @@ import { useProject, useProjectEnvironments } from '@/domains/project/hooks'
 import { filterProjectTopLevelServices } from '@/domains/service/hierarchy'
 import { useServiceList } from '@/domains/service/hooks'
 import {
+    AuthDashboardProjectsProjectId,
     AuthDashboardProjectsProjectIdServices,
     AuthDashboardProjectsProjectIdServicesServiceId,
     AuthDashboardProjectsProjectIdEnvironments,
     AuthDashboardProjectsProjectIdDeployments,
     AuthDashboardProjectsProjectIdDependencies,
 } from '@/routes'
+import { useParams, usePush } from '@/routes/hooks'
 
 import { RelativeTime } from '../_components/workload/RelativeTime'
 import { InlineError } from '../_components/workload/WorkloadStates'
@@ -43,9 +44,9 @@ import { toTime } from '../_utils/workload'
  * section nav live in the layout; services, environments and deployments each have
  * their own page, linked from here.
  */
-export default function DashboardProjectOverviewPage() {
-    const params = useParams<{ projectId: string }>()
-    const router = useRouter()
+function DashboardProjectOverviewPage() {
+    const params = useParams(AuthDashboardProjectsProjectId)
+    const pushServices = usePush(AuthDashboardProjectsProjectIdServices)
     const projectId = params.projectId || ''
 
     const projectQuery = useProject(projectId)
@@ -251,11 +252,7 @@ export default function DashboardProjectOverviewPage() {
                                         ? 'Create a service'
                                         : 'Open services',
                                 onClick: () => {
-                                    router.push(
-                                        AuthDashboardProjectsProjectIdServices({
-                                            projectId,
-                                        })
-                                    )
+                                    pushServices({ projectId })
                                 },
                             }}
                             compact
@@ -292,3 +289,7 @@ export default function DashboardProjectOverviewPage() {
         </div>
     )
 }
+
+export default AuthDashboardProjectsProjectId.Route(
+    DashboardProjectOverviewPage
+)

@@ -3,7 +3,8 @@ import '@/test-support/mocks'
 import { cleanup, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { renderPage, resetScenario, scenario } from '@/test-support'
+import {
+    asComponent, renderPage, resetScenario, scenario } from '@/test-support'
 import { minutesAgo } from '@/test-support/fixtures'
 import {
     DEPLOYMENT_ID,
@@ -13,7 +14,12 @@ import {
     service,
 } from '@/test-support/fixtures/projects'
 
-import DashboardServiceOverviewPage from '../../[projectId]/services/[serviceId]/page'
+import DashboardServiceOverviewPageRaw from '../../[projectId]/services/[serviceId]/page'
+
+const DashboardServiceOverviewPage = asComponent(
+    DashboardServiceOverviewPageRaw
+)
+
 
 /**
  * WEB-003: the service overview has no status field on the entity, so it derives

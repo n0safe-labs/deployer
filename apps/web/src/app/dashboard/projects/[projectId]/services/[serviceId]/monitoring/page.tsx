@@ -1,7 +1,6 @@
 'use client'
 
 import { Activity } from 'lucide-react'
-import { useParams } from 'next/navigation'
 import { useMemo } from 'react'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
@@ -31,6 +30,8 @@ import { PageSkeleton } from '@/components/dashboard/Skeletons'
 import { useDockerContainerList } from '@/domains/docker/hooks'
 import { useProject, useProjectEnvironments } from '@/domains/project/hooks'
 import { useService, useServiceDependencies } from '@/domains/service/hooks'
+import { AuthDashboardProjectsProjectIdServicesServiceIdMonitoring } from '@/routes'
+import { useParams } from '@/routes/hooks'
 
 import {
     InlineError,
@@ -45,8 +46,10 @@ function percent(value: number | null | undefined): string {
         : `${value.toFixed(1)}%`
 }
 
-export default function DashboardServiceMonitoringPage() {
-    const params = useParams<{ projectId: string; serviceId: string }>()
+function DashboardServiceMonitoringPage() {
+    const params = useParams(
+        AuthDashboardProjectsProjectIdServicesServiceIdMonitoring
+    )
     const projectId = params.projectId
     const serviceId = params.serviceId
 
@@ -318,3 +321,7 @@ export default function DashboardServiceMonitoringPage() {
         </div>
     )
 }
+
+export default AuthDashboardProjectsProjectIdServicesServiceIdMonitoring.Route(
+    DashboardServiceMonitoringPage
+)

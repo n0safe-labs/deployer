@@ -12,7 +12,6 @@ import {
     EyeOff,
     CircleAlert,
 } from 'lucide-react'
-import { useParams } from 'next/navigation'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -60,8 +59,10 @@ import {
 } from '@/lib/orpc/typed-errors'
 import {
     AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId,
+    AuthDashboardProjectsProjectIdServicesServiceIdConfigurationEnvironment,
     AuthDashboardProjectsProjectIdServicesServiceIdDeployments,
 } from '@/routes'
+import { useParams } from '@/routes/hooks'
 
 import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
 import { EnvEditorToolbar } from './_components/env-editor-toolbar'
@@ -75,11 +76,10 @@ const ENV_META: Record<EnvName, { color: string; label: string }> = {
 
 type ServiceData = NonNullable<ReturnType<typeof useService>['data']>
 
-export default function DashboardServiceConfigurationEnvironmentPage() {
-    const { projectId, serviceId } = useParams<{
-        projectId: string
-        serviceId: string
-    }>()
+function DashboardServiceConfigurationEnvironmentPage() {
+    const { projectId, serviceId } = useParams(
+        AuthDashboardProjectsProjectIdServicesServiceIdConfigurationEnvironment
+    )
     const query = useService(serviceId)
 
     if (query.isLoading)
@@ -715,3 +715,7 @@ function EnvironmentForm({
         </div>
     )
 }
+
+export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationEnvironment.Route(
+    DashboardServiceConfigurationEnvironmentPage
+)

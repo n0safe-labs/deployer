@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
+    asComponent,
     mutationFor,
     renderPage,
     resetScenario,
@@ -17,7 +18,10 @@ import {
     service,
 } from '@/test-support/fixtures/projects'
 
-import ProjectDeploymentsPage from '../../[projectId]/deployments/page'
+import ProjectDeploymentsPageRaw from '../../[projectId]/deployments/page'
+
+const ProjectDeploymentsPage = asComponent(ProjectDeploymentsPageRaw)
+
 
 const NEW_ID = '0190d000-0000-7000-8000-0000000000f1'
 const OLD_ID = '0190d000-0000-7000-8000-0000000000f0'

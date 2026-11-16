@@ -1,7 +1,6 @@
 'use client'
 
 import { Globe, Plus } from 'lucide-react'
-import { useParams } from 'next/navigation'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -31,6 +30,8 @@ import {
 } from '@/domains/domain/hooks'
 import { useProject } from '@/domains/project/hooks'
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
+import { AuthDashboardProjectsProjectIdDomains } from '@/routes'
+import { useParams } from '@/routes/hooks'
 
 import {
     AddDomainDialog,
@@ -60,8 +61,8 @@ interface SetupTarget {
     verifiedAt?: string | Date | null
 }
 
-export default function ProjectDomainsPage() {
-    const { projectId } = useParams<{ projectId: string }>()
+function ProjectDomainsPage() {
+    const { projectId } = useParams(AuthDashboardProjectsProjectIdDomains)
     const { data: project } = useProject(projectId)
     const domainsQuery = useProjectDomains(projectId)
     const addDomain = useAddProjectDomain()
@@ -326,3 +327,5 @@ export default function ProjectDomainsPage() {
         </>
     )
 }
+
+export default AuthDashboardProjectsProjectIdDomains.Route(ProjectDomainsPage)

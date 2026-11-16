@@ -1,6 +1,5 @@
 'use client'
 
-import { useParams } from 'next/navigation'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -26,6 +25,8 @@ import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
 } from '@/lib/orpc/typed-errors'
+import { AuthDashboardProjectsProjectIdTeam } from '@/routes'
+import { useParams } from '@/routes/hooks'
 
 import { ConfirmDialog } from '../../_components/ConfirmDialog'
 import { ChangeRoleDialog } from '../../_components/team/ChangeRoleDialog'
@@ -55,8 +56,8 @@ import {
 const errDescription = (err: unknown): string =>
     isDefinedORPCError(err) ? getErrorMessage(err) : UNKNOWN_ORPC_ERROR_MESSAGE
 
-export default function ProjectTeamPage() {
-    const { projectId } = useParams<{ projectId: string }>()
+function ProjectTeamPage() {
+    const { projectId } = useParams(AuthDashboardProjectsProjectIdTeam)
     const query = useProjectCollaborators(projectId)
     const invite = useInviteProjectCollaborator()
     const update = useUpdateProjectCollaborator()
@@ -375,3 +376,5 @@ export default function ProjectTeamPage() {
         </>
     )
 }
+
+export default AuthDashboardProjectsProjectIdTeam.Route(ProjectTeamPage)

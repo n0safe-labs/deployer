@@ -1,7 +1,6 @@
 'use client'
 
 import { Columns3, RefreshCw, Rocket, Search, Star } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 import { useMemo } from 'react'
 import { toast } from 'sonner'
 
@@ -49,7 +48,8 @@ import {
 import { useNodeScope } from '@/domains/node/node-context'
 import { useServiceList } from '@/domains/service/hooks'
 import { useSession } from '@/lib/auth'
-import { AuthDashboardProjects } from '@/routes'
+import { AuthDashboardDeployments, AuthDashboardProjects } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 import {
     errorReason,
@@ -79,8 +79,8 @@ import {
 
 const WINDOW = 100
 
-export default function DashboardDeploymentsPage() {
-    const router = useRouter()
+function DashboardDeploymentsPage() {
+    const pushProjects = usePush(AuthDashboardProjects)
     const { nodeId, isNodeSelected } = useNodeScope()
     const now = useNow(30_000)
     const { data: session } = useSession()
@@ -293,7 +293,7 @@ export default function DashboardDeploymentsPage() {
                     action={{
                         label: 'Go to projects',
                         onClick: () => {
-                            router.push(AuthDashboardProjects())
+                            pushProjects({})
                         },
                     }}
                 />
@@ -554,3 +554,5 @@ export default function DashboardDeploymentsPage() {
         </div>
     )
 }
+
+export default AuthDashboardDeployments.Route(DashboardDeploymentsPage)

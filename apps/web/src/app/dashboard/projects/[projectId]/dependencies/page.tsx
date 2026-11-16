@@ -1,7 +1,6 @@
 'use client'
 
 import { TriangleAlert } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 import { useCallback, useMemo, useState } from 'react'
 
 import {
@@ -23,7 +22,11 @@ import {
     useProjectEnvironments,
     useProjectServiceEnvironmentLinks,
 } from '@/domains/project/hooks'
-import { AuthDashboardProjectsProjectIdServicesServiceId } from '@/routes'
+import {
+    AuthDashboardProjectsProjectIdDependencies,
+    AuthDashboardProjectsProjectIdServicesServiceId,
+} from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 import {
     DependencyFilters,
@@ -53,7 +56,7 @@ import type { ServiceGraphNode } from '../../_components/dependency-graph/graph-
  *   Docker network. Scope is this host only, not the fleet.
  * Both share the same filters (environment, service search, status).
  */
-export default function ProjectDependenciesPage() {
+function ProjectDependenciesPage() {
     const {
         projectId,
         localServices,
@@ -68,18 +71,13 @@ export default function ProjectDependenciesPage() {
     })
     const environmentsQuery = useProjectEnvironments(projectId)
     const environmentLinksQuery = useProjectServiceEnvironmentLinks(projectId)
-    const router = useRouter()
+    const pushService = usePush(AuthDashboardProjectsProjectIdServicesServiceId)
 
     const handleServiceClick = useCallback(
         (serviceId: string) => {
-            router.push(
-                AuthDashboardProjectsProjectIdServicesServiceId({
-                    projectId,
-                    serviceId,
-                })
-            )
+            pushService({ projectId, serviceId })
         },
-        [router, projectId]
+        [pushService, projectId]
     )
 
     const [mode, setMode] = useState<DependencyMode>('expected')
@@ -312,3 +310,7 @@ export default function ProjectDependenciesPage() {
         </Card>
     )
 }
+
+export default AuthDashboardProjectsProjectIdDependencies.Route(
+    ProjectDependenciesPage
+)

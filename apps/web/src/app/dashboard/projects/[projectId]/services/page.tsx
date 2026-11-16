@@ -1,7 +1,6 @@
 'use client'
 
 import { Plus, Search, Trash2, Settings } from 'lucide-react'
-import { useParams } from 'next/navigation'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -59,7 +58,11 @@ import {
     UNKNOWN_ORPC_ERROR_MESSAGE,
     getErrorMessage,
 } from '@/lib/orpc/typed-errors'
-import { AuthDashboardProjectsProjectIdServicesServiceId } from '@/routes'
+import {
+    AuthDashboardProjectsProjectIdServices,
+    AuthDashboardProjectsProjectIdServicesServiceId,
+} from '@/routes'
+import { useParams } from '@/routes/hooks'
 
 import {
     useCreateServiceFlow,
@@ -87,8 +90,8 @@ type ActivityFilter = 'all' | 'active' | 'inactive'
  * Project Services — the services of THIS project (top-level only: sub-services
  * live inside their parent), the create wizard, delete, and the dependency graph.
  */
-export default function DashboardProjectServicesPage() {
-    const params = useParams<{ projectId: string }>()
+function DashboardProjectServicesPage() {
+    const params = useParams(AuthDashboardProjectsProjectIdServices)
     const projectId = params.projectId || ''
 
     const servicesQuery = useServiceList({ query: { limit: 100, offset: 0 } })
@@ -606,3 +609,7 @@ export default function DashboardProjectServicesPage() {
         </div>
     )
 }
+
+export default AuthDashboardProjectsProjectIdServices.Route(
+    DashboardProjectServicesPage
+)

@@ -1,7 +1,6 @@
 'use client'
 
 import { Plus, RefreshCw } from 'lucide-react'
-import { useParams } from 'next/navigation'
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -33,6 +32,8 @@ import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
 } from '@/lib/orpc/typed-errors'
+import { AuthDashboardProjectsProjectIdEnvironments } from '@/routes'
+import { useParams } from '@/routes/hooks'
 
 import { ConfirmDialog } from '../../_components/ConfirmDialog'
 import {
@@ -67,8 +68,8 @@ const errDescription = (err: unknown): string =>
  * Also owns the Service × Environment matrix (which services are active
  * in which environment) and reusable variable templates.
  */
-export default function DashboardProjectEnvironmentsPage() {
-    const { projectId } = useParams<{ projectId: string }>()
+function DashboardProjectEnvironmentsPage() {
+    const { projectId } = useParams(AuthDashboardProjectsProjectIdEnvironments)
 
     const envsQuery = useProjectEnvironments(projectId)
     const { data: envStatusesData } = useProjectEnvironmentStatus(projectId)
@@ -375,3 +376,7 @@ export default function DashboardProjectEnvironmentsPage() {
         </div>
     )
 }
+
+export default AuthDashboardProjectsProjectIdEnvironments.Route(
+    DashboardProjectEnvironmentsPage
+)

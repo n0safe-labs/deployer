@@ -47,15 +47,19 @@ export interface LoaderCachePolicy {
     readonly revalidate?: number
 }
 
-export interface LoaderContext {
+export interface LoaderContext<Props extends object = object> {
     readonly queryClient: QueryClient
+    /** The page's unwrapped props, so a loader can key off validated route params. */
+    readonly props: Props
 }
 
-export type ServerLoader = (context: LoaderContext) => Promise<void> | void
+export type ServerLoader<Props extends object = object> = (
+    context: LoaderContext<Props>
+) => Promise<void> | void
 
-export interface PageOptions {
+export interface PageOptions<Props extends object = object> {
     /** Fill `queryClient` with the same query options the client hooks use. */
-    readonly loader?: ServerLoader
+    readonly loader?: ServerLoader<Props>
     readonly cache?: LoaderCachePolicy
 }
 
@@ -64,7 +68,7 @@ export interface PageOptions {
  * hydrated into the client.
  */
 export function page<Props extends object>(
-    options: PageOptions,
+    options: PageOptions<Props>,
     Component: ComponentType<Props>
 ): ComponentType<Props> {
     async function LoadedPage(props: Props) {
@@ -80,7 +84,7 @@ export function page<Props extends object>(
         })
 
         if (options.loader !== undefined) {
-            await options.loader({ queryClient })
+            await options.loader({ queryClient, props })
         }
 
         return (

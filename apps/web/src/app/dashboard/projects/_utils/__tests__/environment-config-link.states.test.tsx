@@ -3,7 +3,8 @@ import '@/test-support/mocks'
 import { cleanup, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { renderPage, resetScenario, scenario } from '@/test-support'
+import {
+    asComponent, renderPage, resetScenario, scenario } from '@/test-support'
 import {
     ENVIRONMENT_ID,
     PROJECT_ID,
@@ -12,7 +13,12 @@ import {
     service,
 } from '@/test-support/fixtures/projects'
 
-import DashboardServiceConfigurationEnvironmentPage from '../../[projectId]/services/[serviceId]/configuration/environment/page'
+import DashboardServiceConfigurationEnvironmentPageRaw from '../../[projectId]/services/[serviceId]/configuration/environment/page'
+
+const DashboardServiceConfigurationEnvironmentPage = asComponent(
+    DashboardServiceConfigurationEnvironmentPageRaw
+)
+
 
 /**
  * WEB-002: the env Config link must come from the environment UUID. A name is

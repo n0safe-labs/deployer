@@ -18,6 +18,7 @@ import {
 } from '@/domains/fleet/hooks'
 import { useMeshLocalNode, useMeshSseState } from '@/domains/mesh/hooks'
 import { useHydrated } from '@/lib/use-hydrated'
+import { AuthDashboardNodesCapacity } from '@/routes'
 
 import {
     comparePresence,
@@ -52,7 +53,7 @@ function SectionIntro({
  * and which nodes are waiting to be let in. Pending admission requests lead
  * when there are any: they are the only thing here waiting on a human.
  */
-export default function NodesCapacityPage() {
+function NodesCapacityPage() {
     const hydrated = useHydrated()
     const { data: serversData, isLoading, error, refetch } = useFleetServers()
     const { data: allocationsData } = useFleetAllocations()
@@ -190,3 +191,5 @@ export default function NodesCapacityPage() {
         </div>
     )
 }
+
+export default AuthDashboardNodesCapacity.Route(NodesCapacityPage)

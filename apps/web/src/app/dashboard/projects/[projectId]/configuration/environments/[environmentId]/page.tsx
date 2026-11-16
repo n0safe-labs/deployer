@@ -1,7 +1,6 @@
 'use client'
 
 import { ArrowLeft } from 'lucide-react'
-import { useParams } from 'next/navigation'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -17,8 +16,10 @@ import { PageSkeleton, StatusBadge } from '@/components/dashboard'
 import { useProject, useProjectEnvironment } from '@/domains/project/hooks'
 import {
     AuthDashboardProjectsProjectIdConfiguration,
+    AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId,
     AuthDashboardProjectsProjectIdEnvironments,
 } from '@/routes'
+import { useParams } from '@/routes/hooks'
 
 import { IdChip } from '../../../../_components/workload/CopyButton'
 import { RelativeTime } from '../../../../_components/workload/RelativeTime'
@@ -40,11 +41,10 @@ function Fact({
 }
 
 /** Read-only detail of one environment: identity, status and its rules. Edit it from the Environments page. */
-export default function DashboardProjectEnvironmentPage() {
-    const { projectId, environmentId } = useParams<{
-        projectId: string
-        environmentId: string
-    }>()
+function DashboardProjectEnvironmentPage() {
+    const { projectId, environmentId } = useParams(
+        AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId
+    )
 
     const projectQuery = useProject(projectId)
     const envQuery = useProjectEnvironment(projectId, environmentId)
@@ -190,3 +190,7 @@ export default function DashboardProjectEnvironmentPage() {
         </div>
     )
 }
+
+export default AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Route(
+    DashboardProjectEnvironmentPage
+)

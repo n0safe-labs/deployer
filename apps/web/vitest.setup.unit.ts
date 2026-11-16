@@ -363,11 +363,37 @@ vi.mock('@/routes/index', () => {
 })
 
 // Mock @/routes/hooks for route hooks
-vi.mock('@/routes/hooks', () => ({
-    useSearchParams: vi.fn().mockReturnValue(new URLSearchParams()),
-    usePush: vi.fn().mockReturnValue(vi.fn()),
-    useParams: vi.fn().mockReturnValue({}),
-}))
+//
+// `useParams` reads the live URL through next/navigation (the specs override
+// that module with `scenario.params`) and validates it with the builder schema,
+// exactly like the real hook. A builder without a schema (the mocked `@/routes`
+// stand-ins) gets the raw params.
+vi.mock('@/routes/hooks', async () => {
+    const { useParams: useNextParams } = await import('next/navigation')
+    return {
+        useSearchParams: vi.fn().mockReturnValue(new URLSearchParams()),
+        usePush: vi.fn().mockReturnValue(vi.fn()),
+        useParams: vi.fn().mockImplementation(
+            (builder: {
+                paramsSchema?: { safeParse: (value: unknown) => unknown }
+            }) => {
+                const raw =
+                    typeof useNextParams === 'function' ? useNextParams() : {}
+                const parsed = builder.paramsSchema?.safeParse(raw)
+                if (
+                    typeof parsed === 'object' &&
+                    parsed !== null &&
+                    'success' in parsed &&
+                    parsed.success === true &&
+                    'data' in parsed
+                ) {
+                    return parsed.data
+                }
+                return raw
+            }
+        ),
+    }
+})
 
 // Mock @/lib/debug to prevent timeout issues
 vi.mock('@/lib/debug', () => ({

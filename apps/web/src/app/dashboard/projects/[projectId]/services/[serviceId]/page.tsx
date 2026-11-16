@@ -1,7 +1,6 @@
 'use client'
 
 import { ArrowLeft, ArrowRight, Activity, GitBranch } from 'lucide-react'
-import { useParams, useRouter } from 'next/navigation'
 import { useMemo } from 'react'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
@@ -32,6 +31,7 @@ import {
     AuthDashboardProjectsProjectIdServicesServiceIdDeployments,
     AuthDashboardProjectsProjectIdDeployments,
 } from '@/routes'
+import { useParams, usePush } from '@/routes/hooks'
 
 import { RelativeTime } from '../../../_components/workload/RelativeTime'
 import { ServiceUrl } from '../../../_components/workload/ServiceUrl'
@@ -99,11 +99,11 @@ interface SubDepsNode {
  * service is a parent), and recent deployments. Everything heavy (replicas,
  * dependency graph, env vars editor, resources) lives in its own tab.
  */
-export default function DashboardServiceOverviewPage() {
-    const params = useParams<{ projectId: string; serviceId: string }>()
+function DashboardServiceOverviewPage() {
+    const params = useParams(AuthDashboardProjectsProjectIdServicesServiceId)
     const projectId = params.projectId
     const serviceId = params.serviceId
-    const router = useRouter()
+    const pushDeployments = usePush(AuthDashboardProjectsProjectIdDeployments)
 
     const { data: projectData, isLoading: projectLoading } =
         useProject(projectId)
@@ -438,11 +438,7 @@ export default function DashboardServiceOverviewPage() {
                                           label: DEPLOYMENT_COPY.nothingDeployed
                                               .action,
                                           onClick: () => {
-                                              router.push(
-                                                  AuthDashboardProjectsProjectIdDeployments(
-                                                      { projectId }
-                                                  )
-                                              )
+                                              pushDeployments({ projectId })
                                           },
                                       }
                             }
@@ -525,3 +521,7 @@ function SubServiceBanner({
         </div>
     )
 }
+
+export default AuthDashboardProjectsProjectIdServicesServiceId.Route(
+    DashboardServiceOverviewPage
+)

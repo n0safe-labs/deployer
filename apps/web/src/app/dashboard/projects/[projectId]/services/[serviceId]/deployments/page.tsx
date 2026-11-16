@@ -1,7 +1,6 @@
 'use client'
 
 import { Rocket, Search } from 'lucide-react'
-import { useParams, useRouter } from 'next/navigation'
 import { Fragment, useMemo, useState } from 'react'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
@@ -44,6 +43,8 @@ import { useIngress } from '@/domains/reachability/hooks'
 import { useService } from '@/domains/service/hooks'
 import { cn } from '@/lib/utils'
 import { AuthDashboardProjectsProjectIdDeployments } from '@/routes'
+import { AuthDashboardProjectsProjectIdServicesServiceIdDeployments } from '@/routes'
+import { useParams, usePush } from '@/routes/hooks'
 
 import { IdChip } from '../../../../_components/workload/CopyButton'
 import { RedeployNeededBadge } from '../../../../_components/workload/RedeployNeededBadge'
@@ -92,11 +93,13 @@ const CONTAINER_INPUT = { query: { limit: 500, offset: 0 } } as const
  * Service deployments: the runs of ONE service, and for the selected run its real
  * build/deploy output plus the containers currently serving that environment.
  */
-export default function DashboardServiceDeploymentsPage() {
-    const params = useParams<{ projectId: string; serviceId: string }>()
+function DashboardServiceDeploymentsPage() {
+    const params = useParams(
+        AuthDashboardProjectsProjectIdServicesServiceIdDeployments
+    )
     const projectId = params.projectId
     const serviceId = params.serviceId
-    const router = useRouter()
+    const pushDeployments = usePush(AuthDashboardProjectsProjectIdDeployments)
     const now = useNow(30_000)
 
     const [search, setSearch] = useState('')
@@ -262,11 +265,7 @@ export default function DashboardServiceDeploymentsPage() {
                     action={{
                         label: DEPLOYMENT_COPY.nothingDeployed.action,
                         onClick: () => {
-                            router.push(
-                                AuthDashboardProjectsProjectIdDeployments({
-                                    projectId,
-                                })
-                            )
+                            pushDeployments({ projectId })
                         },
                     }}
                 />
@@ -632,3 +631,7 @@ export default function DashboardServiceDeploymentsPage() {
         </div>
     )
 }
+
+export default AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Route(
+    DashboardServiceDeploymentsPage
+)

@@ -1,10 +1,8 @@
 'use client'
 
 import { ArrowLeft } from 'lucide-react'
-import { useParams } from 'next/navigation'
 import { useMemo } from 'react'
 
-import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 import {
     Tabs,
@@ -12,6 +10,7 @@ import {
     TabsList,
     TabsTrigger,
 } from '@n0safe-labs/ui/components/shadcn/tabs'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import {
     Freshness,
@@ -28,13 +27,13 @@ import {
     useMeshNodeConfig,
     useMeshSseState,
 } from '@/domains/mesh/hooks'
-import { AuthDashboardNodes } from '@/routes'
+import { AuthDashboardNodes, AuthDashboardNodesNodeId } from '@/routes'
+import { useParams } from '@/routes/hooks'
 
 import { CopyableMono } from '../../network/_components/copy-button'
 import { PresenceBadge } from '../_components/presence-badge'
 import { nodeEngineState } from '../_utils/node-engine-state'
 import { liveNodeIds, nodePresence } from '../_utils/node-presence'
-import { isNodeTab, nodeTabSchema, type NodeTab } from './_models/node-tab'
 import { useNow } from '../_utils/use-now'
 
 import { NodeConfigTab } from './_components/node-config-tab'
@@ -47,6 +46,7 @@ import {
     NodeOverviewTab,
     type NodeDetail,
 } from './_components/node-overview-tab'
+import { isNodeTab, nodeTabSchema, type NodeTab } from './_models/node-tab'
 
 /**
  * Node workspace — everything scoped to a single node. Presence comes from
@@ -55,8 +55,8 @@ import {
  * The active tab is `?tab=` (see `./_models/node-tab.ts`) so the view is
  * linkable and back/forward move between tabs.
  */
-export default function DashboardNodeDetailPage() {
-    const params = useParams<{ nodeId: string }>()
+function DashboardNodeDetailPage() {
+    const params = useParams(AuthDashboardNodesNodeId)
     const nodeId = params.nodeId
     const [query, setQuery] = useSafeQueryParamStatesFromZod(nodeTabSchema, {
         history: 'push',
@@ -247,3 +247,5 @@ export default function DashboardNodeDetailPage() {
         </div>
     )
 }
+
+export default AuthDashboardNodesNodeId.Route(DashboardNodeDetailPage)

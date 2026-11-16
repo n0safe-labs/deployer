@@ -3,6 +3,7 @@ import { cleanup, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
+    asComponent,
     describePageStates,
     renderPage,
     resetScenario,
@@ -10,10 +11,16 @@ import {
 } from '@/test-support'
 import { NODE_A } from '@/test-support/fixtures/fleet'
 
-import DashboardNodeDetailPage from './[nodeId]/page'
-import NodesCapacityPage from './capacity/page'
-import NodesDiagnosticsPage from './diagnostics/page'
-import DashboardNodesPage from './page'
+import DashboardNodeDetailPageRaw from './[nodeId]/page'
+import NodesCapacityPageRaw from './capacity/page'
+import NodesDiagnosticsPageRaw from './diagnostics/page'
+import DashboardNodesPageRaw from './page'
+
+const DashboardNodeDetailPage = asComponent(DashboardNodeDetailPageRaw)
+const NodesCapacityPage = asComponent(NodesCapacityPageRaw)
+const NodesDiagnosticsPage = asComponent(NodesDiagnosticsPageRaw)
+const DashboardNodesPage = asComponent(DashboardNodesPageRaw)
+
 
 describePageStates('Nodes list', {
     page: () => <DashboardNodesPage />,

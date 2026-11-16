@@ -10,7 +10,6 @@ import {
     ArrowRight,
     SlidersHorizontal,
 } from 'lucide-react'
-import { useParams } from 'next/navigation'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -57,7 +56,12 @@ import {
     UNKNOWN_ORPC_ERROR_MESSAGE,
     getErrorMessage,
 } from '@/lib/orpc/typed-errors'
-import { AuthDashboardNetworkDns, AuthDashboardNetworkIngress } from '@/routes'
+import {
+    AuthDashboardNetworkDns,
+    AuthDashboardNetworkIngress,
+    AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwork,
+} from '@/routes'
+import { useParams } from '@/routes/hooks'
 
 import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
 
@@ -74,11 +78,10 @@ type NetworkView = NonNullable<ReturnType<typeof useServiceNetwork>['data']>
  *  - Already-registered project domains + their allowed subdomains are shown
  *    with autocomplete for this service's bindings.
  */
-export default function DashboardServiceConfigurationNetworkPage() {
-    const { projectId, serviceId } = useParams<{
-        projectId: string
-        serviceId: string
-    }>()
+function DashboardServiceConfigurationNetworkPage() {
+    const { projectId, serviceId } = useParams(
+        AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwork
+    )
     const query = useServiceNetwork(serviceId)
 
     if (query.isLoading)
@@ -748,3 +751,7 @@ function NetworkForm({
         </div>
     )
 }
+
+export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwork.Route(
+    DashboardServiceConfigurationNetworkPage
+)

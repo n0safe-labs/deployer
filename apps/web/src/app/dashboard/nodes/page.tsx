@@ -1,7 +1,6 @@
 'use client'
 
 import { Cpu, Globe, Info, Network, Server, WifiOff } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
@@ -27,7 +26,8 @@ import {
 import { useClusterNodes } from '@/domains/cluster/hooks'
 import { useFleetServers, useFleetAllocations } from '@/domains/fleet/hooks'
 import { useMeshLocalNode, useMeshSseState } from '@/domains/mesh/hooks'
-import { AuthDashboardNodesNodeId } from '@/routes'
+import { AuthDashboardNodes, AuthDashboardNodesNodeId } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 import { FleetTopologyPanel } from './_components/fleet-topology-panel'
 import { NodesTable, type NodeRow } from './_components/nodes-table'
@@ -71,8 +71,8 @@ function PageSkeleton() {
  * state comes from the Swarm inventory (`nodeEngineState`), so a stopped node
  * reads Down instead of "registered".
  */
-export default function DashboardNodesPage() {
-    const router = useRouter()
+function DashboardNodesPage() {
+    const pushNode = usePush(AuthDashboardNodesNodeId)
     const {
         data: serversData,
         isLoading,
@@ -278,10 +278,12 @@ export default function DashboardNodesPage() {
                 </h2>
                 <FleetTopologyPanel
                     onNodeOpen={(nodeId) => {
-                        router.push(AuthDashboardNodesNodeId({ nodeId }))
+                        pushNode({ nodeId })
                     }}
                 />
             </section>
         </div>
     )
 }
+
+export default AuthDashboardNodes.Route(DashboardNodesPage)

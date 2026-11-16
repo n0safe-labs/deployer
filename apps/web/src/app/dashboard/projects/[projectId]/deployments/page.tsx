@@ -79,6 +79,7 @@ import {
 } from '@/lib/orpc/typed-errors'
 import {
     AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId,
+    AuthDashboardProjectsProjectIdDeployments,
     AuthDashboardProjectsProjectIdServicesServiceIdLogs,
 } from '@/routes'
 
@@ -109,7 +110,7 @@ const triggerSchema = z.object({
     environment: z.enum(['development', 'preview', 'production', 'staging']),
 })
 
-export default function ProjectDeploymentsPage() {
+function ProjectDeploymentsPage() {
     const { projectId, deployments, isLoading, error, refetchDeployments } =
         useProjectDetail()
     const { filters, setFilters } = useDeploymentFilters()
@@ -1036,3 +1037,7 @@ export default function ProjectDeploymentsPage() {
         </>
     )
 }
+
+export default AuthDashboardProjectsProjectIdDeployments.Route(
+    ProjectDeploymentsPage
+)

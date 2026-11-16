@@ -1,6 +1,9 @@
 import { redirect } from 'next/navigation'
 
-import { AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral } from '@/routes'
+import {
+    AuthDashboardProjectsProjectIdServicesServiceIdConfiguration,
+    AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral,
+} from '@/routes'
 
 /**
  * `/configuration` has no content of its own: the service's identity lives on
@@ -8,16 +11,20 @@ import { AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral } f
  * Configuration tab lands there so the same fields are never editable in two
  * places.
  */
-export default async function DashboardServiceConfigurationIndexPage({
+function DashboardServiceConfigurationIndexPage({
     params,
 }: {
-    params: Promise<{ projectId: string; serviceId: string }>
+    params: { projectId: string; serviceId: string }
 }) {
-    const { projectId, serviceId } = await params
     redirect(
         AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral({
-            projectId,
-            serviceId,
+            projectId: params.projectId,
+            serviceId: params.serviceId,
         })
     )
+    return null
 }
+
+export default AuthDashboardProjectsProjectIdServicesServiceIdConfiguration.Route(
+    DashboardServiceConfigurationIndexPage
+)
