@@ -27,7 +27,7 @@ import type { EnvService } from '@deployer/shared/config/env/env.module'
  * The agent founds its mesh itself and a node that joins enters it by redeeming
  * a join token (the API's remote join); setup never coordinates that handshake.
  */
-export class NodeAgentLauncherServiceImpl {
+class NodeAgentLauncherServiceImpl {
     private readonly logger = new Logger('NodeAgentLauncherService')
     private static readonly INTERFACE_WAIT_MS = 20_000
     /** One line explains why no container is created; this runs on every bootstrap pass. */
@@ -125,9 +125,7 @@ export class NodeAgentLauncherServiceImpl {
 export class NodeAgentLauncherService extends Context.Service<
     NodeAgentLauncherService,
     NodeAgentLauncherServiceImpl
->()('setup/NodeAgentLauncherService') {}
+>()('orchestrator/NodeAgentLauncherService') {
+    static readonly live = NodeAgentLauncherServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeNodeAgentLauncherService = (
-    ...args: ConstructorParameters<typeof NodeAgentLauncherServiceImpl>
-): NodeAgentLauncherServiceImpl => new NodeAgentLauncherServiceImpl(...args)

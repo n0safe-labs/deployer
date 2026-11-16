@@ -4,18 +4,16 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import type { OrchestratorShape } from '@/modules/orchestrator/orchestrator.service'
 import type { SetupCompletionShape } from '@/modules/orchestrator/setup-completion.service'
-import { makeSetupPhase } from '@/modules/setup-health/setup-phase.service'
+import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import type { BootstrapIngressService } from '@/modules/setup-ingress/services/bootstrap-ingress.service'
-import { makeOrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
-import type { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
+import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 import type { SetupGateService } from '@/modules/setup-wizard/setup-gate.service'
 import type { WizardStreamService } from '@/modules/setup-wizard/wizard-stream.service'
-import { makeEnvService } from '@/test-support/env'
+import { testEnvService } from '@/test-support/env'
 
-import { makeHandoverOrchestratorService } from './handover-orchestrator.service'
+import { HandoverOrchestratorService } from './handover-orchestrator.service'
 
 import type { ApiReadinessWatcherService } from './api-readiness-watcher.service'
-import type { HandoverOrchestratorService } from './handover-orchestrator.service'
 import type { IngressHandoverService } from './ingress-handover.service'
 
 /**
@@ -32,7 +30,7 @@ import type { IngressHandoverService } from './ingress-handover.service'
  */
 describe('HandoverOrchestratorService', () => {
     let effects: string[]
-    let phases: ReturnType<typeof makeSetupPhase>
+    let phases: SetupPhase['Service']
     let orchestration: OrchestrationStreamService['Service']
 
     function makeOrchestrator(
@@ -130,11 +128,11 @@ describe('HandoverOrchestratorService', () => {
         // The gate edge is subscribed in `onApplicationBootstrap`, which is not
         // called here — these tests drive the pipeline through `attempt()`, the same
         // entry point the subscription uses.
-        const envService = makeEnvService({
+        const envService = testEnvService({
             SETUP_MODE: 'dev',
             SETUP_API_URL: 'http://bff:3005',
         })
-        orchestration = makeOrchestrationStreamService(envService)
+        orchestration = new OrchestrationStreamService.live(envService)
 
         // The API stream is stubbed: attaching it is a long-running subscription
         // against a process that does not exist in a unit test. What matters here is
@@ -170,7 +168,7 @@ describe('HandoverOrchestratorService', () => {
             },
         } as unknown as OrchestratorShape
 
-        const orchestrator = makeHandoverOrchestratorService(
+        const orchestrator = new HandoverOrchestratorService.live(
             readiness,
             ingress,
             phases,
@@ -211,7 +209,7 @@ describe('HandoverOrchestratorService', () => {
 
     beforeEach(() => {
         effects = []
-        phases = makeSetupPhase()
+        phases = new SetupPhase.live()
     })
 
     describe('successful handover', () => {

@@ -25,7 +25,7 @@ import type { ClusterBootstrapResult, ClusterEntryMode } from '../cluster.types'
  * active node, and `SwarmParticipation.converge()` re-reads the persisted
  * decision. Re-running setup therefore converges instead of failing.
  */
-export class SwarmBootstrapServiceImpl {
+class SwarmBootstrapServiceImpl {
     private readonly logger = new Logger('SwarmBootstrapService')
 
     constructor(
@@ -340,9 +340,7 @@ function ipv4OfInterface(iface: string): string | undefined {
 export class SwarmBootstrapService extends Context.Service<
     SwarmBootstrapService,
     SwarmBootstrapServiceImpl
->()('setup/SwarmBootstrapService') {}
+>()('orchestrator/SwarmBootstrapService') {
+    static readonly live = SwarmBootstrapServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeSwarmBootstrapService = (
-    ...args: ConstructorParameters<typeof SwarmBootstrapServiceImpl>
-): SwarmBootstrapServiceImpl => new SwarmBootstrapServiceImpl(...args)

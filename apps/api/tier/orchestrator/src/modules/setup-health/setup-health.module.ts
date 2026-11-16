@@ -3,20 +3,16 @@ import { HealthIndicatorService, TerminusModule } from '@nestjs/terminus'
 import { createModuleContext } from '@deployer/nest-effect'
 
 import { SetupHealthController } from './setup-health.controller'
+import { SetupPhase, type SetupPhaseShape } from './setup-phase.service'
 import {
-    makeSetupPhase,
-    SetupPhaseService,
-    type SetupPhaseShape,
-} from './setup-phase.service'
-import {
-    makeSetupReadinessIndicator,
     SetupReadinessIndicator,
+    type SetupReadinessIndicatorShape,
 } from './setup-readiness.indicator'
 
 /**
  * Health and lifecycle-phase ownership for the setup app.
  *
- * `SetupPhaseService` is EXPORTED because the cluster, collect and handover
+ * `SetupPhase` is EXPORTED because the cluster, collect and handover
  * modules all advance the phase — it is the single source of truth the compose
  * gate reads, so it must have exactly one instance per process.
  *
@@ -31,22 +27,26 @@ import {
  * expected state — which buries the real failures it is supposed to surface.
  *
  * `logger: false` is Terminus's supported way to turn that off. The controller
- * still emits ONE line per transition (see `SetupPhaseService.publish`), so the
+ * still emits ONE line per transition (see `SetupPhase.publish`), so the
  * phase changes remain visible without the per-probe repetition.
  */
 export class SetupHealthModule extends createModuleContext({
     imports: [TerminusModule.forRoot({ logger: false })],
     controllers: [SetupHealthController],
     providers: [
-        { provide: SetupPhaseService, useFactory: makeSetupPhase },
+        {
+            provide: SetupPhase,
+            useFactory: () => new SetupPhase.live(),
+        },
         {
             provide: SetupReadinessIndicator,
             useFactory: (
                 health: HealthIndicatorService,
                 phases: SetupPhaseShape
-            ) => makeSetupReadinessIndicator(health, phases),
-            inject: [HealthIndicatorService, SetupPhaseService],
+            ): SetupReadinessIndicatorShape =>
+                new SetupReadinessIndicator.live(health, phases),
+            inject: [HealthIndicatorService, SetupPhase],
         },
     ],
-    exports: [SetupPhaseService],
+    exports: [SetupPhase],
 }) {}

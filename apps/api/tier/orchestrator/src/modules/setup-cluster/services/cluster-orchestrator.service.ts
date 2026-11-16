@@ -11,7 +11,7 @@ import {
     tap,
 } from 'rxjs'
 
-import { SetupPhaseService } from '@/modules/setup-health/setup-phase.service'
+import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
 import { SwarmBootstrapService } from './swarm-bootstrap.service'
@@ -41,7 +41,7 @@ import type { ClusterBootstrapResult, ClusterEntryMode } from '../cluster.types'
  * subscribed after it completed). Replay makes the stream a hot read-model with
  * one execution.
  */
-export class ClusterOrchestratorServiceImpl {
+class ClusterOrchestratorServiceImpl {
     private readonly logger = new Logger('ClusterOrchestratorService')
 
     /**
@@ -55,7 +55,7 @@ export class ClusterOrchestratorServiceImpl {
 
     constructor(
         private readonly bootstrap: SwarmBootstrapService['Service'],
-        private readonly phase: SetupPhaseService['Service'],
+        private readonly phase: SetupPhase['Service'],
         private readonly orchestration: OrchestrationStreamService['Service']
     ) {
         this.results$ = this.attempts$.pipe(
@@ -209,9 +209,7 @@ export class ClusterOrchestratorServiceImpl {
 export class ClusterOrchestratorService extends Context.Service<
     ClusterOrchestratorService,
     ClusterOrchestratorServiceImpl
->()('setup/ClusterOrchestratorService') {}
+>()('orchestrator/ClusterOrchestratorService') {
+    static readonly live = ClusterOrchestratorServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeClusterOrchestratorService = (
-    ...args: ConstructorParameters<typeof ClusterOrchestratorServiceImpl>
-): ClusterOrchestratorServiceImpl => new ClusterOrchestratorServiceImpl(...args)

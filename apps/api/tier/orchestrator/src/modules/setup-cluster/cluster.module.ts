@@ -30,22 +30,13 @@ import {
 
 
 import { SetupHealthModule } from '@/modules/setup-health/setup-health.module'
-import { SetupPhaseService } from '@/modules/setup-health/setup-phase.service'
+import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import { SetupProgressModule } from '@/modules/setup-progress/progress.module'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
-import {
-    ClusterOrchestratorService,
-    makeClusterOrchestratorService,
-} from './services/cluster-orchestrator.service'
-import {
-    makeNodeAgentLauncherService,
-    NodeAgentLauncherService,
-} from './services/node-agent-launcher.service'
-import {
-    makeSwarmBootstrapService,
-    SwarmBootstrapService,
-} from './services/swarm-bootstrap.service'
+import { ClusterOrchestratorService } from './services/cluster-orchestrator.service'
+import { NodeAgentLauncherService } from './services/node-agent-launcher.service'
+import { SwarmBootstrapService } from './services/swarm-bootstrap.service'
 
 /**
  * Every swarm service under its own tag.
@@ -174,12 +165,18 @@ export class SetupClusterModule extends createModuleContext({
         }),
         {
             provide: NodeAgentLauncherService,
-            useFactory: makeNodeAgentLauncherService,
+            useFactory: (
+                ...deps: ConstructorParameters<
+                    typeof NodeAgentLauncherService.live
+                >
+            ) => new NodeAgentLauncherService.live(...deps),
             inject: [DockerEngine, EnvService],
         },
         {
             provide: SwarmBootstrapService,
-            useFactory: makeSwarmBootstrapService,
+            useFactory: (
+                ...deps: ConstructorParameters<typeof SwarmBootstrapService.live>
+            ) => new SwarmBootstrapService.live(...deps),
             inject: [
                 SwarmCluster,
                 SwarmParticipation,
@@ -189,10 +186,14 @@ export class SetupClusterModule extends createModuleContext({
         },
         {
             provide: ClusterOrchestratorService,
-            useFactory: makeClusterOrchestratorService,
+            useFactory: (
+                ...deps: ConstructorParameters<
+                    typeof ClusterOrchestratorService.live
+                >
+            ) => new ClusterOrchestratorService.live(...deps),
             inject: [
                 SwarmBootstrapService,
-                SetupPhaseService,
+                SetupPhase,
                 OrchestrationStreamService,
             ],
         },

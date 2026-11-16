@@ -11,7 +11,7 @@ import type { EnvService } from '@deployer/shared/config/env/env.module'
  * exercised for real, and `process.env` is restored before the test runs so one
  * spec cannot leak a value into the next.
  */
-export function makeEnvService(
+export function testEnvService(
     overrides: Record<string, string> = {}
 ): EnvService {
     const saved = new Map<string, string | undefined>()

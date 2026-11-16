@@ -10,7 +10,7 @@ import type {
 } from '@deployer/contracts-entities'
 import { procedure } from '@deployer/nest-effect'
 
-import { SetupPhaseService } from '@/modules/setup-health/setup-phase.service'
+import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
 import { MeshOnboardingService } from './mesh-onboarding.service'
@@ -71,8 +71,8 @@ export class WizardController {
         private readonly state: WizardStateService['Service'],
         @Inject(OrchestrationStreamService)
         private readonly orchestration: OrchestrationStreamService['Service'],
-        @Inject(SetupPhaseService)
-        private readonly phase: SetupPhaseService['Service'],
+        @Inject(SetupPhase)
+        private readonly phase: SetupPhase['Service'],
         @Inject(MeshOnboardingService)
         private readonly mesh: MeshOnboardingService['Service']
     ) {}

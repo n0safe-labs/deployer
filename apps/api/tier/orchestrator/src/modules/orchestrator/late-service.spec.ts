@@ -1,14 +1,14 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { makeLateService, ServiceNotReady } from './late-service'
+import { lateService, ServiceNotReady } from './late-service'
 
 const run = Effect.runSync
 
-describe('makeLateService', () => {
+describe('lateService', () => {
     it('fails with a clear reason until the real service is installed', () => {
         const late = run(
-            makeLateService<{ ping: () => string }>(
+            lateService<{ ping: () => string }>(
                 'database',
                 'the global database is not running yet'
             )
@@ -22,7 +22,7 @@ describe('makeLateService', () => {
     })
 
     it('answers with the installed implementation afterwards', () => {
-        const late = run(makeLateService<{ ping: () => string }>('database', 'later'))
+        const late = run(lateService<{ ping: () => string }>('database', 'later'))
         run(late.install({ ping: () => 'pong' }))
 
         expect(run(late.isInstalled())).toBe(true)
@@ -30,7 +30,7 @@ describe('makeLateService', () => {
     })
 
     it('replaces the implementation when installed twice', () => {
-        const late = run(makeLateService<string>('auth', 'later'))
+        const late = run(lateService<string>('auth', 'later'))
         run(late.install('first'))
         run(late.install('second'))
 

@@ -1,10 +1,7 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 
-import {
-    makeOrchestrationStreamService,
-    OrchestrationStreamService,
-} from './services/orchestration-stream.service'
+import { OrchestrationStreamService } from './services/orchestration-stream.service'
 
 /**
  * The setup app's progress timeline — the steps the operator watches.
@@ -30,7 +27,11 @@ export class SetupProgressModule extends createModuleContext({
     providers: [
         {
             provide: OrchestrationStreamService,
-            useFactory: makeOrchestrationStreamService,
+            useFactory: (
+                ...deps: ConstructorParameters<
+                    typeof OrchestrationStreamService.live
+                >
+            ) => new OrchestrationStreamService.live(...deps),
             inject: [EnvService],
         },
     ],

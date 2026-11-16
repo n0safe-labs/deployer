@@ -4,25 +4,13 @@ import { Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
 import { createModuleContext } from '@deployer/nest-effect'
-import {
-    NodeConfigRepository,
-    type NodeConfigRepositoryShape,
-} from '@deployer/node-state'
 import type { PersistedSetupState, RuntimeMode } from '@deployer/orchestrator'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
-import {
-    ApiServiceProvisioner,
-    makeApiServiceProvisioner,
-} from '../provisioning/api-service-provisioner.service'
-import {
-    makeProvisioningService,
-    ProvisioningService,
-} from '../provisioning/provisioning.service'
-import {
-    makeServicesTierProvisioner,
-    ServicesTierProvisioner,
-} from '../provisioning/services-tier-provisioner.service'
+import { ApiServiceProvisioner } from '../provisioning/api-service-provisioner.service'
+import { ProvisioningService } from '../provisioning/provisioning.service'
+import { ServicesTierProvisioner } from '../provisioning/services-tier-provisioner.service'
 
 import { OrchestratorController } from './orchestrator.controller'
 import { OrchestratorService, type OrchestratorShape } from './orchestrator.service'
@@ -64,7 +52,7 @@ export class OrchestratorDomainModule extends createModuleContext(
         providers: [
             {
                 provide: OrchestratorService,
-                useFactory: (nodeConfig: NodeConfigRepositoryShape) =>
+                useFactory: (nodeConfig: LocalNodeConfig['Service']) =>
                     new OrchestratorService.live(
                         process.env.ORCHESTRATOR_STATE_FILE ??
                             resolve(
@@ -85,7 +73,7 @@ export class OrchestratorDomainModule extends createModuleContext(
                             }
                         }
                     ),
-                inject: [NodeConfigRepository],
+                inject: [LocalNodeConfig],
             },
             {
                 // The loop provisions a swarm tier and probes once it is `ready`.
@@ -98,23 +86,33 @@ export class OrchestratorDomainModule extends createModuleContext(
             },
             {
                 provide: SetupCompletionService,
-                useFactory: (nodeConfig: NodeConfigRepositoryShape) =>
+                useFactory: (nodeConfig: LocalNodeConfig['Service']) =>
                     new SetupCompletionService.live(nodeConfig),
-                inject: [NodeConfigRepository],
+                inject: [LocalNodeConfig],
             },
             {
                 provide: ServicesTierProvisioner,
-                useFactory: makeServicesTierProvisioner,
+                useFactory: (
+                    ...deps: ConstructorParameters<
+                        typeof ServicesTierProvisioner.live
+                    >
+                ) => new ServicesTierProvisioner.live(...deps),
                 inject: [EnvService, DockerEngine],
             },
             {
                 provide: ApiServiceProvisioner,
-                useFactory: makeApiServiceProvisioner,
+                useFactory: (
+                    ...deps: ConstructorParameters<
+                        typeof ApiServiceProvisioner.live
+                    >
+                ) => new ApiServiceProvisioner.live(...deps),
                 inject: [EnvService, DockerEngine, ServicesTierProvisioner],
             },
             {
                 provide: ProvisioningService,
-                useFactory: makeProvisioningService,
+                useFactory: (
+                    ...deps: ConstructorParameters<typeof ProvisioningService.live>
+                ) => new ProvisioningService.live(...deps),
                 inject: [ApiServiceProvisioner],
             },
         ],

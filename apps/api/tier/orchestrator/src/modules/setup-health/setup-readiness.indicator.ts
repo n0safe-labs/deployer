@@ -10,11 +10,6 @@ export interface SetupReadinessIndicatorShape {
     check(): HealthIndicatorResult
 }
 
-export class SetupReadinessIndicator extends Context.Service<
-    SetupReadinessIndicator,
-    SetupReadinessIndicatorShape
->()('setup/SetupReadinessIndicator') {}
-
 /**
  * The setup app's readiness indicator — the compose gate.
  *
@@ -32,14 +27,19 @@ export class SetupReadinessIndicator extends Context.Service<
  * picture — phase, apiUp, apiReady, detail — lives in `GET /setup/state`, which
  * the wizard reads. Compose must never have to interpret nuance.
  */
-export function makeSetupReadinessIndicator(
-    healthIndicator: HealthIndicatorService,
-    phases: SetupPhaseShape
-): SetupReadinessIndicatorShape {
-    return {
-        check() {
-            const indicator = healthIndicator.check('setup')
-            const snapshot = phases.current()
+export class SetupReadinessIndicator extends Context.Service<
+    SetupReadinessIndicator,
+    SetupReadinessIndicatorShape
+>()('orchestrator/SetupReadinessIndicator') {
+    static readonly live = class implements SetupReadinessIndicatorShape {
+        constructor(
+            private readonly healthIndicator: HealthIndicatorService,
+            private readonly phases: SetupPhaseShape
+        ) {}
+
+        check(): HealthIndicatorResult {
+            const indicator = this.healthIndicator.check('setup')
+            const snapshot = this.phases.current()
 
             // ── THE VERDICT COMES FROM THE GATE, NOT FROM A PHASE NAME ───────────────
             // Delegating to `phases.isReady()` is load-bearing: a hardcoded `phase === "ready"` silently disagreed with
@@ -52,9 +52,9 @@ export function makeSetupReadinessIndicator(
                 apiReady: snapshot.apiReady,
             }
             // A failure reports the REASON as the detail so the operator sees the actionable cause in the probe body.
-            return phases.isReady()
+            return this.phases.isReady()
                 ? indicator.up(detail)
                 : indicator.down(detail)
-        },
+        }
     }
 }

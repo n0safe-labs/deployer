@@ -122,7 +122,7 @@ export interface ScheduledApp {
  * produced the 401s and the split database described in
  * `docker-compose.config.services.yml`.
  */
-export class ServicesTierProvisionerImpl {
+class ServicesTierProvisionerImpl {
     private readonly logger = new Logger('ServicesTierProvisioner')
 
     /** The agent is asked once, on the first provision — not at boot, which would make a pending agent a boot failure. */
@@ -644,9 +644,7 @@ function hostOf(address: string | undefined): string | null {
 export class ServicesTierProvisioner extends Context.Service<
     ServicesTierProvisioner,
     ServicesTierProvisionerImpl
->()('setup/ServicesTierProvisioner') {}
+>()('orchestrator/ServicesTierProvisioner') {
+    static readonly live = ServicesTierProvisionerImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeServicesTierProvisioner = (
-    ...args: ConstructorParameters<typeof ServicesTierProvisionerImpl>
-): ServicesTierProvisionerImpl => new ServicesTierProvisionerImpl(...args)

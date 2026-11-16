@@ -3,20 +3,20 @@ import { firstValueFrom, of } from 'rxjs'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { NodeConfigRow } from '@deployer/node-state'
+import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
 import type { OrchestratorShape } from '@/modules/orchestrator/orchestrator.service'
 import type { SetupCompletionShape } from '@/modules/orchestrator/setup-completion.service'
-import { makeClusterOrchestratorService } from '@/modules/setup-cluster/services/cluster-orchestrator.service'
+import { ClusterOrchestratorService } from '@/modules/setup-cluster/services/cluster-orchestrator.service'
 import type { SwarmBootstrapService } from '@/modules/setup-cluster/services/swarm-bootstrap.service'
-import { makeSetupPhase } from '@/modules/setup-health/setup-phase.service'
+import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import type { BootstrapIngressService } from '@/modules/setup-ingress/services/bootstrap-ingress.service'
-import { makeOrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
-import type { NodeConfigStore } from '@/modules/setup-wizard/node-config.port'
-import { makeSetupGateService } from '@/modules/setup-wizard/setup-gate.service'
+import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
+import { SetupGateService } from '@/modules/setup-wizard/setup-gate.service'
 import type { WizardStreamService } from '@/modules/setup-wizard/wizard-stream.service'
-import { makeEnvService } from '@/test-support/env'
+import { testEnvService } from '@/test-support/env'
 
-import { makeHandoverOrchestratorService } from './services/handover-orchestrator.service'
+import { HandoverOrchestratorService } from './services/handover-orchestrator.service'
 
 import type { ApiReadinessWatcherService } from './services/api-readiness-watcher.service'
 import type { IngressHandoverService } from './services/ingress-handover.service'
@@ -28,7 +28,7 @@ import type {
 /**
  * A joining node's SETUP half, wired for real: gate → cluster pipeline → handover pipeline.
  *
- * What is real: `SetupGateService`, `SetupPhaseService`, `ClusterOrchestratorService`,
+ * What is real: `SetupGateService`, `SetupPhase`, `ClusterOrchestratorService`,
  * `HandoverOrchestratorService`, `OrchestrationStreamService` — i.e. every piece that DECIDES when something
  * starts. What is faked: the leaves that would touch the world (the swarm engine, the API container, Traefik),
  * each recording into ONE timeline. The assertions are about that timeline, because "the service starts when it is
@@ -48,11 +48,11 @@ const JOIN_PAYLOAD = {
 function makeStore(initial: Partial<NodeConfigRow> | null = null) {
     let row: NodeConfigRow | null =
         initial === null ? null : ({ ...initial } as NodeConfigRow)
-    const upsert = vi.fn((data: Parameters<NodeConfigStore['upsert']>[0]) => {
+    const upsert = vi.fn((data: Parameters<LocalNodeConfig['Service']['upsert']>[0]) => {
         row = { ...(row ?? ({} as NodeConfigRow)), ...data }
         return Effect.succeed(row)
     })
-    const store: NodeConfigStore = { find: () => Effect.succeed(row), upsert }
+    const store = { find: () => Effect.succeed(row), upsert } as unknown as LocalNodeConfig['Service']
     return Object.assign(store, { upsert, row: () => row })
 }
 
@@ -70,7 +70,7 @@ function makeNode(options: {
     triggerStatus?: number
 }) {
     const timeline: string[] = []
-    const env = makeEnvService({
+    const env = testEnvService({
         SETUP_MODE: options.mode,
         // Dev: compose owns the API at a fixed address; the handover's backend is
         // that address. Prod derives it from the tier's service name instead.
@@ -79,8 +79,8 @@ function makeNode(options: {
             : {}),
         ...options.env,
     })
-    const phases = makeSetupPhase()
-    const orchestration = makeOrchestrationStreamService(env)
+    const phases = new SetupPhase.live()
+    const orchestration = new OrchestrationStreamService.live(env)
     const store = options.store ?? makeStore(null)
 
     const swarm = {
@@ -99,9 +99,9 @@ function makeNode(options: {
             )(mode)
         },
     } as unknown as SwarmBootstrapService['Service']
-    const cluster = makeClusterOrchestratorService(swarm, phases, orchestration)
+    const cluster = new ClusterOrchestratorService.live(swarm, phases, orchestration)
 
-    const gate = makeSetupGateService(
+    const gate = new SetupGateService.live(
         phases,
         store,
         env,
@@ -162,7 +162,7 @@ function makeNode(options: {
             }),
     } as unknown as OrchestratorShape
 
-    const handover = makeHandoverOrchestratorService(
+    const handover = new HandoverOrchestratorService.live(
         readiness,
         ingress,
         phases,

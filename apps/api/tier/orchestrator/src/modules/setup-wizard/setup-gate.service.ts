@@ -4,13 +4,13 @@ import { Context } from 'effect'
 import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
 import type { EnvService } from '@deployer/shared/config/env/env.module'
+import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
 import type { ClusterEntryMode } from '@/modules/setup-cluster/cluster.types'
 import type { ClusterOrchestratorService } from '@/modules/setup-cluster/services/cluster-orchestrator.service'
-import type { SetupPhaseService } from '@/modules/setup-health/setup-phase.service'
+import type { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import type { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
-import type { NodeConfigStore } from './node-config.port'
 
 /**
  * The gate that decides when the API may start.
@@ -50,12 +50,12 @@ import type { NodeConfigStore } from './node-config.port'
  * was never written on a modern boot — and none of it is needed once setup owns
  * the decision: there is no pre-setup API to feed.
  */
-export class SetupGateServiceImpl {
+class SetupGateServiceImpl {
     private readonly logger = new Logger('SetupGateService')
 
     constructor(
-        private readonly phases: SetupPhaseService['Service'],
-        private readonly nodeConfig: NodeConfigStore,
+        private readonly phases: SetupPhase['Service'],
+        private readonly nodeConfig: LocalNodeConfig['Service'],
         private readonly env: EnvService,
         private readonly cluster: ClusterOrchestratorService['Service'],
         private readonly orchestration: OrchestrationStreamService['Service']
@@ -442,9 +442,7 @@ export class SetupGateServiceImpl {
 export class SetupGateService extends Context.Service<
     SetupGateService,
     SetupGateServiceImpl
->()('setup/SetupGateService') {}
+>()('orchestrator/SetupGateService') {
+    static readonly live = SetupGateServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeSetupGateService = (
-    ...args: ConstructorParameters<typeof SetupGateServiceImpl>
-): SetupGateServiceImpl => new SetupGateServiceImpl(...args)

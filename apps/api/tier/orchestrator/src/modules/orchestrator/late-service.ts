@@ -27,7 +27,7 @@ export type LateService<A> = {
  * Build the placeholder. It is inert: no I/O, no retries, no hidden state beyond
  * the slot the real implementation lands in.
  */
-export function makeLateService<A>(
+export function lateService<A>(
     service: string,
     reason: string
 ): Effect.Effect<LateService<A>> {

@@ -2,11 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { NodeDoorClient } from '@deployer/mesh-client'
 
-import { makeEnvService } from '@/test-support/env'
+import { testEnvService } from '@/test-support/env'
 
-import { makeMeshOnboardingService } from './mesh-onboarding.service'
-
-import type { MeshOnboardingService } from './mesh-onboarding.service'
+import { MeshOnboardingService } from './mesh-onboarding.service'
 
 /**
  * The mesh card's answers. The node door NEVER throws — it resolves `null` when
@@ -39,7 +37,7 @@ function makeDoor(overrides: Partial<NodeDoorClient>): NodeDoorClient {
 function makeService(
     door: NodeDoorClient = silentDoor
 ): MeshOnboardingService['Service'] {
-    return makeMeshOnboardingService(makeEnvService(), door)
+    return new MeshOnboardingService.live(testEnvService(), door)
 }
 
 const status = {

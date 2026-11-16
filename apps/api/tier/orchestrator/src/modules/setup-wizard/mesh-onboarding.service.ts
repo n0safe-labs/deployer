@@ -24,7 +24,7 @@ import { EnvService } from '@deployer/shared/config/env/env.module'
  * Every method is a read or a one-shot action; the wizard asks when it renders
  * or when the operator clicks. Nothing here schedules a timer.
  */
-export class MeshOnboardingServiceImpl {
+class MeshOnboardingServiceImpl {
     private readonly logger = new Logger('MeshOnboardingService')
     private readonly door: NodeDoorClient
 
@@ -131,9 +131,7 @@ export class MeshOnboardingServiceImpl {
 export class MeshOnboardingService extends Context.Service<
     MeshOnboardingService,
     MeshOnboardingServiceImpl
->()('setup/MeshOnboardingService') {}
+>()('orchestrator/MeshOnboardingService') {
+    static readonly live = MeshOnboardingServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeMeshOnboardingService = (
-    ...args: ConstructorParameters<typeof MeshOnboardingServiceImpl>
-): MeshOnboardingServiceImpl => new MeshOnboardingServiceImpl(...args)

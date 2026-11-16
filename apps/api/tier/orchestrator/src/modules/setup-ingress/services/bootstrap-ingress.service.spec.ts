@@ -5,7 +5,7 @@ import { DockerNotFound } from '@deployer/docker'
 import type { DockerEngineShape } from '@deployer/docker'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 
-import { makeBootstrapIngressService } from './bootstrap-ingress.service'
+import { BootstrapIngressService } from './bootstrap-ingress.service'
 
 /**
  * `releaseEntryPort` is the handover of the host port from setup's bootstrap
@@ -45,7 +45,7 @@ function makeService(
 
     const docker = {} as unknown as DockerEngineShape
 
-    const service = makeBootstrapIngressService(docker, env)
+    const service = new BootstrapIngressService.live(docker, env)
 
     // `inspect()` returning a value models "the bootstrap container exists".
     vi.spyOn(
@@ -135,7 +135,7 @@ describe('BootstrapIngressService.waitForSwarmIngressRunning', () => {
                 listTasks: () => Effect.succeed(tasks),
             },
         } as unknown as DockerEngineShape
-        const service = makeBootstrapIngressService(docker, env)
+        const service = new BootstrapIngressService.live(docker, env)
         vi.spyOn(
             service as unknown as { portAnswers(ms: number): Promise<boolean> },
             'portAnswers'
@@ -197,7 +197,7 @@ describe('BootstrapIngressService.waitForSwarmIngressRunning', () => {
                 listTasks,
             },
         } as unknown as DockerEngineShape
-        const service = makeBootstrapIngressService(docker, env)
+        const service = new BootstrapIngressService.live(docker, env)
         vi.spyOn(
             service as unknown as { portAnswers(ms: number): Promise<boolean> },
             'portAnswers'

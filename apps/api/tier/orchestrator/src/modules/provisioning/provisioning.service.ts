@@ -26,7 +26,7 @@ export type ProvisioningShape = {
  * clears when the run settles: provisioning is idempotent, so a later retry must
  * be allowed to converge again.
  */
-export class ProvisioningServiceImpl {
+class ProvisioningServiceImpl {
     private inFlight: Promise<Provisioned> | null = null
 
     constructor(private readonly api: ApiServiceProvisioner['Service']) {}
@@ -63,9 +63,7 @@ export class ProvisioningServiceImpl {
 export class ProvisioningService extends Context.Service<
     ProvisioningService,
     ProvisioningShape
->()('orchestrator/ProvisioningService') {}
+>()('orchestrator/ProvisioningService') {
+    static readonly live = ProvisioningServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeProvisioningService = (
-    ...args: ConstructorParameters<typeof ProvisioningServiceImpl>
-): ProvisioningServiceImpl => new ProvisioningServiceImpl(...args)

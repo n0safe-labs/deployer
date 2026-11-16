@@ -1,7 +1,9 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { SetupSessionServiceImpl } from './setup-session.service'
+import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
+
+import { SetupSessionService } from './setup-session.service'
 
 function harness(setupState: string | null) {
     const ingress = { bootstrap: vi.fn(() => Promise.resolve()) }
@@ -9,7 +11,7 @@ function harness(setupState: string | null) {
     const gate = { start: vi.fn() }
     const handover = { start: vi.fn() }
 
-    const service = new SetupSessionServiceImpl(
+    const service = new SetupSessionService.live(
         ingress as never,
         routes as never,
         gate as never,
@@ -19,7 +21,7 @@ function harness(setupState: string | null) {
                 Effect.succeed(
                     setupState === null ? null : ({ setupState } as never)
                 ),
-        }
+        } as unknown as LocalNodeConfig['Service']
     )
 
     return { service, ingress, routes, gate, handover }

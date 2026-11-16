@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { TierProvisioningFailed } from './provisioning.errors'
-import { makeProvisioningService } from './provisioning.service'
+import { ProvisioningService } from './provisioning.service'
 
 import type { ApiServiceProvisioner } from './api-service-provisioner.service'
 
@@ -13,7 +13,7 @@ const provisioned = {
 }
 
 function make(ensureTier: ReturnType<typeof vi.fn>) {
-    return makeProvisioningService({
+    return new ProvisioningService.live({
         ensureTier,
     } as unknown as ApiServiceProvisioner['Service'])
 }

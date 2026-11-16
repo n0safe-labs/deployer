@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common'
 import { Context, Effect } from 'effect'
 
-import type { NodeConfigRepositoryShape } from '@deployer/node-state'
+import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
 import type { HandoverOrchestratorService } from '../setup-handover/services/handover-orchestrator.service'
 import type { IngressHandoverService } from '../setup-handover/services/ingress-handover.service'
@@ -29,7 +29,7 @@ import type { SetupGateService } from '../setup-wizard/setup-gate.service'
  *
  * Nothing here is a timer and nothing polls: each step is a one-shot start.
  */
-export class SetupSessionServiceImpl {
+class SetupSessionServiceImpl {
     private readonly logger = new Logger('SetupSessionService')
     private started = false
 
@@ -38,7 +38,7 @@ export class SetupSessionServiceImpl {
         private readonly routes: IngressHandoverService['Service'],
         private readonly gate: SetupGateService['Service'],
         private readonly handover: HandoverOrchestratorService['Service'],
-        private readonly nodeConfig: Pick<NodeConfigRepositoryShape, 'find'>
+        private readonly nodeConfig: LocalNodeConfig['Service']
     ) {}
 
     /** Release the setup surface. Idempotent: `main.ts` calls it once, a restart reuses it. */
@@ -84,9 +84,7 @@ export class SetupSessionServiceImpl {
 export class SetupSessionService extends Context.Service<
     SetupSessionService,
     SetupSessionServiceImpl
->()('setup/SetupSessionService') {}
+>()('orchestrator/SetupSessionService') {
+    static readonly live = SetupSessionServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeSetupSessionService = (
-    ...args: ConstructorParameters<typeof SetupSessionServiceImpl>
-): SetupSessionServiceImpl => new SetupSessionServiceImpl(...args)

@@ -23,7 +23,7 @@ import type { EnvService } from '@deployer/shared/config/env/env.module'
 
 import type { OrchestratorShape } from '@/modules/orchestrator/orchestrator.service'
 import type { SetupCompletionShape } from '@/modules/orchestrator/setup-completion.service'
-import type { SetupPhaseService } from '@/modules/setup-health/setup-phase.service'
+import type { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import type { BootstrapIngressService } from '@/modules/setup-ingress/services/bootstrap-ingress.service'
 import type { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 import type { SetupGateService } from '@/modules/setup-wizard/setup-gate.service'
@@ -74,7 +74,7 @@ import type { HandoverResult } from '../handover.types'
  * converges an existing service, the file writes are atomic overwrites), so a
  * retry converges instead of colliding.
  */
-export class HandoverOrchestratorServiceImpl {
+class HandoverOrchestratorServiceImpl {
     private readonly logger = new Logger('HandoverOrchestratorService')
 
     /**
@@ -106,7 +106,7 @@ export class HandoverOrchestratorServiceImpl {
     constructor(
         private readonly readiness: ApiReadinessWatcherService['Service'],
         private readonly ingress: IngressHandoverService['Service'],
-        private readonly phase: SetupPhaseService['Service'],
+        private readonly phase: SetupPhase['Service'],
         private readonly gate: SetupGateService['Service'],
         private readonly bootstrapIngress: BootstrapIngressService['Service'],
         private readonly orchestration: OrchestrationStreamService['Service'],
@@ -879,10 +879,7 @@ export class HandoverOrchestratorServiceImpl {
 export class HandoverOrchestratorService extends Context.Service<
     HandoverOrchestratorService,
     HandoverOrchestratorServiceImpl
->()('setup/HandoverOrchestratorService') {}
+>()('orchestrator/HandoverOrchestratorService') {
+    static readonly live = HandoverOrchestratorServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeHandoverOrchestratorService = (
-    ...args: ConstructorParameters<typeof HandoverOrchestratorServiceImpl>
-): HandoverOrchestratorServiceImpl =>
-    new HandoverOrchestratorServiceImpl(...args)

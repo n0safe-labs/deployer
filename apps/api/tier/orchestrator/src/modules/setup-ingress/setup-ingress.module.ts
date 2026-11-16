@@ -2,10 +2,7 @@ import { DockerEngine } from '@deployer/docker'
 import { createModuleContext } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 
-import {
-    BootstrapIngressService,
-    makeBootstrapIngressService,
-} from './services/bootstrap-ingress.service'
+import { BootstrapIngressService } from './services/bootstrap-ingress.service'
 
 /**
  * The INGRESS half of setup: the bootstrap Traefik that makes this app
@@ -35,7 +32,11 @@ export class SetupIngressModule extends createModuleContext({
     providers: [
         {
             provide: BootstrapIngressService,
-            useFactory: makeBootstrapIngressService,
+            useFactory: (
+                ...deps: ConstructorParameters<
+                    typeof BootstrapIngressService.live
+                >
+            ) => new BootstrapIngressService.live(...deps),
             inject: [DockerEngine, EnvService],
         },
     ],

@@ -2,15 +2,15 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { NodeConfigRow } from '@deployer/node-state'
+import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
 import type { ClusterOrchestratorService } from '@/modules/setup-cluster/services/cluster-orchestrator.service'
-import { makeSetupPhase } from '@/modules/setup-health/setup-phase.service'
-import { makeOrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
-import { makeEnvService } from '@/test-support/env'
+import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
+import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
+import { testEnvService } from '@/test-support/env'
 
-import { makeSetupGateService } from './setup-gate.service'
+import { SetupGateService } from './setup-gate.service'
 
-import type { NodeConfigStore } from './node-config.port'
 
 /**
  * The gate is the single point that decides whether the API may start, and it is
@@ -31,17 +31,17 @@ function makeRepository(initial: Partial<NodeConfigRow> | null = null) {
         initial === null ? null : ({ ...initial } as NodeConfigRow)
     // Evaluated eagerly: the real repository returns an Effect, and a spec asserting on the store
     // should not depend on who runs it.
-    const upsert = vi.fn((data: Parameters<NodeConfigStore['upsert']>[0]) => {
+    const upsert = vi.fn((data: Parameters<LocalNodeConfig['Service']['upsert']>[0]) => {
         store = { ...(store ?? ({} as NodeConfigRow)), ...data }
         return Effect.succeed(store)
     })
-    const api: NodeConfigStore = {
+    const api = {
         // The row type is the REAL `NodeConfigRow`, not a loose record: the port is a
         // `Pick` of the repository, so a stub returning the wrong shape is exactly the
         // mismatch the old `as unknown as` casts were hiding.
         find: () => Effect.succeed(store),
         upsert,
-    }
+    } as unknown as LocalNodeConfig['Service']
     return Object.assign(api, {
         upsert,
         /** The persisted row, as the API would read it. */
@@ -65,17 +65,17 @@ describe('SetupGateService', () => {
      * separately — it is the one profile that must NOT touch the engine.
      */
     function makeGate(env: Record<string, string> = { SETUP_MODE: 'prod' }) {
-        const phases = makeSetupPhase()
+        const phases = new SetupPhase.live()
         const repo = makeRepository(null)
         // The cluster is stubbed: the gate's job is to ASK for convergence, and the
         // engine's own spec covers whether that succeeds. What this spec pins down is
         // the ORDER — that the swarm is started before the gate can open.
         const cluster = { start: vi.fn() }
-        const envService = makeEnvService(env)
+        const envService = testEnvService(env)
         // Real, not stubbed: it validates the step ids against the contract's enum,
         // so a typo here is a failing test rather than a blank progress view.
-        const orchestration = makeOrchestrationStreamService(envService)
-        const gate = makeSetupGateService(
+        const orchestration = new OrchestrationStreamService.live(envService)
+        const gate = new SetupGateService.live(
             phases,
             repo,
             envService,
@@ -87,19 +87,19 @@ describe('SetupGateService', () => {
 
     /** A gate whose repository already holds a row (a restart). */
     function makeRestartGate(row: Partial<NodeConfigRow>) {
-        const phases = makeSetupPhase()
+        const phases = new SetupPhase.live()
         const repo = makeRepository({
             ...defaults,
             ...row,
         } as Partial<NodeConfigRow>)
         const cluster = { start: vi.fn() }
-        const envService = makeEnvService({ SETUP_MODE: 'prod' })
-        const gate = makeSetupGateService(
+        const envService = testEnvService({ SETUP_MODE: 'prod' })
+        const gate = new SetupGateService.live(
             phases,
             repo,
             envService,
             cluster as unknown as ClusterOrchestratorService['Service'],
-            makeOrchestrationStreamService(envService)
+            new OrchestrationStreamService.live(envService)
         )
         return { gate, phases, repo, cluster }
     }
@@ -332,16 +332,16 @@ describe('SetupGateService', () => {
         })
 
         it('keeps the gate closed and converges nothing when there is no config row', () => {
-            const phases = makeSetupPhase()
+            const phases = new SetupPhase.live()
             const repo = makeRepository(null)
             const cluster = { start: vi.fn() }
-            const envService = makeEnvService({ SETUP_MODE: 'prod' })
-            const gate = makeSetupGateService(
+            const envService = testEnvService({ SETUP_MODE: 'prod' })
+            const gate = new SetupGateService.live(
                 phases,
                 repo,
                 envService,
                 cluster as unknown as ClusterOrchestratorService['Service'],
-                makeOrchestrationStreamService(envService)
+                new OrchestrationStreamService.live(envService)
             )
 
             gate.start()

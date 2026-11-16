@@ -61,7 +61,7 @@ import { EnvService } from '@deployer/shared/config/env/env.module'
  * through the shared config volume rather than through this service. This file
  * is only the PROCESS.
  */
-export class BootstrapIngressServiceImpl {
+class BootstrapIngressServiceImpl {
     private readonly logger = new Logger('BootstrapIngressService')
 
     /**
@@ -1060,9 +1060,7 @@ export class BootstrapIngressServiceImpl {
 export class BootstrapIngressService extends Context.Service<
     BootstrapIngressService,
     BootstrapIngressServiceImpl
->()('setup/BootstrapIngressService') {}
+>()('orchestrator/BootstrapIngressService') {
+    static readonly live = BootstrapIngressServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeBootstrapIngressService = (
-    ...args: ConstructorParameters<typeof BootstrapIngressServiceImpl>
-): BootstrapIngressServiceImpl => new BootstrapIngressServiceImpl(...args)

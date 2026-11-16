@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { makeSetupPhase } from '@/modules/setup-health/setup-phase.service'
+import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import type { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
 import {
-    makeClusterOrchestratorService,
+    ClusterOrchestratorService,
 } from './cluster-orchestrator.service'
 
 import type { SwarmBootstrapService } from './swarm-bootstrap.service'
@@ -36,8 +36,8 @@ function makeHarness(bootstrapResult: () => Promise<ClusterBootstrapResult>) {
         log: vi.fn(),
     } as unknown as OrchestrationStreamService['Service']
 
-    const phase = makeSetupPhase()
-    const orchestrator = makeClusterOrchestratorService(
+    const phase = new SetupPhase.live()
+    const orchestrator = new ClusterOrchestratorService.live(
         bootstrap,
         phase,
         orchestration

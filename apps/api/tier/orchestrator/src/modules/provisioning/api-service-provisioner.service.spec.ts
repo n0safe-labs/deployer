@@ -3,12 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { DockerEngineShape } from '@deployer/docker'
 
-import { makeEnvService } from '../../test-support/env'
+import { testEnvService } from '../../test-support/env'
 
-import { makeApiServiceProvisioner } from './api-service-provisioner.service'
-import { ApiServiceProvisionerImpl } from './api-service-provisioner.service'
+import { ApiServiceProvisioner } from './api-service-provisioner.service'
 
-import type { ApiServiceProvisioner } from './api-service-provisioner.service'
 import type { Mock } from 'vitest'
 
 /**
@@ -55,12 +53,12 @@ function makeProvisioner(
             ]
         ),
     }
-    const provisioner = makeApiServiceProvisioner(
-        makeEnvService(envOverrides),
+    const provisioner = new ApiServiceProvisioner.live(
+        testEnvService(envOverrides),
         // Partial double: the provisioner uses only a handful of the engine's methods.
         service as unknown as DockerEngineShape,
         tier as unknown as ConstructorParameters<
-            typeof ApiServiceProvisionerImpl
+            typeof ApiServiceProvisioner.live
         >[2]
     )
     return {

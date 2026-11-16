@@ -69,7 +69,7 @@ type StepStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
  * API and the engine is never touched. Emitting a "founding the cluster" step
  * there would misdescribe what that profile does, so it is skipped.
  */
-export class OrchestrationStreamServiceImpl {
+class OrchestrationStreamServiceImpl {
     private readonly logger = new Logger('OrchestrationStreamService')
 
     /** Monotonic sequence, shared by every event this service emits. */
@@ -498,9 +498,7 @@ const TITLES: Record<OrchestrationStepId, string> = {
 export class OrchestrationStreamService extends Context.Service<
     OrchestrationStreamService,
     OrchestrationStreamServiceImpl
->()('setup/OrchestrationStreamService') {}
+>()('orchestrator/OrchestrationStreamService') {
+    static readonly live = OrchestrationStreamServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeOrchestrationStreamService = (
-    ...args: ConstructorParameters<typeof OrchestrationStreamServiceImpl>
-): OrchestrationStreamServiceImpl => new OrchestrationStreamServiceImpl(...args)

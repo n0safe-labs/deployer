@@ -1,7 +1,7 @@
 import { Controller, Get, HttpCode, Inject, Res } from '@nestjs/common'
 import { HealthCheckService } from '@nestjs/terminus'
 
-import { SetupPhaseService, type SetupPhaseShape } from './setup-phase.service'
+import { SetupPhase, type SetupPhaseShape } from './setup-phase.service'
 import {
     SetupReadinessIndicator,
     type SetupReadinessIndicatorShape,
@@ -30,7 +30,7 @@ export class SetupHealthController {
         private readonly health: HealthCheckService,
         @Inject(SetupReadinessIndicator)
         private readonly indicator: SetupReadinessIndicatorShape,
-        @Inject(SetupPhaseService) private readonly phases: SetupPhaseShape
+        @Inject(SetupPhase) private readonly phases: SetupPhaseShape
     ) {}
 
     /**

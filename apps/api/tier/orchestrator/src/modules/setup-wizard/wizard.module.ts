@@ -1,33 +1,20 @@
 import { createModuleContext } from '@deployer/nest-effect'
-import { NodeConfigRepository } from '@deployer/node-state'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-state.module'
 
 import { SetupClusterModule } from '@/modules/setup-cluster/cluster.module'
 import { ClusterOrchestratorService } from '@/modules/setup-cluster/services/cluster-orchestrator.service'
 import { SetupHealthModule } from '@/modules/setup-health/setup-health.module'
-import { SetupPhaseService } from '@/modules/setup-health/setup-phase.service'
+import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import { SetupProgressModule } from '@/modules/setup-progress/progress.module'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
-import {
-    makeMeshOnboardingService,
-    MeshOnboardingService,
-} from './mesh-onboarding.service'
-import { NODE_CONFIG_READER, NODE_CONFIG_STORE } from './node-config.port'
-import { makeSetupGateService, SetupGateService } from './setup-gate.service'
-import {
-    makeWizardStateService,
-    WizardStateService,
-} from './wizard-state.service'
-import {
-    makeWizardStreamService,
-    WizardStreamService,
-} from './wizard-stream.service'
-import {
-    makeWizardUpstreamService,
-    WizardUpstreamService,
-} from './wizard-upstream.service'
+import { MeshOnboardingService } from './mesh-onboarding.service'
+import { SetupGateService } from './setup-gate.service'
+import { WizardStateService } from './wizard-state.service'
+import { WizardStreamService } from './wizard-stream.service'
+import { WizardUpstreamService } from './wizard-upstream.service'
 import { WizardController } from './wizard.controller'
 
 /**
@@ -47,7 +34,7 @@ export class WizardModule extends createModuleContext({
         //
         // DIRECTION: wizard → cluster, and never the reverse. `SetupClusterModule`
         // does not import this one — it only publishes phases through
-        // `SetupPhaseService` — which is what keeps the graph acyclic. The DI gate
+        // `SetupPhase` — which is what keeps the graph acyclic. The DI gate
         // (`check-di-graph.ts`) enforces that.
         SetupClusterModule,
         // The gate persists the wizard's choices into the SHARED `node_config` row
@@ -58,31 +45,19 @@ export class WizardModule extends createModuleContext({
     ],
     controllers: [WizardController],
     providers: [
-        // ── THE NARROW PORTS ARE BOUND TO THE REAL REPOSITORY ───────────────────
-        // `SetupGateService` and `WizardStateService` take `NodeConfigStore` /
-        // `NodeConfigReader` (a `Pick` of the repository) instead of the class, so
-        // their specs can stub them without a private `localDb`. A `Pick` is a TYPE,
-        // and Nest resolves by runtime token — an interface/type alias has none — so
-        // the binding has to be explicit or the graph fails with
-        // "Nest can't resolve dependencies of the SetupGateService".
-        //
-        // `useExisting` (not `useClass`) so there is still exactly ONE instance: the
-        // `NodesModule` export is the single source, and `useClass` would construct a
-        // second repository over the same file.
-        {
-            provide: NODE_CONFIG_STORE,
-            useExisting: NodeConfigRepository,
-        },
-        {
-            provide: NODE_CONFIG_READER,
-            useExisting: NodeConfigRepository,
-        },
+        // `SetupGateService` and `WizardStateService` take `LocalNodeConfig`, not
+        // the app-wide `NodeConfigRepository`: that one is agent-first, so `find()`
+        // awaits the node agent and cannot be run with `Effect.runSync` — which is
+        // exactly how the wizard reads it, from synchronous hooks. Onboarding runs
+        // before a cluster exists, so the local row is the authoritative one.
         {
             provide: SetupGateService,
-            useFactory: makeSetupGateService,
+            useFactory: (
+                ...deps: ConstructorParameters<typeof SetupGateService.live>
+            ) => new SetupGateService.live(...deps),
             inject: [
-                SetupPhaseService,
-                NODE_CONFIG_STORE,
+                SetupPhase,
+                LocalNodeConfig,
                 EnvService,
                 ClusterOrchestratorService,
                 OrchestrationStreamService,
@@ -90,23 +65,29 @@ export class WizardModule extends createModuleContext({
         },
         {
             provide: MeshOnboardingService,
-            useFactory: (env: EnvService) => makeMeshOnboardingService(env),
+            useFactory: (env: EnvService) =>
+                new MeshOnboardingService.live(env),
             inject: [EnvService],
         },
         {
             provide: WizardStateService,
-            useFactory: makeWizardStateService,
-            inject: [NODE_CONFIG_READER],
+            useFactory: (
+                ...deps: ConstructorParameters<typeof WizardStateService.live>
+            ) => new WizardStateService.live(...deps),
+            inject: [LocalNodeConfig],
         },
         {
             provide: WizardUpstreamService,
-            useFactory: makeWizardUpstreamService,
+            useFactory: (env: EnvService) =>
+                new WizardUpstreamService.live(env),
             inject: [EnvService],
         },
         {
             provide: WizardStreamService,
-            useFactory: makeWizardStreamService,
-            inject: [WizardUpstreamService, SetupPhaseService],
+            useFactory: (
+                ...deps: ConstructorParameters<typeof WizardStreamService.live>
+            ) => new WizardStreamService.live(...deps),
+            inject: [WizardUpstreamService, SetupPhase],
         },
     ],
     exports: [

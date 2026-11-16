@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { SetupGateServiceImpl } from './setup-gate.service'
+import { SetupGateService } from './setup-gate.service'
 
 /**
  * `managedWebEnabled()` is the bridge between the wizard's dashboard question
@@ -15,12 +15,12 @@ import { SetupGateServiceImpl } from './setup-gate.service'
  * Collapsing null into `false` would silently disable the dashboard on every
  * restart, which is why it is asserted separately.
  */
-function makeGate(pending: unknown): SetupGateServiceImpl {
+function makeGate(pending: unknown): SetupGateService['Service'] {
     // Constructed directly: this test is about the payload projection, not the
     // persistence or the swarm convergence those dependencies drive.
     const gate = Object.create(
-        SetupGateServiceImpl.prototype
-    ) as SetupGateServiceImpl
+        SetupGateService.live.prototype
+    ) as SetupGateService['Service']
     ;(gate as unknown as { pendingTrigger: unknown }).pendingTrigger = pending
     return gate
 }

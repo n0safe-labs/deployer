@@ -1,9 +1,9 @@
 import { HealthIndicatorService } from '@nestjs/terminus'
 import { describe, expect, it } from 'vitest'
 
-import { makeSetupPhase, type SetupPhaseShape } from './setup-phase.service'
+import { SetupPhase, type SetupPhaseShape } from './setup-phase.service'
 import {
-    makeSetupReadinessIndicator,
+    SetupReadinessIndicator,
     type SetupReadinessIndicatorShape,
 } from './setup-readiness.indicator'
 
@@ -21,8 +21,8 @@ function makeIndicator(): {
     indicator: SetupReadinessIndicatorShape
     phases: SetupPhaseShape
 } {
-    const phases = makeSetupPhase()
-    const indicator = makeSetupReadinessIndicator(
+    const phases = new SetupPhase.live()
+    const indicator = new SetupReadinessIndicator.live(
         new HealthIndicatorService(),
         phases
     )

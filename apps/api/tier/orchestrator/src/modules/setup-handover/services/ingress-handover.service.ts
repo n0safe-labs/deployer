@@ -51,7 +51,7 @@ const SETUP_SERVICE_ALIAS = 'setup'
  * the hostname is CONTINUOUSLY answerable — plan §9.2's
  * "never let a URL change owner by disappearing" rule.
  */
-export class IngressHandoverServiceImpl {
+class IngressHandoverServiceImpl {
     private readonly logger = new Logger('IngressHandoverService')
 
     /**
@@ -412,9 +412,7 @@ export class IngressHandoverServiceImpl {
 export class IngressHandoverService extends Context.Service<
     IngressHandoverService,
     IngressHandoverServiceImpl
->()('setup/IngressHandoverService') {}
+>()('orchestrator/IngressHandoverService') {
+    static readonly live = IngressHandoverServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeIngressHandoverService = (
-    ...args: ConstructorParameters<typeof IngressHandoverServiceImpl>
-): IngressHandoverServiceImpl => new IngressHandoverServiceImpl(...args)

@@ -44,7 +44,7 @@ import type { ApiProbeResult } from '../handover.types'
  * `setInterval` with an async body, where a degraded API accumulates unbounded
  * concurrent connections exactly when it can least afford them.
  */
-export class ApiReadinessWatcherServiceImpl {
+class ApiReadinessWatcherServiceImpl {
     private readonly logger = new Logger('ApiReadinessWatcherService')
 
     constructor(private readonly upstream: WizardUpstreamService['Service']) {}
@@ -225,9 +225,7 @@ export class ApiReadinessWatcherServiceImpl {
 export class ApiReadinessWatcherService extends Context.Service<
     ApiReadinessWatcherService,
     ApiReadinessWatcherServiceImpl
->()('setup/ApiReadinessWatcherService') {}
+>()('orchestrator/ApiReadinessWatcherService') {
+    static readonly live = ApiReadinessWatcherServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeApiReadinessWatcherService = (
-    ...args: ConstructorParameters<typeof ApiReadinessWatcherServiceImpl>
-): ApiReadinessWatcherServiceImpl => new ApiReadinessWatcherServiceImpl(...args)

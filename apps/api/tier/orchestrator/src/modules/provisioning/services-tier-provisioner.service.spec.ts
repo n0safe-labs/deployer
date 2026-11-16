@@ -5,9 +5,9 @@ import { toDockerServiceSpec } from '@deployer/docker'
 import type { DockerEngineShape } from '@deployer/docker'
 import type { NodeDoorClient, NodeDoorStatus } from '@deployer/mesh-client'
 
-import { makeEnvService } from '../../test-support/env'
+import { testEnvService } from '../../test-support/env'
 
-import { ServicesTierProvisionerImpl } from './services-tier-provisioner.service'
+import { ServicesTierProvisioner } from './services-tier-provisioner.service'
 
 const IMAGES = {
     DEPLOYER_BFF_IMAGE: 'svc-bff:t',
@@ -29,9 +29,9 @@ const doorWith = (status: NodeDoorStatus | null): NodeDoorClient =>
     ({ status: () => Promise.resolve(status) }) as unknown as NodeDoorClient
 
 /** The provisioner with its door replaced: a test has no agent socket to dial. */
-class TestTier extends ServicesTierProvisionerImpl {
+class TestTier extends ServicesTierProvisioner.live {
     constructor(
-        env: ConstructorParameters<typeof ServicesTierProvisionerImpl>[0],
+        env: ConstructorParameters<typeof ServicesTierProvisioner.live>[0],
         docker: DockerEngineShape,
         private readonly door_: NodeDoorClient
     ) {
@@ -63,7 +63,7 @@ async function schedule(
         },
     }
     const tier = new TestTier(
-        makeEnvService({
+        testEnvService({
             ...IMAGES,
             ...env,
         }),

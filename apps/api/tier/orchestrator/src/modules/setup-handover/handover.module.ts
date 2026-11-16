@@ -5,7 +5,7 @@ import { OrchestratorDomainModule } from '@/modules/orchestrator/orchestrator.mo
 import { OrchestratorService } from '@/modules/orchestrator/orchestrator.service'
 import { SetupCompletionService } from '@/modules/orchestrator/setup-completion.service'
 import { SetupHealthModule } from '@/modules/setup-health/setup-health.module'
-import { SetupPhaseService } from '@/modules/setup-health/setup-phase.service'
+import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import { BootstrapIngressService } from '@/modules/setup-ingress/services/bootstrap-ingress.service'
 import { SetupIngressModule } from '@/modules/setup-ingress/setup-ingress.module'
 import { SetupProgressModule } from '@/modules/setup-progress/progress.module'
@@ -15,18 +15,9 @@ import { WizardStreamService } from '@/modules/setup-wizard/wizard-stream.servic
 import { WizardUpstreamService } from '@/modules/setup-wizard/wizard-upstream.service'
 import { WizardModule } from '@/modules/setup-wizard/wizard.module'
 
-import {
-    ApiReadinessWatcherService,
-    makeApiReadinessWatcherService,
-} from './services/api-readiness-watcher.service'
-import {
-    HandoverOrchestratorService,
-    makeHandoverOrchestratorService,
-} from './services/handover-orchestrator.service'
-import {
-    IngressHandoverService,
-    makeIngressHandoverService,
-} from './services/ingress-handover.service'
+import { ApiReadinessWatcherService } from './services/api-readiness-watcher.service'
+import { HandoverOrchestratorService } from './services/handover-orchestrator.service'
+import { IngressHandoverService } from './services/ingress-handover.service'
 
 /**
  * The handover half of setup: hand the entry port to the full API, then exit.
@@ -50,7 +41,7 @@ import {
  *
  * ── WHY IT IMPORTS `SetupHealthModule`, NOT `SetupClusterModule` ─────────────
  * The handover is TRIGGERED BY the gate opening — a phase EDGE on
- * `SetupPhaseService`, published by `SetupGateService` in `WizardModule`. The
+ * `SetupPhase`, published by `SetupGateService` in `WizardModule`. The
  * cluster module is not a dependency: it only advances the phase to
  * `collecting`, which is what makes the wizard available to open the gate in the
  * first place.
@@ -89,21 +80,33 @@ export class HandoverModule extends createModuleContext({
     providers: [
         {
             provide: IngressHandoverService,
-            useFactory: makeIngressHandoverService,
+            useFactory: (
+                ...deps: ConstructorParameters<
+                    typeof IngressHandoverService.live
+                >
+            ) => new IngressHandoverService.live(...deps),
             inject: [EnvService],
         },
         {
             provide: ApiReadinessWatcherService,
-            useFactory: makeApiReadinessWatcherService,
+            useFactory: (
+                ...deps: ConstructorParameters<
+                    typeof ApiReadinessWatcherService.live
+                >
+            ) => new ApiReadinessWatcherService.live(...deps),
             inject: [WizardUpstreamService],
         },
         {
             provide: HandoverOrchestratorService,
-            useFactory: makeHandoverOrchestratorService,
+            useFactory: (
+                ...deps: ConstructorParameters<
+                    typeof HandoverOrchestratorService.live
+                >
+            ) => new HandoverOrchestratorService.live(...deps),
             inject: [
                 ApiReadinessWatcherService,
                 IngressHandoverService,
-                SetupPhaseService,
+                SetupPhase,
                 SetupGateService,
                 BootstrapIngressService,
                 OrchestrationStreamService,

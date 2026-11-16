@@ -30,6 +30,7 @@ import {
     NodeConfigRepository,
     NodeStateClusterLayer,
     makeAgentFirstNodeConfigRepository,
+    makeNodeConfigRepository,
     platformSecretRingOf,
     type LocalDatabaseShape,
     type NodeConfigRepositoryShape,
@@ -44,6 +45,7 @@ import { PlatformSecret, type PlatformSecretShape } from '../auth/orpc/secrets'
 import { LocalDatabaseModule } from '../database/local/local-database.module'
 
 import { agentNodeRecords } from './agent-node-records'
+import { LocalNodeConfig } from './local-node-config.service'
 import {
     NodeConfigSnapshot,
     type NodeConfigSnapshotShape,
@@ -54,6 +56,11 @@ const repositories = [
         provide: NodeConfigRepository,
         useFactory: (db: LocalDatabaseShape) =>
             makeAgentFirstNodeConfigRepository(db, agentNodeRecords()),
+        inject: [LocalDatabase],
+    },
+    {
+        provide: LocalNodeConfig,
+        useFactory: (db: LocalDatabaseShape) => makeNodeConfigRepository(db),
         inject: [LocalDatabase],
     },
     // The platform secret is generated here on first use and stored in the same row, so every service of the node signs and
@@ -125,6 +132,12 @@ export const NodeStateModule = createGlobalModule({
     imports: [LocalDatabaseModule],
     providers: repositories,
     exports: [
+        // A repository over the LOCAL handle, for a consumer that must read
+        // node_config SYNCHRONOUSLY: the app-wide one is agent-first, so `find`
+        // awaits the node agent and cannot be run with `Effect.runSync`. The
+        // wizard reads from synchronous hooks, and onboarding runs before any
+        // cluster exists, so the local row is the authoritative one there.
+        LocalNodeConfig,
         NodeConfigRepository,
         NodeConfigSnapshot,
         PlatformSecret,

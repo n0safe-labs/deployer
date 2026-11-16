@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { SetupStreamEvent } from '@deployer/contracts-entities'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 
-import { makeOrchestrationStreamService } from './orchestration-stream.service'
+import { OrchestrationStreamService } from './orchestration-stream.service'
 
 /**
  * `OrchestrationStreamService` is the re-sync source for the setup stream.
@@ -31,7 +31,7 @@ function makeService(mode: 'dev' | 'prod' = 'prod') {
         get: (key: string) => (key === 'SETUP_MODE' ? mode : undefined),
     } as unknown as EnvService
 
-    return makeOrchestrationStreamService(env)
+    return new OrchestrationStreamService.live(env)
 }
 
 describe('OrchestrationStreamService — reconnect re-sync', () => {

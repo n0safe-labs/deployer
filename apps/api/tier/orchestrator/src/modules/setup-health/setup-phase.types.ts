@@ -2,7 +2,7 @@
  * The setup app's lifecycle phase.
  *
  * The wizard walks these in order; `/setup/health` collapses them into the
- * binary answer compose consumes (see `SetupPhaseService`).
+ * binary answer compose consumes (see `SetupPhase`).
  *
  * ── THE ONE PHASE THAT MATTERS: `launching` ─────────────────────────────────
  * `launching` is the GATE. Everything before it is setup doing its own job with

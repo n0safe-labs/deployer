@@ -27,16 +27,29 @@ void bootstrapApiServer({
 })
     .then(async (app) => {
         // Listening first: the poller only has work once the orchestrator serves.
-        // The setup session is released explicitly — no module does this work at
-        // boot — and only after the port is bound, so the wizard is reachable.
-        await app
-            .get<typeof SetupSessionService, SetupSessionService['Service']>(
-                SetupSessionService
-            )
-            .start()
-
+        // The phase runner goes FIRST: it is the boot decision, and the setup
+        // session's ingress work must never delay it.
         const runner = app.get(PhaseRunner)
         runner.start()
+
+        // The setup session is released explicitly — no module does this work at
+        // boot — and only after the port is bound, so the wizard is reachable.
+        //
+        // A failure here is NOT fatal: the gate must outlive a broken wizard. If
+        // the engine refuses the ingress, the session's own phase reports the
+        // reason to the operator, and every app can still ask what it may do.
+        try {
+            await app
+                .get<typeof SetupSessionService, SetupSessionService['Service']>(
+                    SetupSessionService
+                )
+                .start()
+        } catch (error: unknown) {
+            console.error(
+                '[Orchestrator] the setup session could not start:',
+                error
+            )
+        }
 
         // Re-raise so the container's default termination still applies; the
         // loop only needs to stop its timer on the way out.

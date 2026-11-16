@@ -4,11 +4,9 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { makeEnvService } from '@/test-support/env'
+import { testEnvService } from '@/test-support/env'
 
-import { makeIngressHandoverService } from './ingress-handover.service'
-
-import type { IngressHandoverService } from './ingress-handover.service'
+import { IngressHandoverService } from './ingress-handover.service'
 
 /**
  * The handover writes the two files that decide who owns each hostname. Both
@@ -29,8 +27,8 @@ describe('IngressHandoverService', () => {
 
     beforeEach(async () => {
         dir = await mkdtemp(path.join(tmpdir(), 'setup-ingress-'))
-        ingress = makeIngressHandoverService(
-            makeEnvService({ TRAEFIK_CONFIG_BASE_PATH: dir })
+        ingress = new IngressHandoverService.live(
+            testEnvService({ TRAEFIK_CONFIG_BASE_PATH: dir })
         )
     })
 
@@ -54,8 +52,8 @@ describe('IngressHandoverService', () => {
         })
 
         it('inserts the prefix after the service label', () => {
-            const prefixed = makeIngressHandoverService(
-                makeEnvService({
+            const prefixed = new IngressHandoverService.live(
+                testEnvService({
                     TRAEFIK_CONFIG_BASE_PATH: dir,
                     DEPLOYER_PREFIX: 'acme',
                 })
@@ -118,8 +116,8 @@ describe('IngressHandoverService', () => {
         })
 
         it('uses the CONFIGURED port rather than a hardcoded one', async () => {
-            const custom = makeIngressHandoverService(
-                makeEnvService({
+            const custom = new IngressHandoverService.live(
+                testEnvService({
                     TRAEFIK_CONFIG_BASE_PATH: dir,
                     SETUP_APP_PORT: '4444',
                 })
@@ -151,8 +149,8 @@ describe('IngressHandoverService', () => {
             // A failure here must not restart-loop the container: the process still
             // serves on its internal port, where the healthcheck and the handover
             // reach it, and the handover retries the same write later.
-            const broken = makeIngressHandoverService(
-                makeEnvService({
+            const broken = new IngressHandoverService.live(
+                testEnvService({
                     TRAEFIK_CONFIG_BASE_PATH: '/proc/nonexistent/read-only',
                 })
             )

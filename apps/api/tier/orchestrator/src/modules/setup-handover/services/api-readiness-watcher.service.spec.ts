@@ -3,9 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { WizardUpstreamService } from '@/modules/setup-wizard/wizard-upstream.service'
 
-import { makeApiReadinessWatcherService } from './api-readiness-watcher.service'
-
-import type { ApiReadinessWatcherService } from './api-readiness-watcher.service'
+import { ApiReadinessWatcherService } from './api-readiness-watcher.service'
 
 /**
  * The watcher is the GATE: nothing touches the ingress until it reports ready.
@@ -84,7 +82,7 @@ function makeWatcher(
     } as unknown as WizardUpstreamService['Service']
 
     return {
-        watcher: makeApiReadinessWatcherService(upstream),
+        watcher: new ApiReadinessWatcherService.live(upstream),
         calls: () => calls,
         paths: () => paths,
     }
@@ -257,7 +255,7 @@ describe('ApiReadinessWatcherService', () => {
             const upstream = {
                 forward: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')),
             } as unknown as WizardUpstreamService['Service']
-            const watcher = makeApiReadinessWatcherService(upstream)
+            const watcher = new ApiReadinessWatcherService.live(upstream)
 
             // A connection refusal is what the API looks like BEFORE it starts, which
             // in prod is the normal first state. The error channel would abort the

@@ -2,10 +2,10 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { NodeConfigRow } from '@deployer/node-state'
+import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
-import { makeWizardStateService } from './wizard-state.service'
+import { WizardStateService } from './wizard-state.service'
 
-import type { NodeConfigReader } from './node-config.port'
 
 /**
  * These are the wizard's PRE-GATE reads — the first thing its first render asks
@@ -32,11 +32,11 @@ import type { NodeConfigReader } from './node-config.port'
  * could not be satisfied.
  */
 function makeService(row: Record<string, unknown> | null) {
-    const repo: NodeConfigReader = {
+    const repo = {
         find: () =>
             Effect.succeed(row === null ? null : (row as NodeConfigRow)),
-    }
-    return makeWizardStateService(repo)
+    } as unknown as LocalNodeConfig['Service']
+    return new WizardStateService.live(repo)
 }
 
 describe('WizardStateService', () => {

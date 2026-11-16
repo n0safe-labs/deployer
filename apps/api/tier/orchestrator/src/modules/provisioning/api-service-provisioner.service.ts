@@ -36,7 +36,7 @@ export interface ProvisionedTier {
  * engine does not manage — no restart policy across nodes, no `service ls` visibility, no
  * placement. Scheduling services is what makes the API part of the cluster the operator just built.
  */
-export class ApiServiceProvisionerImpl {
+class ApiServiceProvisionerImpl {
     private readonly logger = new Logger('ApiServiceProvisioner')
 
     constructor(
@@ -172,9 +172,7 @@ export class ApiServiceProvisionerImpl {
 export class ApiServiceProvisioner extends Context.Service<
     ApiServiceProvisioner,
     ApiServiceProvisionerImpl
->()('setup/ApiServiceProvisioner') {}
+>()('orchestrator/ApiServiceProvisioner') {
+    static readonly live = ApiServiceProvisionerImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeApiServiceProvisioner = (
-    ...args: ConstructorParameters<typeof ApiServiceProvisionerImpl>
-): ApiServiceProvisionerImpl => new ApiServiceProvisionerImpl(...args)

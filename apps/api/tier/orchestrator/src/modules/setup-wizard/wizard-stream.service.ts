@@ -15,7 +15,7 @@ import {
 
 import type { SetupStreamEvent } from '@deployer/contracts-entities'
 
-import type { SetupPhaseService } from '@/modules/setup-health/setup-phase.service'
+import type { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import {
     isOrchestrationStepId,
     type OrchestrationStepId,
@@ -51,7 +51,7 @@ import type { WizardUpstreamService } from './wizard-upstream.service'
  * keeps teardown in one place (`takeUntil`) rather than spread across try/finally
  * blocks in a request handler.
  */
-export class WizardStreamServiceImpl {
+class WizardStreamServiceImpl {
     private readonly logger = new Logger('WizardStreamService')
 
     /**
@@ -64,7 +64,7 @@ export class WizardStreamServiceImpl {
 
     constructor(
         private readonly upstream: WizardUpstreamService['Service'],
-        private readonly phase: SetupPhaseService['Service']
+        private readonly phase: SetupPhase['Service']
     ) {}
 
     /**
@@ -436,9 +436,7 @@ function parseFrames(chunk: string): SetupStreamEvent[] {
 export class WizardStreamService extends Context.Service<
     WizardStreamService,
     WizardStreamServiceImpl
->()('setup/WizardStreamService') {}
+>()('orchestrator/WizardStreamService') {
+    static readonly live = WizardStreamServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeWizardStreamService = (
-    ...args: ConstructorParameters<typeof WizardStreamServiceImpl>
-): WizardStreamServiceImpl => new WizardStreamServiceImpl(...args)

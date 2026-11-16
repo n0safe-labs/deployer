@@ -28,7 +28,7 @@ const UPSTREAM_TIMEOUT_MS = 30_000
  * That keeps a single implementation of the wizard contract and means the
  * CLIENT needs no change: it calls `/setup/*` on whichever host is serving it.
  */
-export class WizardUpstreamServiceImpl {
+class WizardUpstreamServiceImpl {
     private readonly logger = new Logger('WizardUpstreamService')
 
     constructor(private readonly env: EnvService) {}
@@ -124,9 +124,7 @@ export class WizardUpstreamServiceImpl {
 export class WizardUpstreamService extends Context.Service<
     WizardUpstreamService,
     WizardUpstreamServiceImpl
->()('setup/WizardUpstreamService') {}
+>()('orchestrator/WizardUpstreamService') {
+    static readonly live = WizardUpstreamServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeWizardUpstreamService = (
-    ...args: ConstructorParameters<typeof WizardUpstreamServiceImpl>
-): WizardUpstreamServiceImpl => new WizardUpstreamServiceImpl(...args)

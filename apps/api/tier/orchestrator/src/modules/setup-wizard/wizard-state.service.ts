@@ -7,8 +7,7 @@ import type {
     SetupStateSnapshot,
     SetupBootstrapStrategy,
 } from '@deployer/contracts-entities'
-
-import { type NodeConfigReader } from './node-config.port'
+import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
 /**
  * The wizard's PRE-GATE state, answered locally.
@@ -48,10 +47,10 @@ import { type NodeConfigReader } from './node-config.port'
  *
  * What must NOT be duplicated is the provisioning flow, and it is not.
  */
-export class WizardStateServiceImpl {
+class WizardStateServiceImpl {
     private readonly logger = new Logger('WizardStateService')
 
-    constructor(private readonly nodeConfig: NodeConfigReader) {}
+    constructor(private readonly nodeConfig: LocalNodeConfig['Service']) {}
 
     /**
      * Whether this node has a COMPLETED platform.
@@ -176,9 +175,7 @@ export class WizardStateServiceImpl {
 export class WizardStateService extends Context.Service<
     WizardStateService,
     WizardStateServiceImpl
->()('setup/WizardStateService') {}
+>()('orchestrator/WizardStateService') {
+    static readonly live = WizardStateServiceImpl
+}
 
-/** The one way to build it — the module's `useFactory` and a spec both call this. */
-export const makeWizardStateService = (
-    ...args: ConstructorParameters<typeof WizardStateServiceImpl>
-): WizardStateServiceImpl => new WizardStateServiceImpl(...args)
