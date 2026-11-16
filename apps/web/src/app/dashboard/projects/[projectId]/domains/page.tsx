@@ -27,6 +27,7 @@ import {
     useProjectDomains,
     useRemoveProjectDomain,
     useUpdateProjectDomain,
+    useVerifyProjectDomain,
 } from '@/domains/domain/hooks'
 import { useProject } from '@/domains/project/hooks'
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
@@ -39,6 +40,7 @@ import {
     ChangePrimaryDomainDialog,
     RemoveDomainDialog,
 } from '../../_components/domains/DomainDialogs'
+import { DomainSetupDialog } from '../../_components/domains/DomainVerificationSteps'
 import {
     ProjectDomainRow,
     type ProjectDomain,
@@ -48,6 +50,16 @@ import { InlineError } from '../../_components/workload/WorkloadStates'
 const messageFor = (err: unknown, fallback: string): string =>
     isDefinedORPCError(err) ? getErrorMessage(err, fallback) : fallback
 
+interface SetupTarget {
+    id: string
+    domain: string
+    method: string
+    token: string | null
+    status: string
+    instructions?: string
+    verifiedAt?: string | Date | null
+}
+
 export default function ProjectDomainsPage() {
     const { projectId } = useParams<{ projectId: string }>()
     const { data: project } = useProject(projectId)
@@ -55,10 +67,12 @@ export default function ProjectDomainsPage() {
     const addDomain = useAddProjectDomain()
     const updateDomain = useUpdateProjectDomain()
     const removeDomain = useRemoveProjectDomain()
+    const verifyDomain = useVerifyProjectDomain()
 
     const [addOpen, setAddOpen] = useState(false)
     const [removing, setRemoving] = useState<ProjectDomain | null>(null)
     const [promoting, setPromoting] = useState<ProjectDomain | null>(null)
+    const [setup, setSetup] = useState<SetupTarget | null>(null)
     const domains = useMemo(() => domainsQuery.data ?? [], [domainsQuery.data])
     const currentPrimary = domains.find((d) => d.isPrimary)
 
@@ -84,11 +98,50 @@ export default function ProjectDomainsPage() {
 
     const add = async (values: AddDomainValues) => {
         try {
-            await addDomain.mutateAsync({ params: { projectId }, body: values })
-            toast.success('Domain added')
+            const result = await addDomain.mutateAsync({
+                params: { projectId },
+                body: values,
+            })
+            const created = result.projectDomain
+            setSetup({
+                id: created.id,
+                domain: created.domain,
+                method: created.verificationMethod,
+                token: created.verificationToken,
+                status: created.verificationStatus,
+                instructions: created.verificationInstructions.instructions,
+                verifiedAt: created.verifiedAt,
+            })
+            toast.success('Domain added — create the DNS record, then verify')
             setAddOpen(false)
         } catch (err) {
             toast.error(messageFor(err, 'Failed to add domain'))
+        }
+    }
+
+    const verify = async (target: { id: string; domain: string }) => {
+        try {
+            const result = await verifyDomain.mutateAsync({
+                params: { projectId, domainId: target.id },
+                body: {},
+            })
+            if (result.status === 'verified') {
+                toast.success(`${target.domain} verified`)
+                return true
+            }
+            toast.info('Not verified yet', {
+                description:
+                    'The record may still be propagating — check it matches exactly, then retry.',
+            })
+            return false
+        } catch (err) {
+            toast.error('Verification failed', {
+                description: messageFor(
+                    err,
+                    'The ownership record was not found.'
+                ),
+            })
+            return false
         }
     }
 
@@ -171,6 +224,26 @@ export default function ProjectDomainsPage() {
                                         <ProjectDomainRow
                                             key={d.id}
                                             domain={d}
+                                            verifyPending={verifyDomain.isPending}
+                                            onVerify={(domain) => {
+                                                void verify(domain)
+                                            }}
+                                            onSetup={(domain) => {
+                                                setSetup({
+                                                    id: domain.id,
+                                                    domain: domain.domain,
+                                                    method:
+                                                        domain.verificationMethod ??
+                                                        'txt_record',
+                                                    token:
+                                                        domain.verificationToken ??
+                                                        null,
+                                                    status:
+                                                        domain.verificationStatus,
+                                                    verifiedAt:
+                                                        domain.verifiedAt ?? null,
+                                                })
+                                            }}
                                             onRemove={setRemoving}
                                             onSetPrimary={setPromoting}
                                         />
@@ -227,6 +300,26 @@ export default function ProjectDomainsPage() {
                     }}
                     onConfirm={() => {
                         void makePrimary()
+                    }}
+                />
+            ) : null}
+            {setup ? (
+                <DomainSetupDialog
+                    open
+                    domain={setup.domain}
+                    method={setup.method}
+                    token={setup.token}
+                    status={setup.status}
+                    instructions={setup.instructions}
+                    verifiedAt={setup.verifiedAt}
+                    verifyPending={verifyDomain.isPending}
+                    onVerify={() => {
+                        void verify(setup).then((ok) => {
+                            if (ok) setSetup(null)
+                        })
+                    }}
+                    onClose={() => {
+                        setSetup(null)
                     }}
                 />
             ) : null}

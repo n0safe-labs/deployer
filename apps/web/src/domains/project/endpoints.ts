@@ -35,6 +35,12 @@ export const projectEndpoints = {
     getNetwork: orpc.project.getNetwork,
     updateNetwork: orpc.project.updateNetwork,
 
+    // Deployment rules (branch/glob → deploy | preview | skip)
+    listDeploymentRules: orpc.project.listDeploymentRules,
+    createDeploymentRule: orpc.project.createDeploymentRule,
+    updateDeploymentRule: orpc.project.updateDeploymentRule,
+    deleteDeploymentRule: orpc.project.deleteDeploymentRule,
+
     // Variable templates
     listVariableTemplates: orpc.project.listVariableTemplates,
     getVariableTemplate: orpc.project.getVariableTemplate,

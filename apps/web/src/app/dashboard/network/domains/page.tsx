@@ -1,6 +1,6 @@
 'use client'
 
-import { Building2, Globe, Plus, Siren } from 'lucide-react'
+import { Building2, CircleAlert, Globe, Plus, Siren } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -21,9 +21,11 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/select'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
+import { DomainSetupDialog } from '@/app/dashboard/projects/_components/domains/DomainVerificationSteps'
 import { EmptyState, PageErrorState, PageHeader } from '@/components/dashboard'
 import {
-    useProjectDomains,
+    useProjectDomainMappingsForProjects,
+    useProjectDomainsForProjects,
     useRemoveProjectDomain,
     useVerifyProjectDomain,
 } from '@/domains/domain/hooks'
@@ -41,7 +43,11 @@ import { DnsCheckDialog, RemoveDomainDialog } from './_components/dialogs'
 import { DomainsTable } from './_components/domains-table'
 import { useDomainReachability } from './_components/use-domain-reachability'
 
-import type { DomainRow, ReachabilityResult } from './_components/domain-types'
+import type {
+    CreatedDomain,
+    DomainRow,
+    ReachabilityResult,
+} from './_components/domain-types'
 
 function errorDescription(err: unknown, fallback: string): string {
     return isDefinedORPCError(err)
@@ -49,9 +55,23 @@ function errorDescription(err: unknown, fallback: string): string {
         : UNKNOWN_ORPC_ERROR_MESSAGE
 }
 
+interface SetupTarget {
+    id: string
+    domain: string
+    method: string
+    token: string | null
+    status: string
+    instructions?: string
+    verifiedAt?: string | Date | null
+}
+
 /**
- * Domains — the custom domains a project is served on. Ownership is proven by a
- * DNS record; reachability says whether the name actually lands on this stack.
+ * Domains — every custom domain across projects in one inventory (WEB-057),
+ * with the same verification stepper as the project page (WEB-056).
+ *
+ * Ownership is proven by a DNS record; reachability says whether the name
+ * actually lands on this stack. Certificate expiry and redirect policy are not
+ * in the domain contract, so the table names that instead of inventing them.
  */
 export default function NetworkDomainsPage() {
     const router = useRouter()
@@ -68,47 +88,94 @@ export default function NetworkDomainsPage() {
             (projectsData?.data ?? []).map((p) => ({ id: p.id, name: p.name })),
         [projectsData]
     )
-    const [chosenProjectId, setChosenProjectId] = useState('')
-    // Default to the first project; an explicit choice wins while it still exists.
-    const projectId = projects.some((p) => p.id === chosenProjectId)
-        ? chosenProjectId
-        : (projects[0]?.id ?? '')
+    const projectIds = useMemo(() => projects.map((p) => p.id), [projects])
 
-    const {
-        data: domainsData,
-        isLoading,
-        error,
-        refetch,
-    } = useProjectDomains(projectId)
-    const domains = useMemo<DomainRow[]>(
-        () => (domainsData ?? []) as DomainRow[],
-        [domainsData]
-    )
-    const { data: gate } = useCheckDomainGate()
-    const verify = useVerifyProjectDomain()
-    const remove = useRemoveProjectDomain()
-    const reach = useDomainReachability(domains)
+    const domainResults = useProjectDomainsForProjects(projectIds)
+    const mappingResults = useProjectDomainMappingsForProjects(projectIds)
 
+    const [projectFilter, setProjectFilter] = useState('all')
     const [addOpen, setAddOpen] = useState(false)
     const [toRemove, setToRemove] = useState<DomainRow | null>(null)
     const [dnsCheck, setDnsCheck] = useState<ReachabilityResult | null>(null)
+    const [setup, setSetup] = useState<SetupTarget | null>(null)
+
+    const rows = useMemo<DomainRow[]>(() => {
+        return projects.flatMap((project, index) => {
+            const mappings = mappingResults[index]?.data ?? []
+            return (domainResults[index]?.data ?? []).map((domain) => {
+                const mapping = mappings.find(
+                    (entry) => entry.projectDomainId === domain.id
+                )
+                return {
+                    id: domain.id,
+                    domain: domain.domain,
+                    verificationStatus: domain.verificationStatus,
+                    verificationMethod: domain.verificationMethod,
+                    verificationToken: domain.verificationToken,
+                    verifiedAt: domain.verifiedAt
+                        ? new Date(domain.verifiedAt).toISOString()
+                        : null,
+                    isPrimary: domain.isPrimary,
+                    projectId: project.id,
+                    projectName: project.name,
+                    bindings:
+                        mapping?.existingMappings.map((binding) => ({
+                            serviceName: binding.serviceName,
+                            fullUrl: binding.fullUrl,
+                        })) ?? [],
+                }
+            })
+        })
+    }, [projects, domainResults, mappingResults])
+
+    const reach = useDomainReachability(rows)
+    const { data: gate } = useCheckDomainGate()
+    const verify = useVerifyProjectDomain()
+    const remove = useRemoveProjectDomain()
 
     const gateBlocked = gate?.allowed === false
+    const domainsLoading =
+        projectsLoading || domainResults.some((result) => result.isLoading)
+    const domainsError =
+        domainResults.find((result) => result.error !== null)?.error ?? null
+    const bindingsUnavailable = mappingResults.some(
+        (result) => result.isError
+    )
 
-    const handleVerify = async (row: DomainRow) => {
+    const shown =
+        projectFilter === 'all'
+            ? rows
+            : rows.filter((row) => row.projectId === projectFilter)
+    const addProjectId =
+        projectFilter !== 'all'
+            ? projectFilter
+            : (projects[0]?.id ?? '')
+
+    const refetchAll = async () => {
+        await Promise.all([
+            refetchProjects(),
+            ...domainResults.map((result) => result.refetch()),
+            ...mappingResults.map((result) => result.refetch()),
+        ])
+    }
+
+    const handleVerify = async (target: { id: string; domain: string }) => {
+        const projectId = rows.find((row) => row.id === target.id)?.projectId
+        if (!projectId) return false
         try {
-            const result = (await verify.mutateAsync({
-                params: { projectId, domainId: row.id },
+            const result = await verify.mutateAsync({
+                params: { projectId, domainId: target.id },
                 body: {},
-            })) as unknown as { status: string }
-            if (result.status === 'verified')
-                toast.success(`${row.domain} verified`)
-            else
-                toast.info('Not verified yet', {
-                    description:
-                        'The DNS record may still be propagating — try again in a few minutes.',
-                })
-            await refetch()
+            })
+            if (result.status === 'verified') {
+                toast.success(`${target.domain} verified`)
+                return true
+            }
+            toast.info('Not verified yet', {
+                description:
+                    'The DNS record may still be propagating — check it matches exactly, then try again in a few minutes.',
+            })
+            return false
         } catch (err) {
             toast.error('Verification failed', {
                 description: errorDescription(
@@ -116,6 +183,7 @@ export default function NetworkDomainsPage() {
                     'The DNS record was not found.'
                 ),
             })
+            return false
         }
     }
 
@@ -130,6 +198,8 @@ export default function NetworkDomainsPage() {
 
     const handleRemove = async () => {
         if (toRemove === null) return
+        const projectId = toRemove.projectId
+        if (!projectId) return
         try {
             await remove.mutateAsync({
                 params: { projectId, domainId: toRemove.id },
@@ -143,18 +213,41 @@ export default function NetworkDomainsPage() {
         }
     }
 
+    const openSetupFromRow = (row: DomainRow) => {
+        setSetup({
+            id: row.id,
+            domain: row.domain,
+            method: row.verificationMethod,
+            token: row.verificationToken,
+            status: row.verificationStatus,
+            verifiedAt: row.verifiedAt,
+        })
+    }
+
+    const openSetupFromCreated = (created: CreatedDomain) => {
+        setSetup({
+            id: created.id,
+            domain: created.domain,
+            method: created.method,
+            token: created.token,
+            status: created.status,
+            instructions: created.instructions,
+            verifiedAt: created.verifiedAt,
+        })
+    }
+
     const header = (
         <PageHeader
             eyebrow="Network"
             title="Domains"
-            description="The custom domains a project is served on. Add one, prove you own it with a DNS record, and make sure it points at this stack."
+            description="Every custom domain across your projects: ownership, bindings, reachability and the next step. Certificate expiry and redirect rules are not exposed by the API yet."
             actions={
                 <Button
                     size="sm"
                     onClick={() => {
                         setAddOpen(true)
                     }}
-                    disabled={gateBlocked || projectId === ''}
+                    disabled={gateBlocked || projects.length === 0}
                 >
                     <Plus className="size-4" />
                     Add domain
@@ -217,7 +310,7 @@ export default function NetworkDomainsPage() {
                 >
                     Project
                 </Label>
-                <Select value={projectId} onValueChange={setChosenProjectId}>
+                <Select value={projectFilter} onValueChange={setProjectFilter}>
                     <SelectTrigger
                         id="domains-project"
                         className="w-64 max-w-full"
@@ -225,6 +318,7 @@ export default function NetworkDomainsPage() {
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
+                        <SelectItem value="all">All projects</SelectItem>
                         {projects.map((p) => (
                             <SelectItem key={p.id} value={p.id}>
                                 {p.name}
@@ -232,6 +326,10 @@ export default function NetworkDomainsPage() {
                         ))}
                     </SelectContent>
                 </Select>
+                <span className="text-muted-foreground text-sm">
+                    {shown.length} of {rows.length} domain
+                    {rows.length === 1 ? '' : 's'}
+                </span>
             </div>
 
             {gateBlocked ? (
@@ -249,22 +347,42 @@ export default function NetworkDomainsPage() {
                 </Alert>
             ) : null}
 
-            {isLoading ? (
+            {bindingsUnavailable ? (
+                <Alert>
+                    <CircleAlert className="size-4" />
+                    <AlertTitle>Bindings could not be listed</AlertTitle>
+                    <AlertDescription>
+                        The domains loaded, but the service-binding query failed,
+                        so the Bindings column is incomplete. Reachability and
+                        verification below are unaffected.
+                    </AlertDescription>
+                </Alert>
+            ) : null}
+
+            {domainsLoading ? (
                 <Skeleton className="h-48 w-full rounded-xl" />
-            ) : error !== null ? (
+            ) : domainsError !== null ? (
                 <PageErrorState
                     title="Failed to load domains"
                     message={errorDescription(
-                        error,
+                        domainsError,
                         'The domain list could not be read.'
                     )}
-                    onRetry={() => void refetch()}
+                    onRetry={() => void refetchAll()}
                 />
-            ) : domains.length === 0 ? (
+            ) : shown.length === 0 ? (
                 <EmptyState
                     icon={Globe}
-                    title="No domains yet — add one"
-                    description="A domain lets this project be reached on your own name instead of a generated address."
+                    title={
+                        rows.length === 0
+                            ? 'No domains yet — add one'
+                            : 'No domains in this project'
+                    }
+                    description={
+                        rows.length === 0
+                            ? 'A domain lets a project be reached on your own name instead of a generated address.'
+                            : 'Switch the filter to All projects, or add a domain to this project.'
+                    }
                     action={
                         gateBlocked
                             ? undefined
@@ -278,21 +396,27 @@ export default function NetworkDomainsPage() {
                 />
             ) : (
                 <DomainsTable
-                    domains={domains}
+                    domains={shown}
                     reachability={reach.states}
                     verifyPending={verify.isPending}
                     checkPending={reach.isChecking}
                     onVerify={(row) => void handleVerify(row)}
                     onInspect={(row) => void handleInspect(row)}
                     onRecheck={(row) => void reach.run(row.domain, row.id)}
+                    onSetup={openSetupFromRow}
                     onRemove={setToRemove}
                 />
             )}
 
             <AddDomainDialog
                 open={addOpen}
-                projectId={projectId}
+                projectId={addProjectId}
+                projects={projects}
                 onOpenChange={setAddOpen}
+                onAdded={(created) => {
+                    openSetupFromCreated(created)
+                    void refetchAll()
+                }}
             />
             <RemoveDomainDialog
                 domain={toRemove?.domain ?? null}
@@ -308,6 +432,26 @@ export default function NetworkDomainsPage() {
                     setDnsCheck(null)
                 }}
             />
+            {setup ? (
+                <DomainSetupDialog
+                    open
+                    domain={setup.domain}
+                    method={setup.method}
+                    token={setup.token}
+                    status={setup.status}
+                    instructions={setup.instructions}
+                    verifiedAt={setup.verifiedAt}
+                    verifyPending={verify.isPending}
+                    onVerify={() => {
+                        void handleVerify(setup).then((ok) => {
+                            if (ok) setSetup(null)
+                        })
+                    }}
+                    onClose={() => {
+                        setSetup(null)
+                    }}
+                />
+            ) : null}
         </div>
     )
 }

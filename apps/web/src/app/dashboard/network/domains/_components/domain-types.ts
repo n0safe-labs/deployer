@@ -6,6 +6,11 @@ export interface DomainRow {
     verificationMethod: string
     verificationToken: string
     verifiedAt: string | null
+    isPrimary?: boolean
+    /** Filled by the cross-project inventory; absent in the per-project response. */
+    projectId?: string
+    projectName?: string
+    bindings?: { serviceName: string; fullUrl: string }[]
 }
 
 export interface ReachabilityResult {
@@ -25,14 +30,17 @@ export interface ReachabilityState {
 
 export type VerificationMethod = 'txt_record' | 'cname_record'
 
-export const METHOD_LABELS: Record<string, string> = {
-    txt_record: 'TXT record',
-    cname_record: 'CNAME record',
+export interface CreatedDomain {
+    id: string
+    domain: string
+    method: string
+    token: string | null
+    status: string
+    instructions?: string
+    verifiedAt?: string | Date | null
 }
 
-/** Name of the record the operator must create for a domain's ownership check. */
-export function verificationRecordName(domain: string, method: string): string {
-    return method === 'txt_record'
-        ? `_deployer-verify.${domain}`
-        : '_deployer-verify'
-}
+export {
+    VERIFICATION_METHOD_LABELS as METHOD_LABELS,
+    verificationRecordName,
+} from '@/lib/domains/verification-record'

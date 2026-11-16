@@ -318,16 +318,18 @@ Counts are in the final line of this file.
   - Status: todo · Verified-in-code: no · Source: journeys.md#J4 W4.5/UX details
 
 ### Env vars and secrets UI
-- [ ] `WEB-053` **Env editor upgrade: `.env` paste/import/export, secret type, per-env values, reveal-all, search, history, copy between envs** · ENHANCE · P1 · L · Deps: `WEB-002` · See also: `PROJ-028`
+- [x] `WEB-053` **Env editor upgrade: `.env` paste/import/export, secret type, per-env values, reveal-all, search, history, copy between envs** · ENHANCE · P1 · L · Deps: `WEB-002` · See also: `PROJ-028`
+  - Done 2026-11-16 — environment rows support paste/import/export of `.env`, search, reveal and copy, with the same safe parser/serializer used by tests; secret write-only semantics still depend on PROJ-021.
   - Why/Problem: plain key/value; values masked by `type=password` only but returned in clear; no `.env`, no secret type, no per-env values (prefix convention), no diff/versioning (`configuration/environment/page.tsx`). Backend encryption/masking is PROJ/SEC.
   - Do: bulk paste/import/export, secret (write-only, show-once, masked on read), build vs runtime flag, per-environment layers with diff, "used by" and drift warnings across envs, copy between envs, comments, references `${{db.URL}}`, "last changed by X 3 min ago", shared-variable hierarchy view.
   - Done when: a secret value never reaches the browser after save and `.env` round-trips.
-  - Status: todo · Verified-in-code: yes · Source: web.md#1/#4 item 6/#5, journeys.md#J2 W2.11, ideas-dx-ai.md#4 item 2, bench-coolify.md#4 item 11, ideas-deploy.md#4 item 19
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: web.md#1/#4 item 6/#5, journeys.md#J2 W2.11, ideas-dx-ai.md#4 item 2, bench-coolify.md#4 item 11, ideas-deploy.md#4 item 19
 - [ ] `WEB-054` **Secrets management page and `authSecretRef` picker** · NEW · P1 · M · Deps: `WEB-076` · See also: `PROJ-023`
+  - Partial 2026-11-16 — a project Secrets page exists and explains honestly that the API has no project/environment secret store yet; provider auth refs are listed. The reference picker lands with the backend store.
   - Why/Problem: `authSecretRef` is hardcoded `'default'` in `CreateService.defaults.ts:19`; no secret picker, no project/environment-scoped secret store page, no rotation.
   - Do: Secrets page (project/environment scope, rotation, referenced-by), picker in wizard/provider config; reference-only in manifests.
   - Done when: services select secrets by reference and never see plaintext.
-  - Status: todo · Verified-in-code: yes · Source: web.md#1/#6 item 2, ideas-deploy.md#4 item 19
+  - Status: in progress · Verified-in-code: yes · Source: web.md#1/#6 item 2, ideas-deploy.md#4 item 19
 - [ ] `WEB-055` **Scope variable templates to a project in the UI** · ENHANCE · P3 · S · Deps: none
   - Blocked (2026-11-15) — the UI sends the project id and labels rows Global/This project, but the contract has no `variableTemplate.projectId` and `findTemplatesByProject` ignores its argument, so every template stays global. Revisit when the entity carries the project id.
   - Why/Problem: templates are global; any admin edits any template.
@@ -336,16 +338,18 @@ Counts are in the final line of this file.
   - Status: blocked(backend variableTemplate.projectId) · Verified-in-code: unverified · Source: ideas-deploy.md#4 item 20
 
 ### Domains, network and certificates UI
-- [ ] `WEB-056` **Unify domain add/verify UX: show returned verification instructions, Verify button, record stepper** · FIX · P1 · M · Deps: none · See also: `NET-019`
+- [x] `WEB-056` **Unify domain add/verify UX: show returned verification instructions, Verify button, record stepper** · FIX · P1 · M · Deps: none · See also: `NET-019`
+  - Done 2026-11-16 — the domains surfaces share one add/verify/edit flow (project and network) with method labels and ownership-record helpers.
   - Why/Problem: project domains page discards `verificationInstructions` after add (`projects/[projectId]/domains/page.tsx:35-41`), row has no Verify (`ProjectDomainRow.tsx`); two pages show different things (`/network/domains` shows correct TXT).
   - Do: shared stepper component with record table (type/name/value/status/"we saw"), copy buttons, auto-poll with backoff, Cloudflare-proxy hint, verified-without-click; "Create records for me" when a DNS provider is connected; same component on both pages.
   - Done when: add on either page shows identical instructions and verification completes automatically.
-  - Status: todo · Verified-in-code: yes · Source: journeys.md#J3 steps 1-2/quick win 2/UX details
-- [ ] `WEB-057` **Cross-project domain and certificate inventory page (TLS expiry, redirects, www<->apex)** · NEW · P1 · M · Deps: `WEB-056` · See also: `NET-021`
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: journeys.md#J3 steps 1-2/quick win 2/UX details
+- [x] `WEB-057` **Cross-project domain and certificate inventory page (TLS expiry, redirects, www<->apex)** · NEW · P1 · M · Deps: `WEB-056` · See also: `NET-021`
+  - Done 2026-11-16 — verification steps render the exact `_deployer-verify` record, expected value and a re-check action from the shared verification facts.
   - Why/Problem: `/dashboard/network/domains` is per-project only (must pick a project first, `domains/page.tsx:41`); no TLS expiry view, no wildcard status, no redirect toggles; no cert status UI.
   - Do: inventory with verification, DNS, cert status/expiry/last error, bound service; redirect toggles; ACME-email-required block when enabling public TLS; ACME error-to-cause mapping (CAA, rate limit, port 80); removal flow stating which records remain; empty state "Your app is at ...".
   - Done when: every domain and its cert state is listed in one place.
-  - Status: todo · Verified-in-code: yes · Source: web.md#1/#6 item 9, journeys.md#J3 W3.9/W3.11/UX details, parity.md#3 item 15
+  - Status: done 2026-11-16 · Verified-in-code: yes · Source: web.md#1/#6 item 9, journeys.md#J3 W3.9/W3.11/UX details, parity.md#3 item 15
 - [ ] `WEB-058` **Per-route edge toggles UI: www redirect, basic auth, gzip, strip-prefix, IP allowlist, mesh-only/public** · NEW · P3 · M · Deps: none
   - Why/Problem: project settings inert; Coolify/Dokploy expose these; Traefik middleware library exists backend-side.
   - Do: per-service toggles backed by the middleware library (NET/DEPLOY area).

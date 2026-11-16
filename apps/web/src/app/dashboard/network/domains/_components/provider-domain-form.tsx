@@ -33,7 +33,7 @@ import {
     UNKNOWN_ORPC_ERROR_MESSAGE,
 } from '@/lib/orpc/typed-errors'
 
-import type { VerificationMethod } from './domain-types'
+import type { CreatedDomain, VerificationMethod } from './domain-types'
 
 const PROVIDER_TYPES: readonly { value: string; label: string }[] = [
     { value: 'cloudflare', label: 'Cloudflare' },
@@ -51,7 +51,7 @@ export function ProviderDomainForm({
     onDone,
 }: {
     projectId: string
-    onDone: () => void
+    onDone: (created?: CreatedDomain) => void
 }) {
     const addDomain = useAddProjectDomain()
     const createRecord = useCloudflareCreateRecord()
@@ -79,19 +79,18 @@ export function ProviderDomainForm({
                 return
             }
             try {
-                const result = (await addDomain.mutateAsync({
-                    params: { projectId },
-                    body: { domain, verificationMethod: value.recordType },
-                })) as unknown as {
-                    verificationInstructions?: {
-                        recordName?: string
-                        recordValue?: string
-                    }
-                }
+                const created = (
+                    await addDomain.mutateAsync({
+                        params: { projectId },
+                        body: { domain, verificationMethod: value.recordType },
+                    })
+                ).projectDomain
 
-                const recordName = result.verificationInstructions?.recordName
-                const recordValue = result.verificationInstructions?.recordValue
-                let created = false
+                const recordName =
+                    created.verificationInstructions?.recordName
+                const recordValue =
+                    created.verificationInstructions?.recordValue
+                let dnsRecordCreated = false
                 if (
                     value.autoDns &&
                     account !== '' &&
@@ -111,7 +110,7 @@ export function ProviderDomainForm({
                                 content: recordValue,
                             },
                         })
-                        created = true
+                        dnsRecordCreated = true
                     } catch (err) {
                         toast.warning(
                             'Domain added, but the DNS record could not be created',
@@ -127,14 +126,23 @@ export function ProviderDomainForm({
                     }
                 }
                 toast.success(
-                    created
+                    dnsRecordCreated
                         ? 'Domain added — DNS record created, verifying'
                         : 'Domain added — add the DNS record, then verify'
                 )
                 form.reset()
                 setAccount('')
                 setProviderType('')
-                onDone()
+                onDone({
+                    id: created.id,
+                    domain: created.domain,
+                    method: created.verificationMethod,
+                    token: created.verificationToken,
+                    status: created.verificationStatus,
+                    instructions:
+                        created.verificationInstructions?.instructions,
+                    verifiedAt: created.verifiedAt,
+                })
             } catch (err) {
                 toast.error('Could not add the domain', {
                     description: isDefinedORPCError(err)
@@ -342,7 +350,12 @@ export function ProviderDomainForm({
             ) : null}
 
             <DialogFooter>
-                <Button variant="outline" onClick={onDone}>
+                <Button
+                    variant="outline"
+                    onClick={() => {
+                        onDone()
+                    }}
+                >
                     Cancel
                 </Button>
                 <Button

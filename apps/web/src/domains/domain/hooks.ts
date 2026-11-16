@@ -1,4 +1,4 @@
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useQueries, useQuery, useMutation } from '@tanstack/react-query'
 
 import { wrapWithInvalidations } from '../shared/helpers'
 
@@ -25,6 +25,32 @@ export function useProjectDomains(projectId: string) {
             input: { params: { projectId } },
         }),
         enabled: isIdUsable(projectId),
+    })
+}
+
+/** One query per project, for the cross-project inventory (WEB-057). */
+export function useProjectDomainsForProjects(projectIds: readonly string[]) {
+    return useQueries({
+        queries: projectIds.map((projectId) => ({
+            ...domainEndpoints.listProjectDomains.queryOptions({
+                input: { params: { projectId } },
+            }),
+            enabled: isIdUsable(projectId),
+        })),
+    })
+}
+
+/** Project domains with their service bindings, one query per project. */
+export function useProjectDomainMappingsForProjects(
+    projectIds: readonly string[]
+) {
+    return useQueries({
+        queries: projectIds.map((projectId) => ({
+            ...domainEndpoints.getAvailableDomainsForService.queryOptions({
+                input: { params: { projectId }, query: {} },
+            }),
+            enabled: isIdUsable(projectId),
+        })),
     })
 }
 

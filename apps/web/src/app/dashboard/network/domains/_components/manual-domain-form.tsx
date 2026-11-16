@@ -26,7 +26,7 @@ import {
     UNKNOWN_ORPC_ERROR_MESSAGE,
 } from '@/lib/orpc/typed-errors'
 
-import type { VerificationMethod } from './domain-types'
+import type { CreatedDomain, VerificationMethod } from './domain-types'
 
 /** Add a domain and create the verification record yourself. */
 export function ManualDomainForm({
@@ -34,7 +34,7 @@ export function ManualDomainForm({
     onDone,
 }: {
     projectId: string
-    onDone: () => void
+    onDone: (created?: CreatedDomain) => void
 }) {
     const addDomain = useAddProjectDomain()
     const form = useForm({
@@ -48,7 +48,7 @@ export function ManualDomainForm({
                 return
             }
             try {
-                await addDomain.mutateAsync({
+                const result = await addDomain.mutateAsync({
                     params: { projectId },
                     body: {
                         domain: value.domain.trim(),
@@ -57,7 +57,17 @@ export function ManualDomainForm({
                 })
                 toast.success('Domain added — add the DNS record, then verify')
                 form.reset()
-                onDone()
+                const created = result.projectDomain
+                onDone({
+                    id: created.id,
+                    domain: created.domain,
+                    method: created.verificationMethod,
+                    token: created.verificationToken,
+                    status: created.verificationStatus,
+                    instructions:
+                        created.verificationInstructions?.instructions,
+                    verifiedAt: created.verifiedAt,
+                })
             } catch (err) {
                 toast.error('Could not add the domain', {
                     description: isDefinedORPCError(err)
@@ -123,7 +133,12 @@ export function ManualDomainForm({
                 )}
             </form.Field>
             <DialogFooter>
-                <Button variant="outline" onClick={onDone}>
+                <Button
+                    variant="outline"
+                    onClick={() => {
+                        onDone()
+                    }}
+                >
                     Cancel
                 </Button>
                 <Button

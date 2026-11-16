@@ -58,7 +58,8 @@ export const ROLLBACK_UNDO_HINT =
 export const SECRET_COPY = {
     savedTitle: 'Environment variables saved',
     savedDescription:
-        'Values are write-only: the API never returns them. Changes apply on the next deploy. Undo by re-entering the previous value — the app keeps no secret history.',
+        'Changes apply on the next deploy. The API stores these values in clear and returns them on read, so this page only masks them; there is no secret type or history yet. Undo by re-entering the previous value.',
     lastChanged: 'Last changed',
-    valueNeverShown: 'Values are never shown after saving.',
+    valueNeverShown:
+        'The API still returns these values in clear; masking is page-side only.',
 } as const

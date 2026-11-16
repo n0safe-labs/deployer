@@ -46,6 +46,28 @@ const projectInvalidationsConfig: InvalidationConfig<ProjectEndpoints> = {
             : []
     },
 
+    // Deployment rules
+    createDeploymentRule: ({ input, keys }) => {
+        const id = resolveProjectId(input)
+        return id
+            ? [keys.listDeploymentRules({ input: { params: { id } } })]
+            : []
+    },
+
+    updateDeploymentRule: ({ input, keys }) => {
+        const id = resolveProjectId(input)
+        return id
+            ? [keys.listDeploymentRules({ input: { params: { id } } })]
+            : []
+    },
+
+    deleteDeploymentRule: ({ input, keys }) => {
+        const id = resolveProjectId(input)
+        return id
+            ? [keys.listDeploymentRules({ input: { params: { id } } })]
+            : []
+    },
+
     // Collaborator mutations
     inviteCollaborator: ({ input, keys }) => {
         const projectId = resolveProjectId(input)

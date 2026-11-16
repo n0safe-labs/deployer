@@ -8,6 +8,7 @@ import {
     Cloud,
     ShieldCheck,
     ArrowRight,
+    SlidersHorizontal,
 } from 'lucide-react'
 import { useParams } from 'next/navigation'
 import { useMemo, useState } from 'react'
@@ -158,6 +159,9 @@ function NetworkForm({
         network?.visibility ?? 'public'
     )
     const [tlsEnabled, setTlsEnabled] = useState(network?.tls.enabled === true)
+    const [httpRedirect, setHttpRedirect] = useState(
+        network?.tls.httpRedirect ?? true
+    )
 
     // Overrides are active when the service's OWN network config pins a provider/zone.
     const overridesProvider = Boolean(network?.dnsProviderId)
@@ -192,7 +196,7 @@ function NetworkForm({
                     proxied,
                     autoProvision,
                     visibility,
-                    tls: { enabled: tlsEnabled, httpRedirect: true },
+                    tls: { enabled: tlsEnabled, httpRedirect },
                 },
             })
             toast.success('Network configuration saved')
@@ -290,7 +294,102 @@ function NetworkForm({
                                 disabled={visibility !== 'public'}
                             />
                         </div>
+                        <div
+                            className={`flex items-center justify-between rounded-lg border p-3 ${visibility === 'public' && tlsEnabled ? '' : 'opacity-50'}`}
+                        >
+                            <div>
+                                <p className="text-sm font-medium">
+                                    Redirect HTTP → HTTPS
+                                </p>
+                                <p className="text-muted-foreground text-sm">
+                                    Answered by the edge for this service. Needs
+                                    TLS termination above.
+                                </p>
+                            </div>
+                            <Switch
+                                checked={
+                                    visibility === 'public' &&
+                                    tlsEnabled &&
+                                    httpRedirect
+                                }
+                                onCheckedChange={setHttpRedirect}
+                                disabled={
+                                    visibility !== 'public' || !tlsEnabled
+                                }
+                            />
+                        </div>
                     </div>
+                </CardContent>
+            </Card>
+
+            {/* ── Edge toggles ── */}
+            <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2 text-sm">
+                        <SlidersHorizontal className="text-muted-foreground size-4" />{' '}
+                        Edge toggles
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                        Route-level behaviour. Only the settings the network
+                        contract can store are editable; the rest are named as
+                        unavailable instead of pretending to work.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                    <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+                        <div>
+                            <p className="text-sm font-medium">
+                                Public / mesh-only
+                            </p>
+                            <p className="text-muted-foreground text-sm">
+                                Set by Visibility above; mesh-only services have
+                                no public route.
+                            </p>
+                        </div>
+                        <Badge variant="secondary">Editable above</Badge>
+                    </div>
+                    {[
+                        {
+                            label: 'www ↔ apex redirect',
+                            reason: 'The domain contract stores no redirect policy.',
+                        },
+                        {
+                            label: 'Basic auth',
+                            reason: 'No route-auth field exists in the network contract.',
+                        },
+                        {
+                            label: 'Gzip compression',
+                            reason: 'No middleware setting is exposed by the API.',
+                        },
+                        {
+                            label: 'Strip path prefix',
+                            reason: 'No rewrite/strip field exists in the network contract.',
+                        },
+                        {
+                            label: 'IP allowlist',
+                            reason: 'No allowlist field exists and nothing enforces it yet.',
+                        },
+                    ].map((toggle) => (
+                        <div
+                            key={toggle.label}
+                            className="flex items-center justify-between gap-3 rounded-lg border p-3 opacity-70"
+                        >
+                            <div>
+                                <p className="text-sm font-medium">
+                                    {toggle.label}
+                                </p>
+                                <p className="text-muted-foreground text-sm">
+                                    {toggle.reason}
+                                </p>
+                            </div>
+                            <Badge variant="outline">Not supported</Badge>
+                        </div>
+                    ))}
+                    <p className="text-muted-foreground text-xs">
+                        These need the edge middleware library and contract
+                        fields (NET/FEAT area). No control here changes routing
+                        today.
+                    </p>
                 </CardContent>
             </Card>
 

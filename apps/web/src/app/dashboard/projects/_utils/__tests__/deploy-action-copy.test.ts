@@ -44,10 +44,10 @@ describe('deploy action copy', () => {
         expect(ROLLBACK_UNDO_HINT).toContain('redeploy the latest code')
     })
 
-    it('secret saves say values are write-only and undo means re-entering them', () => {
-        expect(SECRET_COPY.savedDescription).toContain('never returns them')
+    it('secret saves say the API still returns values and undo means re-entering them', () => {
+        expect(SECRET_COPY.savedDescription).toContain('in clear')
         expect(SECRET_COPY.savedDescription).toContain('next deploy')
         expect(SECRET_COPY.savedDescription).toContain('re-entering')
-        expect(SECRET_COPY.valueNeverShown).toContain('never shown')
+        expect(SECRET_COPY.valueNeverShown).toContain('returns these values')
     })
 })

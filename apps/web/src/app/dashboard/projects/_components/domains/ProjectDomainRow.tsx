@@ -6,6 +6,7 @@ import {
     CircleX,
     Loader2,
     RefreshCw,
+    ShieldCheck,
     Star,
     Trash2,
 } from 'lucide-react'
@@ -25,6 +26,8 @@ export interface ProjectDomain {
     domain: string
     verificationStatus: string
     verificationMethod?: string
+    verificationToken?: string | null
+    verifiedAt?: string | Date | null
     isPrimary: boolean
     createdAt: Date | string
 }
@@ -32,10 +35,16 @@ export interface ProjectDomain {
 /** One domain. Owns its own reachability check (runs on mount, re-run on demand). */
 export function ProjectDomainRow({
     domain,
+    verifyPending,
+    onVerify,
+    onSetup,
     onRemove,
     onSetPrimary,
 }: {
     domain: ProjectDomain
+    verifyPending: boolean
+    onVerify: (domain: ProjectDomain) => void
+    onSetup: (domain: ProjectDomain) => void
     onRemove: (domain: ProjectDomain) => void
     onSetPrimary: (domain: ProjectDomain) => void
 }) {
@@ -132,6 +141,33 @@ export function ProjectDomainRow({
                             <Star className="size-4" />
                         </Button>
                     )}
+                    {domain.verificationStatus !== 'verified' ? (
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8"
+                            disabled={verifyPending}
+                            onClick={() => {
+                                onVerify(domain)
+                            }}
+                            title="Verify ownership now"
+                            aria-label={`Verify ${name}`}
+                        >
+                            <ShieldCheck className="size-4" />
+                        </Button>
+                    ) : null}
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-8"
+                        onClick={() => {
+                            onSetup(domain)
+                        }}
+                        title="Verification setup"
+                        aria-label={`Set up verification for ${name}`}
+                    >
+                        <CircleAlert className="size-4" />
+                    </Button>
                     <Button
                         variant="ghost"
                         size="icon"

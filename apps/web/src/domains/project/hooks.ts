@@ -104,8 +104,43 @@ export function useUpdateProjectNetwork() {
     )
 }
 
-export function useProjectVariableTemplates(projectId: string) {
+export function useProjectDeploymentRules(projectId: string) {
     return useQuery({
+        ...projectEndpoints.listDeploymentRules.queryOptions({
+            input: { params: { id: projectId } },
+        }),
+        enabled: isProjectIdUsable(projectId),
+    })
+}
+
+export function useCreateDeploymentRule() {
+    return useMutation(
+        projectEndpoints.createDeploymentRule.mutationOptions({
+            onSuccess:
+                enhancedProject.createDeploymentRule.withInvalidationOnSuccess(),
+        })
+    )
+}
+
+export function useUpdateDeploymentRule() {
+    return useMutation(
+        projectEndpoints.updateDeploymentRule.mutationOptions({
+            onSuccess:
+                enhancedProject.updateDeploymentRule.withInvalidationOnSuccess(),
+        })
+    )
+}
+
+export function useDeleteDeploymentRule() {
+    return useMutation(
+        projectEndpoints.deleteDeploymentRule.mutationOptions({
+            onSuccess:
+                enhancedProject.deleteDeploymentRule.withInvalidationOnSuccess(),
+        })
+    )
+}
+
+export function useProjectVariableTemplates(projectId: string) {    return useQuery({
         ...projectEndpoints.listVariableTemplates.queryOptions({
             input: { params: { id: projectId } },
         }),

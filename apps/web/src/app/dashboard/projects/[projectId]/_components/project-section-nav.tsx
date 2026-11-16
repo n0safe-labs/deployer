@@ -9,6 +9,7 @@ import {
     Globe,
     Users,
     Settings2,
+    KeyRound,
     type LucideIcon,
 } from 'lucide-react'
 
@@ -21,6 +22,7 @@ import {
     AuthDashboardProjectsProjectIdDeployments,
     AuthDashboardProjectsProjectIdTeam,
     AuthDashboardProjectsProjectIdDomains,
+    AuthDashboardProjectsProjectIdSecrets,
 } from '@/routes'
 
 import {
@@ -37,6 +39,7 @@ type ProjectSection =
     | 'deployments'
     | 'team'
     | 'domains'
+    | 'secrets'
 
 interface ProjectSectionNavProps {
     projectId: string
@@ -54,6 +57,7 @@ const sections: readonly {
     { key: 'deployments', title: 'Deployments', icon: Rocket },
     { key: 'dependencies', title: 'Dependencies', icon: Network },
     { key: 'domains', title: 'Domains', icon: Globe },
+    { key: 'secrets', title: 'Secrets', icon: KeyRound },
     { key: 'team', title: 'Team', icon: Users },
     { key: 'configuration', title: 'Settings', icon: Settings2 },
 ]
@@ -67,6 +71,7 @@ const sectionRoute = {
     deployments: AuthDashboardProjectsProjectIdDeployments,
     team: AuthDashboardProjectsProjectIdTeam,
     domains: AuthDashboardProjectsProjectIdDomains,
+    secrets: AuthDashboardProjectsProjectIdSecrets,
 } as const
 
 /** Project section tabs: same tab strip as every other section, scrolls horizontally at 375 px. */

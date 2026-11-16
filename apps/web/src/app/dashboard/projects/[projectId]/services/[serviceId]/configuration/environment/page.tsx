@@ -10,12 +10,18 @@ import {
     LayoutTemplate,
     Eye,
     EyeOff,
+    CircleAlert,
 } from 'lucide-react'
 import { useParams } from 'next/navigation'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { ENV_NAMES, type EnvName } from '@deployer/contracts-common'
+import {
+    Alert,
+    AlertDescription,
+    AlertTitle,
+} from '@n0safe-labs/ui/components/shadcn/alert'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -30,6 +36,10 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { RelativeTime } from '@/app/dashboard/_components/relative-time'
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
 import { SECRET_COPY } from '@/app/dashboard/projects/_utils/deploy-action-copy'
+import {
+    isLikelySecretKey,
+    type EnvEntry,
+} from '@/app/dashboard/projects/_utils/env-file'
 import {
     PAUSED_ENVIRONMENT,
     isEnvironmentPaused,
@@ -54,6 +64,7 @@ import {
 } from '@/routes'
 
 import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
+import { EnvEditorToolbar } from './_components/env-editor-toolbar'
 
 const ENV_META: Record<EnvName, { color: string; label: string }> = {
     production: { color: 'text-red-500', label: 'Production' },
@@ -124,12 +135,14 @@ function EnvironmentForm({
 
     const [editing, setEditing] = useState(false)
     const [editEnabledEnvs, setEditEnabledEnvs] = useState<EnvName[]>([])
-    const [vars, setVars] = useState<{ key: string; value: string }[]>(() =>
+    const [vars, setVars] = useState<EnvEntry[]>(() =>
         Object.entries(service.environmentVariables ?? {}).map(
             ([key, value]) => ({ key, value })
         )
     )
     const [revealedKeys, setRevealedKeys] = useState<Set<string>>(new Set())
+    const [revealAll, setRevealAll] = useState(false)
+    const [query, setQuery] = useState('')
 
     const templates = useMemo(
         () => templatesData?.templates ?? [],
@@ -226,6 +239,21 @@ function EnvironmentForm({
         })
         if (!editing) setEditing(true)
         toast.success('Template variables applied')
+    }
+
+    const needle = query.trim().toLowerCase()
+    const visibleVars = needle
+        ? vars
+              .map((entry, index) => ({ entry, index }))
+              .filter(({ entry }) =>
+                  entry.key.toLowerCase().includes(needle)
+              )
+        : vars.map((entry, index) => ({ entry, index }))
+
+    const toggleRevealAll = () => {
+        const next = !revealAll
+        setRevealAll(next)
+        setRevealedKeys(next ? new Set(vars.map((v) => v.key)) : new Set())
     }
 
     return (
@@ -470,17 +498,65 @@ function EnvironmentForm({
                         Environment variables
                     </CardTitle>
                     <CardDescription className="text-xs">
-                        Injected into every deployment. Prefix{' '}
-                        <code className="font-mono">ENV_NAME</code> for per-env
-                        values. {SECRET_COPY.lastChanged}{' '}
-                        <RelativeTime value={service.updatedAt} />.{' '}
-                        {SECRET_COPY.valueNeverShown}
+                        Injected into every enabled environment as written — the
+                        API has no per-environment layer yet. Values are masked
+                        in this page, but the API still returns them in clear on
+                        read. {SECRET_COPY.lastChanged}{' '}
+                        <RelativeTime value={service.updatedAt} />.
                     </CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-2">
+                <CardContent className="space-y-3">
+                    <Alert>
+                        <CircleAlert className="size-4" />
+                        <AlertTitle>Not every env feature exists yet</AlertTitle>
+                        <AlertDescription className="space-y-1 text-xs">
+                            <p>
+                                Per-environment values, a write-only secret type,
+                                version history, and <code>$&#123;&#123;ref&#125;&#125;</code>{' '}
+                                resolution need the API layers below this page.
+                                A key here is one value for every environment.
+                            </p>
+                            <p>
+                                Masking and the “looks secret” badge are
+                                client-side only — treat anything on this page as
+                                readable by anyone who can open it.
+                            </p>
+                        </AlertDescription>
+                    </Alert>
+
+                    <EnvEditorToolbar
+                        entries={vars}
+                        query={query}
+                        onQueryChange={setQuery}
+                        revealAll={revealAll}
+                        onToggleRevealAll={toggleRevealAll}
+                        onApplyImport={(next, counts) => {
+                            setVars(next)
+                            if (!editing) setEditing(true)
+                            toast.success('Variables staged from .env', {
+                                description: `${counts.added} new, ${counts.changed} changed, ${counts.unchanged} unchanged. Save to apply.`,
+                            })
+                        }}
+                    />
+
                     {vars.length === 0 && (
                         <p className="text-muted-foreground text-sm">
                             No environment variables defined.
+                        </p>
+                    )}
+                    {vars.length > 0 && visibleVars.length === 0 && (
+                        <p className="text-muted-foreground text-sm">
+                            No keys match “{query}”.{' '}
+                            <button
+                                type="button"
+                                className="underline underline-offset-2"
+                                onClick={() => {
+                                    setQuery('')
+                                }}
+                            >
+                                Clear the search
+                            </button>
+                            .
                         </p>
                     )}
                     {/* Duplicate-key warning (last one wins on save) */}
@@ -501,8 +577,9 @@ function EnvironmentForm({
                             </p>
                         )
                     })()}
-                    {vars.map((entry, i) => {
-                        const revealed = revealedKeys.has(entry.key)
+                    {visibleVars.map(({ entry, index: i }) => {
+                        const revealed = revealAll || revealedKeys.has(entry.key)
+                        const likelySecret = isLikelySecretKey(entry.key)
                         return (
                             <div key={i} className="flex items-center gap-1.5">
                                 <Input
@@ -518,13 +595,25 @@ function EnvironmentForm({
                                         }
                                     }}
                                     placeholder="DATABASE_URL"
+                                    autoComplete="off"
                                     className="h-8 w-64 font-mono text-xs"
                                     aria-label="Variable key"
                                 />
+                                {likelySecret ? (
+                                    <Badge
+                                        variant="outline"
+                                        className="shrink-0 text-[10px]"
+                                        title="Name looks like a secret. The API has no secret type yet (PROJ-021), so this only hides it in the page."
+                                    >
+                                        secret?
+                                    </Badge>
+                                ) : null}
                                 <span className="text-muted-foreground">=</span>
                                 <Input
                                     value={entry.value}
                                     type={revealed ? 'text' : 'password'}
+                                    autoComplete="off"
+                                    spellCheck={false}
                                     onChange={(e) => {
                                         const nv = [...vars]
                                         if (nv[i]) {
@@ -545,6 +634,21 @@ function EnvironmentForm({
                                     size="icon"
                                     className="size-7 shrink-0"
                                     onClick={() => {
+                                        if (revealAll) {
+                                            setRevealAll(false)
+                                            setRevealedKeys(
+                                                new Set(
+                                                    vars
+                                                        .map((v) => v.key)
+                                                        .filter(
+                                                            (key) =>
+                                                                key !==
+                                                                entry.key
+                                                        )
+                                                )
+                                            )
+                                            return
+                                        }
                                         setRevealedKeys((prev) => {
                                             const next = new Set(prev)
                                             if (revealed) next.delete(entry.key)

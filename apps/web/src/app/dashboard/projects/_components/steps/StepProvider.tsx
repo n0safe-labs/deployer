@@ -47,11 +47,23 @@ import type {
 } from '../CreateService.hook'
 
 const AUTH_SECRET_OPTIONS = [
-    { value: 'default', label: 'Default (built-in)' },
-    { value: 'vault', label: 'HashiCorp Vault' },
-    { value: 'aws-secrets-manager', label: 'AWS Secrets Manager' },
-    { value: 'gcp-secret-manager', label: 'GCP Secret Manager' },
-    { value: 'azure-key-vault', label: 'Azure Key Vault' },
+    { value: 'default', label: 'Default (built-in)', disabled: false },
+    { value: 'vault', label: 'HashiCorp Vault — not supported yet', disabled: true },
+    {
+        value: 'aws-secrets-manager',
+        label: 'AWS Secrets Manager — not supported yet',
+        disabled: true,
+    },
+    {
+        value: 'gcp-secret-manager',
+        label: 'GCP Secret Manager — not supported yet',
+        disabled: true,
+    },
+    {
+        value: 'azure-key-vault',
+        label: 'Azure Key Vault — not supported yet',
+        disabled: true,
+    },
 ] as const
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -452,6 +464,9 @@ export function StepProvider({ form }: { form: CreateServiceFormApi }) {
                                                         <SelectItem
                                                             key={opt.value}
                                                             value={opt.value}
+                                                            disabled={
+                                                                opt.disabled
+                                                            }
                                                         >
                                                             {opt.label}
                                                         </SelectItem>
@@ -460,10 +475,11 @@ export function StepProvider({ form }: { form: CreateServiceFormApi }) {
                                             </SelectContent>
                                         </Select>
                                         <FieldDescription>
-                                            Where credentials for this source
-                                            are read from. Keep Default unless
-                                            you store them in an external secret
-                                            manager.
+                                            Only the built-in default is
+                                            resolved today. The API stores the
+                                            other references but never reads
+                                            them, so they are disabled until the
+                                            resolver lands (PROJ-023).
                                         </FieldDescription>
                                     </Field>
                                 )}
