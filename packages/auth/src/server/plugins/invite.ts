@@ -158,7 +158,7 @@ export const invitePlugin = <TRoles extends string>(
                         // @ts-expect-error UserWithRole type assertion
                         const canCreateInvite = options.canCreateInvite(user)
                         if (!canCreateInvite) {
-                            throw ctx.error('BAD_REQUEST', {
+                            throw ctx.error('FORBIDDEN', {
                                 message:
                                     ERROR_CODES.INSUFFICIENT_PERMISSIONS
                                         .message,
@@ -285,7 +285,7 @@ export const invitePlugin = <TRoles extends string>(
                         // @ts-expect-error UserWithRole type assertion
                         const canListInvites = options.canCreateInvite(user)
                         if (!canListInvites) {
-                            throw ctx.error('BAD_REQUEST', {
+                            throw ctx.error('FORBIDDEN', {
                                 message:
                                     ERROR_CODES.INSUFFICIENT_PERMISSIONS
                                         .message,

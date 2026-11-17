@@ -229,6 +229,19 @@ describe('InvitationService', () => {
         expect(repo.list).toHaveBeenCalledWith('pending')
     })
 
+    it('refuses a revocation without `user:create`, before touching the row', async () => {
+        const outcome = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('u1', 'user'), (i) =>
+                    i.revoke('11111111-1111-4111-8111-111111111111')
+                )
+            )
+        )
+
+        expect(outcome).toBeInstanceOf(InvitationForbidden)
+        expect(repo.revoke).not.toHaveBeenCalled()
+    })
+
     it('distinguishes a missing invitation from one no longer revocable', async () => {
         repo.revoke.mockImplementationOnce(() => Effect.succeed('missing'))
         const missing = await Effect.runPromise(

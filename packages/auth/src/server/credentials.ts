@@ -396,13 +396,16 @@ export interface MeshReplayGuard {
 export function memoryReplayGuard(windowSeconds = 300): MeshReplayGuard {
     const seen = new Map<string, number>()
     return {
-        claim: (nonce, timestampSeconds) => {
+        claim: (nonce, _timestampSeconds) => {
             const now = Date.now() / 1000
             for (const [key, expiresAt] of seen) {
                 if (expiresAt <= now) seen.delete(key)
             }
             if (seen.has(nonce)) return Promise.resolve(false)
-            seen.set(nonce, timestampSeconds + windowSeconds)
+            // Expiry is when the guard SAW the nonce, not the timestamp the caller signed: pruning by the
+            // presented time lets a caller replay a nonce whose signed timestamp is outside the wall clock,
+            // which is exactly what a captured request carries.
+            seen.set(nonce, now + windowSeconds)
             return Promise.resolve(true)
         },
     }

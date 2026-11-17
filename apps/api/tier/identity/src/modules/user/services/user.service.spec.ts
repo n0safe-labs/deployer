@@ -655,10 +655,13 @@ describe('UserService', () => {
             })
         })
 
-        it('passes an image and a role through when given', async () => {
+        it('writes a role through the grant, not into the insert', async () => {
             repo.emailExists.mockReturnValue(Effect.succeed(false))
-            repo.insert.mockImplementation((input: unknown) =>
-                Effect.succeed(input)
+            repo.insert.mockImplementation(() =>
+                Effect.succeed(userRow({ id: 'created-1', role: 'user' }))
+            )
+            repo.findById.mockReturnValue(
+                Effect.succeed(userRow({ id: 'created-1', role: 'user' }))
             )
 
             await run(
@@ -670,10 +673,13 @@ describe('UserService', () => {
                 })
             )
 
+            // The projection is a grant (`AUTH-052`): the row is created at the baseline, then granted.
             expect(repo.insert).toHaveBeenCalledWith({
                 name: 'Ada',
                 email: 'a@b.co',
                 image: 'i.png',
+            })
+            expect(repo.applySecurityChange).toHaveBeenCalledWith('created-1', {
                 role: 'viewer',
             })
         })
@@ -688,8 +694,11 @@ describe('UserService', () => {
 
         it('forbids an admin granting superAdmin, but lets a superAdmin', async () => {
             repo.emailExists.mockReturnValue(Effect.succeed(false))
-            repo.insert.mockImplementation((input: unknown) =>
-                Effect.succeed(input)
+            repo.insert.mockImplementation(() =>
+                Effect.succeed(userRow({ id: 'created-1', role: 'user' }))
+            )
+            repo.findById.mockReturnValue(
+                Effect.succeed(userRow({ id: 'created-1', role: 'user' }))
             )
             const input = {
                 name: 'Root',
@@ -801,9 +810,10 @@ describe('UserService', () => {
         })
 
         it('lets an admin change a role, but never to its own rank or above', async () => {
-            await run(service.update(admin, 'user-1', { role: 'viewer' }, {}))
-            expect(repo.update).toHaveBeenCalledWith('user-1', {
-                role: 'viewer',
+            await run(service.update(admin, 'user-1', { role: 'operator' }, {}))
+            // The projection is the grant's write (`AUTH-052`).
+            expect(repo.applySecurityChange).toHaveBeenCalledWith('user-1', {
+                role: 'operator',
             })
 
             // `>=` is refused, not just `>`: an admin minting another admin is the same escalation as minting a
@@ -1081,6 +1091,85 @@ describe('UserService', () => {
                     expect(repo.delete).not.toHaveBeenCalled()
                 }
             )
+        })
+    })
+
+    /**
+     * `AUTH-044`: the two role doors (`set-role`, and a profile `update` carrying `role`) obey the
+     * same hierarchy as ban/remove/update. `admin` cannot grant its own rank or above, and cannot act
+     * on a `superAdmin` at all.
+     */
+    describe('role changes cannot cross the hierarchy', () => {
+        beforeEach(() => {
+            repo.applySecurityChange.mockImplementation(
+                (id: string, patch: object) =>
+                    Effect.succeed(userRow({ id, ...patch }))
+            )
+        })
+
+        it.each(['superAdmin', 'admin'] as const)(
+            'refuses an admin granting %s',
+            async (granted) => {
+                repo.findById.mockReturnValue(
+                    Effect.succeed(userRow({ id: 'target-1', role: 'viewer' }))
+                )
+
+                await expect(
+                    failureOf(service.setRole(admin, 'target-1', granted))
+                ).resolves.toBeInstanceOf(UserForbidden)
+                expect(repo.applySecurityChange).not.toHaveBeenCalled()
+            }
+        )
+
+        it('refuses an admin demoting or promoting a superAdmin', async () => {
+            repo.findById.mockReturnValue(
+                Effect.succeed(userRow({ id: 'target-1', role: 'superAdmin' }))
+            )
+
+            for (const role of ['viewer', 'admin', 'superAdmin'] as const) {
+                await expect(
+                    failureOf(service.setRole(admin, 'target-1', role))
+                ).resolves.toBeInstanceOf(UserForbidden)
+                await expect(
+                    failureOf(service.update(admin, 'target-1', { role }, {}))
+                ).resolves.toBeInstanceOf(UserForbidden)
+            }
+            expect(repo.applySecurityChange).not.toHaveBeenCalled()
+        })
+
+        it('refuses the same escalation through the profile update', async () => {
+            repo.findById.mockReturnValue(
+                Effect.succeed(userRow({ id: 'target-1', role: 'viewer' }))
+            )
+
+            await expect(
+                failureOf(
+                    service.update(admin, 'target-1', { role: 'admin' }, {})
+                )
+            ).resolves.toBeInstanceOf(UserForbidden)
+            await expect(
+                failureOf(
+                    service.update(
+                        admin,
+                        'target-1',
+                        { role: 'superAdmin' },
+                        {}
+                    )
+                )
+            ).resolves.toBeInstanceOf(UserForbidden)
+            expect(repo.applySecurityChange).not.toHaveBeenCalled()
+        })
+
+        it('lets a superAdmin grant a lower role, in the grant transaction', async () => {
+            repo.findById.mockReturnValue(
+                Effect.succeed(userRow({ id: 'target-1', role: 'viewer' }))
+            )
+
+            await run(service.setRole(root, 'target-1', 'admin'))
+
+            expect(repo.applySecurityChange).toHaveBeenCalledWith('target-1', {
+                role: 'admin',
+            })
         })
     })
 

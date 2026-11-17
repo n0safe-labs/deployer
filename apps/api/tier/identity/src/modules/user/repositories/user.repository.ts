@@ -338,9 +338,8 @@ export class UserRepository extends Context.Service<
                             email: input.email,
                             image: input.image ?? null,
                             emailVerified: false,
-                            ...(input.role === undefined
-                                ? {}
-                                : { role: input.role }),
+                            // `role` is a projection written by `Grants` (`AUTH-052`), never at insert:
+                            // the column takes the schema default (the baseline) until a grant says otherwise.
                             createdAt: new Date(),
                             updatedAt: new Date(),
                         })

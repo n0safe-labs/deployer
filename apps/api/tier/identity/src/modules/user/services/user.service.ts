@@ -24,6 +24,7 @@ import {
     type UserRepositoryShape,
 } from '../repositories/user.repository'
 
+import { GrantsService, type GrantsServiceShape } from './grants.service'
 import { rule } from './user.service.utils'
 
 import type { UserQuery } from './user.service.types'
@@ -108,7 +109,12 @@ export type UserServiceShape = {
     ) => Effect.Effect<
         User,
         UserFailure,
-        Ambient | UserRepository | DatabasePort | StepUpService | AuditService
+        | Ambient
+        | UserRepository
+        | DatabasePort
+        | StepUpService
+        | RoleService
+        | AuditService
     >
     readonly setBanned: (
         id: string,
@@ -191,8 +197,11 @@ export class UserService extends Context.Service<
     static readonly live = class UserServiceImpl {
         private readonly shape: UserServiceShape
 
-        constructor(users: UserRepositoryShape) {
-            this.shape = makeUserService(users)
+        constructor(
+            users: UserRepositoryShape,
+            grants: GrantsServiceShape = new GrantsService.live()
+        ) {
+            this.shape = makeUserService(users, grants)
             // The spec reads a method off the instance and calls it detached, so each one is bound.
             for (const key of Object.keys(
                 this.shape
@@ -241,7 +250,10 @@ const actingUser = Effect.gen(function* () {
  * repository. Each refusal is its own tagged `DomainError`, which the boundary maps by kind; a
  * repository failure is left unmapped on purpose.
  */
-function makeUserService(users: UserRepositoryShape): UserServiceShape {
+function makeUserService(
+    users: UserRepositoryShape,
+    grants: GrantsServiceShape
+): UserServiceShape {
     /**
      * Refuse to remove the last usable owner (`SEC-081`).
      *
@@ -392,8 +404,14 @@ function makeUserService(users: UserRepositoryShape): UserServiceShape {
                 name: input.name.trim(),
                 email,
                 ...(input.image === undefined ? {} : { image: input.image }),
-                ...(input.role === undefined ? {} : { role: input.role }),
             })
+
+            // The role is a grant, not a column written at insert: `Grants` owns the projection
+            // (`AUTH-052`), including its rank rule and its audit row.
+            const userCreated =
+                input.role === undefined
+                    ? created
+                    : yield* grants.assign(created.id, input.role)
 
             // A user with a password is created with a `credential` account row; Better Auth verifies against it.
             const password = input.password
@@ -409,10 +427,10 @@ function makeUserService(users: UserRepositoryShape): UserServiceShape {
                 action: 'user-created',
                 actorId: actor.userId,
                 targetId: created.id,
-                detail: { role: created.role ?? 'user' },
+                detail: { role: userCreated.role ?? 'user' },
             })
 
-            return created
+            return userCreated
         }),
 
         update: Effect.fn('UserService.update')(function* (id, patch, raw) {
@@ -501,27 +519,45 @@ function makeUserService(users: UserRepositoryShape): UserServiceShape {
             }
 
             // A role or a ban lives in the session as well as the row: end the credentials, or the change waits for
-            // them to expire (AUTH-013). A self-service edit never reaches here with either field, and the row plus its
-            // credentials commit in one transaction.
-            const roleChanged =
-                next.role !== undefined && next.role !== current.role
+            // them to expire (AUTH-013). A self-service edit never reaches here with either field.
             const banChanged =
                 next.banned !== undefined &&
                 next.banned !== (current.banned ?? false)
-            const updated =
-                roleChanged || banChanged
-                    ? yield* users.applySecurityChange(id, next)
-                    : yield* users.update(id, next)
+
+            if (next.role !== undefined && next.role !== current.role) {
+                // The role is a grant (`AUTH-052`): `Grants` owns its rules, its passkey price, its
+                // last-owner guard and its transaction; the profile fields of this patch commit with it.
+                const role = next.role
+                const { role: _ignored, ...fields } = next
+                const updated = yield* grants.assign(id, role, fields)
+
+                const audit = yield* AuditService
+                if (banChanged) {
+                    yield* audit.record({
+                        action: next.banned === true ? 'ban' : 'unban',
+                        actorId: actor.userId,
+                        targetId: id,
+                    })
+                }
+                if (next.email !== undefined && next.email !== current.email) {
+                    yield* audit.record({
+                        action: 'email-change',
+                        actorId: actor.userId,
+                        targetId: id,
+                    })
+                }
+
+                return updated
+            }
+
+            // A role equal to the current one is not a write; drop it so no path outside `Grants` persists it.
+            delete next.role
+
+            const updated = banChanged
+                ? yield* users.applySecurityChange(id, next)
+                : yield* users.update(id, next)
 
             const audit = yield* AuditService
-            if (roleChanged) {
-                yield* audit.record({
-                    action: 'role-change',
-                    actorId: actor.userId,
-                    targetId: id,
-                    detail: { from: current.role ?? 'user', to: next.role },
-                })
-            }
             if (banChanged) {
                 yield* audit.record({
                     action: next.banned === true ? 'ban' : 'unban',
@@ -594,57 +630,9 @@ function makeUserService(users: UserRepositoryShape): UserServiceShape {
         }),
 
         setRole: Effect.fn('UserService.setRole')(function* (id, role) {
-            const actor = yield* actingUser
-            yield* rule(() => {
-                userRules.assertCapability(actor, 'user:set-role')
-                userRules.assertCanAdminister(actor)
-            })
-
-            const stepUp = yield* StepUpService
-            // Granting a platform role is privilege; a fresh passkey proof is the price (`AUTH-062`, `SEC-070`).
-            yield* stepUp.assertCritical().pipe(
-                Effect.mapError(
-                    () =>
-                        new UserForbidden({
-                            reason: 'step-up required: verify with a passkey and retry',
-                        })
-                )
-            )
-
-            const roles = yield* RoleService
-            if (!(yield* roles.isKnownPlatformRole(role))) {
-                return yield* new UserInvalid({
-                    reason: `"${role}" is not a platform role`,
-                })
-            }
-
-            const current = yield* users.findById(id)
-            if (current === null) return yield* new UserNotFound({ id })
-
-            yield* rule(() => {
-                userRules.assertNotSelfDestruct(actor, id, 'set-role')
-                userRules.assertOutranks(actor, current.role)
-                // Granting a role must not hand out a rank the actor does not hold.
-                userRules.assertOutranks(actor, role)
-            })
-
-            if (current.role === role) return current
-
-            // Demoting the last usable owner is a lockout (`SEC-081`).
-            yield* assertOwnerRemains(current)
-
-            // One transaction: the row and the credentials it invalidates commit together (`SEC-054`).
-            const updated = yield* users.applySecurityChange(id, { role })
-
-            const audit = yield* AuditService
-            yield* audit.record({
-                action: 'role-change',
-                actorId: actor.userId,
-                targetId: id,
-                detail: { from: current.role ?? 'user', to: role },
-            })
-
-            return updated
+            // `role` is a projection over the grant (`AUTH-052`): one service writes it, so this door and
+            // the profile form cannot disagree about the rank rule, the passkey price or the transaction.
+            return yield* grants.assign(id, role)
         }),
 
         listSessions: Effect.fn('UserService.listSessions')(function* (id) {

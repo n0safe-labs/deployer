@@ -169,6 +169,36 @@ export interface BetterAuthFactoryResult {
  * concrete here - widening it to a homogeneous array erases every plugin method
  * from the browser client's type.
  */
+/**
+ * Which dev-only auth doors a deployment would register (`AUTH-003`, `AUTH-043`).
+ *
+ * A plugin that is not in the list has no endpoint and no middleware to misfire, so "production" is
+ * an ABSENCE here, not a runtime flag inside the plugin. The two doors are a platform-wide bypass:
+ * the master token authenticates as the master account from a static header, and login-as mints a
+ * session for any user id. Both require an explicitly non-production `NODE_ENV` AND a key, plus (for
+ * the master token) `ENABLE_MASTER_TOKEN=true` — a strict boolean in `@deployer/env`, so `"false"` is
+ * false there.
+ */
+export function devAuthDoors(
+    env: Pick<
+        AuthFactoryEnv,
+        | 'NODE_ENV'
+        | 'DEV_AUTH_KEY'
+        | 'ENABLE_MASTER_TOKEN'
+        | 'DEFAULT_ADMIN_EMAIL'
+    >
+): { readonly masterToken: boolean; readonly loginAs: boolean } {
+    const devAuthEnabled =
+        env.NODE_ENV !== 'production' && (env.DEV_AUTH_KEY ?? '').length > 0
+    return {
+        masterToken:
+            devAuthEnabled &&
+            env.ENABLE_MASTER_TOKEN === true &&
+            !!env.DEFAULT_ADMIN_EMAIL,
+        loginAs: devAuthEnabled,
+    }
+}
+
 function buildAuthConfig<TSchema extends AnyRelations>(
     database: NodePgDatabase<TSchema>,
     env: AuthFactoryEnv,
@@ -178,8 +208,6 @@ function buildAuthConfig<TSchema extends AnyRelations>(
     const {
         DEV_AUTH_KEY,
         DEFAULT_ADMIN_EMAIL,
-        ENABLE_MASTER_TOKEN,
-        NODE_ENV,
         BETTER_AUTH_SECRET,
         BETTER_AUTH_SECRETS,
         BASE_URL,
@@ -196,28 +224,21 @@ function buildAuthConfig<TSchema extends AnyRelations>(
     // static header value, and `loginAsPlugin` mints a session for any user id.
     // Both used to switch on from `DEV_AUTH_KEY` alone (the master token also
     // from `DEFAULT_ADMIN_EMAIL`), so a leaked or compose-defaulted key was a
-    // platform-wide auth bypass in production. Registration now requires an
-    // explicitly non-production `NODE_ENV` AND the key, plus (for the master
-    // token) an explicit `ENABLE_MASTER_TOKEN=true`.
-    //
-    // Absence, not `enabled: false`, is deliberate: a plugin that is not in the
-    // list has no endpoint and no middleware to misfire. `ENABLE_MASTER_TOKEN`
-    // is a strict boolean parsed in `@deployer/env` — `"false"` is false there,
-    // not truthy.
+    // platform-wide auth bypass in production. `devAuthDoors` is the decision, so
+    // the exploit path (a production environment with the key set) is testable
+    // without a running instance; absence here is what leaves no endpoint behind.
     const devAuthKey = DEV_AUTH_KEY ?? ''
-    const devAuthEnabled = NODE_ENV !== 'production' && devAuthKey.length > 0
-    const masterTokenEnabled =
-        devAuthEnabled && ENABLE_MASTER_TOKEN === true && !!DEFAULT_ADMIN_EMAIL
+    const doors = devAuthDoors(env)
     const devPlugins = [
-        ...(masterTokenEnabled
+        ...(doors.masterToken
             ? [
                   masterTokenPlugin({
                       devAuthKey,
-                      masterEmail: DEFAULT_ADMIN_EMAIL,
+                      masterEmail: DEFAULT_ADMIN_EMAIL ?? '',
                   }),
               ]
             : []),
-        ...(devAuthEnabled ? [loginAsPlugin({ devAuthKey })] : []),
+        ...(doors.loginAs ? [loginAsPlugin({ devAuthKey })] : []),
     ]
 
     return {
