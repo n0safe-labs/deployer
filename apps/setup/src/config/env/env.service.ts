@@ -2,7 +2,7 @@ import { ConfigService } from '@nestjs/config'
 
 import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
-import { makeEnvironment, type EnvironmentShape } from '@deployer/environment'
+import { Environment, type EnvironmentShape } from '@deployer/environment'
 
 import { setupEnvSchema, type SetupEnv } from './env.schema'
 
@@ -25,7 +25,7 @@ export const setupEnvironmentProvider = {
     provide: EnvService,
     useFactory: (config: ConfigService): EnvService =>
         runSyncUnwrapped(
-            makeEnvironment(setupEnvSchema, {
+            Environment.validate(setupEnvSchema, {
                 read: (key) => config.get(key),
                 all: () => ({ ...process.env }),
             })
