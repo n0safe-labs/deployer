@@ -1,6 +1,6 @@
 import { PageFrame } from '@/components/dashboard'
-import { adminEndpoints } from '@/domains/admin/endpoints'
 import { roleEndpoints } from '@/domains/role/endpoints'
+import { userEndpoints } from '@/domains/user/endpoints'
 import { hydrateCached } from '@/lib/server/cache'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
@@ -14,9 +14,13 @@ import { SettingsUsersView } from './users-view'
  * Settings → Users & access.
  *
  * The first page of people and the platform-role catalogue are the page:
- * prefetched with the exact inputs the view's `useAdminListUsers` (limit 20,
- * offset 0) and `usePlatformRoles` (`scope=platform`) send, so the table and its
- * role pickers paint instead of skeletons.
+ * prefetched with the exact inputs the view's `useUserList` (limit 20, offset 0,
+ * no search filter) and `usePlatformRoles` (`scope=platform`) send, so the table
+ * and its role pickers paint instead of skeletons.
+ *
+ * The list is the identity service's own `user.list` contract — the same one the
+ * view filters against — rather than a wrapper with its own query key, so a
+ * server-side search and the prefetched first page share one cache entry.
  *
  * The role catalogue still goes through the API's `requireAuth` + `role:read`
  * gate, so it is caller-scoped and not cached with `'use cache'`. The session is
@@ -43,7 +47,7 @@ export default AuthDashboardSettingsUsers.Route(
                     // Caller-scoped: per request, never shared.
                     prefetch(
                         queryClient,
-                        adminEndpoints.listUsers.queryOptions({
+                        userEndpoints.list.queryOptions({
                             input: { query: { limit: 20, offset: 0 } },
                         })
                     ),

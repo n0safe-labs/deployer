@@ -3,9 +3,11 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Boxes } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
 
-import type { SetupStreamEvent } from '@deployer/contracts-entities'
+import type {
+    SetupInitializeInput,
+    SetupStreamEvent,
+} from '@deployer/contracts-entities'
 import { setupQueryClient } from '@deployer/ui/components/setup/query-client'
 import { markSetupComplete } from '@deployer/ui/components/setup/setup-storage'
 import { StepIndicator } from '@deployer/ui/components/setup/step-indicator'
@@ -127,8 +129,6 @@ function SetupWizardContent({ api }: SetupWizardProps) {
         useInitializeStream,
         getErrorMessage,
         apiBaseUrl,
-        signInWithEmail,
-        postSetupRedirectUrl,
     } = api
     const [state, setState] = useState<WizardState>(initialState)
     const { data: setupState } = useSetupState()
@@ -142,6 +142,17 @@ function SetupWizardContent({ api }: SetupWizardProps) {
 
     // ── Trigger initialization (POST) ──────────────────────────────────────────
     const triggerInit = useTriggerInitialize()
+    // The payload of the last trigger, kept so "Retry" re-fires the SAME request
+    // instead of resetting the wizard and losing every field.
+    const [retainedTrigger, setRetainedTrigger] =
+        useState<SetupInitializeInput | null>(null)
+    const runTrigger = useCallback(
+        (input: SetupInitializeInput) => {
+            setRetainedTrigger(input)
+            triggerInit.mutate(input)
+        },
+        [triggerInit]
+    )
 
     // ── Stream initialization events via TanStack Query (observable) ───────────
     // Only enabled when we know init is actually happening (server state or trigger).
@@ -175,8 +186,10 @@ function SetupWizardContent({ api }: SetupWizardProps) {
         }))
     }
 
-    // Announce completion once. `announced` guards the toast because the stream
-    // can push more events after `completed`, which re-runs this effect.
+    // Record completion once. `announced` guards the write because the stream
+    // can push more events after `completed`, which re-runs this effect. No
+    // success toast here: the stream's `completed` precedes the ingress swap and
+    // browser verification, so it is not evidence the platform is reachable.
     const announced = useRef(false)
     useEffect(() => {
         if (announced.current) return
@@ -184,7 +197,6 @@ function SetupWizardContent({ api }: SetupWizardProps) {
             return
         if (!events.some((e) => e.type === 'completed')) return
         announced.current = true
-        toast.success('Initial setup completed successfully')
         markSetupComplete()
     }, [events, state.step])
 
@@ -246,7 +258,7 @@ function SetupWizardContent({ api }: SetupWizardProps) {
             setStreamRequested(true)
             const { token } = state.remote
             if (token) {
-                triggerInit.mutate({
+                runTrigger({
                     strategy: 'remote',
                     token,
                     serverUrl: apiBaseUrl(),
@@ -257,7 +269,7 @@ function SetupWizardContent({ api }: SetupWizardProps) {
                 })
             }
         },
-        [state.remote, state.managedWeb, triggerInit, apiBaseUrl]
+        [state.remote, state.managedWeb, runTrigger, apiBaseUrl]
     )
 
     const handleLocalAccountContinue = useCallback(
@@ -269,7 +281,7 @@ function SetupWizardContent({ api }: SetupWizardProps) {
                 local: merged,
             }))
             setStreamRequested(true)
-            triggerInit.mutate({
+            runTrigger({
                 strategy: 'local',
                 name: merged.username,
                 email: merged.email,
@@ -287,7 +299,7 @@ function SetupWizardContent({ api }: SetupWizardProps) {
                     : { managedWeb: state.managedWeb }),
             })
         },
-        [state.local, state.swarm, state.managedWeb, triggerInit, apiBaseUrl]
+        [state.local, state.swarm, state.managedWeb, runTrigger, apiBaseUrl]
     )
 
     const handleLocalDatabaseContinue = useCallback(
@@ -306,9 +318,17 @@ function SetupWizardContent({ api }: SetupWizardProps) {
         []
     )
 
-    const handleReset = useCallback(() => {
+    // Re-fire the last trigger with the same payload — the operator asked to
+    // retry a failed step, not to retype the install.
+    const retryStep = useCallback(() => {
+        if (!retainedTrigger) return
+        triggerInit.mutate(retainedTrigger)
+    }, [retainedTrigger, triggerInit])
+
+    const handleStartOver = useCallback(() => {
         setState({ ...initialState })
         setStreamRequested(false)
+        setRetainedTrigger(null)
         // Allow recovery adoption to run again — the operator explicitly asked to
         // start over, so an in-flight server init should be re-adopted.
         setRecoveryAdopted(false)
@@ -316,6 +336,9 @@ function SetupWizardContent({ api }: SetupWizardProps) {
     }, [triggerInit])
 
     const error = triggerInit.error ?? initializeStream.error
+    // "Start over" is disabled while the SERVER owns the run: resetting the client
+    // would be undone by the recovery effect on the next render anyway.
+    const provisioning = setupState?.state === 'provisioning'
 
     // While the run streams, the page is a fixed-height column: header and step
     // indicator keep their size, the card takes the rest, and ONLY the step list
@@ -340,9 +363,9 @@ function SetupWizardContent({ api }: SetupWizardProps) {
                         <span className="text-muted-foreground font-mono text-[10px] tracking-widest uppercase">
                             Mesh node
                         </span>
-                        <span className="text-sm leading-tight font-semibold">
+                        <h1 className="text-sm leading-tight font-semibold">
                             First-time setup
-                        </span>
+                        </h1>
                     </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -427,15 +450,25 @@ function SetupWizardContent({ api }: SetupWizardProps) {
                         />
                         {error ? (
                             <Alert variant="destructive" className="mt-4">
-                                <AlertDescription className="flex items-center justify-between gap-2">
+                                <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
                                     <span>{getErrorMessage(error)}</span>
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={handleReset}
-                                    >
-                                        Retry
-                                    </Button>
+                                    <span className="flex items-center gap-2">
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={retryStep}
+                                            disabled={!retainedTrigger}
+                                        >
+                                            Retry
+                                        </Button>
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={handleStartOver}
+                                        >
+                                            Start over
+                                        </Button>
+                                    </span>
                                 </AlertDescription>
                             </Alert>
                         ) : null}
@@ -499,15 +532,25 @@ function SetupWizardContent({ api }: SetupWizardProps) {
                         />
                         {error ? (
                             <Alert variant="destructive" className="mt-4">
-                                <AlertDescription className="flex items-center justify-between gap-2">
+                                <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
                                     <span>{getErrorMessage(error)}</span>
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={handleReset}
-                                    >
-                                        Retry
-                                    </Button>
+                                    <span className="flex items-center gap-2">
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={retryStep}
+                                            disabled={!retainedTrigger}
+                                        >
+                                            Retry
+                                        </Button>
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={handleStartOver}
+                                        >
+                                            Start over
+                                        </Button>
+                                    </span>
                                 </AlertDescription>
                             </Alert>
                         ) : null}
@@ -522,8 +565,14 @@ function SetupWizardContent({ api }: SetupWizardProps) {
                 </span>
                 <button
                     type="button"
-                    onClick={handleReset}
-                    className="hover:text-foreground transition-colors"
+                    onClick={handleStartOver}
+                    disabled={provisioning}
+                    title={
+                        provisioning
+                            ? 'A run is in progress on this node'
+                            : undefined
+                    }
+                    className="hover:text-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-inherit"
                 >
                     Start over
                 </button>

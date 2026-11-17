@@ -30,6 +30,7 @@ import {
 } from '@/domains/domain/hooks'
 import { useProjectList } from '@/domains/project/hooks'
 import { useCheckDomainGate } from '@/domains/reachability/hooks'
+import { useProjectCan } from '@/lib/access/project-permissions'
 import {
     isDefinedORPCError,
     getErrorMessage,
@@ -153,6 +154,7 @@ export function DomainsView() {
         projectFilter !== 'all'
             ? projectFilter
             : (projects[0]?.id ?? '')
+    const canAdd = useProjectCan(addProjectId, 'domain:write')
 
     const refetchAll = async () => {
         await Promise.all([
@@ -250,7 +252,14 @@ export function DomainsView() {
                     onClick={() => {
                         setAddOpen(true)
                     }}
-                    disabled={gateBlocked || projects.length === 0}
+                    disabled={gateBlocked || projects.length === 0 || !canAdd}
+                    title={
+                        !canAdd
+                            ? 'You do not have permission to add domains to this project.'
+                            : gateBlocked
+                              ? 'The public edge must be ready before a domain can be added.'
+                              : undefined
+                    }
                 >
                     <Plus className="size-4" />
                     Add domain
@@ -335,6 +344,13 @@ export function DomainsView() {
                 </span>
             </div>
 
+            {!canAdd ? (
+                <p className="text-muted-foreground text-sm">
+                    Your role does not allow adding domains to this project.
+                    Ask a project owner for a write role.
+                </p>
+            ) : null}
+
             {gateBlocked ? (
                 <Alert variant="destructive">
                     <Siren className="size-4" />
@@ -387,7 +403,7 @@ export function DomainsView() {
                             : 'Switch the filter to All projects, or add a domain to this project.'
                     }
                     action={
-                        gateBlocked
+                        gateBlocked || !canAdd
                             ? undefined
                             : {
                                   label: 'Add domain',
@@ -401,6 +417,7 @@ export function DomainsView() {
                 <DomainsTable
                     domains={shown}
                     reachability={reach.states}
+                    publicIp={reach.publicIp}
                     verifyPending={verify.isPending}
                     checkPending={reach.isChecking}
                     onVerify={(row) => void handleVerify(row)}
@@ -412,6 +429,7 @@ export function DomainsView() {
             )}
 
             <AddDomainDialog
+                key={addProjectId}
                 open={addOpen}
                 projectId={addProjectId}
                 projects={projects}

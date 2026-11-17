@@ -3,7 +3,6 @@
 import {
     CircleCheck,
     CircleX,
-    Loader2,
     Pause,
     CircleHelp,
     TriangleAlert,
@@ -48,64 +47,20 @@ export const statusToneClasses: Record<StatusTone, string> = {
     neutral: 'bg-status-idle',
 }
 
+/**
+ * Tone → text token class. Use for figures, labels and icons: a status tone is
+ * never a solid fill behind text (that is the dot's job).
+ */
+export const statusTextClasses: Record<StatusTone, string> = {
+    live: 'text-status-live',
+    pending: 'text-status-pending',
+    danger: 'text-status-danger',
+    busy: 'text-status-busy',
+    neutral: 'text-status-idle',
+}
+
 /** The badge variant a status resolves to — the canonical union for adapters. */
 export type StatusBadgeVariant = StatusMeta['variant']
-
-/** Derive a tone from a raw status string (docker, service, deployment, stream). */
-export function statusToneFrom(status: string | null | undefined): StatusTone {
-    const value = (status ?? '').toLowerCase()
-    if (
-        value === 'live' ||
-        value === 'healthy' ||
-        value === 'running' ||
-        value === 'active' ||
-        value === 'connected' ||
-        value === 'success' ||
-        value === 'verified' ||
-        value === 'synced' ||
-        value === 'ready' ||
-        value === 'deployed' ||
-        value === 'ok' ||
-        value === 'completed'
-    ) {
-        return 'live'
-    }
-    if (
-        value === 'pending' ||
-        value === 'queued' ||
-        value === 'building' ||
-        value === 'deploying' ||
-        value === 'connecting' ||
-        value === 'starting' ||
-        value === 'syncing' ||
-        value === 'restarting' ||
-        value === 'initializing' ||
-        value === 'degraded' ||
-        value === 'at-risk' ||
-        value === 'warning'
-    ) {
-        return value === 'degraded' ||
-            value === 'at-risk' ||
-            value === 'warning'
-            ? 'pending'
-            : 'busy'
-    }
-    if (
-        value === 'failed' ||
-        value === 'error' ||
-        value === 'down' ||
-        value === 'dead' ||
-        value === 'exited' ||
-        value === 'disconnected' ||
-        value === 'cancelled' ||
-        value === 'canceled' ||
-        value === 'unhealthy' ||
-        value === 'crashloop'
-    ) {
-        return 'danger'
-    }
-    return 'neutral'
-}
 
 interface StatusMeta {
     variant:
@@ -116,6 +71,7 @@ interface StatusMeta {
         | 'secondary'
         | 'outline'
         | 'default'
+    tone: StatusTone
     icon: LucideIcon
     dotClass: string
     animate?: boolean
@@ -123,32 +79,38 @@ interface StatusMeta {
 
 const SUCCESS: StatusMeta = {
     variant: 'success',
+    tone: 'live',
     icon: CircleCheck,
     dotClass: 'bg-status-live',
 }
 const WARNING: StatusMeta = {
     variant: 'warning',
+    tone: 'pending',
     icon: TriangleAlert,
     dotClass: 'bg-status-pending',
 }
 const DESTRUCTIVE: StatusMeta = {
     variant: 'destructive',
+    tone: 'danger',
     icon: CircleX,
     dotClass: 'bg-status-danger',
 }
 const INFO: StatusMeta = {
     variant: 'info',
+    tone: 'busy',
     icon: Rocket,
     dotClass: 'bg-status-busy',
     animate: true,
 }
 const NEUTRAL: StatusMeta = {
     variant: 'secondary',
+    tone: 'neutral',
     icon: Pause,
     dotClass: 'bg-status-idle',
 }
 const UNKNOWN: StatusMeta = {
     variant: 'outline',
+    tone: 'neutral',
     icon: CircleHelp,
     dotClass: 'bg-muted',
 }
@@ -171,6 +133,7 @@ const STATUS_META: Record<string, StatusMeta> = {
     degraded: WARNING,
     'at-risk': WARNING,
     warning: WARNING,
+    suspect: WARNING,
     queued: WARNING,
     pending: WARNING,
     starting: WARNING,
@@ -203,6 +166,14 @@ const STATUS_META: Record<string, StatusMeta> = {
 export function statusMeta(status: string | null | undefined): StatusMeta {
     if (!status) return UNKNOWN
     return STATUS_META[status.toLowerCase()] ?? UNKNOWN
+}
+
+/**
+ * Derive a tone from a raw status string (docker, service, deployment, stream).
+ * Reads the one status table, so a dot and a badge can never disagree.
+ */
+export function statusToneFrom(status: string | null | undefined): StatusTone {
+    return statusMeta(status).tone
 }
 
 /** Humanized label (sentence case, no underscores). */
@@ -302,71 +273,5 @@ export function StatusBadge({
             />
             {children ?? statusLabel(status)}
         </Badge>
-    )
-}
-
-/** StatusMetric — a compact live-metric tile for bento panels: label + value + dot. */
-export function StatusMetric({
-    label,
-    value,
-    status,
-    tone,
-    pulse = false,
-    icon: Icon,
-    hint,
-    loading = false,
-    className,
-}: {
-    label: string
-    value: React.ReactNode
-    status?: string | null
-    tone?: StatusTone
-    pulse?: boolean
-    icon?: LucideIcon
-    hint?: string
-    loading?: boolean
-    className?: string
-}) {
-    const resolvedTone = tone ?? statusToneFrom(status)
-    return (
-        <div
-            className={cn(
-                'border-border/60 bg-card/40 rounded-xl border px-3.5 py-3 backdrop-blur-xl',
-                className
-            )}
-        >
-            <div className="flex items-center justify-between gap-2">
-                <p className="text-muted-foreground truncate text-xs font-medium tracking-wider uppercase">
-                    {label}
-                </p>
-                <div className="flex items-center gap-1.5">
-                    {Icon ? (
-                        <Icon
-                            className={cn(
-                                'size-3.5',
-                                statusToneClasses[resolvedTone]
-                            )}
-                        />
-                    ) : null}
-                    <StatusDot
-                        status={status}
-                        tone={resolvedTone}
-                        pulse={pulse}
-                    />
-                </div>
-            </div>
-            {loading ? (
-                <Loader2 className="text-muted-foreground mt-2 size-5 animate-spin" />
-            ) : (
-                <p className="mt-1.5 text-xl font-semibold tracking-tight tabular-nums">
-                    {value}
-                </p>
-            )}
-            {hint ? (
-                <p className="text-muted-foreground mt-0.5 truncate text-xs">
-                    {hint}
-                </p>
-            ) : null}
-        </div>
     )
 }

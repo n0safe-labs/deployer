@@ -25,17 +25,48 @@ export function demoCredentialsEnabled(
     return flag === '1' || flag === 'true'
 }
 
-/** Turn a raw auth failure into a sentence an operator can act on. */
-export function signInErrorHint(message: string): string | null {
-    const m = message.toLowerCase()
-    if (/invalid|incorrect|credentials|password/.test(m)) {
-        return 'Check the email and password, then try again. Passwords are case-sensitive.'
+/** The parts of a Better Auth failure the hint needs; `code` is stable, `message` is not. */
+export interface SignInFailure {
+    code?: string
+    status?: number
+}
+
+const HINTS = {
+    rateLimit: 'Too many attempts. Wait a minute before trying again.',
+    banned: 'This account has been banned. Ask an administrator of this server.',
+    unverified:
+        'Verify your email address first. Use the link this server sent you.',
+    twoFactor:
+        'That code was not accepted. Check the authenticator code and try again, or use a backup code.',
+    credentials:
+        'Check the email and password, then try again. Passwords are case-sensitive.',
+    network:
+        'The platform API may be down or still starting. Try again in a moment.',
+} as const
+
+/**
+ * Turn an auth failure into a sentence an operator can act on.
+ *
+ * Keyed on `error.code` (Better Auth's stable code), never on the English
+ * message. Order matters: a rate-limited response can also carry a credentials
+ * message, so it is checked first.
+ */
+export function signInErrorHint(error: SignInFailure): string | null {
+    const code = error.code
+    if (code === 'TOO_MANY_REQUESTS' || error.status === 429) {
+        return HINTS.rateLimit
     }
-    if (/too many|rate|limit/.test(m)) {
-        return 'Too many attempts. Wait a minute before trying again.'
+    if (code === 'BANNED_USER') return HINTS.banned
+    if (code === 'EMAIL_NOT_VERIFIED') return HINTS.unverified
+    if (
+        code === 'INVALID_CODE' ||
+        code === 'INVALID_OTP' ||
+        code === 'OTP_HAS_EXPIRED' ||
+        code === 'INVALID_TWO_FACTOR_COOKIE'
+    ) {
+        return HINTS.twoFactor
     }
-    if (/network|fetch|unreachable|failed to/.test(m)) {
-        return 'The platform API may be down or still starting. Try again in a moment.'
-    }
+    if (code === 'INVALID_EMAIL_OR_PASSWORD') return HINTS.credentials
+    if (code === 'NETWORK') return HINTS.network
     return null
 }

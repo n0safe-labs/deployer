@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 // Next.js forbids a `metadata` export from a `'use client'` file.
 export const metadata = pageMetadata(
     'Logs',
-    'Stream container logs, filtered by source'
+    'Stream container logs from this node\'s engine'
 )
 
 export default function DockerLogsLayout({

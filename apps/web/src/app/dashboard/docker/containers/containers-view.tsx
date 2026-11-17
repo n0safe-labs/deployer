@@ -14,7 +14,6 @@ import {
 } from '@/components/dashboard'
 import { useDockerRuntimeSseState } from '@/domains/docker/hooks'
 
-import { DockerCreateContainerModal } from '../_components/docker-create-container-modal'
 import { DockerEngineError } from '../_components/docker-engine-error'
 import { DockerTableSkeleton } from '../_components/docker-loading-states'
 import {
@@ -83,7 +82,6 @@ export function ContainersView() {
         CONTAINER_LIST_QUERY_SCHEMA
     )
     const query = resolveQuery(rawQuery)
-    const [isCreateOpen, setIsCreateOpen] = useState(false)
     const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
         () => new Set()
     )
@@ -226,9 +224,6 @@ export function ContainersView() {
                     onClearFilters={() => {
                         setQuery(CLEARED_FILTERS)
                     }}
-                    onCreate={() => {
-                        setIsCreateOpen(true)
-                    }}
                     onRefresh={() => {
                         void refresh()
                     }}
@@ -280,9 +275,9 @@ export function ContainersView() {
                             title="No containers on this node"
                             description="Containers started by Docker or by a deployment show up here as soon as they exist."
                             action={{
-                                label: 'Create container',
+                                label: 'Refresh list',
                                 onClick: () => {
-                                    setIsCreateOpen(true)
+                                    void refresh()
                                 },
                             }}
                         />
@@ -383,16 +378,6 @@ export function ContainersView() {
                 pending={actions.isBusy}
                 onConfirm={actions.confirm}
                 onCancel={actions.cancel}
-            />
-            <DockerCreateContainerModal
-                open={isCreateOpen}
-                onOpenChange={setIsCreateOpen}
-                onCreated={(payload) => {
-                    void refresh()
-                    toast.success(`Container ${payload.name} created`, {
-                        description: `${payload.image}. Image pull: ${payload.pullScanSummary.pullStatus}, security scan: ${payload.pullScanSummary.scanStatus}.`,
-                    })
-                }}
             />
         </>
     )

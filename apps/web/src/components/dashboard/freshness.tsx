@@ -64,7 +64,7 @@ export function freshnessTone(
 
 const TONE_DOT: Record<FreshnessTone, string> = {
     live: 'bg-status-live',
-    stale: 'bg-amber-400',
+    stale: 'bg-warning',
     idle: 'bg-status-idle',
 }
 
@@ -125,12 +125,12 @@ export function StreamReconnectBanner({
         <div
             role="status"
             className={cn(
-                'flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-100',
+                'flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning',
                 className
             )}
         >
             <span
-                className="size-2 animate-pulse rounded-full bg-amber-400 motion-reduce:animate-none"
+                className="size-2 animate-pulse rounded-full bg-warning motion-reduce:animate-none"
                 aria-hidden
             />
             <span className="font-medium">
@@ -139,14 +139,16 @@ export function StreamReconnectBanner({
                     : 'Reconnecting…'}
             </span>
             {lastEventAt === null || lastEventAt === undefined ? null : (
-                <span className="text-amber-200/80">
+                <span className="text-muted-foreground">
                     last line {formatTime(lastEventAt)}
                 </span>
             )}
             {lastError ? (
-                <span className="font-mono text-amber-200/80">{lastError}</span>
+                <span className="text-muted-foreground font-mono">
+                    {lastError}
+                </span>
             ) : null}
-            <span className="text-amber-200/70">
+            <span className="text-muted-foreground">
                 Lines already shown are kept.
             </span>
         </div>

@@ -26,8 +26,8 @@ function GroupHeading({
 /**
  * The Integrations landing: every external service this platform can use, what
  * connecting it enables, whether it works right now, and the one next step.
- * Statuses come from the API's own data — a service is only "Connected" when a
- * live check said so.
+ * Statuses come from the API's own data — "Verified" means a live check passed;
+ * a stored credential reads "Configured" until one does.
  */
 function IntegrationsPage() {
     const summary = useIntegrationSummary()
@@ -40,17 +40,28 @@ function IntegrationsPage() {
             />
 
             {summary.loading || summary.failed ? null : (
-                <StatStrip>
+                <StatStrip label="Integration status">
                     <StatStripItem
-                        label="Connected"
-                        value={`${String(summary.connected)} of ${String(summary.total)}`}
-                        tone={summary.connected > 0 ? 'live' : undefined}
+                        label="Verified"
+                        value={`${String(summary.verified)} of ${String(summary.total)}`}
+                        tone={summary.verified > 0 ? 'live' : undefined}
+                        hint="live check passed"
+                    />
+                    <StatStripItem
+                        label="Configured"
+                        value={summary.configured}
+                        hint="stored, not verified"
                     />
                     <StatStripItem
                         label="Need a look"
                         value={summary.attention}
                         tone={summary.attention > 0 ? 'pending' : undefined}
-                        hint="expired, rejected or never verified"
+                        hint="rejected or failed checks"
+                    />
+                    <StatStripItem
+                        label="Not connected"
+                        value={summary.unavailable}
+                        hint="disabled or unavailable"
                     />
                 </StatStrip>
             )}

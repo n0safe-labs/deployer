@@ -1,9 +1,18 @@
 import type { ClusterNodeInventoryRow } from '@deployer/fleet-contracts'
 
-/** A node that has not been heard from for this long is no longer "live". */
-export const NODE_STALE_AFTER_MS = 5 * 60 * 1000
+/** A node silent for this long is stale, not live. One threshold for every surface. */
+export const NODE_STALE_MS = 5 * 60 * 1000
+
+/** @deprecated Alias kept for existing imports — use `NODE_STALE_MS`. */
+export const NODE_STALE_AFTER_MS = NODE_STALE_MS
 
 export type NodeEvidence = 'live' | 'stale' | 'down' | 'unknown'
+
+/**
+ * Engine scheduling intent, kept separate from presence: a drained node is
+ * still there (live) while accepting no new workloads.
+ */
+export type NodeScheduling = 'schedulable' | 'drained' | 'paused'
 
 /** Compact "3 min ago" — the absolute time belongs in a `title`. */
 export function formatAgo(ms: number): string {
@@ -18,6 +27,8 @@ export function formatAgo(ms: number): string {
 
 export interface NodeHealth {
     evidence: NodeEvidence
+    /** Engine scheduling intent — independent of whether the node is present. */
+    scheduling: NodeScheduling
     /** Epoch ms of the last sign of life, when the API reported one. */
     lastSeenMs: number | null
     /** Human sentence for tooltips: why this node is shown the way it is. */
@@ -26,7 +37,8 @@ export interface NodeHealth {
 
 /**
  * Derive a node's status from evidence, never from the registry flag alone:
- * an "active" row last seen days ago is stale, not healthy.
+ * an "active" row last seen days ago is stale, not healthy. Drain/pause are
+ * scheduling facts and do not change presence.
  */
 export function deriveNodeHealth(
     node: Pick<
@@ -39,39 +51,49 @@ export function deriveNodeHealth(
     const parsed = stamp ? Date.parse(stamp) : Number.NaN
     const lastSeenMs = Number.isNaN(parsed) ? null : parsed
 
+    const scheduling: NodeScheduling =
+        node.availability === 'drain'
+            ? 'drained'
+            : node.availability === 'pause'
+              ? 'paused'
+              : 'schedulable'
+    const schedulingNote =
+        scheduling === 'drained'
+            ? ' Drained: accepts no new workloads.'
+            : scheduling === 'paused'
+              ? ' Paused: scheduling is suspended.'
+              : ''
+
     if (node.state === 'down') {
         return {
             evidence: 'down',
+            scheduling,
             lastSeenMs,
-            reason: 'The cluster reports this node as down.',
-        }
-    }
-    if (node.availability === 'drain') {
-        return {
-            evidence: 'down',
-            lastSeenMs,
-            reason: 'This node is drained: it accepts no new workloads.',
+            reason: `The cluster reports this node as down.${schedulingNote}`,
         }
     }
     if (lastSeenMs === null) {
         return {
             evidence: 'unknown',
+            scheduling,
             lastSeenMs,
-            reason: 'No heartbeat has been recorded for this node yet.',
+            reason: `No heartbeat has been recorded for this node yet.${schedulingNote}`,
         }
     }
     const age = now - lastSeenMs
-    if (age > NODE_STALE_AFTER_MS) {
+    if (age > NODE_STALE_MS) {
         return {
             evidence: 'stale',
+            scheduling,
             lastSeenMs,
-            reason: `Last heard from ${formatAgo(age)}. Its state may be out of date.`,
+            reason: `Last heard from ${formatAgo(age)}. Its state may be out of date.${schedulingNote}`,
         }
     }
     return {
         evidence: 'live',
+        scheduling,
         lastSeenMs,
-        reason: `Heard from ${formatAgo(age)}.`,
+        reason: `Heard from ${formatAgo(age)}.${schedulingNote}`,
     }
 }
 

@@ -2,7 +2,6 @@
 
 import { Boxes } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { DataTable } from '@n0safe-labs/ui/components/data-table/data-table'
@@ -20,12 +19,10 @@ import {
     useDockerImageListSuspense,
 } from '@/domains/docker/hooks'
 
-import { DockerCreateContainerModal } from '../_components/docker-create-container-modal'
 import { DockerEngineError } from '../_components/docker-engine-error'
 import { DockerImageDetailModal } from '../_components/docker-image-detail-modal'
 import { DockerPageSkeleton } from '../_components/docker-loading-states'
 
-import { ImageActionTagMenu } from './_components/image-action-tag-menu'
 import { ImagesToolbar } from './_components/images-toolbar'
 import {
     createImageColumns,
@@ -37,13 +34,7 @@ import {
     buildImageActiveFilterChips,
     mapImageSortByToTableSort,
 } from './filter-config'
-import {
-    buildImageGroupRows,
-    formatBytes,
-    formatDate,
-    type ImageGroupRow,
-    type TagSelectionOption,
-} from './models'
+import { buildImageGroupRows, type ImageGroupRow } from './models'
 
 import type { ColumnDef } from '@tanstack/react-table'
 
@@ -59,8 +50,6 @@ const IMAGE_LIST_QUERY_SCHEMA = z.object({
     view: z.enum(['all', 'failed', 'popular']).default('all'),
     sortBy: z.enum(['usage', 'name', 'failed', 'lastSeen']).default('usage'),
     sortDirection: z.enum(['asc', 'desc']).default('desc'),
-    page: z.number().int().min(1).default(1),
-    pageSize: z.number().int().min(10).max(100).default(20),
 })
 
 export function ImagesSkeleton() {
@@ -79,11 +68,6 @@ export function ImagesView() {
     const [inspectImageId, setInspectImageId] = useState<string | null>(
         null
     )
-    const [runImageRef, setRunImageRef] = useState<string | null>(null)
-    const [createModalMode, setCreateModalMode] = useState<
-        'run' | 'pull-scan'
-    >('run')
-    const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
     const deploymentQuery = useDockerDeploymentList(DEPLOYMENT_LIST_INPUT)
     const imageQuery = useDockerImageListSuspense(DEPLOYMENT_LIST_INPUT)
     useDockerImageEventsStream({ query: {} })
@@ -115,56 +99,7 @@ export function ImagesView() {
         [imageGroups, savedView, searchTerm]
     )
 
-    const tagOptions = (group: ImageGroupRow): TagSelectionOption[] =>
-        group.subRows
-            .filter((tag) => tag.tag !== '<untagged>')
-            .map((tag) => ({
-                value: tag.imageRef,
-                label: tag.tag,
-                description: `${tag.shortId} • ${formatBytes(tag.sizeBytes)} • last seen ${formatDate(tag.lastSeenAt)}`,
-            }))
-
-    const pullTagOptionsByRepository = useMemo(
-        () =>
-            new Map(
-                imageGroups.map((group) => [
-                    group.repositoryKey,
-                    tagOptions(group),
-                ])
-            ),
-        [imageGroups]
-    )
-
-    const openCreate = (
-        mode: 'run' | 'pull-scan',
-        imageRef: string | null
-    ) => {
-        setCreateModalMode(mode)
-        setRunImageRef(imageRef)
-        setIsCreateModalOpen(true)
-    }
-
-    const imageColumns = useMemo(
-        () =>
-            createImageColumns({
-                ActionMenu: ImageActionTagMenu,
-                getPullOptions: (repositoryKey) =>
-                    pullTagOptionsByRepository.get(repositoryKey) ?? [],
-                buildTagOptions: (group) =>
-                    group.subRows.map((tag) => ({
-                        value: tag.imageRef,
-                        label: tag.tag,
-                        description: `${tag.shortId} • ${formatBytes(tag.sizeBytes)} • last seen ${formatDate(tag.lastSeenAt)}`,
-                    })),
-                onRunSelect: (ref) => {
-                    openCreate('run', ref)
-                },
-                onPullSelect: (ref) => {
-                    openCreate('pull-scan', ref)
-                },
-            }),
-        [pullTagOptionsByRepository]
-    )
+    const imageColumns = useMemo(() => createImageColumns(), [])
 
     const imageSubRowColumns = useMemo(
         () =>
@@ -193,7 +128,6 @@ export function ImagesView() {
     const refresh = () => {
         void imageQuery.refetch()
         void deploymentQuery.refetch()
-        toast.success('Refreshing image inventory')
     }
 
     return (
@@ -216,10 +150,7 @@ export function ImagesView() {
                         sortDirection,
                     }}
                     onChange={(patch) => {
-                        setListQuery({ ...patch, page: 1 })
-                    }}
-                    onPull={() => {
-                        openCreate('pull-scan', null)
+                        setListQuery(patch)
                     }}
                     onRefresh={refresh}
                     isRefreshing={isRefreshing}
@@ -246,12 +177,10 @@ export function ImagesView() {
                         <EmptyState
                             icon={Boxes}
                             title="No images on this node"
-                            description="Images appear after a pull, build or deployment. Pull one to get started."
+                            description="Images appear after a pull, build or deployment on the node."
                             action={{
-                                label: 'Pull image',
-                                onClick: () => {
-                                    openCreate('pull-scan', null)
-                                },
+                                label: 'Refresh list',
+                                onClick: refresh,
                             }}
                         />
                     ) : filteredGroups.length === 0 && filtering ? (
@@ -261,7 +190,6 @@ export function ImagesView() {
                                 setListQuery({
                                     q: '',
                                     view: 'all',
-                                    page: 1,
                                 })
                             }}
                         />
@@ -372,37 +300,11 @@ export function ImagesView() {
                     id={inspectImageId}
                     open
                     initialTab="overview"
-                    onRunImage={(imageRef) => {
-                        openCreate('run', imageRef)
-                    }}
                     onOpenChange={(open) => {
                         if (!open) setInspectImageId(null)
                     }}
                 />
             ) : null}
-
-            <DockerCreateContainerModal
-                open={isCreateModalOpen}
-                onOpenChange={(open) => {
-                    setIsCreateModalOpen(open)
-                    if (!open) {
-                        setRunImageRef(null)
-                        setCreateModalMode('run')
-                    }
-                }}
-                prefilledImage={runImageRef ?? undefined}
-                autoPull={createModalMode === 'pull-scan'}
-                skipPullTab={createModalMode === 'run'}
-                pullScanOnly={createModalMode === 'pull-scan'}
-                onCreated={(payload) => {
-                    if (createModalMode === 'run') {
-                        toast.success(
-                            `Container ${payload.name} prepared`,
-                            { description: `From image ${payload.image}` }
-                        )
-                    }
-                }}
-            />
         </div>
     )
 }

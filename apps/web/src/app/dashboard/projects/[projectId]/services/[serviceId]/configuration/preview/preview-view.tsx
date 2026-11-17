@@ -26,8 +26,10 @@ import {
 import { Separator } from '@n0safe-labs/ui/components/shadcn/separator'
 
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
+import { ProjectViewerNote } from '@/components/auth/RequireProjectPermission'
 import { PageSkeleton } from '@/components/dashboard'
 import { useService, useUpdateService } from '@/domains/service/hooks'
+import { useProjectCan } from '@/lib/access/project-permissions'
 import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
@@ -120,6 +122,7 @@ function PreviewForm({
     service: ServiceData
 }) {
     const updateService = useUpdateService()
+    const canUpdate = useProjectCan(projectId, 'service:update')
     const resolution = service.preview?.backendResolution
 
     const [contractRef, setContractRef] = useState(
@@ -218,6 +221,10 @@ function PreviewForm({
                 serviceId={serviceId}
                 active="preview"
             />
+
+            {canUpdate ? null : <ProjectViewerNote />}
+
+            <fieldset disabled={!canUpdate} className="min-w-0 space-y-6">
 
             {/* ── 1. Contract ── */}
             <Card>
@@ -598,6 +605,8 @@ function PreviewForm({
                 </CardContent>
             </Card>
 
+            </fieldset>
+
             <Separator />
 
             <div className="flex justify-end">
@@ -605,7 +614,12 @@ function PreviewForm({
                     onClick={() => {
                         void handleSave()
                     }}
-                    disabled={saving}
+                    disabled={saving || !canUpdate}
+                    title={
+                        canUpdate
+                            ? undefined
+                            : 'Requires the service:update permission'
+                    }
                 >
                     <Save className="mr-1.5 size-4" />
                     {saving ? 'Saving…' : 'Save preview configuration'}

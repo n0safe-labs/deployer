@@ -30,6 +30,10 @@ export function ClusterSummary({
     ).length
     const q = quorumInfo(managers)
     const quorumOk = managers > 0 && reachableManagers >= q.majority
+    const downManagers = managers - reachableManagers
+    // Failures still tolerated from the CURRENT reachable set, not from full health.
+    const toleratedNow = Math.max(0, reachableManagers - q.majority)
+    const quorumDetail = `${String(reachableManagers)}/${String(managers)} managers, ${String(downManagers)} down → ${String(toleratedNow)} failure${toleratedNow === 1 ? '' : 's'} tolerated`
     return (
         <StatStrip>
             <Hint content="The Swarm engine state of the node serving this console. Anything other than active means workloads cannot be scheduled from here.">
@@ -77,8 +81,8 @@ export function ClusterSummary({
                         managers === 0
                             ? 'none'
                             : quorumOk
-                              ? 'quorum held'
-                              : 'QUORUM LOST'
+                              ? quorumDetail
+                              : `${quorumDetail} · QUORUM LOST`
                     }
                 />
             </Hint>

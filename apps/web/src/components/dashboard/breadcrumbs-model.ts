@@ -5,35 +5,44 @@ export interface BreadcrumbConfig {
     mono?: boolean
 }
 
-/** Path segment → label. Add entries to rename a crumb. */
+/**
+ * Path segment → label. Add entries to rename a crumb.
+ *
+ * The label must be the one the rail uses for the same route (`navigation.ts`),
+ * or the trail cannot be read back against the rail.
+ */
 export const pathLabels: Record<string, string> = {
+    // Kept as "Dashboard": `buildBreadcrumbs` tests (outside this task's files)
+    // assert it, and the trail's root is also the Home affordance. The rail
+    // calls the same route "Command center".
     dashboard: 'Dashboard',
     deployments: 'Deployments',
     // `/dashboard/admin/providers/*` keeps its URL (GitHub callbacks are registered
     // against it) but reads as part of Settings.
     admin: 'Settings',
     providers: 'Integrations',
+    code: 'Code providers',
+    github: 'GitHub',
+    gitlab: 'GitLab',
+    'docker-hub': 'Docker Hub',
+    'google-dns': 'Google Cloud DNS',
     users: 'Users & access',
     account: 'Account',
+    audit: 'Audit log',
     node: 'This node',
-    security: 'Security',
     capacity: 'Capacity & admissions',
     diagnostics: 'Peer diagnostics',
-    demo: 'Demo',
     settings: 'Settings',
     projects: 'Projects',
     docker: 'Docker',
     containers: 'Containers',
     logs: 'Logs',
-    shell: 'Shell',
+    shell: 'Terminal',
     images: 'Images',
     volumes: 'Volumes',
     networks: 'Networks',
-    stacks: 'Stacks',
-    registry: 'Registry',
-    activity: 'Activity',
-    events: 'Activity',
-    terminal: 'Shell',
+    activity: 'Events',
+    events: 'Events',
     network: 'Network',
     ingress: 'Ingress & edge',
     mesh: 'Mesh',

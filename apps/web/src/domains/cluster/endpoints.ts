@@ -14,6 +14,12 @@ export const clusterEndpoints = {
     getMaster: orpc.cluster.getMaster,
     streamMaster: orpc.cluster.streamMaster,
     updateNode: orpc.cluster.updateNode,
+    drainNode: orpc.cluster.drainNode,
+    activateNode: orpc.cluster.activateNode,
+    pauseNode: orpc.cluster.pauseNode,
+    promoteNode: orpc.cluster.promoteNode,
+    demoteNode: orpc.cluster.demoteNode,
+    removeNode: orpc.cluster.removeNode,
     services: {
         list: orpc.cluster.listServices,
         stream: orpc.cluster.streamServices,

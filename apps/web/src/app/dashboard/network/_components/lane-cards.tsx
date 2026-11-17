@@ -252,6 +252,11 @@ export function ConsoleVisibilityCard({
 }) {
     const update = useUpdateIngress()
     const { run } = useNetworkAction()
+    const disabledReason = !canEdit
+        ? 'Requires permission to manage the network.'
+        : update.isPending
+          ? 'Saving the current change…'
+          : null
     return (
         <Card>
             <CardHeader>
@@ -264,6 +269,7 @@ export function ConsoleVisibilityCard({
                 </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3 text-sm">
+                <Label htmlFor="console-visibility">Console visibility</Label>
                 <Select
                     value={ingress.lanes.consoleVisibility}
                     disabled={!canEdit || update.isPending}
@@ -276,7 +282,15 @@ export function ConsoleVisibilityCard({
                         )
                     }
                 >
-                    <SelectTrigger className="w-48">
+                    <SelectTrigger
+                        id="console-visibility"
+                        className="w-48"
+                        aria-describedby={
+                            disabledReason === null
+                                ? undefined
+                                : 'console-visibility-reason'
+                        }
+                    >
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -286,6 +300,14 @@ export function ConsoleVisibilityCard({
                         </SelectItem>
                     </SelectContent>
                 </Select>
+                {disabledReason === null ? null : (
+                    <p
+                        id="console-visibility-reason"
+                        className="text-muted-foreground text-xs"
+                    >
+                        {disabledReason}
+                    </p>
+                )}
                 <div>
                     Public console:{' '}
                     <ConsoleUrl url={ingress.consoleUrls.public} />

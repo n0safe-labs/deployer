@@ -3,13 +3,15 @@
  *
  * The rollback contract needs an EXPLICIT `targetDeploymentId`; the row the operator
  * clicked is the thing being replaced, not the target. Resolving the target here (the
- * newest SUCCESSFUL run of the same service, older than the row) is the difference
- * between a valid rollback and a 409.
+ * newest SUCCESSFUL run of the same service AND environment, older than the row) is
+ * the difference between a valid rollback and a 409 — or, worse, replacing staging
+ * with a production build.
  */
 export interface RollbackCandidate {
     id: string
     serviceId: string
     status: string
+    environment: string | null
     createdAt: string | Date
 }
 
@@ -20,11 +22,13 @@ function at(value: string | Date): number | null {
 }
 
 /**
- * The newest successful deployment of `currentId`'s service that started BEFORE it.
+ * The newest successful deployment of `currentId`'s service in the SAME
+ * environment that started BEFORE it.
  *
- * `null` means there is nothing to restore: the row is unknown, it is the first
- * successful run, or every earlier run failed. The dialog says so instead of letting
- * the API answer with a misleading success.
+ * `null` means there is nothing safe to restore: the row is unknown, its
+ * environment was not recorded, it is the first successful run, or every earlier
+ * run in that environment failed. The dialog says so instead of letting the API
+ * answer with a misleading success.
  */
 export function resolveRollbackTarget<T extends RollbackCandidate>(
     deployments: readonly T[],
@@ -36,6 +40,9 @@ export function resolveRollbackTarget<T extends RollbackCandidate>(
     )
     if (current === undefined) return null
 
+    const environment = current.environment?.trim()
+    if (!environment) return null
+
     const currentAt = at(current.createdAt)
     if (currentAt === null) return null
     let target: T | null = null
@@ -45,6 +52,7 @@ export function resolveRollbackTarget<T extends RollbackCandidate>(
         if (
             deployment.id === current.id ||
             deployment.serviceId !== current.serviceId ||
+            deployment.environment !== environment ||
             deployment.status !== 'success'
         )
             continue

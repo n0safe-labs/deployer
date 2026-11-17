@@ -38,16 +38,14 @@ import {
     TableRow,
 } from '@n0safe-labs/ui/components/shadcn/table'
 
+import { ProjectViewerNote } from '@/components/auth/RequireProjectPermission'
 import {
     StatusBadge,
     EmptyState,
     FilteredEmptyState,
     Freshness,
-    StatStrip,
-    StatStripItem,
     StreamReconnectBanner,
 } from '@/components/dashboard'
-import { ProjectViewerNote } from '@/components/auth/RequireProjectPermission'
 import {
     useDeploymentList,
     useProjectDeploymentStream,
@@ -110,7 +108,15 @@ export function DashboardProjectServicesView() {
     const serviceStream = useServiceStreamInvalidation(projectId)
     const deploymentStream = useProjectDeploymentStream(projectId)
 
-    const servicesQuery = useServiceList({ query: { limit: 100, offset: 0 } })
+    const servicesQuery = useServiceList({
+        query: {
+            filter: {
+                projectId: { operator: 'eq' as const, value: projectId },
+            },
+            limit: 100,
+            offset: 0,
+        },
+    })
     const deploymentsQuery = useDeploymentList({
         query: {
             filter: {
@@ -237,7 +243,6 @@ export function DashboardProjectServicesView() {
         setSearchQuery('')
         setStatusFilter('all')
     }
-    const activeCount = localServices.filter((s) => s.isActive).length
     const createButton = canCreateService ? (
         <Button
             size="sm"
@@ -305,32 +310,6 @@ export function DashboardProjectServicesView() {
                 />
             ) : (
                 <>
-                    <StatStrip>
-                        <StatStripItem
-                            label="Services"
-                            value={localServices.length}
-                        />
-                        <StatStripItem
-                            label="Switched on"
-                            value={activeCount}
-                            tone={activeCount > 0 ? 'live' : undefined}
-                            hint={`${String(localServices.length - activeCount)} off`}
-                        />
-                        <StatStripItem
-                            label="Deployments"
-                            value={
-                                deploymentsQuery.isError
-                                    ? undefined
-                                    : deploymentsQuery.data?.data.length
-                            }
-                            hint={
-                                deploymentsQuery.isError
-                                    ? 'unavailable'
-                                    : 'latest 50'
-                            }
-                        />
-                    </StatStrip>
-
                     <Card>
                         <CardHeader>
                             <CardTitle>All services</CardTitle>

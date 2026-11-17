@@ -162,6 +162,22 @@ function RetentionValues({ config }: { config: RetentionConfig | null }) {
     ))
 }
 
+/** Per-row state, derived from what the retention sweep actually reads. */
+function RetentionState({ config }: { config: RetentionConfig | null }) {
+    const unenforced = retentionRows(config)
+        .filter((row) => !row.enforced)
+        .map((row) => row.label)
+
+    if (unenforced.length === 0) {
+        return <Badge>Enforced</Badge>
+    }
+    return (
+        <Badge variant="outline">
+            {NOT_ENFORCED_LABEL}: {unenforced.join(', ')}
+        </Badge>
+    )
+}
+
 function ProjectCleanupForm({
     projectId,
     current,
@@ -323,13 +339,14 @@ function RetentionCard() {
                 <CardTitle className="flex flex-wrap items-center gap-2">
                     <Wrench className="text-primary size-5" /> Deployment
                     retention
-                    <Badge variant="outline">{NOT_ENFORCED_LABEL}</Badge>
+                    <Badge variant="secondary">Partly enforced</Badge>
                 </CardTitle>
                 <CardDescription>
                     Retention stored per service and resolved through the
-                    inheritance chain. No cleanup job reads these values yet, so
-                    changing them does not delete deployments, images or build
-                    artifacts.
+                    inheritance chain. The retention sweep applies max
+                    deployments, artifact keeping and auto cleanup. The cleanup
+                    schedule is stored but not read — the sweep runs on a fixed
+                    interval.
                 </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -351,7 +368,7 @@ function RetentionCard() {
                         compact
                         icon={Wrench}
                         title="No service has a retention policy"
-                        description="Set max deployments, artifact keeping or auto cleanup in a service's Configuration → General. Nothing is pruned until a cleanup job enforces it."
+                        description="Set max deployments, artifact keeping or auto cleanup in a service's Configuration → General. The retention sweep applies them; the schedule is the only field it does not read."
                     />
                 ) : (
                     <div className="overflow-x-auto">
@@ -382,9 +399,11 @@ function RetentionCard() {
                                             config={service.deploymentRetention}
                                         />
                                         <TableCell>
-                                            <Badge variant="outline">
-                                                {NOT_ENFORCED_LABEL}
-                                            </Badge>
+                                            <RetentionState
+                                                config={
+                                                    service.deploymentRetention
+                                                }
+                                            />
                                         </TableCell>
                                     </TableRow>
                                 ))}

@@ -15,7 +15,7 @@ import {
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
-import { authClient } from '@/lib/auth'
+import { authClient, useSession } from '@/lib/auth'
 import { AuthDashboardSettingsAccount } from '@/routes'
 
 /**
@@ -26,6 +26,8 @@ import { AuthDashboardSettingsAccount } from '@/routes'
  * the deployment has no mail transport the endpoint is not mounted, and this card would fail loudly rather than pretend.
  */
 export function ChangeEmailCard() {
+    const { data: session } = useSession()
+    const currentEmail = session?.user.email ?? '—'
     const [email, setEmail] = useState('')
     const [busy, setBusy] = useState(false)
 
@@ -52,7 +54,7 @@ export function ChangeEmailCard() {
     }
 
     return (
-        <Card>
+        <Card id="change-email">
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                     <Mail className="size-4" />
@@ -64,26 +66,32 @@ export function ChangeEmailCard() {
                     is followed.
                 </CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                <div className="flex-1 space-y-2">
-                    <Label htmlFor="new-email">New email</Label>
-                    <Input
-                        id="new-email"
-                        type="email"
-                        autoComplete="email"
-                        value={email}
-                        onChange={(event) => {
-                            setEmail(event.target.value)
-                        }}
-                    />
+            <CardContent className="space-y-3">
+                <p className="text-sm">
+                    Current:{' '}
+                    <span className="font-medium">{currentEmail}</span>
+                </p>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <div className="flex-1 space-y-2">
+                        <Label htmlFor="new-email">New email</Label>
+                        <Input
+                            id="new-email"
+                            type="email"
+                            autoComplete="email"
+                            value={email}
+                            onChange={(event) => {
+                                setEmail(event.target.value)
+                            }}
+                        />
+                    </div>
+                    <Button
+                        variant="outline"
+                        disabled={busy || email.trim() === ''}
+                        onClick={() => void submit()}
+                    >
+                        {busy ? 'Sending…' : 'Request change'}
+                    </Button>
                 </div>
-                <Button
-                    variant="outline"
-                    disabled={busy || email.trim() === ''}
-                    onClick={() => void submit()}
-                >
-                    {busy ? 'Sending…' : 'Request change'}
-                </Button>
             </CardContent>
         </Card>
     )

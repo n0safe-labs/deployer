@@ -34,13 +34,17 @@ import {
 import type { PlatformRole } from '@deployer/auth'
 
 import { PageHeader, PageErrorState } from '@/components/dashboard'
-import { useAdminListUsers, useAdminActions } from '@/domains/admin/hooks'
+import { useAdminActions } from '@/domains/admin/hooks'
 import { usePlatformRoles } from '@/domains/role/hooks'
+import { useUserList } from '@/domains/user/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { isPlatformRole } from '@/lib/access/platform-role.rules'
 import { useSession } from '@/lib/auth'
+import { getErrorMessage } from '@/lib/orpc/typed-errors'
 
+import { ChangeRoleDialog } from './_components/change-role-dialog'
 import { InviteUserDialog } from './_components/invite-user-dialog'
+import { PendingInvitationsCard } from './_components/pending-invitations-card'
 import { RequestApprovalDialog } from './_components/request-approval-dialog'
 import { SessionsDialog } from './_components/sessions-dialog'
 import {
@@ -54,10 +58,22 @@ function SettingsUsersPage() {
     const { data: session } = useSession()
     const currentUserId = session?.user.id
     const [page, setPage] = useState(0)
+    // `searchInput` is what the operator types; `search` is the value the server actually filters by (on submit), so a
+    // keystroke does not turn into a request per character.
+    const [searchInput, setSearchInput] = useState('')
     const [search, setSearch] = useState('')
-    const [roleFilter, setRoleFilter] = useState<'all' | PlatformRole>('all')
+    // Role and status are not fields the list contract filters on, so they stay page-local. The label under the controls
+    // says so instead of implying the whole deployment was searched.
+    const [roleFilter, setRoleFilter] = useState('all')
     // The role list comes from the server's catalogue (`GET /roles`), seeded from the same declaration the API checks.
     const { roles: platformRoles } = usePlatformRoles()
+    // A stored role can outlive its catalogue row (a deleted custom role). Render the catalogue label when it exists and
+    // humanise the slug otherwise; never print `superAdmin` as the visible label.
+    const roleLabel = (name: string): string =>
+        platformRoles.find((role) => role.name === name)?.label ??
+        name
+            .replace(/[_-]+/g, ' ')
+            .replace(/\b\w/g, (character) => character.toUpperCase())
     // The UI hides what the role cannot do; the API still refuses it. `user:delete` is deliberately NOT used here: that
     // action has an approval path, so the button stays and the refusal offers to file the request.
     const canBan = useCan('user:ban')
@@ -65,6 +81,9 @@ function SettingsUsersPage() {
     const canSetPassword = useCan('user:set-password')
     const canImpersonate = useCan('user:impersonate')
     const canListSessions = useCan('session:list')
+    // One page-level gate, the same capability the settings tab strip uses. The per-action `useCan` checks below narrow it;
+    // no second `isAdmin` boolean is introduced.
+    const canManageSettings = useCan('settings:manage')
     const [inviteOpen, setInviteOpen] = useState(false)
     const [statusFilter, setStatusFilter] = useState<
         'all' | 'active' | 'banned'
@@ -93,31 +112,69 @@ function SettingsUsersPage() {
         id: string
         name: string
     } | null>(null)
+    // The role picker opens this instead of committing on change: the select keeps showing the stored role until the
+    // dialog is confirmed, so a trackpad scroll cannot reassign an account.
+    const [roleTarget, setRoleTarget] = useState<{
+        user: { id: string; name: string }
+        from: string
+        to: PlatformRole
+    } | null>(null)
 
     const pageSize = 20
 
+    const listInput = useMemo(() => {
+        const filter =
+            search === ''
+                ? undefined
+                : {
+                      // The contract filters `name` and `email` but has no single "q" field; `_or` is the contract's
+                      // logical composition. Both fields are indexed free-text, so searching either is server-side.
+                      _or: [
+                          {
+                              name: {
+                                  operator: 'ilike' as const,
+                                  value: `%${search}%`,
+                              },
+                          },
+                          {
+                              email: {
+                                  operator: 'ilike' as const,
+                                  value: `%${search}%`,
+                              },
+                          },
+                      ],
+                  }
+        return {
+            query: {
+                limit: pageSize,
+                offset: page * pageSize,
+                ...(filter === undefined ? {} : { filter }),
+            },
+        }
+    }, [page, search])
+
     const {
-        data: usersData,
+        data: usersPage,
         isLoading,
         error: usersError,
         refetch,
-    } = useAdminListUsers({
-        limit: pageSize,
-        offset: page * pageSize,
-    })
+    } = useUserList(listInput)
 
     const {
-        banUser,
-        unbanUser,
-        setRole,
+        banUserAsync,
+        unbanUserAsync,
+        setRoleAsync,
         removeUserAsync,
         setPassword,
         impersonate,
         isLoading: actionLoading,
     } = useAdminActions()
 
-    const handleRoleChange = (userId: string, role: string) => {
-        if (userId === currentUserId) {
+    const handleRoleChange = (
+        user: { id: string; name: string; role?: string },
+        role: string
+    ) => {
+        if (user.id === currentUserId) {
             toast.error('You cannot change your own role. Ask another admin.')
             return
         }
@@ -126,7 +183,17 @@ function SettingsUsersPage() {
             toast.error(`"${role}" is not a role this platform can assign.`)
             return
         }
-        setRole({ userId, role })
+        const from = user.role ?? 'user'
+        if (from === role) return
+        setRoleTarget({ user, from, to: role })
+    }
+
+    /** Throws so the dialog can keep itself open and print the server's refusal. */
+    const confirmRoleChange = async () => {
+        if (roleTarget === null) return
+        await setRoleAsync({ userId: roleTarget.user.id, role: roleTarget.to })
+        setRoleTarget(null)
+        void refetch()
     }
 
     const handleBanClick = (user: { id: string; name: string }) => {
@@ -137,8 +204,30 @@ function SettingsUsersPage() {
         setSelectedUser(user)
     }
 
+    const confirmBan = async (input: {
+        reason: string | undefined
+        expiresInSeconds: number | undefined
+    }) => {
+        if (selectedUser === null) return
+        try {
+            await banUserAsync({
+                userId: selectedUser.id,
+                banReason: input.reason,
+                banExpiresIn: input.expiresInSeconds,
+            })
+            setSelectedUser(null)
+            void refetch()
+        } catch {
+            // The admin hook toasts the failure; leave the dialog open so the operator can correct and retry.
+        }
+    }
+
     const handleUnban = (userId: string) => {
-        unbanUser({ userId })
+        // The hook toasts failures; only a successful unban needs the list refreshed under the new query key.
+        void unbanUserAsync({ userId }).then(
+            () => refetch(),
+            () => undefined
+        )
     }
 
     const handleRemove = (userId: string) => {
@@ -150,7 +239,7 @@ function SettingsUsersPage() {
         // ban flow, so an irreversible delete of the same kind was the only place
         // still relying on the browser's unstyled prompt.
         setRemoveTarget(
-            usersData?.users.find((u) => u.id === userId) ?? {
+            users.find((u) => u.id === userId) ?? {
                 id: userId,
                 name: userId,
             }
@@ -161,43 +250,52 @@ function SettingsUsersPage() {
      * Removing an account is destructive, so the API answers "approval required" for anyone without the danger-bundle
      * capability — and echoes the digest of the exact action. That digest is what the request dialog files, so the
      * approval the approver grants covers this account and nothing else.
+     *
+     * Every other failure is loud and leaves the dialog open: a destructive write must not look like it worked.
      */
     const confirmRemove = async () => {
         if (!removeTarget) return
         const target = removeTarget
-        setRemoveTarget(null)
         try {
             await removeUserAsync({ userId: target.id })
+            setRemoveTarget(null)
+            void refetch()
         } catch (error) {
             const message =
                 error instanceof Error ? error.message : String(error)
             const actionHash = /([a-f0-9]{64})/.exec(message)?.[1]
-            if (actionHash !== undefined)
+            if (actionHash !== undefined) {
+                setRemoveTarget(null)
                 setApprovalRequest({ user: target, actionHash })
+                return
+            }
+            toast.error(getErrorMessage(error))
         }
     }
 
-    const users = useMemo(() => usersData?.users ?? [], [usersData])
-    const hasNextPage = users.length === pageSize
+    const users = usersPage?.data ?? []
+    const total = usersPage?.meta.total ?? 0
+    const hasNextPage = page * pageSize + users.length < total
 
-    const filteredUsers = useMemo(() => {
-        const query = search.trim().toLowerCase()
+    const filteredUsers = users.filter((user) => {
+        const matchesRole = roleFilter === 'all' || user.role === roleFilter
+        const matchesStatus =
+            statusFilter === 'all' ||
+            (statusFilter === 'active' ? !user.banned : user.banned)
 
-        return users.filter((user) => {
-            const matchesSearch =
-                query.length === 0 ||
-                `${user.name} ${user.email}`.toLowerCase().includes(query)
-
-            const matchesRole = roleFilter === 'all' || user.role === roleFilter
-            const matchesStatus =
-                statusFilter === 'all' ||
-                (statusFilter === 'active' ? !user.banned : user.banned)
-
-            return matchesSearch && matchesRole && matchesStatus
-        })
-    }, [roleFilter, search, statusFilter, users])
+        return matchesRole && matchesStatus
+    })
 
     const surfaceCardClass = 'border-border/60 bg-card/40 backdrop-blur-xl'
+
+    if (!canManageSettings) {
+        return (
+            <PageErrorState
+                title="Not for this account"
+                message="Managing people and roles needs the settings:manage capability. Ask a platform administrator."
+            />
+        )
+    }
 
     if (usersError) {
         return (
@@ -211,7 +309,7 @@ function SettingsUsersPage() {
         )
     }
 
-    if (isLoading && page === 0) {
+    if (isLoading && users.length === 0) {
         return (
             <div className="container mx-auto max-w-350 space-y-6 py-8">
                 <div>
@@ -242,9 +340,13 @@ function SettingsUsersPage() {
                 description="See who can sign in to this platform, what each person is allowed to do, and suspend or remove access when needed."
                 badge={
                     <>
-                        <Badge variant="secondary">{users.length} loaded</Badge>
+                        <Badge variant="secondary">
+                            {search === ''
+                                ? `${String(total)} accounts`
+                                : `${String(total)} matching “${search}”`}
+                        </Badge>
                         <Badge variant="outline">
-                            {filteredUsers.length} visible
+                            {filteredUsers.length} on this page
                         </Badge>
                     </>
                 }
@@ -290,6 +392,8 @@ function SettingsUsersPage() {
                 ))}
             </dl>
 
+            <PendingInvitationsCard />
+
             <Card className={surfaceCardClass}>
                 <CardHeader>
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -300,65 +404,82 @@ function SettingsUsersPage() {
                                 roles and bans apply immediately.
                             </CardDescription>
                         </div>
-                        <div className="grid gap-2 sm:grid-cols-3">
-                            <Input
-                                placeholder="Search name or email..."
-                                aria-label="Search users by name or email"
-                                value={search}
-                                onChange={(event) => {
-                                    setSearch(event.target.value)
-                                }}
-                            />
-                            <Select
-                                value={roleFilter}
-                                onValueChange={(value) => {
-                                    if (
-                                        value === 'all' ||
-                                        isPlatformRole(value)
-                                    )
-                                        setRoleFilter(value)
+                        <div className="space-y-1">
+                            <form
+                                className="grid gap-2 sm:grid-cols-3"
+                                onSubmit={(event) => {
+                                    event.preventDefault()
+                                    setSearch(searchInput.trim())
+                                    setPage(0)
                                 }}
                             >
-                                <SelectTrigger aria-label="Filter by role">
-                                    <SelectValue placeholder="Role" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">
-                                        All roles
-                                    </SelectItem>
-                                    {platformRoles.map((role) => (
-                                        <SelectItem
-                                            key={role.name}
-                                            value={role.name}
-                                        >
-                                            {role.label}
+                                <Input
+                                    type="search"
+                                    placeholder="Search name or email, then Enter"
+                                    aria-label="Search users by name or email"
+                                    value={searchInput}
+                                    onChange={(event) => {
+                                        const value = event.target.value
+                                        setSearchInput(value)
+                                        // Clearing with the search input's own × must clear the server result too.
+                                        if (value === '' && search !== '') {
+                                            setSearch('')
+                                            setPage(0)
+                                        }
+                                    }}
+                                />
+                                <Select
+                                    value={roleFilter}
+                                    onValueChange={setRoleFilter}
+                                >
+                                    <SelectTrigger aria-label="Filter by role">
+                                        <SelectValue placeholder="Role" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            All roles
                                         </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <Select
-                                value={statusFilter}
-                                onValueChange={(value) => {
-                                    setStatusFilter(
-                                        value as 'all' | 'active' | 'banned'
-                                    )
-                                }}
-                            >
-                                <SelectTrigger aria-label="Filter by status">
-                                    <SelectValue placeholder="Status" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">
-                                        All status
-                                    </SelectItem>
-                                    <SelectItem value="active">
-                                        Active
-                                    </SelectItem>
-                                    <SelectItem value="banned">
-                                        Banned
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
+                                        {platformRoles.map((role) => (
+                                            <SelectItem
+                                                key={role.name}
+                                                value={role.name}
+                                            >
+                                                {role.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <Select
+                                    value={statusFilter}
+                                    onValueChange={(value) => {
+                                        setStatusFilter(
+                                            value as
+                                                | 'all'
+                                                | 'active'
+                                                | 'banned'
+                                        )
+                                    }}
+                                >
+                                    <SelectTrigger aria-label="Filter by status">
+                                        <SelectValue placeholder="Status" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            All statuses
+                                        </SelectItem>
+                                        <SelectItem value="active">
+                                            Active
+                                        </SelectItem>
+                                        <SelectItem value="banned">
+                                            Banned
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </form>
+                            <p className="text-muted-foreground text-xs">
+                                Search runs on the server. Role and status
+                                filter within the loaded page.
+                            </p>
                         </div>
                     </div>
                 </CardHeader>
@@ -383,8 +504,10 @@ function SettingsUsersPage() {
                                         className="text-muted-foreground py-8 text-center"
                                     >
                                         {users.length === 0
-                                            ? 'No users yet.'
-                                            : 'No users match your filters.'}
+                                            ? search === ''
+                                                ? 'No users yet.'
+                                                : `No users match “${search}”.`
+                                            : 'No users on this page match the role or status filter.'}
                                     </TableCell>
                                 </TableRow>
                             ) : (
@@ -406,10 +529,7 @@ function SettingsUsersPage() {
                                             <Select
                                                 value={user.role ?? 'user'}
                                                 onValueChange={(role) => {
-                                                    handleRoleChange(
-                                                        user.id,
-                                                        role
-                                                    )
+                                                    handleRoleChange(user, role)
                                                 }}
                                                 disabled={
                                                     actionLoading.setRole ||
@@ -417,7 +537,14 @@ function SettingsUsersPage() {
                                                     !canSetRole
                                                 }
                                             >
-                                                <SelectTrigger className="w-36">
+                                                <SelectTrigger
+                                                    className="w-36"
+                                                    title={
+                                                        user.id === currentUserId
+                                                            ? 'You cannot change your own role.'
+                                                            : undefined
+                                                    }
+                                                >
                                                     <SelectValue />
                                                 </SelectTrigger>
                                                 <SelectContent>
@@ -444,7 +571,9 @@ function SettingsUsersPage() {
                                                         <SelectItem
                                                             value={user.role}
                                                         >
-                                                            {user.role}
+                                                            {roleLabel(
+                                                                user.role
+                                                            )}
                                                         </SelectItem>
                                                     ) : null}
                                                 </SelectContent>
@@ -585,8 +714,10 @@ function SettingsUsersPage() {
 
                     <div className="mt-4 flex items-center justify-between border-t pt-4">
                         <div className="text-muted-foreground text-sm">
-                            Showing {filteredUsers.length} of {users.length}{' '}
-                            loaded users (page {page + 1})
+                            Page {page + 1} · {users.length} on this page ·{' '}
+                            {search === ''
+                                ? `${String(total)} accounts`
+                                : `${String(total)} matching`}
                         </div>
                         <div className="flex gap-2">
                             <Button
@@ -622,13 +753,24 @@ function SettingsUsersPage() {
                         setSelectedUser(null)
                     }}
                     onConfirm={({ reason, expiresInSeconds }) => {
-                        banUser({
-                            userId: selectedUser.id,
-                            banReason: reason,
-                            banExpiresIn: expiresInSeconds,
-                        })
-                        setSelectedUser(null)
+                        void confirmBan({ reason, expiresInSeconds })
                     }}
+                />
+            ) : null}
+            {roleTarget ? (
+                <ChangeRoleDialog
+                    user={roleTarget.user}
+                    fromLabel={roleLabel(roleTarget.from)}
+                    toLabel={roleLabel(roleTarget.to)}
+                    toDescription={
+                        platformRoles.find(
+                            (role) => role.name === roleTarget.to
+                        )?.description ?? null
+                    }
+                    onClose={() => {
+                        setRoleTarget(null)
+                    }}
+                    onConfirm={confirmRoleChange}
                 />
             ) : null}
             {inviteOpen ? (

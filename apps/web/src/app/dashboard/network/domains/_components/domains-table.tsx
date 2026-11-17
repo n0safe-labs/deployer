@@ -20,7 +20,10 @@ import {
     TableRow,
 } from '@n0safe-labs/ui/components/shadcn/table'
 
+import { useProjectCan } from '@/lib/access/project-permissions'
+
 import { nextStep, ReachabilityBadge, VerificationBadge } from './domain-status'
+
 import type { DomainRow, ReachabilityState } from './domain-types'
 
 /**
@@ -31,6 +34,7 @@ import type { DomainRow, ReachabilityState } from './domain-types'
 export function DomainsTable({
     domains,
     reachability,
+    publicIp,
     verifyPending,
     checkPending,
     onVerify,
@@ -41,6 +45,7 @@ export function DomainsTable({
 }: {
     domains: readonly DomainRow[]
     reachability: Record<string, ReachabilityState>
+    publicIp: string | null
     verifyPending: boolean
     checkPending: boolean
     onVerify: (domain: DomainRow) => void
@@ -70,7 +75,6 @@ export function DomainsTable({
                                 <TableHead>Project</TableHead>
                                 <TableHead>Ownership</TableHead>
                                 <TableHead>Bindings</TableHead>
-                                <TableHead>TLS certificate</TableHead>
                                 <TableHead>Reachability</TableHead>
                                 <TableHead>Next step</TableHead>
                                 <TableHead className="text-right">
@@ -130,93 +134,29 @@ export function DomainsTable({
                                             )}
                                         </TableCell>
                                         <TableCell className="align-top">
-                                            <Badge
-                                                variant="outline"
-                                                className="text-[10px]"
-                                                title="The domain contract has no certificate status, issuer or expiry field."
-                                            >
-                                                Not reported
-                                            </Badge>
-                                        </TableCell>
-                                        <TableCell className="align-top">
                                             <ReachabilityBadge state={state} />
                                         </TableCell>
                                         <TableCell className="max-w-64 align-top">
                                             <p className="text-muted-foreground text-sm">
                                                 {nextStep(
                                                     row.verificationStatus,
-                                                    state
+                                                    state,
+                                                    publicIp
                                                 )}
                                             </p>
                                         </TableCell>
                                         <TableCell className="align-top">
-                                            <div className="flex flex-wrap justify-end gap-1">
-                                                <Button
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={() => {
-                                                        onSetup(row)
-                                                    }}
-                                                >
-                                                    <ListChecks className="size-3.5" />
-                                                    Setup
-                                                </Button>
-                                                {row.verificationStatus !==
-                                                'verified' ? (
-                                                    <Button
-                                                        variant="outline"
-                                                        size="sm"
-                                                        onClick={() => {
-                                                            onVerify(row)
-                                                        }}
-                                                        disabled={
-                                                            verifyPending
-                                                        }
-                                                    >
-                                                        <RefreshCw className="size-3.5" />
-                                                        Verify
-                                                    </Button>
-                                                ) : null}
-                                                <Button
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={() => {
-                                                        onInspect(row)
-                                                    }}
-                                                    disabled={checkPending}
-                                                >
-                                                    <Network className="size-3.5" />
-                                                    DNS check
-                                                </Button>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    aria-label={`Re-check reachability of ${row.domain}`}
-                                                    title="Re-check reachability"
-                                                    onClick={() => {
-                                                        onRecheck(row)
-                                                    }}
-                                                >
-                                                    <RefreshCw
-                                                        className={
-                                                            state?.loading ===
-                                                            true
-                                                                ? 'size-3.5 animate-spin motion-reduce:animate-none'
-                                                                : 'size-3.5'
-                                                        }
-                                                    />
-                                                </Button>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    aria-label={`Remove ${row.domain}`}
-                                                    onClick={() => {
-                                                        onRemove(row)
-                                                    }}
-                                                >
-                                                    <Trash2 className="size-3.5" />
-                                                </Button>
-                                            </div>
+                                            <DomainRowActions
+                                                row={row}
+                                                state={state}
+                                                verifyPending={verifyPending}
+                                                checkPending={checkPending}
+                                                onVerify={onVerify}
+                                                onInspect={onInspect}
+                                                onRecheck={onRecheck}
+                                                onSetup={onSetup}
+                                                onRemove={onRemove}
+                                            />
                                         </TableCell>
                                     </TableRow>
                                 )
@@ -226,5 +166,113 @@ export function DomainsTable({
                 </div>
             </CardContent>
         </Card>
+    )
+}
+
+const WRITE_DENIED =
+    'You do not have permission to change domains in this project.'
+const VERIFY_DENIED =
+    'You do not have permission to verify domains in this project.'
+
+/** Per-row actions, gated by the caller's role on the owning project. */
+function DomainRowActions({
+    row,
+    state,
+    verifyPending,
+    checkPending,
+    onVerify,
+    onInspect,
+    onRecheck,
+    onSetup,
+    onRemove,
+}: {
+    row: DomainRow
+    state: ReachabilityState | undefined
+    verifyPending: boolean
+    checkPending: boolean
+    onVerify: (domain: DomainRow) => void
+    onInspect: (domain: DomainRow) => void
+    onRecheck: (domain: DomainRow) => void
+    onSetup: (domain: DomainRow) => void
+    onRemove: (domain: DomainRow) => void
+}) {
+    const canWrite = useProjectCan(row.projectId ?? '', 'domain:write')
+    const canVerify = useProjectCan(row.projectId ?? '', 'domain:verify')
+    return (
+        <div className="flex flex-wrap justify-end gap-1">
+            <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                    onSetup(row)
+                }}
+            >
+                <ListChecks className="size-3.5" />
+                Setup
+            </Button>
+            {row.verificationStatus !== 'verified' ? (
+                <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                        onVerify(row)
+                    }}
+                    disabled={verifyPending || !canVerify}
+                    title={canVerify ? 'Verify ownership now' : VERIFY_DENIED}
+                    aria-label={
+                        canVerify
+                            ? `Verify ${row.domain}`
+                            : `Verify ${row.domain} — ${VERIFY_DENIED}`
+                    }
+                >
+                    <RefreshCw className="size-3.5" />
+                    Verify
+                </Button>
+            ) : null}
+            <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                    onInspect(row)
+                }}
+                disabled={checkPending}
+            >
+                <Network className="size-3.5" />
+                DNS check
+            </Button>
+            <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Re-check reachability of ${row.domain}`}
+                title="Re-check reachability"
+                onClick={() => {
+                    onRecheck(row)
+                }}
+            >
+                <RefreshCw
+                    className={
+                        state?.loading === true
+                            ? 'size-3.5 animate-spin motion-reduce:animate-none'
+                            : 'size-3.5'
+                    }
+                />
+            </Button>
+            <Button
+                variant="ghost"
+                size="icon"
+                aria-label={
+                    canWrite
+                        ? `Remove ${row.domain}`
+                        : `Remove ${row.domain} — ${WRITE_DENIED}`
+                }
+                title={canWrite ? 'Remove domain' : WRITE_DENIED}
+                disabled={!canWrite}
+                onClick={() => {
+                    onRemove(row)
+                }}
+            >
+                <Trash2 className="size-3.5" />
+            </Button>
+        </div>
     )
 }

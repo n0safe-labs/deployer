@@ -1,34 +1,19 @@
 'use client'
 
-import {
-    Boxes,
-    FolderKanban,
-    Gauge,
-    Network,
-    Plug,
-    Server,
-    User,
-    Users,
-    Wrench,
-} from 'lucide-react'
+import { Boxes, FolderKanban, Gauge, Network } from 'lucide-react'
 
 import { PageHeader } from '@/components/dashboard'
 import {
-    AuthDashboardAdminProviders,
     AuthDashboardCluster,
     AuthDashboardNetwork,
     AuthDashboardNodesCapacity,
     AuthDashboardProjects,
-    AuthDashboardSettingsAccount,
-    AuthDashboardSettingsMaintenance,
-    AuthDashboardSettingsNode,
-    AuthDashboardSettingsUsers,
 } from '@/routes'
 
 import { useIntegrationSummary } from '../admin/providers/_components/integration-list'
 
 import { SettingsCard } from './_components/settings-card'
-import { useIsPlatformAdmin } from './_components/use-is-admin'
+import { useSettingsAreas } from './_hooks/use-settings-areas'
 
 function GroupHeading({
     title,
@@ -51,7 +36,13 @@ function GroupHeading({
  * settings findable — if you do not know where something is, start here.
  */
 function SettingsPage() {
-    const isAdmin = useIsPlatformAdmin()
+    const areas = useSettingsAreas()
+    const accountAreas = areas.filter(
+        (area) => area.visible && area.audience === 'account'
+    )
+    const platformAreas = areas.filter(
+        (area) => area.visible && area.audience === 'platform'
+    )
     const integrations = useIntegrationSummary()
     const integrationsStatus =
         integrations.loading || integrations.failed
@@ -68,47 +59,42 @@ function SettingsPage() {
 
             <section className="space-y-3">
                 <GroupHeading
-                    title="Settings"
-                    description="Configured from this section."
+                    title="Your account"
+                    description="Personal settings for the signed-in account."
                 />
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                    <SettingsCard
-                        title="Account"
-                        icon={User}
-                        route={AuthDashboardSettingsAccount}
-                        description="Your name, email, password, sessions and personal preferences."
-                    />
-                    {isAdmin ? (
+                    {accountAreas.map((area) => (
                         <SettingsCard
-                            title="Users & access"
-                            icon={Users}
-                            route={AuthDashboardSettingsUsers}
-                            description="Who can sign in, which role each person has, and pending invitations."
+                            key={area.key}
+                            title={area.title}
+                            icon={area.icon}
+                            route={area.route}
+                            description={area.description}
                         />
-                    ) : null}
-                    <SettingsCard
-                        title="Integrations"
-                        icon={Plug}
-                        route={AuthDashboardAdminProviders}
-                        status={integrationsStatus}
-                        description="Connect GitHub or GitLab to deploy from, and Cloudflare for DNS records and the public edge tunnel."
-                    />
-                    {isAdmin ? (
+                    ))}
+                </div>
+            </section>
+
+            <section className="space-y-3">
+                <GroupHeading
+                    title="This platform"
+                    description="Settings that apply to everyone using this platform."
+                />
+                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                    {platformAreas.map((area) => (
                         <SettingsCard
-                            title="This node"
-                            icon={Server}
-                            route={AuthDashboardSettingsNode}
-                            description="This server's identity, address, region, database and persisted configuration. Most changes apply after a restart."
+                            key={area.key}
+                            title={area.title}
+                            icon={area.icon}
+                            route={area.route}
+                            status={
+                                area.key === 'integrations'
+                                    ? integrationsStatus
+                                    : null
+                            }
+                            description={area.description}
                         />
-                    ) : null}
-                    {isAdmin ? (
-                        <SettingsCard
-                            title="Maintenance"
-                            icon={Wrench}
-                            route={AuthDashboardSettingsMaintenance}
-                            description="Docker disk usage on this node, and the deployment retention that is stored but not enforced yet."
-                        />
-                    ) : null}
+                    ))}
                 </div>
             </section>
 

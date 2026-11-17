@@ -153,7 +153,7 @@ export function GitlabIntegrationView() {
             ) : (
                 <Card>
                     <CardHeader>
-                        <CardTitle>Connected accounts</CardTitle>
+                        <CardTitle>Configured accounts</CardTitle>
                         <CardDescription>
                             Tokens are verified by GitLab when added and again
                             whenever a deploy uses them.
@@ -184,7 +184,7 @@ export function GitlabIntegrationView() {
                                             <StatusBadge
                                                 status={
                                                     app.isActive
-                                                        ? 'connected'
+                                                        ? 'configured'
                                                         : 'inactive'
                                                 }
                                                 className="normal-case"

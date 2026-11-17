@@ -37,13 +37,16 @@ describe('deriveNodeHealth', () => {
     it('has no evidence without a heartbeat', () => {
         expect(deriveNodeHealth(row(), NOW).evidence).toBe('unknown')
     })
-    it('reports down and drained nodes as down', () => {
+    it('separates presence from scheduling', () => {
         expect(deriveNodeHealth(row({ state: 'down' }), NOW).evidence).toBe(
             'down'
         )
-        expect(
-            deriveNodeHealth(row({ availability: 'drain' }), NOW).evidence
-        ).toBe('down')
+        const drained = deriveNodeHealth(
+            row({ availability: 'drain' }),
+            NOW
+        )
+        expect(drained.evidence).toBe('unknown')
+        expect(drained.scheduling).toBe('drained')
     })
     it('summarises counts', () => {
         const seen = new Date(NOW - 1000).toISOString()

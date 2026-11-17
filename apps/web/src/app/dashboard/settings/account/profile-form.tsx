@@ -217,8 +217,15 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                                 className="bg-muted"
                             />
                             <p className="text-muted-foreground text-sm">
-                                Your email is your sign-in identity and cannot
-                                be changed here.
+                                Your email is your sign-in identity. Change it
+                                in the{' '}
+                                <a
+                                    href="#change-email"
+                                    className="underline underline-offset-2"
+                                >
+                                    Email address
+                                </a>{' '}
+                                card below.
                             </p>
                         </div>
 

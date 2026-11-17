@@ -35,14 +35,14 @@ describe('deriveDnsAppStatus', () => {
     })
     it('never claims connected without evidence', () => {
         expect(deriveDnsAppStatus({ isActive: true, state: null }).status).toBe(
-            'unknown'
+            'configured'
         )
         expect(
             deriveDnsAppStatus({
                 isActive: true,
                 state: { status: 'unknown', accountId: null, error: null },
             }).status
-        ).toBe('unknown')
+        ).toBe('configured')
     })
     it('disabled wins over state', () => {
         expect(deriveDnsAppStatus({ ...ok, isActive: false }).status).toBe(
@@ -81,6 +81,11 @@ describe('deriveStoredCredentialStatus', () => {
         ).toBe('1 account configured')
         expect(deriveStoredCredentialStatus([{ isActive: false }]).status).toBe(
             'inactive'
+        )
+    })
+    it('is configured, never connected — there is no live check', () => {
+        expect(deriveStoredCredentialStatus([{ isActive: true }]).status).toBe(
+            'configured'
         )
     })
 })

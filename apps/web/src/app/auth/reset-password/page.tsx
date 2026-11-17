@@ -15,7 +15,6 @@ import {
     CardContent,
     CardDescription,
     CardHeader,
-    CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
@@ -64,10 +63,10 @@ function ResetPasswordPage() {
         <div className="flex min-h-dvh items-center justify-center p-6">
             <Card className="w-full max-w-md">
                 <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
+                    <h1 className="flex items-center gap-2 text-sm font-medium">
                         <KeyRound className="size-5" />
                         Choose a new password
-                    </CardTitle>
+                    </h1>
                     <CardDescription>
                         The link came from your email; it works once and
                         expires.
@@ -93,7 +92,13 @@ function ResetPasswordPage() {
                             </AlertDescription>
                         </Alert>
                     ) : (
-                        <>
+                        <form
+                            className="space-y-4"
+                            onSubmit={(event) => {
+                                event.preventDefault()
+                                void submit()
+                            }}
+                        >
                             <div className="space-y-2">
                                 <Label htmlFor="new-password">
                                     New password
@@ -118,13 +123,13 @@ function ResetPasswordPage() {
                                 </p>
                             </div>
                             <Button
+                                type="submit"
                                 className="w-full"
                                 disabled={busy || password.length < 8}
-                                onClick={() => void submit()}
                             >
                                 {busy ? 'Saving…' : 'Set the password'}
                             </Button>
-                        </>
+                        </form>
                     )}
                 </CardContent>
             </Card>

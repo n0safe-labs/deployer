@@ -59,9 +59,24 @@ describe('derivePlatformVerdict', () => {
             base({
                 snapshot: { localNodeState: 'active', controlAvailable: true },
                 pendingAdmissions: 0,
+                latestDeployments: [],
+                ingress: {
+                    publicLaneProvider: null,
+                    edge: null,
+                    meshLastError: null,
+                },
             })
         )
         expect(v.level).toBe('healthy')
+    })
+
+    it('cannot be healthy while a critical source is unread', () => {
+        const v = derivePlatformVerdict(
+            base({ pendingAdmissions: 0, latestDeployments: [] })
+        )
+        expect(v.level).not.toBe('healthy')
+        expect(v.items.map((i) => i.key)).toContain('snapshot-unread')
+        expect(v.items.map((i) => i.key)).toContain('ingress-unread')
     })
 
     it('flags partial nodes, admissions, failed deployments and edge problems', () => {
@@ -74,6 +89,7 @@ describe('derivePlatformVerdict', () => {
                         { state: 'down', lastSeenAt: old },
                     ],
                 },
+                snapshot: { localNodeState: 'active', controlAvailable: true },
                 pendingAdmissions: 2,
                 latestDeployments: [
                     { serviceId: 's1', label: 'api', status: 'failed' },
@@ -90,9 +106,9 @@ describe('derivePlatformVerdict', () => {
             })
         )
         expect(v.items.map((i) => i.key)).toEqual([
+            'dep-s1',
             'nodes-partial',
             'admissions',
-            'dep-s1',
             'edge-not-provisioned',
         ])
         expect(v.level).toBe('critical')

@@ -73,7 +73,8 @@ export function NodeConfigCard() {
                         <CardDescription>
                             The settings this node loads on startup. Saving here
                             changes the file only — the running service keeps
-                            its current values until it restarts.
+                            its current values until it is restarted from the
+                            host (docker restart &lt;container&gt;).
                         </CardDescription>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">

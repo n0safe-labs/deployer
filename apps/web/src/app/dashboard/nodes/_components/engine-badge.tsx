@@ -18,8 +18,24 @@ const HINT: Record<NodeEngineState, string> = {
         'No engine state has been reported for this node (it may not have joined the swarm yet).',
 }
 
-/** Engine state as colour + text. Never reuse the registry `status` for health. */
-export function EngineBadge({ state }: { state: NodeEngineState }) {
+/**
+ * Engine state as colour + text. Never reuse the registry `status` for health.
+ *
+ * `null` means the Swarm inventory could not be read at all: say so instead of
+ * painting the per-node "unknown" ("may not have joined the swarm yet"), which
+ * would state a fact the failed read cannot support.
+ */
+export function EngineBadge({ state }: { state: NodeEngineState | null }) {
+    if (state === null) {
+        return (
+            <span
+                className="text-muted-foreground text-xs"
+                title="The Swarm inventory could not be loaded, so the engine state is unavailable right now."
+            >
+                Unavailable
+            </span>
+        )
+    }
     const status =
         state === 'active'
             ? 'active'

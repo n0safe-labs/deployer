@@ -44,7 +44,8 @@ import {
     isEnvironmentPaused,
 } from '@/app/dashboard/projects/_utils/environment-deployability'
 import { environmentIdsForService } from '@/app/dashboard/projects/_utils/environment-link'
-import { PageSkeleton } from '@/components/dashboard'
+import { ProjectViewerNote } from '@/components/auth/RequireProjectPermission'
+import { EnvironmentBadge, PageSkeleton } from '@/components/dashboard'
 import {
     useProjectVariableTemplates,
     useProjectEnvironments,
@@ -52,6 +53,7 @@ import {
     useUpsertServiceEnvironmentLink,
 } from '@/domains/project/hooks'
 import { useService, useUpdateService } from '@/domains/service/hooks'
+import { useProjectCan } from '@/lib/access/project-permissions'
 import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
@@ -67,14 +69,14 @@ import { useParams } from '@/routes/hooks'
 import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
 import { EnvEditorToolbar } from './_components/env-editor-toolbar'
 
-const ENV_META: Record<EnvName, { color: string; label: string }> = {
-    production: { color: 'text-red-500', label: 'Production' },
-    staging: { color: 'text-amber-500', label: 'Staging' },
-    preview: { color: 'text-sky-500', label: 'Preview' },
-    development: { color: 'text-emerald-500', label: 'Development' },
-}
-
 type ServiceData = NonNullable<ReturnType<typeof useService>['data']>
+
+/** Seed the editable rows from the stored map. */
+function storedVars(service: ServiceData): EnvEntry[] {
+    return Object.entries(service.environmentVariables ?? {}).map(
+        ([key, value]) => ({ key, value })
+    )
+}
 
 export function DashboardServiceConfigurationEnvironmentView() {
     const { projectId, serviceId } = useParams(
@@ -132,14 +134,11 @@ function EnvironmentForm({
     const { data: projectEnvsData } = useProjectEnvironments(projectId)
     const upsertServiceEnvironmentLink = useUpsertServiceEnvironmentLink()
     const updateService = useUpdateService()
+    const canUpdate = useProjectCan(projectId, 'service:update')
 
     const [editing, setEditing] = useState(false)
     const [editEnabledEnvs, setEditEnabledEnvs] = useState<EnvName[]>([])
-    const [vars, setVars] = useState<EnvEntry[]>(() =>
-        Object.entries(service.environmentVariables ?? {}).map(
-            ([key, value]) => ({ key, value })
-        )
-    )
+    const [vars, setVars] = useState<EnvEntry[]>(() => storedVars(service))
     const [revealedKeys, setRevealedKeys] = useState<Set<string>>(new Set())
     const [revealAll, setRevealAll] = useState(false)
     const [query, setQuery] = useState('')
@@ -229,6 +228,13 @@ function EnvironmentForm({
         }
     }
 
+    /** Discard restores both membership and variable edits — one form, one reset. */
+    const discard = () => {
+        setEditing(false)
+        setEditEnabledEnvs([...enabledEnvs])
+        setVars(storedVars(service))
+    }
+
     const applyTemplate = (template: (typeof templates)[number]) => {
         setVars((prev) => {
             const map = new Map(prev.map((v) => [v.key, v.value]))
@@ -264,6 +270,11 @@ function EnvironmentForm({
                 active="environment"
             />
 
+            {canUpdate ? null : <ProjectViewerNote />}
+
+            {/* One save for membership + variables; Discard resets both. */}
+            <fieldset disabled={!canUpdate} className="min-w-0 space-y-6">
+
             {/* ── Environment cards ── */}
             <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
                 <CardHeader className="flex flex-row items-center justify-between">
@@ -277,27 +288,13 @@ function EnvironmentForm({
                         </CardDescription>
                     </div>
                     {editing ? (
-                        <div className="flex gap-2">
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                    setEditing(false)
-                                    setEditEnabledEnvs([...enabledEnvs])
-                                }}
-                            >
-                                Cancel
-                            </Button>
-                            <Button
-                                size="sm"
-                                onClick={() => {
-                                    void handleSave()
-                                }}
-                                disabled={updateService.isPending}
-                            >
-                                {updateService.isPending ? 'Saving…' : 'Save'}
-                            </Button>
-                        </div>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={discard}
+                        >
+                            Cancel
+                        </Button>
                     ) : (
                         <Button
                             size="sm"
@@ -306,6 +303,11 @@ function EnvironmentForm({
                                 setEditing(true)
                                 setEditEnabledEnvs([...enabledEnvs])
                             }}
+                            title={
+                                canUpdate
+                                    ? undefined
+                                    : 'Requires the service:update permission'
+                            }
                         >
                             Edit
                         </Button>
@@ -314,7 +316,6 @@ function EnvironmentForm({
                 <CardContent>
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                         {ENV_NAMES.map((env) => {
-                            const meta = ENV_META[env]
                             const environmentId = envIdByName.get(env)
                             const paused = isEnvironmentPaused(
                                 envByName.get(env)
@@ -328,12 +329,7 @@ function EnvironmentForm({
                                     className={`bg-background/40 rounded-lg border p-3 transition-opacity ${enabled ? '' : 'opacity-50'}`}
                                 >
                                     <div className="flex items-center justify-between gap-2">
-                                        <span
-                                            className={`flex items-center gap-1.5 text-sm font-medium ${meta.color}`}
-                                        >
-                                            <Globe className="size-3.5" />{' '}
-                                            {meta.label}
-                                        </span>
+                                        <EnvironmentBadge environment={env} />
                                         <span className="flex items-center gap-1.5">
                                             {paused ? (
                                                 <Badge
@@ -698,20 +694,32 @@ function EnvironmentForm({
                     >
                         <Plus className="size-3" /> Add variable
                     </Button>
-                    <div className="pt-1">
-                        <Button
-                            size="sm"
-                            onClick={() => {
-                                void handleSave()
-                            }}
-                            disabled={updateService.isPending}
-                        >
-                            <Save className="mr-1.5 size-3.5" />{' '}
-                            {updateService.isPending ? 'Saving…' : 'Save'}
-                        </Button>
-                    </div>
                 </CardContent>
             </Card>
+            </fieldset>
+
+            <div className="bg-background/80 supports-[backdrop-filter]:bg-background/60 sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 backdrop-blur">
+                <p className="text-muted-foreground text-xs">
+                    {canUpdate
+                        ? 'Saves environment membership and variables in one change.'
+                        : 'Saving requires the service:update permission.'}
+                </p>
+                <Button
+                    size="sm"
+                    onClick={() => {
+                        void handleSave()
+                    }}
+                    disabled={updateService.isPending || !canUpdate}
+                    title={
+                        canUpdate
+                            ? undefined
+                            : 'Requires the service:update permission'
+                    }
+                >
+                    <Save className="mr-1.5 size-3.5" />{' '}
+                    {updateService.isPending ? 'Saving…' : 'Save'}
+                </Button>
+            </div>
         </div>
     )
 }

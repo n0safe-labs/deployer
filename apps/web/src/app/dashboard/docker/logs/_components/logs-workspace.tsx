@@ -12,7 +12,7 @@ import {
 
 import { useDockerNode } from '../../_components/docker-node-context'
 import { useLogFollow } from '../_hooks/use-log-follow'
-import { useLogsLines, type LogsSource } from '../_hooks/use-logs-lines'
+import { useLogsLines } from '../_hooks/use-logs-lines'
 import {
     formatLinesAsText,
     prepareLine,
@@ -45,7 +45,6 @@ export function LogsWorkspace({ containers }: { containers: LogsContainer[] }) {
     const { nodeName } = useDockerNode()
     const viewportRef = useRef<HTMLDivElement | null>(null)
     const [requestedId, setRequestedId] = useState<string | null>(null)
-    const [source, setSource] = useState<LogsSource>('container')
     const [query, setQuery] = useState('')
     const [wrap, setWrap] = useState(true)
     const [showTimestamps, setShowTimestamps] = useState(true)
@@ -64,7 +63,7 @@ export function LogsWorkspace({ containers }: { containers: LogsContainer[] }) {
         [selected]
     )
 
-    const stream = useLogsLines(target, source)
+    const stream = useLogsLines(target)
     const prepared = useMemo(
         () => stream.lines.map(prepareLine),
         [stream.lines]
@@ -91,8 +90,6 @@ export function LogsWorkspace({ containers }: { containers: LogsContainer[] }) {
                 containers={containers}
                 selectedId={selected.id}
                 onSelectContainer={setRequestedId}
-                source={source}
-                onSourceChange={setSource}
                 query={query}
                 onQueryChange={setQuery}
                 matchCount={search.matchCount}

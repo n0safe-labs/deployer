@@ -1,13 +1,6 @@
 'use client'
 
-import {
-    ArrowRight,
-    Cable,
-    DoorOpen,
-    Globe,
-    Network,
-    Waypoints,
-} from 'lucide-react'
+import { ArrowRight, Cable } from 'lucide-react'
 
 import type { IngressState } from '@deployer/fleet-contracts/modules/reachability/index'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
@@ -19,12 +12,7 @@ import {
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 
-import {
-    PageHeader,
-    StatStrip,
-    StatStripItem,
-    StatusBadge,
-} from '@/components/dashboard'
+import { PageHeader, StatusBadge } from '@/components/dashboard'
 import {
     AuthDashboardNetworkDns,
     AuthDashboardNetworkIngress,
@@ -80,61 +68,6 @@ function Overview({ ingress }: { ingress: IngressState }) {
 
     return (
         <>
-            <StatStrip>
-                <StatStripItem
-                    icon={Network}
-                    label="Lanes"
-                    value={lanes
-                        .map((lane) => LANE_COPY[lane].label)
-                        .join(' + ')}
-                />
-                <StatStripItem
-                    icon={Globe}
-                    label="Public edge"
-                    value={
-                        edge === null
-                            ? 'off'
-                            : (edge.provider?.label ?? edge.providerId)
-                    }
-                    tone={
-                        edge === null
-                            ? 'neutral'
-                            : edge.status.health === 'healthy'
-                              ? 'live'
-                              : edge.status.provisioned
-                                ? 'pending'
-                                : 'danger'
-                    }
-                />
-                <StatStripItem
-                    icon={Waypoints}
-                    label="Mesh"
-                    value={
-                        ingress.mesh.clusterId === null
-                            ? 'none'
-                            : `${String(peers.length + 1)} members`
-                    }
-                    hint={
-                        ingress.mesh.clusterId === null
-                            ? undefined
-                            : `${String(direct)}/${String(peers.length)} direct`
-                    }
-                    tone={
-                        !ingress.mesh.available || !ingress.mesh.interfaceUp
-                            ? 'danger'
-                            : direct === peers.length
-                              ? 'live'
-                              : 'pending'
-                    }
-                />
-                <StatStripItem
-                    icon={DoorOpen}
-                    label="New nodes can join"
-                    value={ingress.entryPoints.joinable ? 'yes' : 'no'}
-                    tone={ingress.entryPoints.joinable ? 'live' : 'neutral'}
-                />
-            </StatStrip>
-
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
                 <Card className="xl:col-span-2">
                     <CardHeader>

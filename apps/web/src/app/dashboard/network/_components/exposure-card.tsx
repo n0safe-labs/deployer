@@ -1,6 +1,12 @@
 'use client'
 
-import { CheckCircle2, ShieldCheck, TriangleAlert } from 'lucide-react'
+import {
+    MinusCircle,
+    Network,
+    ShieldCheck,
+    TriangleAlert,
+    type LucideIcon,
+} from 'lucide-react'
 
 import type { IngressState } from '@deployer/fleet-contracts/modules/reachability/index'
 import {
@@ -10,6 +16,18 @@ import {
     CardHeader,
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
+import { cn } from '@n0safe-labs/ui/lib/utils'
+
+type ExposureState = 'public' | 'local' | 'none'
+
+const STATE_DISPLAY: Record<
+    ExposureState,
+    { icon: LucideIcon; className: string }
+> = {
+    public: { icon: TriangleAlert, className: 'text-status-pending' },
+    local: { icon: Network, className: 'text-status-busy' },
+    none: { icon: MinusCircle, className: 'text-status-idle' },
+}
 
 /**
  * Plain answers about exposure, computed by the API from the lanes and the edge
@@ -21,31 +39,26 @@ export function ExposureCard({
 }: {
     exposure: IngressState['exposure']
 }) {
-    const rows: { label: string; value: boolean; risky: boolean }[] = [
-        {
-            label: 'Reachable from another machine',
-            value: exposure.reachableOffMachine,
-            risky: false,
-        },
+    const rows: { label: string; state: ExposureState }[] = [
         {
             label: 'Reachable from the internet',
-            value: exposure.reachableFromInternet,
-            risky: false,
+            state: exposure.reachableFromInternet ? 'public' : 'none',
+        },
+        {
+            label: 'Reachable from another machine',
+            state: exposure.reachableOffMachine ? 'local' : 'none',
         },
         {
             label: 'A node opens an inbound port',
-            value: exposure.opensInboundPorts,
-            risky: true,
+            state: exposure.opensInboundPorts ? 'public' : 'none',
         },
         {
             label: 'A node binds its LAN address (same-network join)',
-            value: exposure.reachableOnLan,
-            risky: true,
+            state: exposure.reachableOnLan ? 'local' : 'none',
         },
         {
-            label: 'A third-party account is involved',
-            value: exposure.usesProviderAccount,
-            risky: false,
+            label: 'A provider account carries public traffic',
+            state: exposure.usesProviderAccount ? 'public' : 'none',
         },
     ]
     return (
@@ -61,34 +74,30 @@ export function ExposureCard({
             </CardHeader>
             <CardContent>
                 <ul className="flex flex-col gap-2 text-sm">
-                    {rows.map((row) => (
-                        <li
-                            key={row.label}
-                            className="flex items-center justify-between gap-4"
-                        >
-                            <span>{row.label}</span>
-                            {row.value ? (
+                    {rows.map((row) => {
+                        const display = STATE_DISPLAY[row.state]
+                        const Icon = display.icon
+                        return (
+                            <li
+                                key={row.label}
+                                className="flex items-center justify-between gap-4"
+                            >
+                                <span>{row.label}</span>
                                 <span
-                                    className={
-                                        row.risky
-                                            ? 'flex items-center gap-1 text-amber-600'
-                                            : 'flex items-center gap-1'
-                                    }
-                                >
-                                    {row.risky ? (
-                                        <TriangleAlert className="size-4" />
-                                    ) : (
-                                        <CheckCircle2 className="size-4" />
+                                    className={cn(
+                                        'flex items-center gap-1',
+                                        display.className
                                     )}
-                                    yes
+                                >
+                                    <Icon
+                                        className="size-4"
+                                        aria-hidden="true"
+                                    />
+                                    {row.state}
                                 </span>
-                            ) : (
-                                <span className="text-muted-foreground">
-                                    no
-                                </span>
-                            )}
-                        </li>
-                    ))}
+                            </li>
+                        )
+                    })}
                 </ul>
             </CardContent>
         </Card>

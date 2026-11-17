@@ -1,3 +1,5 @@
+import { safeRedirectTarget } from '@/app/auth/_utils/redirect'
+
 /**
  * Read one query parameter without a suspending hook.
  *
@@ -11,11 +13,9 @@ export function readUrlSearchParam(key: string): string | undefined {
     return new URLSearchParams(window.location.search).get(key) ?? undefined
 }
 
-/** Post-sign-in destination, resolved at SUBMIT time: redirectTo ?? callbackUrl ?? '/'. */
+/** Post-sign-in destination, resolved at SUBMIT time: redirectTo ?? callbackUrl ?? '/dashboard'. */
 export function getPostSignInTarget(): string {
-    return (
-        readUrlSearchParam('redirectTo') ??
-        readUrlSearchParam('callbackUrl') ??
-        '/'
+    return safeRedirectTarget(
+        readUrlSearchParam('redirectTo') ?? readUrlSearchParam('callbackUrl')
     )
 }

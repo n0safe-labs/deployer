@@ -162,6 +162,93 @@ export function useUpdateClusterNode() {
     )
 }
 
+/**
+ * Node lifecycle writes (CLUSTER-016/017). The API owns the quorum guard; the UI
+ * asks first, shows the manager count before/after, and refuses the last
+ * manager's demotion/removal without a round trip.
+ */
+export function useDrainClusterNode() {
+    return useMutation(
+        enhancedCluster.drainNode.mutationOptions({
+            onSuccess: enhancedCluster.drainNode.withInvalidationOnSuccess(),
+        })
+    )
+}
+
+export function useActivateClusterNode() {
+    return useMutation(
+        enhancedCluster.activateNode.mutationOptions({
+            onSuccess: enhancedCluster.activateNode.withInvalidationOnSuccess(),
+        })
+    )
+}
+
+export function usePauseClusterNode() {
+    return useMutation(
+        enhancedCluster.pauseNode.mutationOptions({
+            onSuccess: enhancedCluster.pauseNode.withInvalidationOnSuccess(),
+        })
+    )
+}
+
+export function usePromoteClusterNode() {
+    return useMutation(
+        enhancedCluster.promoteNode.mutationOptions({
+            onSuccess: enhancedCluster.promoteNode.withInvalidationOnSuccess(),
+        })
+    )
+}
+
+export function useDemoteClusterNode() {
+    return useMutation(
+        enhancedCluster.demoteNode.mutationOptions({
+            onSuccess: enhancedCluster.demoteNode.withInvalidationOnSuccess(),
+        })
+    )
+}
+
+export function useRemoveClusterNode() {
+    return useMutation(
+        enhancedCluster.removeNode.mutationOptions({
+            onSuccess: enhancedCluster.removeNode.withInvalidationOnSuccess(),
+        })
+    )
+}
+
+export type ClusterNodeLifecycleAction =
+    | 'drain'
+    | 'activate'
+    | 'pause'
+    | 'promote'
+    | 'demote'
+
+const lifecycleEndpoint = {
+    drain: clusterEndpoints.drainNode,
+    activate: clusterEndpoints.activateNode,
+    pause: clusterEndpoints.pauseNode,
+    promote: clusterEndpoints.promoteNode,
+    demote: clusterEndpoints.demoteNode,
+} as const
+
+/**
+ * Drain / activate / pause / promote / demote.
+ *
+ * The node streams (`streamNodes`/`streamMaster`) carry the resulting state, so
+ * this does not need a query invalidation entry in `invalidations.ts`.
+ */
+export function useUpdateClusterNodeLifecycle() {
+    return useMutation({
+        mutationFn: ({
+            nodeId,
+            action,
+        }: {
+            nodeId: string
+            action: ClusterNodeLifecycleAction
+        }) =>
+            lifecycleEndpoint[action].call({ params: { nodeId } }),
+    })
+}
+
 // ─── Swarm participation (mode + policy + join) ────────────────────────────
 
 /**

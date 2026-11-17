@@ -212,7 +212,56 @@ export function derivePlatformVerdict(input: VerdictInput): PlatformVerdict {
         })
     }
 
+    // ── ABSENCE IS NOT EVIDENCE ─────────────────────────────────────────────
+    // A pending or failed read is `undefined` here. Saying nothing about it
+    // produced a "healthy" verdict over an unread control plane, which is the
+    // one claim this page must never make.
+    if (input.snapshot === undefined) {
+        items.push({
+            key: 'snapshot-unread',
+            label: 'Cluster control plane not checked',
+            detail:
+                'The cluster snapshot has not loaded, so its state is not part of this verdict.',
+            tone: 'pending',
+            target: 'cluster',
+            targetLabel: 'Open Cluster',
+        })
+    }
+    if (input.pendingAdmissions === undefined) {
+        items.push({
+            key: 'admissions-unread',
+            label: 'Join requests not checked',
+            detail:
+                'The admission queue has not loaded, so pending requests are not part of this verdict.',
+            tone: 'pending',
+            target: 'nodes-capacity',
+            targetLabel: 'Open Capacity & admissions',
+        })
+    }
+    if (input.latestDeployments === undefined) {
+        items.push({
+            key: 'deployments-unread',
+            label: 'Deployment state not checked',
+            detail:
+                'Recent deployments have not loaded, so a failed rollout may not be listed.',
+            tone: 'pending',
+            target: 'deployment',
+            targetLabel: 'Open Deployments',
+        })
+    }
+
     const ing = input.ingress
+    if (ing === undefined) {
+        items.push({
+            key: 'ingress-unread',
+            label: 'Reachability not checked',
+            detail:
+                'Ingress and exposure have not loaded, so a broken public lane may not be listed.',
+            tone: 'pending',
+            target: 'network-ingress',
+            targetLabel: 'Open Network',
+        })
+    }
     if (ing !== undefined) {
         if (ing.publicLaneProvider !== null && !ing.edge?.provisioned) {
             items.push({
@@ -273,6 +322,11 @@ export function derivePlatformVerdict(input: VerdictInput): PlatformVerdict {
             targetLabel: 'Open Analytics',
         })
     }
+
+    // The band's headline and the list agree on urgency: danger first.
+    items.sort(
+        (a, b) => Number(b.tone === 'danger') - Number(a.tone === 'danger')
+    )
 
     const critical = items.some((i) => i.tone === 'danger')
     if (critical) {

@@ -1,7 +1,6 @@
 'use client'
 
 import { ArrowRight, Server } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import {
@@ -15,14 +14,19 @@ import {
 
 import { EmptyState, FilteredEmptyState } from '@/components/dashboard'
 import { cn } from '@/lib/utils'
-import { AuthDashboardNetworkMesh, AuthDashboardNodesNodeId } from '@/routes'
+import { AuthDashboardNodesNodeId } from '@/routes'
 
 import { CopyButton } from '../../network/_components/copy-button'
 import { Age } from '../../network/_components/network-copy'
 
 import { EngineBadge } from './engine-badge'
+import { NodeActionsMenu } from './node-actions-menu'
 import { PresenceBadge } from './presence-badge'
 
+import type {
+    LifecycleNode,
+    NodeLifecycleAction,
+} from '../_utils/node-lifecycle-guard'
 import type { NodeEngineState } from '../_utils/node-engine-state'
 import type { NodePresence } from '../_utils/node-presence'
 
@@ -32,7 +36,10 @@ export interface NodeRow {
     status: string
     lastSeenAt: string | null
     presence: NodePresence
-    engineState: NodeEngineState
+    /** Null when the Swarm inventory read is pending or failed: not the same as "unknown". */
+    engineState: NodeEngineState | null
+    /** The Swarm node behind this registry row, when the engine knows one. */
+    lifecycle: LifecycleNode | null
 }
 
 export function nodeLabel(row: {
@@ -59,23 +66,26 @@ export function NodesTable({
     rows,
     totalCount,
     onClearFilter,
+    onAddNode,
+    onAction,
+    canManage,
 }: {
     rows: readonly NodeRow[]
     totalCount: number
     onClearFilter: () => void
+    onAddNode: () => void
+    onAction: (node: LifecycleNode, action: NodeLifecycleAction) => void
+    canManage: boolean
 }) {
-    const router = useRouter()
     if (totalCount === 0) {
         return (
             <EmptyState
                 icon={Server}
                 title="No nodes registered yet"
-                description="A node appears here once it joins the mesh. Use a join path from Network → Mesh to add one."
+                description="A node appears here once it joins the mesh. Add one with a single-use join token, or use a join path from Network → Mesh."
                 action={{
                     label: 'Add a node',
-                    onClick: () => {
-                        router.push(AuthDashboardNetworkMesh())
-                    },
+                    onClick: onAddNode,
                 }}
             />
         )
@@ -98,6 +108,7 @@ export function NodesTable({
                     <TableHead>Registry</TableHead>
                     <TableHead>Last seen</TableHead>
                     <TableHead className="text-right">Open</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
             </TableHeader>
             <TableBody>
@@ -150,6 +161,22 @@ export function NodesTable({
                                 >
                                     Open <ArrowRight className="size-3.5" />
                                 </AuthDashboardNodesNodeId.Link>
+                            </TableCell>
+                            <TableCell className="text-right">
+                                {row.lifecycle === null ? (
+                                    <span
+                                        className="text-muted-foreground text-xs"
+                                        title="This registry row has no Swarm node, so Swarm lifecycle actions do not apply."
+                                    >
+                                        not in Swarm
+                                    </span>
+                                ) : (
+                                    <NodeActionsMenu
+                                        node={row.lifecycle}
+                                        onAction={onAction}
+                                        disabled={!canManage}
+                                    />
+                                )}
                             </TableCell>
                         </TableRow>
                     )

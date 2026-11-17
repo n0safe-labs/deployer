@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
     confirmationFor,
+    lifecycleConfirmationFor,
     quorumInfo,
     type GuardNode,
+    type GuardTask,
 } from './node-change-guard'
 
 const node = (id: string, over: Partial<GuardNode> = {}): GuardNode => ({
@@ -85,5 +87,45 @@ describe('confirmationFor', () => {
         expect(
             confirmationFor(two[0]!, { kind: 'ingress', ingress: false }, two)
         ).toBeNull()
+    })
+})
+
+describe('lifecycleConfirmationFor', () => {
+    const task = (over: Partial<GuardTask> = {}): GuardTask => ({
+        serviceName: 'web',
+        nodeId: 'a',
+        slot: 1,
+        state: 'running',
+        ...over,
+    })
+
+    it('names the tasks a drain reschedules', () => {
+        const c = lifecycleConfirmationFor(node('a'), 'drain', [task()], [
+            node('a'),
+        ])
+        expect(c.title).toBe('Drain a?')
+        expect(c.consequence).toContain('rescheduled')
+        expect(c.consequence).toContain('web.1')
+    })
+
+    it('says a pause keeps its tasks in place', () => {
+        const c = lifecycleConfirmationFor(node('a'), 'pause', [task()], [
+            node('a'),
+        ])
+        expect(c.consequence).toContain('are not moved')
+        expect(c.consequence).toContain('web.1')
+    })
+
+    it('blocks demoting the last manager', () => {
+        const c = lifecycleConfirmationFor(node('a'), 'demote', [], [node('a')])
+        expect(c.blocked).toBe(true)
+        expect(c.consequence).toContain('last manager')
+    })
+
+    it('does not block demoting one of three managers', () => {
+        const all = [node('a'), node('b'), node('c')]
+        const c = lifecycleConfirmationFor(all[0]!, 'demote', [], all)
+        expect(c.blocked).toBeUndefined()
+        expect(c.consequence).toContain('Managers go from 3 to 2')
     })
 })

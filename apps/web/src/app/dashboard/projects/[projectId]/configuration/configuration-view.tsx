@@ -8,7 +8,6 @@ import { useParams } from '@/routes/hooks'
 import { GeneralConfigCard } from '../../_components/configuration/GeneralConfigCard'
 import {
     DeploymentConfigCard,
-    NotificationConfigCard,
     ResourceConfigCard,
     SecurityConfigCard,
 } from '../../_components/configuration/ProjectConfigSections'
@@ -57,11 +56,13 @@ export function DashboardProjectConfigurationView() {
 
     return (
         <div className="space-y-6">
+            {/* Notifications editor removed: preferences are persisted and read back
+                (useProjectNotificationConfig) but no transport consumes them. Restore
+                this card under the delivery section when a sender ships. */}
             <GeneralConfigCard projectId={projectId} project={project} />
             <DeploymentConfigCard projectId={projectId} />
             <SecurityConfigCard projectId={projectId} />
             <ResourceConfigCard projectId={projectId} />
-            <NotificationConfigCard projectId={projectId} />
             <ProjectContractsCard projectId={projectId} />
         </div>
     )

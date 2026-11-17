@@ -1,70 +1,9 @@
 'use client'
 
 import { Check, Copy, RefreshCw, Siren } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-
-import { PageSkeleton } from './Skeletons'
-
-/**
- * PageLoadingState — consistent loading state for dashboard pages: a skeleton
- * of the page plus one status line. If loading takes longer than `slowAfterMs`
- * (default 5 s) it says what it is waiting on, so a slow platform API does not
- * look like a frozen page.
- *
- * Existing `label` usage is unchanged. `description` names what is loading;
- * `slowHint` replaces the default timeout sentence; `skeleton={false}` falls
- * back to the compact spinner for tight spots (inside a small card).
- */
-export function PageLoadingState({
-    label = 'Loading…',
-    description,
-    slowAfterMs = 5000,
-    slowHint = 'Still loading — the platform API may be starting.',
-    skeleton = true,
-}: {
-    label?: string
-    description?: ReactNode
-    slowAfterMs?: number
-    slowHint?: ReactNode
-    skeleton?: boolean
-}) {
-    const [slow, setSlow] = useState(false)
-    useEffect(() => {
-        const id = window.setTimeout(() => {
-            setSlow(true)
-        }, slowAfterMs)
-        return () => {
-            window.clearTimeout(id)
-        }
-    }, [slowAfterMs])
-
-    return (
-        <div className="space-y-4" role="status" aria-live="polite">
-            {skeleton ? (
-                <PageSkeleton label={label} blocks={1} withStrip={false} />
-            ) : (
-                <div className="flex min-h-40 items-center justify-center">
-                    <div className="border-border border-t-primary size-8 animate-spin rounded-full border-2 motion-reduce:animate-none" />
-                </div>
-            )}
-            <div className="text-center">
-                <p className="text-muted-foreground text-sm">{label}</p>
-                {description ? (
-                    <p className="text-muted-foreground mt-0.5 text-sm">
-                        {description}
-                    </p>
-                ) : null}
-                {slow ? (
-                    <p className="text-status-pending mt-1 text-sm font-medium">
-                        {slowHint}
-                    </p>
-                ) : null}
-            </div>
-        </div>
-    )
-}
 
 function CopyDetails({ value }: { value: string }) {
     const [copied, setCopied] = useState(false)
@@ -86,32 +25,47 @@ function CopyDetails({ value }: { value: string }) {
             ) : (
                 <Copy className="mr-1.5 size-3.5" />
             )}
-            {copied ? 'Copied' : 'Copy error details'}
+            {copied ? 'Copied' : 'Copy diagnostics'}
         </Button>
     )
 }
 
 /**
  * PageErrorState — full-area error with a retry action. States what failed and
- * how to recover, never a blank panel. `details` (e.g. an error id or the raw
- * message) is shown in a small mono line with a copy button for support.
+ * how to recover, never a blank panel. `details` (e.g. the typed error's
+ * code/message) and `digest` (Next's server error id) are shown in a small mono
+ * line with a Copy diagnostics button for support.
  * `secondaryAction` renders next to Retry (e.g. a "Back to dashboard" link).
  */
 export function PageErrorState({
     title = 'Failed to load',
-    message,
+    message = 'We had trouble loading this. Try again — if it keeps happening, contact support.',
     onRetry,
-    retryLabel = 'Retry',
+    retryLabel = 'Try again',
     details,
+    digest,
     secondaryAction,
+    autoFocusRetry = false,
 }: {
     title?: string
     message?: string
     onRetry?: () => void
     retryLabel?: string
     details?: string
+    digest?: string
     secondaryAction?: ReactNode
+    /** Move focus to Retry on mount (a route-level `role="alert"`). */
+    autoFocusRetry?: boolean
 }) {
+    const retryRef = useRef<HTMLButtonElement>(null)
+    useEffect(() => {
+        if (autoFocusRetry) retryRef.current?.focus()
+    }, [autoFocusRetry])
+
+    const diagnostics = [digest ? `Error id: ${digest}` : null, details ?? null]
+        .filter((line): line is string => Boolean(line))
+        .join('\n')
+
     return (
         <div
             role="alert"
@@ -129,6 +83,11 @@ export function PageErrorState({
                         {message}
                     </p>
                 ) : null}
+                {digest ? (
+                    <p className="text-muted-foreground mx-auto max-w-md font-mono text-xs break-all">
+                        Error id: {digest}
+                    </p>
+                ) : null}
                 {details ? (
                     <p className="text-muted-foreground mx-auto max-w-md font-mono text-xs break-all">
                         {details}
@@ -137,13 +96,18 @@ export function PageErrorState({
             </div>
             <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
                 {onRetry ? (
-                    <Button variant="outline" size="sm" onClick={onRetry}>
+                    <Button
+                        ref={retryRef}
+                        variant="outline"
+                        size="sm"
+                        onClick={onRetry}
+                    >
                         <RefreshCw className="mr-1.5 size-3.5" />
                         {retryLabel}
                     </Button>
                 ) : null}
                 {secondaryAction}
-                {details ? <CopyDetails value={details} /> : null}
+                {diagnostics ? <CopyDetails value={diagnostics} /> : null}
             </div>
         </div>
     )

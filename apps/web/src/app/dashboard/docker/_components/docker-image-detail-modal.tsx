@@ -1,9 +1,7 @@
 'use client'
 
 import { type ReactNode, useCallback, useMemo, useState } from 'react'
-import { toast } from 'sonner'
 
-import { dockerImageInspectDetailSchema } from '@deployer/contracts-entities'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Dialog,
@@ -20,6 +18,8 @@ import {
     TabsTrigger,
 } from '@n0safe-labs/ui/components/shadcn/tabs'
 
+import { dockerImageInspectDetailSchema } from '@deployer/contracts-entities'
+
 import {
     useDockerImageInspect,
     useDockerRuntimeEntityDetail,
@@ -28,14 +28,10 @@ import { useDockerLiveRefetch } from '@/domains/docker/use-docker-live'
 
 import { useOnDepsChange } from '../_hooks/use-on-deps-change'
 
-import { DockerConfirmDialog } from './docker-confirm-dialog'
 import { DockerCopyableId } from './docker-copy-button'
 import { DockerEngineError } from './docker-engine-error'
 import { DockerDetailLoadingState } from './docker-loading-states'
-import {
-    ImageDetailActions,
-    type ImageQueuedOp,
-} from './image-detail-modal/image-detail-actions'
+import { ImageDetailActions } from './image-detail-modal/image-detail-actions'
 import { ImageLabelsTab } from './image-detail-modal/labels-tab'
 import { ImageLayersTab } from './image-detail-modal/layers-tab'
 import { ImageOverviewTab } from './image-detail-modal/overview-tab'
@@ -56,7 +52,6 @@ interface DockerImageDetailModalProps {
     id: string
     open: boolean
     onOpenChange: (open: boolean) => void
-    onRunImage?: (imageRef: string) => void
     initialTab?: DockerImageModalTab
 }
 
@@ -66,12 +61,10 @@ function DockerImageDetailContent({
     id,
     open,
     onOpenChange,
-    onRunImage,
     initialTab = 'overview',
 }: DockerImageDetailModalProps) {
     const [activeTab, setActiveTab] = useState<DockerImageModalTab>(initialTab)
     const [opsNotice, setOpsNotice] = useState<string | null>(null)
-    const [confirmRemove, setConfirmRemove] = useState(false)
 
     const snapshotQuery = useDockerRuntimeEntityDetail('images', id, {
         enabled: open,
@@ -98,7 +91,7 @@ function DockerImageDetailContent({
         refetchInspect,
         onNotice: setOpsNotice,
     })
-    const { hasCompletedScan, hasCriticalOrHigh, vulnerabilities } = session
+    const { hasCompletedScan, vulnerabilities } = session
 
     const inspectLayers = inspectDetail?.layers
     const layers = useMemo(() => inspectLayers ?? [], [inspectLayers])
@@ -156,48 +149,9 @@ function DockerImageDetailContent({
         session.startScan()
     }, [session])
 
-    function handleRun(): void {
-        if (!hasCompletedScan) {
-            setActiveTab('security')
-            setOpsNotice(
-                'Run blocked: the first security scan has not finished yet.'
-            )
-            toast.info('Scan not ready yet', { description: imageRef })
-            return
-        }
-
-        if (hasCriticalOrHigh) {
-            setActiveTab('security')
-            setOpsNotice(
-                'Run blocked by policy: critical or high vulnerabilities were found.'
-            )
-            toast.error('Run blocked by vulnerability policy', {
-                description: `Critical/high findings detected for ${imageRef}`,
-            })
-            return
-        }
-
-        onRunImage?.(imageRef)
-        toast.info('Run setup opened', { description: imageRef })
-        onOpenChange(false)
-    }
-
-    function queueImageOp(action: ImageQueuedOp | 'remove'): void {
-        setOpsNotice(
-            `${action} queued for ${inspectDetail?.repository ?? detail?.repository ?? id}`
-        )
-        toast.success(`${action} queued`, { description: imageRef })
-    }
-
-    const containerCount = inspectDetail?.usedByContainerIds.length ?? 0
-    const removeConsequence =
-        containerCount > 0
-            ? `${String(containerCount)} container${containerCount === 1 ? ' uses' : 's use'} this image and will fail to restart. Layers not shared with other images are deleted from this node.`
-            : 'Layers not shared with other images are deleted from this node, and pulling it again re-downloads them.'
-
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="flex h-[85vh] max-h-[85vh] w-[96vw]! max-w-350! flex-col overflow-hidden">
+            <DialogContent className="flex h-[85dvh] max-h-[85dvh] w-[96dvw]! max-w-350! flex-col overflow-hidden">
                 <DialogHeader className="gap-2">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0">
@@ -219,12 +173,7 @@ function DockerImageDetailContent({
                         </div>
                         <ImageDetailActions
                             canRescan={hasCompletedScan}
-                            onRun={handleRun}
                             onRescan={rescan}
-                            onQueueOp={queueImageOp}
-                            onRemove={() => {
-                                setConfirmRemove(true)
-                            }}
                         />
                     </div>
                     {opsNotice ? (
@@ -329,19 +278,6 @@ function DockerImageDetailContent({
                         Close
                     </Button>
                 </DialogFooter>
-
-                <DockerConfirmDialog
-                    open={confirmRemove}
-                    onOpenChange={setConfirmRemove}
-                    title="Remove this image?"
-                    objectName={imageRef}
-                    consequence={removeConsequence}
-                    confirmLabel="Remove image"
-                    onConfirm={() => {
-                        setConfirmRemove(false)
-                        queueImageOp('remove')
-                    }}
-                />
             </DialogContent>
         </Dialog>
     )
@@ -351,7 +287,6 @@ export function DockerImageDetailModal({
     id,
     open,
     onOpenChange,
-    onRunImage,
     initialTab = 'overview',
 }: DockerImageDetailModalProps) {
     return (
@@ -359,7 +294,6 @@ export function DockerImageDetailModal({
             id={id}
             open={open}
             onOpenChange={onOpenChange}
-            onRunImage={onRunImage}
             initialTab={initialTab}
         />
     )

@@ -37,8 +37,6 @@ import {
     FilteredEmptyState,
     Freshness,
     ScopeLabel,
-    StatStrip,
-    StatStripItem,
     StatusBadge,
     StreamReconnectBanner,
 } from '@/components/dashboard'
@@ -205,9 +203,6 @@ export function DashboardProjectsView() {
         }
     }
 
-    const failedCount = projects.filter(
-        (p) => glance.get(p.id)?.lastDeployment?.status === 'failed'
-    ).length
     const hasFilters = search.trim().length > 0
     // Deployment and service lists are separate queries: say so if one failed rather
     // than rendering "0 services" as a fact.
@@ -249,28 +244,6 @@ export function DashboardProjectsView() {
                 lastEventAt={stream.lastEventAt}
                 lastError={stream.error?.message ?? null}
             />
-
-            {projects.length > 0 ? (
-                <StatStrip>
-                    <StatStripItem
-                        icon={FolderKanban}
-                        label="Projects"
-                        value={projects.length}
-                    />
-                    <StatStripItem
-                        label="Last deploy failed"
-                        value={glanceUnavailable ? undefined : failedCount}
-                        tone={failedCount > 0 ? 'danger' : undefined}
-                        hint={
-                            glanceUnavailable
-                                ? 'deployment data unavailable'
-                                : failedCount > 0
-                                  ? 'needs attention'
-                                  : 'none'
-                        }
-                    />
-                </StatStrip>
-            ) : null}
 
             {glanceUnavailable ? (
                 <p role="status" className="text-status-pending text-sm">

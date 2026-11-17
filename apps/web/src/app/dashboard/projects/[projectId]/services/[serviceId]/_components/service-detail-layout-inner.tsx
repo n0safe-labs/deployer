@@ -450,7 +450,12 @@ export function ServiceDetailLayoutInner({
                                 disabled={toggleActive.isPending}
                             />
                         </label>
-                    ) : null}
+                    ) : (
+                        <span className="text-muted-foreground text-xs">
+                            Read-only — the switch and configuration need a
+                            project write role.
+                        </span>
+                    )}
                 </div>
             </div>
 

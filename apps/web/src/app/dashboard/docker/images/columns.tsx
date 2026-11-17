@@ -8,25 +8,9 @@ import { cn } from '@/lib/utils'
 
 import { formatBytes, formatDate } from './models'
 
-import type { ImageGroupRow, ImageTagRow, TagSelectionOption } from './models'
+import type { ImageGroupRow, ImageTagRow } from './models'
 import type { ColumnDef } from '@tanstack/react-table'
 import type React from 'react'
-
-export interface ImageActionMenuOption {
-    title: string
-    icon: 'run' | 'pull'
-    options: TagSelectionOption[]
-    emptyMessage: string
-    onSelect: (value: string) => void
-}
-
-export interface ImageColumnsDeps {
-    ActionMenu: React.ComponentType<ImageActionMenuOption>
-    getPullOptions: (repositoryKey: string) => TagSelectionOption[]
-    buildTagOptions: (group: ImageGroupRow) => TagSelectionOption[]
-    onRunSelect: (imageRef: string) => void
-    onPullSelect: (imageRef: string) => void
-}
 
 export interface ImageSubRowColumnsDeps {
     onOpenImageDetail: (imageId: string) => void
@@ -42,13 +26,7 @@ export interface ImageTableFetchParams {
     sort_order: string
 }
 
-export function createImageColumns({
-    ActionMenu,
-    getPullOptions,
-    buildTagOptions,
-    onRunSelect,
-    onPullSelect,
-}: ImageColumnsDeps): ColumnDef<ImageGroupRow>[] {
+export function createImageColumns(): ColumnDef<ImageGroupRow>[] {
     return [
         {
             id: 'expand',
@@ -142,32 +120,6 @@ export function createImageColumns({
             ),
             cell: ({ row }) => formatDate(row.original.lastSeenAt),
             size: 180,
-        },
-        {
-            id: 'actions',
-            header: () => <span>Actions</span>,
-            cell: ({ row }) => {
-                const group = row.original
-                return (
-                    <div className="flex items-center gap-1.5">
-                        <ActionMenu
-                            title="Run container from pulled tags"
-                            icon="run"
-                            options={buildTagOptions(group)}
-                            emptyMessage="No pulled tags available"
-                            onSelect={onRunSelect}
-                        />
-                        <ActionMenu
-                            title="Pull tag from registry"
-                            icon="pull"
-                            options={getPullOptions(group.repositoryKey)}
-                            emptyMessage="No tags discovered for this repository"
-                            onSelect={onPullSelect}
-                        />
-                    </div>
-                )
-            },
-            size: 170,
         },
     ]
 }

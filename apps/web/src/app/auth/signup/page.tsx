@@ -10,14 +10,16 @@ import {
     AlertCircle,
     Spinner,
 } from '@n0safe-labs/ui/components/atomics/atoms/Icon'
-import { Alert, AlertDescription } from '@n0safe-labs/ui/components/shadcn/alert'
+import {
+    Alert,
+    AlertDescription,
+} from '@n0safe-labs/ui/components/shadcn/alert'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
-    CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
@@ -31,6 +33,7 @@ import { AuthSignup, AuthSignin } from '@/routes'
 
 import { PasswordInput } from '../_components/password-input'
 import { devConveniencesEnabled } from '../_utils/dev-only'
+import { safeRedirectTarget } from '../_utils/redirect'
 
 import { signupSchema } from './schema'
 
@@ -86,7 +89,9 @@ export default AuthSignup.Route(({ searchParams }) => {
             setSuccess('Account created. Taking you to the dashboard…')
             setTimeout(() => {
                 void redirect(
-                    searchParams.redirectTo ?? searchParams.callbackUrl ?? '/'
+                    safeRedirectTarget(
+                        searchParams.redirectTo ?? searchParams.callbackUrl
+                    )
                 )
             }, 1500)
         },
@@ -118,9 +123,9 @@ export default AuthSignup.Route(({ searchParams }) => {
             <div className="flex flex-1 items-center justify-center">
                 <Card className="w-full max-w-md text-center">
                     <CardHeader>
-                        <CardTitle className="text-2xl font-bold">
+                        <h1 className="text-2xl font-bold">
                             Sign-up is closed
-                        </CardTitle>
+                        </h1>
                         <CardDescription className="text-base">
                             Accounts on this server are created by an
                             administrator. Ask yours for an invitation, then
@@ -164,9 +169,9 @@ export default AuthSignup.Route(({ searchParams }) => {
                             </div>
                         </div>
                         <div>
-                            <CardTitle className="text-2xl font-bold">
+                            <h1 className="text-2xl font-bold">
                                 Create your account
-                            </CardTitle>
+                            </h1>
                             <CardDescription className="text-base">
                                 Register to manage deployments on this Deployer
                                 server. Use a password of at least 8 characters.

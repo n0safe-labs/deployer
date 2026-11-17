@@ -11,14 +11,16 @@ import {
     AlertCircle,
     Spinner,
 } from '@n0safe-labs/ui/components/atomics/atoms/Icon'
-import { Alert, AlertDescription } from '@n0safe-labs/ui/components/shadcn/alert'
+import {
+    Alert,
+    AlertDescription,
+} from '@n0safe-labs/ui/components/shadcn/alert'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardDescription,
     CardHeader,
-    CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
@@ -33,7 +35,11 @@ import { AuthSignup } from '@/routes'
 import { AuthForgotPassword } from '@/routes'
 
 import { PasswordInput } from '../_components/password-input'
-import { devConveniencesEnabled, demoCredentialsEnabled, signInErrorHint } from '../_utils/dev-only'
+import {
+    devConveniencesEnabled,
+    demoCredentialsEnabled,
+    signInErrorHint,
+} from '../_utils/dev-only'
 
 import { DevDemoCredentials } from './_components/dev-demo-credentials'
 import {
@@ -158,7 +164,11 @@ function SignUpLink() {
  */
 export default function SignInPage() {
     // ─── Hooks (must always be called in the same order — no early return before) ───
-    const [authError, setAuthError] = React.useState<string | null>(null)
+    const [authError, setAuthError] = React.useState<{
+        message: string
+        code?: string
+        status?: number
+    } | null>(null)
     /**
      * Set when the password was accepted but a second factor is required.
      *
@@ -191,7 +201,16 @@ export default function SignInPage() {
                 })
 
                 if (res.error) {
-                    setAuthError(res.error.message ?? 'Authentication failed')
+                    const failure = res.error as {
+                        message?: string
+                        code?: string
+                        status?: number
+                    }
+                    setAuthError({
+                        message: failure.message ?? 'Authentication failed',
+                        code: failure.code,
+                        status: failure.status,
+                    })
                     return
                 }
 
@@ -209,12 +228,13 @@ export default function SignInPage() {
                 // Network failure / unreachable API. Without this catch the
                 // rejection was unhandled and `isSubmitting` stayed true,
                 // leaving the submit button disabled forever.
-                setAuthError(
-                    getErrorMessage(
+                setAuthError({
+                    message: getErrorMessage(
                         error,
                         'Unable to reach the authentication service'
-                    )
-                )
+                    ),
+                    code: 'NETWORK',
+                })
             }
         },
     })
@@ -228,20 +248,23 @@ export default function SignInPage() {
                 : await authClient.twoFactor.verifyTotp({ code })
 
             if (result.error) {
-                setAuthError(
-                    result.error.message ?? 'That code was not accepted'
-                )
+                setAuthError({
+                    message:
+                        result.error.message ?? 'That code was not accepted',
+                    code: (result.error as { code?: string }).code,
+                })
                 return
             }
 
             void redirect(getPostSignInTarget())
         } catch (error) {
-            setAuthError(
-                getErrorMessage(
+            setAuthError({
+                message: getErrorMessage(
                     error,
                     'Unable to reach the authentication service'
-                )
-            )
+                ),
+                code: 'NETWORK',
+            })
         } finally {
             setVerifying(false)
         }
@@ -264,9 +287,9 @@ export default function SignInPage() {
                             </div>
                         </div>
                         <div>
-                            <CardTitle className="text-2xl font-bold">
+                            <h1 className="text-2xl font-bold">
                                 Sign in to Deployer
-                            </CardTitle>
+                            </h1>
                             <CardDescription className="text-base">
                                 Use your account to manage the projects,
                                 services and nodes deployed on this server.
@@ -316,7 +339,7 @@ export default function SignInPage() {
                                         <Alert variant="destructive">
                                             <AlertCircle className="h-4 w-4" />
                                             <AlertDescription>
-                                                {authError}
+                                                {authError.message}
                                             </AlertDescription>
                                         </Alert>
                                     )}
@@ -466,7 +489,7 @@ export default function SignInPage() {
                                         <Alert variant="destructive">
                                             <AlertCircle className="h-4 w-4" />
                                             <AlertDescription>
-                                                <p>{authError}</p>
+                                                <p>{authError.message}</p>
                                                 {signInErrorHint(authError) ? (
                                                     <p className="mt-1">
                                                         {signInErrorHint(

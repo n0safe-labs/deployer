@@ -38,11 +38,19 @@ export interface DnsRecordRow {
     proxied?: boolean
 }
 
-const EDITABLE_TYPES = ['A', 'AAAA', 'CNAME', 'TXT'] as const
-type EditableType = (typeof EDITABLE_TYPES)[number]
+export const EDITABLE_TYPES = ['A', 'AAAA', 'CNAME', 'TXT'] as const
+export type EditableType = (typeof EDITABLE_TYPES)[number]
+export type EditableDnsRecord = DnsRecordRow & { type: EditableType }
 
-function toEditableType(value: string): EditableType {
-    return EDITABLE_TYPES.find((t) => t === value) ?? 'A'
+function isEditableType(value: string): value is EditableType {
+    return EDITABLE_TYPES.some((t) => t === value)
+}
+
+/** Only these types can be recreated within the create contract; everything else has no Edit action. */
+export function isEditableRecord(
+    record: DnsRecordRow
+): record is EditableDnsRecord {
+    return isEditableType(record.type)
 }
 
 /** Create or edit one DNS record. Mounted only while open, so its fields always start from `record`. */
@@ -57,14 +65,12 @@ export function RecordDialog({
     zoneId: string
     zoneName?: string
     /** The record being edited, or null to create. */
-    record: DnsRecordRow | null
+    record: EditableDnsRecord | null
     onClose: () => void
 }) {
     const createRecord = useCloudflareCreateRecord()
     const deleteRecord = useCloudflareDeleteRecord()
-    const [type, setType] = useState<EditableType>(
-        toEditableType(record?.type ?? 'A')
-    )
+    const [type, setType] = useState<EditableType>(record?.type ?? 'A')
     const [name, setName] = useState(record?.name ?? '')
     const [content, setContent] = useState(record?.content ?? '')
     const [ttl, setTtl] = useState(
@@ -73,6 +79,9 @@ export function RecordDialog({
     const [proxied, setProxied] = useState(record?.proxied ?? true)
     const [submitted, setSubmitted] = useState(false)
     const [failure, setFailure] = useState<string | null>(null)
+
+    // Cloudflare cannot proxy TXT; never send the flag for it, and never offer the switch.
+    const proxyable = type !== 'TXT'
 
     const ttlNumber = ttl.trim() ? Number(ttl.trim()) : 1
     const errors = {
@@ -103,10 +112,10 @@ export function RecordDialog({
                     name: name.trim(),
                     content: content.trim(),
                     ttl: ttlNumber,
-                    proxied,
+                    proxied: proxyable ? proxied : false,
                 },
             })
-            toast.success(record ? 'Record updated' : 'Record created')
+            toast.success(record ? 'Record replaced' : 'Record created')
             onClose()
         } catch (err) {
             setFailure(
@@ -131,7 +140,7 @@ export function RecordDialog({
                     </DialogTitle>
                     <DialogDescription>
                         {record
-                            ? 'Saving replaces the record on Cloudflare with the values below.'
+                            ? 'This deletes the record on Cloudflare, then creates the replacement with the values below — there is no update call yet. If the create fails, the record is gone until you recreate it.'
                             : `Adds a record to ${zoneName ?? 'the selected zone'}.`}
                     </DialogDescription>
                 </DialogHeader>
@@ -141,7 +150,7 @@ export function RecordDialog({
                         <Select
                             value={type}
                             onValueChange={(v) => {
-                                setType(toEditableType(v))
+                                if (isEditableType(v)) setType(v)
                             }}
                         >
                             <SelectTrigger id="rec-type">
@@ -226,16 +235,18 @@ export function RecordDialog({
                                 </p>
                             ) : null}
                         </div>
-                        <div className="flex items-center gap-2 self-end pb-2">
-                            <Switch
-                                id="rec-proxied"
-                                checked={proxied}
-                                onCheckedChange={setProxied}
-                            />
-                            <Label htmlFor="rec-proxied">
-                                Proxied through Cloudflare
-                            </Label>
-                        </div>
+                        {proxyable ? (
+                            <div className="flex items-center gap-2 self-end pb-2">
+                                <Switch
+                                    id="rec-proxied"
+                                    checked={proxied}
+                                    onCheckedChange={setProxied}
+                                />
+                                <Label htmlFor="rec-proxied">
+                                    Proxied through Cloudflare
+                                </Label>
+                            </div>
+                        ) : null}
                     </div>
                     {failure ? (
                         <p
@@ -254,7 +265,7 @@ export function RecordDialog({
                         {pending
                             ? 'Saving…'
                             : record
-                              ? 'Save changes'
+                              ? 'Delete and recreate'
                               : 'Create record'}
                     </Button>
                 </DialogFooter>

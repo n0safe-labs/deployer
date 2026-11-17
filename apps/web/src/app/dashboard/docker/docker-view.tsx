@@ -31,12 +31,7 @@ import {
 } from '@/domains/docker/hooks'
 import type { DockerRuntimeSseState } from '@/domains/docker/hooks'
 import { useDockerLiveRefetch } from '@/domains/docker/use-docker-live'
-import {
-    AuthDashboardCluster,
-    AuthDashboardDockerContainers,
-    AuthDashboardNodesDiagnostics,
-    AuthDashboardProjects,
-} from '@/routes'
+import { AuthDashboardDockerContainers } from '@/routes'
 
 import { DockerContainerDetailModalTrigger } from './_components/container-detail-modal'
 import { DockerEngineError } from './_components/docker-engine-error'
@@ -204,23 +199,6 @@ export function DockerView() {
                     isRetrying={containerListQuery.isFetching}
                 />
             ) : null}
-
-            <p className="text-muted-foreground text-sm">
-                Shown here: containers and images as Docker reports them on this
-                node. Not shown: swarm services (see{' '}
-                <AuthDashboardCluster.Link className="font-medium underline">
-                    Cluster
-                </AuthDashboardCluster.Link>
-                ) and application deployments (see{' '}
-                <AuthDashboardProjects.Link className="font-medium underline">
-                    Projects
-                </AuthDashboardProjects.Link>
-                ). Peer connectivity is under{' '}
-                <AuthDashboardNodesDiagnostics.Link className="font-medium underline">
-                    Nodes → Peer diagnostics
-                </AuthDashboardNodesDiagnostics.Link>
-                .
-            </p>
 
             <StatStrip>
                 <StatStripItem

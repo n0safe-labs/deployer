@@ -1,11 +1,21 @@
 'use client'
 
-import { Crown, Server } from 'lucide-react'
+import {
+    ChevronDown,
+    ChevronUp,
+    Crown,
+    Download,
+    MoreHorizontal,
+    Pause,
+    Play,
+    Server,
+} from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
@@ -13,6 +23,13 @@ import {
     CardHeader,
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@n0safe-labs/ui/components/shadcn/dropdown-menu'
 import {
     Select,
     SelectContent,
@@ -33,7 +50,11 @@ import {
 import type { ClusterNodeInventoryRow } from '@deployer/fleet-contracts'
 
 import { EmptyState, StatusBadge } from '@/components/dashboard'
-import { useUpdateClusterNode } from '@/domains/cluster/hooks'
+import {
+    useUpdateClusterNode,
+    useUpdateClusterNodeLifecycle,
+    type ClusterNodeLifecycleAction,
+} from '@/domains/cluster/hooks'
 import { useIsPlatformAdmin } from '@/lib/access/platform-role'
 import { AuthDashboardNodesNodeId } from '@/routes'
 
@@ -42,8 +63,10 @@ import { Hint } from '../../_components/hint'
 import { RelativeTime } from '../../_components/relative-time'
 import {
     confirmationFor,
+    lifecycleConfirmationFor,
     type Confirmation,
     type GuardNode,
+    type GuardTask,
     type NodeChange,
 } from '../_utils/node-change-guard'
 
@@ -83,20 +106,41 @@ function HeadWithHint({
     )
 }
 
-/** The fleet inventory with role and ingress controls; risky edits go through a confirmation that states the consequence. */
+type PendingAction =
+    | {
+          kind: 'change'
+          node: GuardNode
+          change: NodeChange
+          confirmation: Confirmation
+      }
+    | {
+          kind: 'lifecycle'
+          node: GuardNode
+          action: ClusterNodeLifecycleAction
+          confirmation: Confirmation
+      }
+
+const LIFECYCLE_DONE: Record<ClusterNodeLifecycleAction, string> = {
+    drain: 'Node drained — its tasks are being rescheduled',
+    activate: 'Node activated',
+    pause: 'Node paused — no new tasks will be scheduled there',
+    promote: 'Node promoted to manager',
+    demote: 'Node demoted to worker',
+}
+
+/** The fleet inventory with lifecycle, role and ingress controls; risky edits go through a confirmation that states the consequence. */
 export function ClusterNodesTable({
     nodes,
+    tasks = [],
 }: {
     nodes: ClusterNodeInventoryRow[]
+    tasks?: readonly GuardTask[]
 }) {
     const router = useRouter()
     const update = useUpdateClusterNode()
+    const lifecycle = useUpdateClusterNodeLifecycle()
     const canManage = useIsPlatformAdmin()
-    const [pending, setPending] = useState<{
-        node: GuardNode
-        change: NodeChange
-        confirmation: Confirmation
-    } | null>(null)
+    const [pending, setPending] = useState<PendingAction | null>(null)
 
     const guardNodes: GuardNode[] = nodes.map((n) => ({
         nodeId: n.nodeId,
@@ -130,11 +174,52 @@ export function ClusterNodesTable({
         )
     }
 
+    const applyLifecycle = (
+        nodeId: string,
+        action: ClusterNodeLifecycleAction
+    ) => {
+        lifecycle.mutate(
+            { nodeId, action },
+            {
+                onSuccess: () => {
+                    toast.success(LIFECYCLE_DONE[action])
+                    setPending(null)
+                },
+                onError: (err) => {
+                    toast.error(
+                        err instanceof Error
+                            ? err.message
+                            : 'Could not change the node'
+                    )
+                },
+            }
+        )
+    }
+
     const request = (node: GuardNode, change: NodeChange) => {
         const confirmation = confirmationFor(node, change, guardNodes)
         if (confirmation === null) apply(node.nodeId, change)
-        else setPending({ node, change, confirmation })
+        else setPending({ kind: 'change', node, change, confirmation })
     }
+
+    const requestLifecycle = (
+        node: GuardNode,
+        action: ClusterNodeLifecycleAction
+    ) => {
+        setPending({
+            kind: 'lifecycle',
+            node,
+            action,
+            confirmation: lifecycleConfirmationFor(
+                node,
+                action,
+                tasks,
+                guardNodes
+            ),
+        })
+    }
+
+    const busy = update.isPending || lifecycle.isPending
 
     return (
         <Card>
@@ -149,8 +234,9 @@ export function ClusterNodesTable({
             <CardContent>
                 {canManage ? null : (
                     <p className="text-muted-foreground mb-3 text-xs">
-                        Read-only: changing a node&apos;s ingress flag or
-                        platform role is a platform-administrator action.
+                        Read-only: changing a node&apos;s lifecycle, ingress
+                        flag or platform role is a platform-administrator
+                        action.
                     </p>
                 )}
                 {nodes.length === 0 ? (
@@ -188,6 +274,9 @@ export function ClusterNodesTable({
                                 </HeadWithHint>
                                 <TableHead className="text-right">
                                     Memory
+                                </TableHead>
+                                <TableHead className="text-right">
+                                    Actions
                                 </TableHead>
                             </TableRow>
                         </TableHeader>
@@ -253,10 +342,7 @@ export function ClusterNodesTable({
                                         <TableCell className="text-center">
                                             <Switch
                                                 checked={node.isIngress}
-                                                disabled={
-                                                    update.isPending ||
-                                                    !canManage
-                                                }
+                                                disabled={busy || !canManage}
                                                 onCheckedChange={(checked) => {
                                                     request(guard, {
                                                         kind: 'ingress',
@@ -293,10 +379,7 @@ export function ClusterNodesTable({
                                         <TableCell>
                                             <Select
                                                 value={node.platformRole}
-                                                disabled={
-                                                    update.isPending ||
-                                                    !canManage
-                                                }
+                                                disabled={busy || !canManage}
                                                 onValueChange={(value) => {
                                                     request(guard, {
                                                         kind: 'platformRole',
@@ -334,6 +417,98 @@ export function ClusterNodesTable({
                                                 node.capacity.memoryBytes
                                             )}
                                         </TableCell>
+                                        <TableCell className="text-right">
+                                            <DropdownMenu>
+                                                <DropdownMenuTrigger asChild>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="icon-sm"
+                                                        aria-label={`Lifecycle actions for ${label}`}
+                                                        disabled={
+                                                            busy || !canManage
+                                                        }
+                                                    >
+                                                        <MoreHorizontal />
+                                                    </Button>
+                                                </DropdownMenuTrigger>
+                                                <DropdownMenuContent align="end">
+                                                    <DropdownMenuItem
+                                                        disabled={
+                                                            node.availability ===
+                                                            'drain'
+                                                        }
+                                                        onSelect={() => {
+                                                            requestLifecycle(
+                                                                guard,
+                                                                'drain'
+                                                            )
+                                                        }}
+                                                    >
+                                                        <Download /> Drain…
+                                                    </DropdownMenuItem>
+                                                    <DropdownMenuItem
+                                                        disabled={
+                                                            node.availability ===
+                                                            'active'
+                                                        }
+                                                        onSelect={() => {
+                                                            requestLifecycle(
+                                                                guard,
+                                                                'activate'
+                                                            )
+                                                        }}
+                                                    >
+                                                        <Play /> Activate…
+                                                    </DropdownMenuItem>
+                                                    <DropdownMenuItem
+                                                        disabled={
+                                                            node.availability ===
+                                                            'pause'
+                                                        }
+                                                        onSelect={() => {
+                                                            requestLifecycle(
+                                                                guard,
+                                                                'pause'
+                                                            )
+                                                        }}
+                                                    >
+                                                        <Pause /> Pause…
+                                                    </DropdownMenuItem>
+                                                    <DropdownMenuSeparator />
+                                                    <DropdownMenuItem
+                                                        disabled={
+                                                            node.swarmRole !==
+                                                            'worker'
+                                                        }
+                                                        onSelect={() => {
+                                                            requestLifecycle(
+                                                                guard,
+                                                                'promote'
+                                                            )
+                                                        }}
+                                                    >
+                                                        <ChevronUp /> Promote to
+                                                        manager…
+                                                    </DropdownMenuItem>
+                                                    <DropdownMenuItem
+                                                        disabled={
+                                                            node.swarmRole !==
+                                                            'manager'
+                                                        }
+                                                        onSelect={() => {
+                                                            requestLifecycle(
+                                                                guard,
+                                                                'demote'
+                                                            )
+                                                        }}
+                                                    >
+                                                        <ChevronDown /> Demote to
+                                                        worker…
+                                                    </DropdownMenuItem>
+                                                </DropdownMenuContent>
+                                            </DropdownMenu>
+                                        </TableCell>
                                     </TableRow>
                                 )
                             })}
@@ -342,12 +517,19 @@ export function ClusterNodesTable({
                 )}
                 <ConfirmNodeChangeDialog
                     confirmation={pending?.confirmation ?? null}
-                    pending={update.isPending}
+                    pending={busy}
                     onCancel={() => {
                         setPending(null)
                     }}
                     onConfirm={() => {
-                        if (pending) apply(pending.node.nodeId, pending.change)
+                        if (!pending) return
+                        if (pending.kind === 'change')
+                            apply(pending.node.nodeId, pending.change)
+                        else
+                            applyLifecycle(
+                                pending.node.nodeId,
+                                pending.action
+                            )
                     }}
                 />
             </CardContent>

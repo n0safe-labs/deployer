@@ -21,8 +21,10 @@ import { Textarea } from '@n0safe-labs/ui/components/shadcn/textarea'
 
 import { AutocompleteField } from '@/app/dashboard/projects/_components/steps/autocomplete-field'
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
+import { ProjectViewerNote } from '@/components/auth/RequireProjectPermission'
 import { PageSkeleton } from '@/components/dashboard'
 import { useService, useUpdateService } from '@/domains/service/hooks'
+import { useProjectCan } from '@/lib/access/project-permissions'
 import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
@@ -115,6 +117,7 @@ function GeneralForm({
     service: ServiceData
 }) {
     const updateService = useUpdateService()
+    const canUpdate = useProjectCan(projectId, 'service:update')
 
     const [name, setName] = useState(service.name)
     const [description, setDescription] = useState(service.description ?? '')
@@ -150,8 +153,10 @@ function GeneralForm({
     const [autoCleanup, setAutoCleanup] = useState(
         service.deploymentRetention?.autoCleanup ?? false
     )
+    // Empty means "not set": the contract field is optional, so a cleared field
+    // must be omitted rather than rewritten to a value the operator never chose.
     const [maxDeployments, setMaxDeployments] = useState(
-        String(service.deploymentRetention?.maxSuccessfulDeployments ?? 5)
+        String(service.deploymentRetention?.maxSuccessfulDeployments ?? '')
     )
 
     const handleSave = async () => {
@@ -174,7 +179,7 @@ function GeneralForm({
                 deploymentRetention: {
                     maxSuccessfulDeployments: maxDeployments.trim()
                         ? Number(maxDeployments)
-                        : 5,
+                        : undefined,
                     keepArtifacts,
                     autoCleanup,
                 },
@@ -196,6 +201,13 @@ function GeneralForm({
                 serviceId={serviceId}
                 active="general"
             />
+
+            {canUpdate ? null : <ProjectViewerNote />}
+
+            {/* One save for every card on this page: the action and its effect are
+                the same, so repeating it per card only asked which one to press.
+                A disabled fieldset is the native way to make every input read-only. */}
+            <fieldset disabled={!canUpdate} className="min-w-0 space-y-6">
 
             {/* ── Identity ── */}
             <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
@@ -258,16 +270,6 @@ function GeneralForm({
                             />
                         </div>
                     </div>
-                    <Button
-                        size="sm"
-                        onClick={() => {
-                            void handleSave()
-                        }}
-                        disabled={updateService.isPending}
-                    >
-                        <Save className="mr-1.5 size-3.5" />{' '}
-                        {updateService.isPending ? 'Saving…' : 'Save'}
-                    </Button>
                 </CardContent>
             </Card>
 
@@ -410,16 +412,6 @@ function GeneralForm({
                             />
                         </div>
                     </div>
-                    <Button
-                        size="sm"
-                        onClick={() => {
-                            void handleSave()
-                        }}
-                        disabled={updateService.isPending}
-                    >
-                        <Save className="mr-1.5 size-3.5" />{' '}
-                        {updateService.isPending ? 'Saving…' : 'Save'}
-                    </Button>
                 </CardContent>
             </Card>
 
@@ -442,7 +434,7 @@ function GeneralForm({
                                 value={maxDeployments}
                                 onChange={setMaxDeployments}
                                 options={['1', '3', '5', '10', '20', '50']}
-                                placeholder="5"
+                                placeholder="Not set"
                             />
                         </div>
                         <div className="flex items-center justify-between rounded-lg border p-3">
@@ -474,18 +466,32 @@ function GeneralForm({
                             />
                         </div>
                     </div>
-                    <Button
-                        size="sm"
-                        onClick={() => {
-                            void handleSave()
-                        }}
-                        disabled={updateService.isPending}
-                    >
-                        <Save className="mr-1.5 size-3.5" />{' '}
-                        {updateService.isPending ? 'Saving…' : 'Save'}
-                    </Button>
                 </CardContent>
             </Card>
+            </fieldset>
+
+            <div className="bg-background/80 supports-[backdrop-filter]:bg-background/60 sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 backdrop-blur">
+                <p className="text-muted-foreground text-xs">
+                    {canUpdate
+                        ? 'Changes apply on the next deploy.'
+                        : 'Saving requires the service:update permission.'}
+                </p>
+                <Button
+                    size="sm"
+                    onClick={() => {
+                        void handleSave()
+                    }}
+                    disabled={updateService.isPending || !canUpdate}
+                    title={
+                        canUpdate
+                            ? undefined
+                            : 'Requires the service:update permission'
+                    }
+                >
+                    <Save className="mr-1.5 size-3.5" />{' '}
+                    {updateService.isPending ? 'Saving…' : 'Save'}
+                </Button>
+            </div>
         </div>
     )
 }

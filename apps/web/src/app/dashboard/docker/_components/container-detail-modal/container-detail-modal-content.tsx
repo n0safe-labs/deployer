@@ -127,7 +127,7 @@ export function DockerContainerDetailModalContent({
     return (
         <>
             <Dialog open onOpenChange={onOpenChange}>
-                <DialogContent className="flex h-[85vh] max-h-[85vh] w-[96vw]! max-w-350! flex-col overflow-hidden">
+                <DialogContent className="flex h-[85dvh] max-h-[85dvh] w-[96dvw]! max-w-350! flex-col overflow-hidden">
                     <ContainerModalHeader
                         id={id}
                         detail={detail}

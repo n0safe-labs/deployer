@@ -1,5 +1,8 @@
 'use client'
 
+import { Eye, EyeOff } from 'lucide-react'
+import { useState } from 'react'
+
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
@@ -41,6 +44,7 @@ export function NodeConfigForm({
     form: ReturnType<typeof useNodeConfigForm>
 }) {
     const f = form.fields
+    const [revealDb, setRevealDb] = useState(false)
     return (
         <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -169,18 +173,42 @@ export function NodeConfigForm({
             <Field
                 id="node-config-db-url"
                 label="Database URL"
-                hint="Stored in plain text in the node's configuration file. Test it first in the Database section."
+                hint="Stored in plain text in the node's configuration file — masked here; reveal only when you need to edit it. Test it first in the Database section."
             >
-                <Input
-                    id="node-config-db-url"
-                    value={f.databaseUrl[0]}
-                    onChange={(e) => {
-                        f.databaseUrl[1](e.target.value)
-                    }}
-                    placeholder="postgresql://..."
-                    className="font-mono text-xs"
-                    autoComplete="off"
-                />
+                <div className="flex items-center gap-2">
+                    <Input
+                        id="node-config-db-url"
+                        type={revealDb ? 'text' : 'password'}
+                        value={f.databaseUrl[0]}
+                        onChange={(e) => {
+                            f.databaseUrl[1](e.target.value)
+                        }}
+                        placeholder="postgresql://..."
+                        className="font-mono text-xs"
+                        autoComplete="off"
+                    />
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 shrink-0"
+                        aria-label={
+                            revealDb
+                                ? 'Hide database URL'
+                                : 'Reveal database URL'
+                        }
+                        aria-pressed={revealDb}
+                        onClick={() => {
+                            setRevealDb((value) => !value)
+                        }}
+                    >
+                        {revealDb ? (
+                            <EyeOff className="size-4" />
+                        ) : (
+                            <Eye className="size-4" />
+                        )}
+                    </Button>
+                </div>
             </Field>
             <Field
                 id="node-config-mesh-urls"

@@ -202,18 +202,6 @@ export function DashboardOverviewView() {
     )
 
     const facts: StatusFact[] = []
-    if (nodeRows) {
-        facts.push({
-            key: 'nodes',
-            label: 'Nodes',
-            value: `${String(verdict.nodeSummary.live)} / ${String(verdict.nodeSummary.total)} live`,
-            tone:
-                verdict.nodeSummary.total > 0 &&
-                verdict.nodeSummary.live === verdict.nodeSummary.total
-                    ? 'live'
-                    : 'pending',
-        })
-    }
     if (deployments.data) {
         facts.push({
             key: 'failed',

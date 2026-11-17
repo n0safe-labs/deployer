@@ -30,11 +30,6 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/dropdown-menu'
 
 import {
-    DEPLOYMENT_ENVIRONMENT_VALUES,
-    type DeploymentEnvironment,
-} from '@deployer/contracts-common'
-
-import {
     useCancelDeployment,
     useRollbackDeployment,
     useTriggerDeployment,
@@ -57,6 +52,7 @@ import { buildTriggerSource } from '../../../../_utils/trigger-source'
 import { formatDuration } from '../../../../_utils/workload'
 import {
     cancellableDeployment,
+    resolveDeployTarget,
     rollbackPair,
     type HeaderDeployment,
 } from '../_utils/service-header'
@@ -81,7 +77,7 @@ export function ServiceActions({
     providerId?: string | null
     providerConfig?: Record<string, unknown> | null
     deployments: readonly HeaderDeployment[]
-    /** The environment switcher selection; `all` falls back to production. */
+    /** The environment switcher selection; `all` means no single target. */
     selectedEnv: string
 }) {
     const canDeploy = useProjectCan(projectId, 'deployment:create')
@@ -95,13 +91,17 @@ export function ServiceActions({
 
     const running = cancellableDeployment(deployments)
     const restore = rollbackPair(deployments)
-    const targetEnvironment: DeploymentEnvironment = (
-        DEPLOYMENT_ENVIRONMENT_VALUES as readonly string[]
-    ).includes(selectedEnv)
-        ? (selectedEnv as DeploymentEnvironment)
-        : 'production'
+    const { environment: targetEnvironment, blockedReason } =
+        resolveDeployTarget(selectedEnv)
+    const targetLabel =
+        selectedEnv.trim() !== '' && selectedEnv.trim() !== 'all'
+            ? selectedEnv.trim()
+            : null
 
     const deploy = async () => {
+        // `null` means the switcher selection has no representation in the
+        // trigger contract: never substitute a default environment.
+        if (targetEnvironment === null) return
         try {
             await trigger.mutateAsync({
                 serviceId,
@@ -169,14 +169,17 @@ export function ServiceActions({
                 <Button
                     size="sm"
                     onClick={() => void deploy()}
-                    disabled={trigger.isPending}
+                    disabled={trigger.isPending || targetEnvironment === null}
+                    title={blockedReason ?? undefined}
                 >
                     {trigger.isPending ? (
                         <Loader2 className="mr-1.5 size-4 animate-spin" />
                     ) : (
                         <Play className="mr-1.5 size-4" />
                     )}
-                    Deploy
+                    {targetLabel === null
+                        ? 'Deploy'
+                        : `Deploy to ${targetLabel}`}
                 </Button>
             ) : null}
             {canDeploy || canCancel || canRollback ? (
@@ -192,13 +195,14 @@ export function ServiceActions({
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-56">
                         <DropdownMenuLabel>
-                            {targetEnvironment === 'production'
-                                ? 'Production'
-                                : targetEnvironment}
+                            {targetLabel ?? 'All environments'}
                         </DropdownMenuLabel>
                         {canDeploy ? (
                             <DropdownMenuItem
-                                disabled={trigger.isPending}
+                                disabled={
+                                    trigger.isPending ||
+                                    targetEnvironment === null
+                                }
                                 onSelect={() => void deploy()}
                             >
                                 <RotateCcw className="mr-2 size-4" />
@@ -237,6 +241,12 @@ export function ServiceActions({
                     Viewer — deploy actions are hidden.
                 </span>
             )}
+
+            {canDeploy && blockedReason !== null ? (
+                <p className="text-muted-foreground basis-full text-xs">
+                    {blockedReason}
+                </p>
+            ) : null}
 
             <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
                 <DialogContent>

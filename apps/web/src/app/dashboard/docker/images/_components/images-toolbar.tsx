@@ -1,6 +1,6 @@
 'use client'
 
-import { Download, RefreshCw, Search } from 'lucide-react'
+import { RefreshCw, Search } from 'lucide-react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
@@ -38,7 +38,6 @@ function isOption<T extends string>(
 export function ImagesToolbar({
     filters,
     onChange,
-    onPull,
     onRefresh,
     isRefreshing,
     chips,
@@ -46,7 +45,6 @@ export function ImagesToolbar({
 }: {
     filters: ImagesFilterState
     onChange: (patch: Partial<ImagesFilterState>) => void
-    onPull: () => void
     onRefresh: () => void
     isRefreshing: boolean
     chips: FilterChip[]
@@ -120,15 +118,6 @@ export function ImagesToolbar({
                         </option>
                     ))}
                 </select>
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="lg"
-                    onClick={onPull}
-                >
-                    <Download aria-hidden />
-                    Pull image
-                </Button>
                 <Button
                     type="button"
                     variant="outline"

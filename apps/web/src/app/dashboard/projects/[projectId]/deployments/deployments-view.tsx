@@ -99,11 +99,11 @@ import {
     canDeployToEnvironment,
     isEnvironmentPaused,
 } from '../../_utils/environment-deployability'
-import { resolveRollbackTarget } from '../../_utils/rollback'
 import { buildTriggerSource } from '../../_utils/trigger-source'
 import { useProjectDetail } from '../_hooks/use-project-detail'
 import { useDeploymentFilters } from '../_hooks/use-project-filters'
 import { formatDate, shortId } from '../_utils/helpers'
+import { rollbackCandidatesFor } from './_utils/rollback-candidates'
 
 /** The manual-trigger form: a service and one of the environment names the API accepts. */
 const triggerSchema = z.object({
@@ -288,17 +288,22 @@ export function ProjectDeploymentsView() {
     // ── Rollback confirm ────────────────────────────────────────────
     const [rollbackOpen, setRollbackOpen] = useState(false)
     const [rollbackId, setRollbackId] = useState<string | null>(null)
+    const [rollbackTargetId, setRollbackTargetId] = useState<string | null>(null)
 
     /**
-     * The deployment to restore when rolling back `rollbackId`: the most recent
-     * SUCCESSFUL deployment of the same service that came before it. The API needs
-     * an explicit target (`targetDeploymentId`), so the page resolves it instead of
-     * sending the row's own id and letting the service refuse with a 409.
+     * Every earlier SUCCESSFUL run of the same service, newest first. The API needs an explicit target
+     * (`targetDeploymentId`); the newest candidate is the default, and the operator can pick an older one.
      */
-    const rollbackTarget = useMemo(
-        () => resolveRollbackTarget(deployments, rollbackId),
+    const rollbackCandidates = useMemo(
+        () => rollbackCandidatesFor(deployments, rollbackId),
         [deployments, rollbackId]
     )
+    const rollbackTarget =
+        rollbackCandidates.find(
+            (candidate) => candidate.id === rollbackTargetId
+        ) ??
+        rollbackCandidates[0] ??
+        null
 
     const handleRollback = async () => {
         if (!rollbackId) return
@@ -315,6 +320,7 @@ export function ProjectDeploymentsView() {
             toast.success(copy.title, { description: copy.description })
             setRollbackOpen(false)
             setRollbackId(null)
+            setRollbackTargetId(null)
         } catch (err) {
             toast.error('Failed to rollback', {
                 description: isDefinedORPCError(err)
@@ -867,6 +873,9 @@ export function ProjectDeploymentsView() {
                                                                 setRollbackId(
                                                                     dep.id
                                                                 )
+                                                                setRollbackTargetId(
+                                                                    null
+                                                                )
                                                                 setRollbackOpen(
                                                                     true
                                                                 )
@@ -996,6 +1005,34 @@ export function ProjectDeploymentsView() {
                             )}
                         </DialogDescription>
                     </DialogHeader>
+                    {rollbackCandidates.length > 1 ? (
+                        <div className="space-y-1.5">
+                            <Label htmlFor="rollback-target">
+                                Restore from
+                            </Label>
+                            <Select
+                                value={rollbackTarget?.id ?? ''}
+                                onValueChange={(value) => {
+                                    setRollbackTargetId(value)
+                                }}
+                            >
+                                <SelectTrigger id="rollback-target">
+                                    <SelectValue placeholder="Choose a deployment" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {rollbackCandidates.map((candidate) => (
+                                        <SelectItem
+                                            key={candidate.id}
+                                            value={candidate.id}
+                                        >
+                                            {shortId(candidate.id)} ·{' '}
+                                            {formatDate(candidate.createdAt)}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    ) : null}
                     {rollbackTarget === null ? null : (
                         <p className="text-muted-foreground text-sm">
                             {[

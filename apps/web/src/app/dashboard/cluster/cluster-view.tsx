@@ -1,27 +1,31 @@
 'use client'
 
-import { Crown, Globe, Network, Server, ShieldCheck } from 'lucide-react'
+import { Globe, Radio } from 'lucide-react'
+import Link from 'next/link'
 
+import { buttonVariants } from '@n0safe-labs/ui/components/shadcn/button'
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from '@n0safe-labs/ui/components/shadcn/card'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
-import {
-    Freshness,
-    PageHeader,
-    StatStrip,
-    StatStripItem,
-    StatusBadge,
-} from '@/components/dashboard'
-import { MeshPulse } from '@/components/dashboard/MeshPulse'
+import { Freshness, PageHeader } from '@/components/dashboard'
 import {
     useClusterMaster,
     useClusterNodes,
     useClusterSnapshotSuspense,
+    useClusterTasks,
 } from '@/domains/cluster/hooks'
+import { AuthDashboardDockerActivity } from '@/routes'
 
 import { ClusterNodesTable } from './_components/cluster-nodes-table'
+import { ClusterSummary } from './_components/cluster-summary'
 import { FleetWorkloadsPanel } from './_components/fleet-workloads-panel'
 import { SwarmConfigPanel } from './_components/swarm-config-panel'
-import { SwarmEventFeedPanel } from './_components/swarm-event-feed-panel'
 
 export function ClusterSkeleton() {
     return (
@@ -44,17 +48,16 @@ export function ClusterSkeleton() {
 /**
  * Cluster — the Swarm cluster view.
  *
- * Shows the local cluster snapshot (node/manager counts, roles, ingress),
- * the elected controlling master, and the fleet node inventory with
- * role + ingress controls.
+ * Shows the local cluster snapshot (node/manager counts with quorum), the
+ * elected controlling master, and the fleet node inventory with lifecycle,
+ * role and ingress controls.
  */
 export function ClusterView() {
     const { data: snapshot, dataUpdatedAt: snapshotUpdatedAt } =
         useClusterSnapshotSuspense()
     const { data: nodesData } = useClusterNodes({ includeDown: true })
     const { data: master } = useClusterMaster()
-
-    const localState = snapshot.localNodeState
+    const { data: tasksData } = useClusterTasks()
 
     return (
         <div className="flex flex-col gap-6">
@@ -64,64 +67,47 @@ export function ClusterView() {
                 actions={<Freshness dataUpdatedAt={snapshotUpdatedAt} />}
             />
 
-            {/* Signature: the live mesh pulse */}
-            <MeshPulse />
-
-            {/* Overview strip */}
-            <StatStrip>
-                <StatStripItem
-                    icon={Network}
-                    label="Cluster state"
-                    value={<StatusBadge status={localState} />}
-                    hint={
-                        snapshot.clusterId
-                            ? `${snapshot.clusterId.slice(0, 12)}…`
-                            : undefined
-                    }
-                />
-                <StatStripItem
-                    icon={Server}
-                    label="Nodes"
-                    value={String(snapshot.nodeCount)}
-                    hint={`${String(snapshot.managerCount)} managers`}
-                />
-                <StatStripItem
-                    icon={Crown}
-                    label="Controlling master"
-                    value={
-                        master?.nodeId ? (
-                            <StatusBadge status={master.state} />
-                        ) : (
-                            '—'
-                        )
-                    }
-                    hint={
-                        master?.nodeId
-                            ? `${master.nodeId.slice(0, 12)}… · term ${String(master.term)}`
-                            : 'No master elected'
-                    }
-                />
-                <StatStripItem
-                    icon={ShieldCheck}
-                    label="Control plane"
-                    value={String(
-                        (nodesData ?? []).filter(
-                            (node) => node.swarmRole === 'manager'
-                        ).length
-                    )}
-                    hint="reachable managers"
-                />
-            </StatStrip>
+            {/* One summary surface: swarm state, node counts, quorum and master. */}
+            <ClusterSummary
+                snapshot={snapshot}
+                nodes={nodesData ?? []}
+                master={master ?? undefined}
+            />
 
             {/* Node inventory — role/ingress edits go through the quorum-aware guard */}
-            <ClusterNodesTable nodes={nodesData ?? []} />
+            <ClusterNodesTable
+                nodes={nodesData ?? []}
+                tasks={tasksData ?? []}
+            />
 
             {/* Live fleet workloads — swarm services + tasks */}
             <FleetWorkloadsPanel />
 
-            {/* Live orchestrator events — the SEQUENCE, which the state tables above
-          cannot show, with task failure reasons attached server-side. */}
-            <SwarmEventFeedPanel />
+            {/* The event SEQUENCE lives on the activity surface, which already
+                owns the swarm filter, task-error enrichment and history. */}
+            <Card>
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                        <Radio className="h-4 w-4" />
+                        Swarm event feed
+                    </CardTitle>
+                    <CardDescription>
+                        Live orchestrator events and task failure reasons are on
+                        Docker → Activity, filtered to swarm.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <Link
+                        href={`${AuthDashboardDockerActivity()}?kind=swarm`}
+                        className={buttonVariants({
+                            variant: 'outline',
+                            size: 'sm',
+                        })}
+                    >
+                        Open swarm activity
+                    </Link>
+                </CardContent>
+            </Card>
 
             {/* Swarm participation — how this node joins / its master policy */}
             <SwarmConfigPanel />

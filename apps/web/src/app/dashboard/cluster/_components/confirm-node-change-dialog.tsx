@@ -44,7 +44,11 @@ export function ConfirmNodeChangeDialog({
                     </Button>
                     <Button
                         type="button"
-                        variant="destructive"
+                        variant={
+                            confirmation?.variant === 'default'
+                                ? 'default'
+                                : 'destructive'
+                        }
                         disabled={pending || confirmation?.blocked === true}
                         onClick={onConfirm}
                     >

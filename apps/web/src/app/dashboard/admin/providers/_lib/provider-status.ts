@@ -1,12 +1,17 @@
 /**
  * Pure derivation of an integration's connection status from what the API really
  * reports. Nothing here invents a good state: a provider whose credentials were
- * stored but never verified is "Not verified", not "Connected".
+ * stored but never verified is "Configured", not "Connected".
  */
 
 /** The status vocabulary understood by `StatusBadge` (see components/dashboard/status). */
 export type IntegrationStatusKey =
-    'connected' | 'degraded' | 'error' | 'inactive' | 'unknown'
+    | 'connected'
+    | 'configured'
+    | 'degraded'
+    | 'error'
+    | 'inactive'
+    | 'unknown'
 
 /** What the primary call to action should do for this state. */
 export type IntegrationCta = 'connect' | 'review' | 'fix' | 'manage' | 'details'
@@ -76,16 +81,17 @@ export function deriveDnsAppStatus(app: DnsAppLike): IntegrationStatus {
         }
     }
     return {
-        status: 'unknown',
-        label: 'Not verified',
-        detail: 'Stored, but no live check has succeeded yet. Re-check to confirm it works.',
-        cta: 'review',
+        status: 'configured',
+        label: 'Configured',
+        detail: 'Stored, but no live check has succeeded yet. Run Verify to confirm the token works.',
+        cta: 'manage',
     }
 }
 
 const SEVERITY: Record<IntegrationStatusKey, number> = {
     error: 4,
     unknown: 3,
+    configured: 3,
     degraded: 2,
     inactive: 1,
     connected: 0,
@@ -127,7 +133,7 @@ export function summarizeAccounts(
 
 /**
  * GitHub and GitLab accounts expose no live check, only an active flag, so the
- * most we can honestly say is "configured".
+ * most we can honestly say is "configured" — never "connected".
  */
 export function deriveStoredCredentialStatus(
     accounts: readonly { isActive: boolean }[]
@@ -150,12 +156,13 @@ export function deriveStoredCredentialStatus(
         }
     }
     return {
-        status: 'connected',
+        status: 'configured',
         label:
             active === 1
                 ? '1 account configured'
                 : `${String(active)} accounts configured`,
-        detail: 'Credentials are stored. They are checked when used.',
+        detail:
+            'Credentials are stored. This provider has no live check, so they are exercised when a deployment uses them.',
         cta: 'manage',
     }
 }

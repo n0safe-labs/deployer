@@ -10,14 +10,13 @@ import {
     WrapText,
 } from 'lucide-react'
 
-import type { DockerContainer } from '@deployer/contracts-entities'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Toggle } from '@n0safe-labs/ui/components/shadcn/toggle'
 
-import { DockerCopyButton } from '../../_components/docker-copy-button'
+import type { DockerContainer } from '@deployer/contracts-entities'
 
-import type { LogsSource } from '../_hooks/use-logs-lines'
+import { DockerCopyButton } from '../../_components/docker-copy-button'
 
 export interface ContainerOption {
     id: string
@@ -32,8 +31,6 @@ export interface LogsToolbarProps {
     containers: ContainerOption[]
     selectedId: string | null
     onSelectContainer: (id: string) => void
-    source: LogsSource
-    onSourceChange: (source: LogsSource) => void
     query: string
     onQueryChange: (query: string) => void
     matchCount: number
@@ -75,26 +72,6 @@ export function LogsToolbar(props: LogsToolbarProps) {
                                 {container.name} ({container.status})
                             </option>
                         ))}
-                    </select>
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                    <span className="text-muted-foreground shrink-0">Show</span>
-                    <select
-                        className={SELECT_CLASS}
-                        value={props.source}
-                        onChange={(event) => {
-                            const value = event.target.value
-                            if (
-                                value === 'container' ||
-                                value === 'events' ||
-                                value === 'all'
-                            )
-                                props.onSourceChange(value)
-                        }}
-                    >
-                        <option value="container">Container output</option>
-                        <option value="events">Docker events</option>
-                        <option value="all">Output + events</option>
                     </select>
                 </label>
             </div>

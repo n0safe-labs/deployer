@@ -16,6 +16,7 @@ import {
     formatAgo,
     summarizePulse,
     type NodeEvidence,
+    type NodeScheduling,
 } from './mesh-pulse-model'
 import { useNow } from './use-now'
 
@@ -24,7 +25,8 @@ import { useNow } from './use-now'
  *
  * Every registered node is one row. Status is derived from EVIDENCE (state +
  * last heartbeat), never from the registry flag alone: a node "active" in the
- * registry but silent for minutes reads as stale, not healthy. With no nodes
+ * registry but silent for minutes reads as stale, not healthy. Drain/pause is
+ * shown as its own tag, never collapsed into "down". With no nodes
  * (or no data) it says so explicitly and points at the next action — it never
  * renders an empty bordered box or something that looks healthy.
  *
@@ -43,6 +45,15 @@ const EVIDENCE_TEXT: Record<NodeEvidence, string> = {
     stale: 'text-status-pending',
     down: 'text-fail',
     unknown: 'text-muted-foreground',
+}
+
+/** Scheduling is shown beside presence, never folded into it. */
+const SCHEDULING_LABEL: Record<
+    Exclude<NodeScheduling, 'schedulable'>,
+    string
+> = {
+    drained: 'Drained',
+    paused: 'Paused',
 }
 
 function PulseShell({
@@ -249,6 +260,10 @@ function MeshPulseRow({
     onOpen: () => void
 }) {
     const health = deriveNodeHealth(node, now)
+    const schedulingLabel =
+        health.scheduling === 'schedulable'
+            ? null
+            : SCHEDULING_LABEL[health.scheduling]
     const isLeader = node.isMaster
     const shortId = node.nodeId.slice(0, 8)
     const memoryBytes = node.capacity.memoryBytes
@@ -309,6 +324,12 @@ function MeshPulseRow({
                         </span>
                     ) : null}
                 </span>
+
+                {schedulingLabel ? (
+                    <span className="bg-status-pending/15 text-status-pending shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] tracking-wider uppercase">
+                        {schedulingLabel}
+                    </span>
+                ) : null}
 
                 <span className="hidden items-center gap-2 sm:flex">
                     <span

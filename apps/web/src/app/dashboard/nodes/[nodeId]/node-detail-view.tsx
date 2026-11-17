@@ -71,9 +71,10 @@ export function NodeDetailView() {
         dataUpdatedAt,
         refetch,
     } = useFleetServers()
-    const { data: allocationsData } = useFleetAllocations({
-        serverNodeId: nodeId,
-    })
+    const { data: allocationsData, refetch: refetchAllocations } =
+        useFleetAllocations({
+            serverNodeId: nodeId,
+        })
     const { data: clusterNodes } = useClusterNodes({ includeDown: true })
     const { data: localNode } = useMeshLocalNode()
     const isLocal = localNode?.nodeId === nodeId
@@ -96,7 +97,9 @@ export function NodeDetailView() {
             displayName: item.displayName,
             status: item.status,
             lastSeenAt: item.lastSeenAt,
-            engineState: nodeEngineState(engineNode),
+            // Null (not "unknown") when the Swarm inventory read failed.
+            engineState:
+                clusterNodes === undefined ? null : nodeEngineState(engineNode),
         }
     }, [serversData, clusterNodes, nodeId])
 
@@ -220,7 +223,6 @@ export function NodeDetailView() {
                 <TabsContent value="overview">
                     <NodeOverviewTab
                         node={node}
-                        presence={presence}
                         replicaCount={
                             liveMember
                                 ? (meshEvent?.replicas ?? []).filter(
@@ -228,7 +230,10 @@ export function NodeDetailView() {
                                   ).length
                                 : null
                         }
-                        allocations={allocationsData?.items ?? []}
+                        // `undefined` = the read has not produced data (pending
+                        // or failed): never paint that as "no allocation".
+                        allocations={allocationsData?.items}
+                        onRetryAllocations={() => void refetchAllocations()}
                     />
                 </TabsContent>
                 <TabsContent value="deployments">

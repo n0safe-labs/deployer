@@ -52,30 +52,11 @@ export function coerceGranularity(
         : (allowed[allowed.length - 1] ?? 'day')
 }
 
-export type UsageRange = '1d' | '3d' | '7d' | '30d' | '90d'
-const USAGE_RANGES: { range: UsageRange; ms: number }[] = [
-    { range: '1d', ms: 24 * HOUR },
-    { range: '3d', ms: 72 * HOUR },
-    { range: '7d', ms: 168 * HOUR },
-    { range: '30d', ms: 720 * HOUR },
-    { range: '90d', ms: 2160 * HOUR },
-]
-
-/**
- * The deployment summary only exists for 1d..90d. Pick the smallest window that
- * covers the selected range and say whether it is exact, so the page never labels
- * a 30-day figure with a 1-hour range.
- */
-export function usageRangeFor(range: TimeRange): {
-    range: UsageRange
-    exact: boolean
-} {
-    const want = WINDOW_MS[range]
-    const hit =
-        USAGE_RANGES.find((r) => r.ms >= want) ??
-        USAGE_RANGES[USAGE_RANGES.length - 1]
-    const chosen = hit ?? { range: '90d' as const, ms: 2160 * HOUR }
-    return { range: chosen.range, exact: chosen.ms === want }
+/** The `?range=` value: a known range, else the page default. */
+export function coerceTimeRange(value: string | null): TimeRange {
+    return value !== null && Object.hasOwn(TIME_RANGE_LABELS, value)
+        ? (value as TimeRange)
+        : '1d'
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0')

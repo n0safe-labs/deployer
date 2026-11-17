@@ -6,7 +6,6 @@ import {
     Globe,
     HardDrive,
     Info,
-    Server,
     ShieldCheck,
     Waypoints,
     type LucideIcon,
@@ -77,20 +76,6 @@ function Row({ row }: { row: VitalRow }) {
 export function VitalsPanel({ vitals }: { vitals: Vitals }) {
     const rows: VitalRow[] = []
 
-    if (vitals.nodes) {
-        rows.push({
-            key: 'nodes',
-            icon: Server,
-            label: 'Nodes live',
-            value: `${String(vitals.nodes.live)} / ${String(vitals.nodes.total)}`,
-            className:
-                vitals.nodes.live === vitals.nodes.total &&
-                vitals.nodes.total > 0
-                    ? undefined
-                    : 'text-status-pending',
-            help: 'Nodes seen recently, out of every node registered in the Swarm inventory.',
-        })
-    }
     if (vitals.managers !== undefined) {
         rows.push({
             key: 'managers',

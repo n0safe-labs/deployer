@@ -1,7 +1,8 @@
 'use client'
 
-import { Cpu, Info, Server } from 'lucide-react'
+import { Cpu } from 'lucide-react'
 
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
@@ -18,21 +19,13 @@ import {
     TableRow,
 } from '@n0safe-labs/ui/components/shadcn/table'
 
-import {
-    EmptyState,
-    StatStrip,
-    StatStripItem,
-    StatusBadge,
-} from '@/components/dashboard'
+import { EmptyState, StatusBadge } from '@/components/dashboard'
 
 import { CopyableMono } from '../../../network/_components/copy-button'
-import { Age } from '../../../network/_components/network-copy'
 import { NodeNetworkCard } from '../../../network/_components/node-network-card'
 import { EngineBadge } from '../../_components/engine-badge'
-import { PresenceBadge } from '../../_components/presence-badge'
 
 import type { NodeEngineState } from '../../_utils/node-engine-state'
-import type { NodePresence } from '../../_utils/node-presence'
 
 export interface NodeDetail {
     nodeId: string
@@ -42,7 +35,8 @@ export interface NodeDetail {
     displayName: string | null
     status: string
     lastSeenAt: string | null
-    engineState: NodeEngineState
+    /** Null when the Swarm inventory read failed: unavailable, not "unknown". */
+    engineState: NodeEngineState | null
 }
 
 export interface AllocationRow {
@@ -61,43 +55,19 @@ export function formatMemory(mb: number | null | undefined): string {
 
 export function NodeOverviewTab({
     node,
-    presence,
     replicaCount,
     allocations,
+    onRetryAllocations,
 }: {
     node: NodeDetail
-    presence: NodePresence
     /** Replicas the swarm's agents report on this node, or null when the node is not in the live snapshot. */
     replicaCount: number | null
-    allocations: readonly AllocationRow[]
+    /** `undefined` when the read has not produced data (pending or failed) — not the same as an empty list. */
+    allocations: readonly AllocationRow[] | undefined
+    onRetryAllocations: () => void
 }) {
     return (
         <div className="space-y-5">
-            <StatStrip>
-                <StatStripItem
-                    icon={Server}
-                    label="Presence"
-                    value={<PresenceBadge presence={presence} />}
-                />
-                <StatStripItem
-                    icon={Info}
-                    label="Engine"
-                    value={<EngineBadge state={node.engineState} />}
-                    hint="Reported by the Docker engine, not the registry row"
-                />
-                <StatStripItem
-                    icon={Info}
-                    label="Last seen"
-                    value={
-                        presence === 'this-node' ? (
-                            'now'
-                        ) : (
-                            <Age at={node.lastSeenAt} />
-                        )
-                    }
-                />
-            </StatStrip>
-
             <NodeNetworkCard nodeId={node.nodeId} />
 
             <Card>
@@ -145,7 +115,20 @@ export function NodeOverviewTab({
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
-                    {allocations.length === 0 ? (
+                    {allocations === undefined ? (
+                        <p role="status" className="text-muted-foreground text-sm">
+                            Allocation data is unavailable — it has not loaded,
+                            or the fleet read failed.{' '}
+                            <Button
+                                variant="link"
+                                size="sm"
+                                className="h-auto p-0"
+                                onClick={onRetryAllocations}
+                            >
+                                Retry
+                            </Button>
+                        </p>
+                    ) : allocations.length === 0 ? (
                         <EmptyState
                             compact
                             icon={Cpu}

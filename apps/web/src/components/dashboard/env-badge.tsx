@@ -53,7 +53,7 @@ export function environmentLabel(
     environment: string | null | undefined
 ): string {
     const value = (environment ?? '').trim()
-    if (!value) return 'Production'
+    if (!value) return 'Undeclared'
     return value
         .toLowerCase()
         .replace(/[_-]+/g, ' ')

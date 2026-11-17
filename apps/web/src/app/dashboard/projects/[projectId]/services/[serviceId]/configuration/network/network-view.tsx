@@ -42,6 +42,7 @@ import {
 import { ServiceDomainConfig } from '@/app/dashboard/projects/_components/ServiceDomainConfig'
 import { AutocompleteField } from '@/app/dashboard/projects/_components/steps/autocomplete-field'
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
+import { ProjectViewerNote } from '@/components/auth/RequireProjectPermission'
 import { PageSkeleton } from '@/components/dashboard'
 import {
     useDNSProviders,
@@ -51,6 +52,7 @@ import {
     useServiceNetwork,
     useUpdateServiceNetwork,
 } from '@/domains/service/hooks'
+import { useProjectCan } from '@/lib/access/project-permissions'
 import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
@@ -130,6 +132,7 @@ function NetworkForm({
     view: NetworkView
 }) {
     const updateNetwork = useUpdateServiceNetwork()
+    const canUpdate = useProjectCan(projectId, 'service:update')
     const { data: providersData } = useDNSProviders()
 
     const providers = useMemo(
@@ -220,6 +223,8 @@ function NetworkForm({
                 active="network"
             />
 
+            {canUpdate ? null : <ProjectViewerNote />}
+
             <div className="space-y-1">
                 <h2 className="text-lg font-semibold tracking-tight">
                     How this service is reached
@@ -232,6 +237,7 @@ function NetworkForm({
                 </p>
             </div>
 
+            <fieldset disabled={!canUpdate} className="min-w-0 space-y-6">
             {/* ── 1. Visibility ── */}
             <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
                 <CardHeader>
@@ -338,60 +344,12 @@ function NetworkForm({
                         unavailable instead of pretending to work.
                     </CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-2">
-                    <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
-                        <div>
-                            <p className="text-sm font-medium">
-                                Public / mesh-only
-                            </p>
-                            <p className="text-muted-foreground text-sm">
-                                Set by Visibility above; mesh-only services have
-                                no public route.
-                            </p>
-                        </div>
-                        <Badge variant="secondary">Editable above</Badge>
-                    </div>
-                    {[
-                        {
-                            label: 'www ↔ apex redirect',
-                            reason: 'The domain contract stores no redirect policy.',
-                        },
-                        {
-                            label: 'Basic auth',
-                            reason: 'No route-auth field exists in the network contract.',
-                        },
-                        {
-                            label: 'Gzip compression',
-                            reason: 'No middleware setting is exposed by the API.',
-                        },
-                        {
-                            label: 'Strip path prefix',
-                            reason: 'No rewrite/strip field exists in the network contract.',
-                        },
-                        {
-                            label: 'IP allowlist',
-                            reason: 'No allowlist field exists and nothing enforces it yet.',
-                        },
-                    ].map((toggle) => (
-                        <div
-                            key={toggle.label}
-                            className="flex items-center justify-between gap-3 rounded-lg border p-3 opacity-70"
-                        >
-                            <div>
-                                <p className="text-sm font-medium">
-                                    {toggle.label}
-                                </p>
-                                <p className="text-muted-foreground text-sm">
-                                    {toggle.reason}
-                                </p>
-                            </div>
-                            <Badge variant="outline">Not supported</Badge>
-                        </div>
-                    ))}
-                    <p className="text-muted-foreground text-xs">
-                        These need the edge middleware library and contract
-                        fields (NET/FEAT area). No control here changes routing
-                        today.
+                <CardContent>
+                    <p className="text-muted-foreground text-sm">
+                        www↔apex redirects, basic auth, gzip compression, path
+                        stripping and IP allowlists have no contract field yet,
+                        so this page cannot change them. Public / mesh-only is
+                        set by Visibility above.
                     </p>
                 </CardContent>
             </Card>
@@ -709,6 +667,7 @@ function NetworkForm({
                     </div>
                 </CardContent>
             </Card>
+            </fieldset>
 
             <Card className="border-border/60 bg-card/20 border-dashed">
                 <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
@@ -734,13 +693,23 @@ function NetworkForm({
                 </CardContent>
             </Card>
 
-            <div>
+            <div className="bg-background/80 supports-[backdrop-filter]:bg-background/60 sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 backdrop-blur">
+                <p className="text-muted-foreground text-xs">
+                    {canUpdate
+                        ? 'Visibility, TLS and DNS settings apply together.'
+                        : 'Saving requires the service:update permission.'}
+                </p>
                 <Button
                     size="sm"
                     onClick={() => {
                         void handleSave()
                     }}
-                    disabled={updateNetwork.isPending}
+                    disabled={updateNetwork.isPending || !canUpdate}
+                    title={
+                        canUpdate
+                            ? undefined
+                            : 'Requires the service:update permission'
+                    }
                 >
                     <Save className="mr-1.5 size-3.5" />{' '}
                     {updateNetwork.isPending

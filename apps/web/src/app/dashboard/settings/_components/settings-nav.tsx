@@ -1,37 +1,21 @@
 'use client'
 
-import {
-    KeyRound,
-    LayoutGrid,
-    Plug,
-    Server,
-    User,
-    Users,
-    Wrench,
-} from 'lucide-react'
+import { LayoutGrid } from 'lucide-react'
 
 import { SectionNav, type SectionNavItem } from '@/components/dashboard'
-import { useCan } from '@/lib/access/permissions'
-import {
-    AuthDashboardAdminProviders,
-    AuthDashboardSettings,
-    AuthDashboardSettingsAccount,
-    AuthDashboardSettingsMaintenance,
-    AuthDashboardSettingsNode,
-    AuthDashboardSettingsSecrets,
-    AuthDashboardSettingsUsers,
-} from '@/routes'
+import { AuthDashboardSettings } from '@/routes'
+
+import { useSettingsAreas } from '../_hooks/use-settings-areas'
 
 /**
- * Personal settings first, then the platform-wide ones. Integrations links OUT to
- * the provider pages: they keep their URLs because GitHub callback URLs are
- * registered externally, so that tab leaves this section's layout.
+ * Personal settings first, then the platform-wide ones. The list and its gate come
+ * from `useSettingsAreas`, the same source the hub uses, so the strip cannot offer
+ * an area the hub omits (or vice versa). Integrations links OUT to the provider
+ * pages: they keep their URLs because GitHub callback URLs are registered
+ * externally, so that tab leaves this section's layout.
  */
 export function SettingsNav() {
-    // `settings:manage` is what the users/node areas need; it is the catalog's name for "platform admin", so the nav
-    // cannot disagree with the API about who may open them.
-    const canManageSettings = useCan('settings:manage')
-    const canReadSecrets = useCan('platform.secret:read')
+    const areas = useSettingsAreas()
     const items: readonly SectionNavItem[] = [
         {
             title: 'Overview',
@@ -39,36 +23,12 @@ export function SettingsNav() {
             icon: LayoutGrid,
             exact: true,
         },
-        { title: 'Account', route: AuthDashboardSettingsAccount, icon: User },
-        {
-            title: 'Users & access',
-            route: AuthDashboardSettingsUsers,
-            icon: Users,
-            visible: canManageSettings,
-        },
-        {
-            title: 'Integrations',
-            route: AuthDashboardAdminProviders,
-            icon: Plug,
-        },
-        {
-            title: 'This node',
-            route: AuthDashboardSettingsNode,
-            icon: Server,
-            visible: canManageSettings,
-        },
-        {
-            title: 'Maintenance',
-            route: AuthDashboardSettingsMaintenance,
-            icon: Wrench,
-            visible: canManageSettings,
-        },
-        {
-            title: 'Secrets',
-            route: AuthDashboardSettingsSecrets,
-            icon: KeyRound,
-            visible: canReadSecrets,
-        },
+        ...areas.map((area) => ({
+            title: area.title,
+            route: area.route,
+            icon: area.icon,
+            visible: area.visible,
+        })),
     ]
     return <SectionNav label="Settings sections" items={items} />
 }

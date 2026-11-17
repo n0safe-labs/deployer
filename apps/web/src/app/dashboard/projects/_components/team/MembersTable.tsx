@@ -1,6 +1,6 @@
 'use client'
 
-import { MailWarning, Trash2, UserPlus, Users } from 'lucide-react'
+import { Trash2, UserPlus, Users } from 'lucide-react'
 import z from 'zod/v4'
 
 import {
@@ -35,7 +35,6 @@ import { EmptyState } from '@/components/dashboard'
 import {
     memberInitials,
     memberIdentity,
-    memberState,
     isSoleOwner,
     type MemberIdentity,
 } from '../../[projectId]/_utils/team'
@@ -52,33 +51,50 @@ export interface Member {
     acceptedAt: string | null
 }
 
-/** Members list. Scrolls inside its card at narrow widths; pending is badge text + icon, not colour. */
+/** Members list. Scrolls inside its card at narrow widths; access is badge text, not colour. */
 export function MembersTable({
     members,
     profiles,
     ownerCount,
     updatingUserId,
+    canChangeRole,
+    canRemove,
+    canAdd,
     onChangeRole,
     onRemove,
-    onInvite,
+    onAdd,
 }: {
     members: readonly Member[]
     /** userId → name/email/avatar, resolved from the user list when the caller may read it. */
     profiles: ReadonlyMap<string, MemberIdentity>
     ownerCount: number
     updatingUserId: string | null
+    canChangeRole: boolean
+    canRemove: boolean
+    canAdd: boolean
     onChangeRole: (member: Member, role: ProjectRole) => void
     onRemove: (member: Member) => void
-    onInvite: () => void
+    onAdd: () => void
 }) {
     if (members.length === 0) {
         return (
-            <EmptyState
-                icon={Users}
-                title="Invite your first teammate"
-                description="Only organization admins can reach this project until you invite someone. Pick the role that fits what they need to do — the invite dialog shows what each role can do."
-                action={{ label: 'Invite member', onClick: onInvite }}
-            />
+            <div className="space-y-3">
+                <EmptyState
+                    icon={Users}
+                    title="Add your first teammate"
+                    description="Only organization admins can reach this project until you add someone. Pick the role that fits what they need to do — the dialog shows what each role can do."
+                    action={
+                        canAdd
+                            ? { label: 'Add member', onClick: onAdd }
+                            : undefined
+                    }
+                />
+                {canAdd ? null : (
+                    <p className="text-muted-foreground text-sm">
+                        Adding members requires a project admin role.
+                    </p>
+                )}
+            </div>
         )
     }
     return (
@@ -97,7 +113,6 @@ export function MembersTable({
                 <TableBody>
                     {members.map((m) => {
                         const sole = isSoleOwner(m, ownerCount)
-                        const pending = memberState(m) === 'pending'
                         const identity = memberIdentity(m.userId, profiles)
                         return (
                             <TableRow key={m.id}>
@@ -147,18 +162,21 @@ export function MembersTable({
                                         disabled={
                                             sole ||
                                             m.role === 'owner' ||
-                                            updatingUserId === m.userId
+                                            updatingUserId === m.userId ||
+                                            !canChangeRole
                                         }
                                     >
                                         <SelectTrigger
                                             className="h-8 w-32"
                                             aria-label={`Role of ${identity.name}`}
                                             title={
-                                                m.role === 'owner'
-                                                    ? 'Ownership is transferred, never reassigned as a role'
-                                                    : sole
-                                                      ? 'The last owner cannot be demoted'
-                                                      : undefined
+                                                !canChangeRole
+                                                    ? 'Changing roles requires a project admin role'
+                                                    : m.role === 'owner'
+                                                      ? 'Ownership is transferred, never reassigned as a role'
+                                                      : sole
+                                                        ? 'The last owner cannot be demoted'
+                                                        : undefined
                                             }
                                         >
                                             <SelectValue />
@@ -184,32 +202,10 @@ export function MembersTable({
                                 </TableCell>
                                 <TableCell>
                                     <div className="flex flex-wrap items-center gap-1.5">
-                                        <Badge
-                                            variant={
-                                                pending
-                                                    ? 'secondary'
-                                                    : 'default'
-                                            }
-                                        >
-                                            {pending ? (
-                                                <MailWarning
-                                                    className="mr-1 size-3.5"
-                                                    aria-hidden
-                                                />
-                                            ) : null}
-                                            {pending
-                                                ? 'Invitation pending'
-                                                : 'Active'}
-                                        </Badge>
+                                        <Badge>Has access</Badge>
                                         <span className="text-muted-foreground text-sm">
-                                            {pending ? 'invited ' : 'joined '}
-                                            <RelativeTime
-                                                value={
-                                                    pending
-                                                        ? m.invitedAt
-                                                        : m.acceptedAt
-                                                }
-                                            />
+                                            added{' '}
+                                            <RelativeTime value={m.invitedAt} />
                                         </span>
                                     </div>
                                 </TableCell>
@@ -223,18 +219,14 @@ export function MembersTable({
                                                 onRemove(m)
                                             }}
                                             title={
-                                                sole
-                                                    ? 'The last owner cannot be removed'
-                                                    : pending
-                                                      ? 'Revoke invitation'
+                                                !canRemove
+                                                    ? 'Removing members requires a project admin role'
+                                                    : sole
+                                                      ? 'The last owner cannot be removed'
                                                       : 'Remove from project'
                                             }
-                                            aria-label={
-                                                pending
-                                                    ? `Revoke invitation to ${identity.name}`
-                                                    : `Remove ${identity.name} from project`
-                                            }
-                                            disabled={sole}
+                                            aria-label={`Remove ${identity.name} from project`}
+                                            disabled={sole || !canRemove}
                                         >
                                             <Trash2 className="size-4" />
                                         </Button>
@@ -249,11 +241,26 @@ export function MembersTable({
     )
 }
 
-export function InviteButton({ onClick }: { onClick: () => void }) {
+export function InviteButton({
+    onClick,
+    disabled,
+}: {
+    onClick: () => void
+    disabled: boolean
+}) {
     return (
-        <Button size="sm" onClick={onClick}>
+        <Button
+            size="sm"
+            onClick={onClick}
+            disabled={disabled}
+            title={
+                disabled
+                    ? 'Adding members requires a project admin role'
+                    : undefined
+            }
+        >
             <UserPlus className="mr-2 size-4" />
-            Invite member
+            Add member
         </Button>
     )
 }

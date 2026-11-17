@@ -11,40 +11,33 @@ import {
     DialogTitle,
 } from '@n0safe-labs/ui/components/shadcn/dialog'
 
-import {
-    AuthDashboard,
-    AuthDashboardDeployments,
-    AuthDashboardDocker,
-    AuthDashboardNodes,
-    AuthDashboardSettings,
-    AuthDashboardSettingsAccount,
-    AuthDashboardProjects,
-    AuthDashboardServices,
-} from '@/routes'
-
 import { openCommandPalette } from './command-palette-store'
+import { NAV_GROUPS } from './navigation'
+
+/**
+ * `g`-chords come from the navigation model, so the help sheet cannot offer a
+ * name the rail stopped using (it once said "Docker" over a rail row called
+ * "Engine", "admin system" over "Settings", and omitted `g n` entirely).
+ */
+const GO_TO_ENTRIES = NAV_GROUPS.flatMap((group) => group.items).flatMap(
+    (item) =>
+        item.shortcut?.startsWith('g ')
+            ? [{ key: item.shortcut.slice(2), item }]
+            : []
+)
 
 /** go-to bindings: press `g`, then a letter within the window. */
-const GO_TO_BINDINGS: Record<string, { label: string; href: string }> = {
-    o: { label: 'Command center', href: AuthDashboard() },
-    n: { label: 'Nodes', href: AuthDashboardNodes() },
-    p: { label: 'Projects', href: AuthDashboardProjects() },
-    d: { label: 'Deployments', href: AuthDashboardDeployments() },
-    s: { label: 'Services', href: AuthDashboardServices() },
-    c: { label: 'Docker', href: AuthDashboardDocker() },
-    a: { label: 'Settings', href: AuthDashboardSettings() },
-    u: { label: 'Account', href: AuthDashboardSettingsAccount() },
-}
+const GO_TO_BINDINGS: Record<string, string> = Object.fromEntries(
+    GO_TO_ENTRIES.map(({ key, item }) => [key, item.url])
+)
 
 const SHORTCUT_ROWS: { keys: string; action: string }[] = [
     { keys: '⌘K / Ctrl K', action: 'Open command palette' },
-    { keys: 'g, then o', action: 'Go to command center' },
-    { keys: 'g, then p', action: 'Go to projects' },
-    { keys: 'g, then d', action: 'Go to deployments' },
-    { keys: 'g, then s', action: 'Go to services' },
-    { keys: 'g, then c', action: 'Go to docker' },
-    { keys: 'g, then a', action: 'Go to admin system' },
-    { keys: 'g, then u', action: 'Go to profile' },
+    ...GO_TO_ENTRIES.map(({ key, item }) => ({
+        keys: `g, then ${key}`,
+        action: `Go to ${item.title.toLowerCase()}`,
+    })),
+    { keys: '⌘B / Ctrl B', action: 'Toggle sidebar' },
     { keys: '?', action: 'Show this help' },
     { keys: 'esc', action: 'Close dialogs / palette' },
 ]
@@ -97,10 +90,15 @@ export function KeyboardShortcutsProvider() {
 
             if (isTypingTarget(event.target) || mod || event.altKey) return
 
-            // ? — help
+            // ? — help. Never stack this sheet on a dialog that is already open
+            // (its own open state still toggles).
             if (event.key === '?' || (event.shiftKey && event.key === '/')) {
                 event.preventDefault()
-                setHelpOpen((prev) => !prev)
+                setHelpOpen((prev) =>
+                    !prev && document.querySelector('[role="dialog"]')
+                        ? prev
+                        : !prev
+                )
                 return
             }
 
@@ -115,11 +113,11 @@ export function KeyboardShortcutsProvider() {
             }
 
             if (pendingG.current) {
-                const binding = GO_TO_BINDINGS[event.key.toLowerCase()]
+                const href = GO_TO_BINDINGS[event.key.toLowerCase()]
                 cancelG()
-                if (binding) {
+                if (href) {
                     event.preventDefault()
-                    router.push(binding.href)
+                    router.push(href)
                 }
             }
         }

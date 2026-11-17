@@ -35,6 +35,7 @@ import {
     type GitHubRepo,
 } from '@/app/dashboard/projects/_components/provider-config/GitHubRepoPicker'
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
+import { ProjectViewerNote } from '@/components/auth/RequireProjectPermission'
 import { PageSkeleton } from '@/components/dashboard'
 import { useGitHubRepos } from '@/domains/github-apps/hooks'
 import {
@@ -45,6 +46,7 @@ import {
     useCompatibleBuilders,
 } from '@/domains/provider-schema/hooks'
 import { useService, useUpdateService } from '@/domains/service/hooks'
+import { useProjectCan } from '@/lib/access/project-permissions'
 import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
@@ -66,6 +68,7 @@ export function DashboardServiceConfigurationProviderView() {
 
     const serviceQuery = useService(serviceId)
     const updateService = useUpdateService()
+    const canUpdate = useProjectCan(projectId, 'service:update')
     const providersQuery = useAllProviders()
     const buildersQuery = useAllBuilders()
 
@@ -83,10 +86,20 @@ export function DashboardServiceConfigurationProviderView() {
     const [selectedProviderId, setSelectedProviderId] = useState('')
     const [selectedBuilderId, setSelectedBuilderId] = useState('')
 
-    const { data: providerSchema, isLoading: schemaLoading } =
-        useProviderSchema(selectedProviderId)
-    const { data: builderSchema, isLoading: builderSchemaLoading } =
-        useBuilderSchema(selectedBuilderId)
+    const providerSchemaQuery = useProviderSchema(selectedProviderId)
+    const builderSchemaQuery = useBuilderSchema(selectedBuilderId)
+    const providerSchema = providerSchemaQuery.data
+    const builderSchema = builderSchemaQuery.data
+    const schemaLoading = providerSchemaQuery.isLoading
+    const builderSchemaLoading = builderSchemaQuery.isLoading
+    // A failed schema read is a blocking state, not an empty schema: building a
+    // config from `?? []` would persist `null` over a working stored config.
+    const providerSchemaError = selectedProviderId
+        ? providerSchemaQuery.error
+        : null
+    const builderSchemaError = selectedBuilderId
+        ? builderSchemaQuery.error
+        : null
     const { data: compatibleBuildersData } =
         useCompatibleBuilders(selectedProviderId)
     const { data: gitHubReposData, isLoading: gitHubReposLoading } =
@@ -110,18 +123,29 @@ export function DashboardServiceConfigurationProviderView() {
     )
 
     const saveConfig = async () => {
-        const providerConfig = toEntityConfig(
-            buildConfigFromFields(
-                providerSchema?.fields ?? [],
-                providerForm.state.values
-            )
-        )
-        const builderConfig = toEntityConfig(
-            buildConfigFromFields(
-                builderSchema?.fields ?? [],
-                builderForm.state.values
-            )
-        )
+        if (providerSchemaError || builderSchemaError) {
+            toast.error('Provider configuration not saved', {
+                description:
+                    'The provider or builder schema failed to load. Retry it before saving; the stored configuration was left untouched.',
+            })
+            return
+        }
+        const providerConfig = providerSchema
+            ? toEntityConfig(
+                  buildConfigFromFields(
+                      providerSchema.fields,
+                      providerForm.state.values
+                  )
+              )
+            : null
+        const builderConfig = builderSchema
+            ? toEntityConfig(
+                  buildConfigFromFields(
+                      builderSchema.fields,
+                      builderForm.state.values
+                  )
+              )
+            : null
         try {
             await updateService.mutateAsync({
                 id: serviceId,
@@ -130,14 +154,19 @@ export function DashboardServiceConfigurationProviderView() {
                 // unions. The server validates it; these four assertions are the one boundary.
                 providerId: (selectedProviderId ||
                     undefined) as UpdateInput['providerId'],
-                providerConfig: (Object.keys(providerConfig).length > 0
-                    ? providerConfig
-                    : null) as UpdateInput['providerConfig'],
+                // No schema means no answer: omit the key so the stored config survives.
+                providerConfig: (providerSchema
+                    ? Object.keys(providerConfig ?? {}).length > 0
+                        ? providerConfig
+                        : null
+                    : undefined) as UpdateInput['providerConfig'],
                 builderId: (selectedBuilderId ||
                     undefined) as UpdateInput['builderId'],
-                builderConfig: (Object.keys(builderConfig).length > 0
-                    ? builderConfig
-                    : null) as UpdateInput['builderConfig'],
+                builderConfig: (builderSchema
+                    ? Object.keys(builderConfig ?? {}).length > 0
+                        ? builderConfig
+                        : null
+                    : undefined) as UpdateInput['builderConfig'],
             })
             toast.success('Provider configuration saved')
             setEditing(false)
@@ -240,6 +269,8 @@ export function DashboardServiceConfigurationProviderView() {
                 active="provider"
             />
 
+            {canUpdate ? null : <ProjectViewerNote />}
+
             <Card>
                 <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
                     <div>
@@ -267,7 +298,17 @@ export function DashboardServiceConfigurationProviderView() {
                                 disabled={
                                     updateService.isPending ||
                                     schemaLoading ||
-                                    builderSchemaLoading
+                                    builderSchemaLoading ||
+                                    Boolean(providerSchemaError) ||
+                                    Boolean(builderSchemaError) ||
+                                    !canUpdate
+                                }
+                                title={
+                                    providerSchemaError || builderSchemaError
+                                        ? 'The provider or builder schema failed to load'
+                                        : canUpdate
+                                          ? undefined
+                                          : 'Requires the service:update permission'
                                 }
                             >
                                 {updateService.isPending ? (
@@ -285,6 +326,12 @@ export function DashboardServiceConfigurationProviderView() {
                             size="sm"
                             variant="outline"
                             onClick={startEditing}
+                            disabled={!canUpdate}
+                            title={
+                                canUpdate
+                                    ? undefined
+                                    : 'Requires the service:update permission'
+                            }
                         >
                             Edit
                         </Button>
@@ -388,6 +435,26 @@ export function DashboardServiceConfigurationProviderView() {
                     </div>
                 </CardContent>
             </Card>
+
+            {editing && providerSchemaError ? (
+                <InlineError
+                    title="Could not load the provider schema"
+                    error={providerSchemaError}
+                    onRetry={() => {
+                        void providerSchemaQuery.refetch()
+                    }}
+                />
+            ) : null}
+
+            {editing && builderSchemaError ? (
+                <InlineError
+                    title="Could not load the builder schema"
+                    error={builderSchemaError}
+                    onRetry={() => {
+                        void builderSchemaQuery.refetch()
+                    }}
+                />
+            ) : null}
 
             {editing && selectedProviderId && providerSchema ? (
                 <Card>

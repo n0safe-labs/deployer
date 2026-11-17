@@ -89,6 +89,7 @@ export function NotRecordedNotice({ willAppear }: { willAppear: string }) {
 const SOURCE_HELP: Record<string, string> = {
     docker: 'Read from the Docker engine on the node serving this console.',
     deployments: 'Computed from the deployments recorded by this platform.',
+    probes: 'Computed from the health probes recorded for each service in the last 24 hours.',
     services: 'Computed from the services registered in this platform.',
     reports: 'Read from generated reports.',
     unavailable:

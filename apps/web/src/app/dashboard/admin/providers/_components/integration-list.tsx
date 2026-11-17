@@ -7,16 +7,21 @@ import {
     Container,
     Globe,
     GitFork,
+    RefreshCw,
     Shield,
     type LucideIcon,
 } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
 
-import { buttonVariants } from '@n0safe-labs/ui/components/shadcn/button'
+import { Button, buttonVariants } from '@n0safe-labs/ui/components/shadcn/button'
 import { Card, CardContent } from '@n0safe-labs/ui/components/shadcn/card'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
-import { useDNSProviders } from '@/domains/dns-providers/hooks'
+import {
+    useCheckProviderState,
+    useDNSProviders,
+} from '@/domains/dns-providers/hooks'
 import { useGitHubApps } from '@/domains/github-apps/hooks'
 import { useGitlabApps } from '@/domains/gitlab/hooks'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
@@ -74,10 +79,14 @@ function Row({
     def,
     status,
     loading,
+    onVerify,
+    verifying,
 }: {
     def: IntegrationDef
     status: IntegrationStatus | null
     loading: boolean
+    onVerify?: () => void
+    verifying?: boolean
 }) {
     const Icon = def.icon
     const RouteLink = def.route.Link
@@ -109,19 +118,40 @@ function Row({
                         </p>
                     ) : null}
                 </div>
-                <RouteLink
-                    className={cn(
-                        buttonVariants({
-                            size: 'sm',
-                            variant: primary ? 'default' : 'outline',
-                        }),
-                        'shrink-0'
-                    )}
-                >
-                    {status ? CTA_LABEL[status.cta] : 'Open'}
-                    <ArrowRight className="ml-1.5 size-3.5" aria-hidden />
-                    <span className="sr-only"> {def.name}</span>
-                </RouteLink>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {onVerify ? (
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={onVerify}
+                            disabled={verifying}
+                            aria-label={`Verify ${def.name} credentials`}
+                        >
+                            <RefreshCw
+                                className={cn(
+                                    'mr-1.5 size-3.5',
+                                    verifying &&
+                                        'animate-spin motion-reduce:animate-none'
+                                )}
+                                aria-hidden
+                            />
+                            {verifying ? 'Verifying…' : 'Verify'}
+                        </Button>
+                    ) : null}
+                    <RouteLink
+                        className={cn(
+                            buttonVariants({
+                                size: 'sm',
+                                variant: primary ? 'default' : 'outline',
+                            }),
+                            'shrink-0'
+                        )}
+                    >
+                        {status ? CTA_LABEL[status.cta] : 'Open'}
+                        <ArrowRight className="ml-1.5 size-3.5" aria-hidden />
+                        <span className="sr-only"> {def.name}</span>
+                    </RouteLink>
+                </div>
             </CardContent>
         </Card>
     )
@@ -206,6 +236,37 @@ export function IntegrationList({ group }: { group: IntegrationGroup }) {
     const github = useGitHubApps()
     const gitlab = useGitlabApps()
     const dns = useDNSProviders()
+    const checkState = useCheckProviderState()
+    const [verifying, setVerifying] = useState(false)
+
+    const cloudflareAccounts = (dns.data?.providers ?? []).filter(
+        (p) => p.providerType === 'cloudflare' && p.isActive
+    )
+
+    const verifyCloudflare = async () => {
+        setVerifying(true)
+        try {
+            const results = await Promise.allSettled(
+                cloudflareAccounts.map((p) =>
+                    checkState.mutateAsync({ params: { id: p.id } })
+                )
+            )
+            const failed = results.find((r) => r.status === 'rejected')
+            // The check returns the account's new state; re-read the list so the
+            // badge and the strip both reflect what the provider just said.
+            await dns.refetch()
+            if (failed?.status === 'rejected') {
+                toast.error('Verify could not reach the API', {
+                    description: getErrorMessage(
+                        failed.reason,
+                        'The provider list may be out of date.'
+                    ),
+                })
+            }
+        } finally {
+            setVerifying(false)
+        }
+    }
 
     const statuses = useMemo<Record<string, IntegrationStatus | null>>(() => {
         const dnsApps = dns.data?.providers ?? []
@@ -258,6 +319,13 @@ export function IntegrationList({ group }: { group: IntegrationGroup }) {
                     def={def}
                     status={statuses[def.id] ?? null}
                     loading={loadingOf(def.id)}
+                    onVerify={
+                        def.id === 'cloudflare' &&
+                        cloudflareAccounts.length > 0
+                            ? () => void verifyCloudflare()
+                            : undefined
+                    }
+                    verifying={def.id === 'cloudflare' && verifying}
                 />
             ))}
         </div>
@@ -267,8 +335,16 @@ export function IntegrationList({ group }: { group: IntegrationGroup }) {
 /** Counts used by the hub's one-line summary. */
 /** `failed` means a status query errored: the counts are then NOT facts and must not be shown. */
 export function useIntegrationSummary(): {
+    /** Rows whose live check passed — the only "Connected" rows. */
+    verified: number
+    /** Kept for the Settings card, which still reads "connected". */
     connected: number
+    /** Stored credentials with no live check yet (Git, and DNS never checked). */
+    configured: number
+    /** Rejected credentials or failed checks. */
     attention: number
+    /** Disabled, or a provider that cannot be connected at all. */
+    unavailable: number
     total: number
     loading: boolean
     failed: boolean
@@ -278,23 +354,27 @@ export function useIntegrationSummary(): {
     const dns = useDNSProviders()
     return useMemo(() => {
         const dnsApps = dns.data?.providers ?? []
-        const per = [
+        // Same six rows the hub renders, so the strip and the badges agree.
+        const all = [
+            deriveStoredCredentialStatus(github.data?.apps ?? []),
+            deriveStoredCredentialStatus(gitlab.data?.apps ?? []),
+            DOCKER_HUB_STATUS,
             summarizeAccounts(
                 dnsApps
                     .filter((p) => p.providerType === 'cloudflare')
                     .map(deriveDnsAppStatus)
             ),
+            ROUTE53_STATUS,
+            GOOGLE_DNS_STATUS,
         ]
-        const all = [
-            deriveStoredCredentialStatus(github.data?.apps ?? []),
-            deriveStoredCredentialStatus(gitlab.data?.apps ?? []),
-            ...per,
-        ]
+        const count = (key: IntegrationStatus['status']) =>
+            all.filter((s) => s.status === key).length
         return {
-            connected: all.filter((s) => s.status === 'connected').length,
-            attention: all.filter(
-                (s) => s.status === 'error' || s.status === 'unknown'
-            ).length,
+            verified: count('connected'),
+            connected: count('connected'),
+            configured: count('configured'),
+            attention: count('error') + count('unknown'),
+            unavailable: count('inactive'),
             total: all.length,
             loading: github.isLoading || gitlab.isLoading || dns.isLoading,
             failed: Boolean(github.error ?? gitlab.error ?? dns.error),

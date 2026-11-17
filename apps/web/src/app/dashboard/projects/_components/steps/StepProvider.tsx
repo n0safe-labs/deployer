@@ -36,6 +36,8 @@ import {
 } from '@/domains/github-apps/hooks'
 import { AuthDashboardAdminProvidersCodeGithub } from '@/routes'
 
+import { InertSettingBadge } from '../configuration/InertSettingBadge'
+
 import { RequiredError } from './required-error'
 import { useRunnerDetection } from './runner-detection-context'
 import { runnerFromDetection } from './runner-presets'
@@ -407,6 +409,7 @@ export function StepProvider({ form }: { form: CreateServiceFormApi }) {
                                                 />
                                                 <FieldLabel>
                                                     Auto-sync source on push
+                                                    <InertSettingBadge id="provider.autoSyncEnabled" />
                                                 </FieldLabel>
                                                 <FieldDescription>
                                                     Redeploy automatically when
@@ -430,6 +433,7 @@ export function StepProvider({ form }: { form: CreateServiceFormApi }) {
                                                 />
                                                 <FieldLabel>
                                                     Register webhook
+                                                    <InertSettingBadge id="provider.webhookEnabled" />
                                                 </FieldLabel>
                                                 <FieldDescription>
                                                     Let the Git host notify the

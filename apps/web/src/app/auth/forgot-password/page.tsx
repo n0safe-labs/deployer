@@ -15,7 +15,6 @@ import {
     CardContent,
     CardDescription,
     CardHeader,
-    CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
@@ -57,10 +56,10 @@ function ForgotPasswordPage() {
         <div className="flex min-h-dvh items-center justify-center p-6">
             <Card className="w-full max-w-md">
                 <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
+                    <h1 className="flex items-center gap-2 text-sm font-medium">
                         <KeyRound className="size-5" />
                         Reset your password
-                    </CardTitle>
+                    </h1>
                     <CardDescription>
                         Enter the address on the account and we will send a link
                         that sets a new password.
@@ -80,7 +79,13 @@ function ForgotPasswordPage() {
                             </AlertDescription>
                         </Alert>
                     ) : (
-                        <>
+                        <form
+                            className="space-y-4"
+                            onSubmit={(event) => {
+                                event.preventDefault()
+                                void submit()
+                            }}
+                        >
                             <div className="space-y-2">
                                 <Label htmlFor="email">Email</Label>
                                 <Input
@@ -94,13 +99,13 @@ function ForgotPasswordPage() {
                                 />
                             </div>
                             <Button
+                                type="submit"
                                 className="w-full"
                                 disabled={busy || email.trim() === ''}
-                                onClick={() => void submit()}
                             >
                                 {busy ? 'Sending…' : 'Send the link'}
                             </Button>
-                        </>
+                        </form>
                     )}
                     <p className="text-muted-foreground text-center text-sm">
                         <AuthSignin.Link>Back to sign in</AuthSignin.Link>

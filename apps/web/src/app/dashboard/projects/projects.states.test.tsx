@@ -55,7 +55,7 @@ describePageStates('Project environments', {
 describePageStates('Project team', {
     page: () => <ProjectTeamView />,
     params,
-    empty: { action: /invite/i },
+    empty: { action: /add member/i },
 })
 
 describePageStates('Project domains', {

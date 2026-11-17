@@ -24,6 +24,10 @@ import {
 } from '@/domains/project/hooks'
 
 import { ConfigSectionCard, Stat, parseNumber } from './ConfigSectionCard'
+import { InertSettingBadge } from './InertSettingBadge'
+
+import type { InertSettingId } from '@/domains/project/inert-settings'
+import type { ReactNode } from 'react'
 
 const STRATEGY_LABEL: Record<string, string> = {
     rolling: 'Rolling',
@@ -31,21 +35,42 @@ const STRATEGY_LABEL: Record<string, string> = {
     canary: 'Canary',
 }
 
+/** A field label plus the marker for a setting nothing enforces. */
+function FieldLabel({
+    htmlFor,
+    children,
+    inert,
+}: {
+    htmlFor: string
+    children: ReactNode
+    inert?: InertSettingId | undefined
+}) {
+    return (
+        <div className="flex flex-wrap items-center gap-1.5">
+            <Label htmlFor={htmlFor}>{children}</Label>
+            {inert === undefined ? null : <InertSettingBadge id={inert} />}
+        </div>
+    )
+}
+
 function SwitchRow({
     id,
     label,
     checked,
     onChange,
+    inert,
 }: {
     id: string
     label: string
     checked: boolean
     onChange: (v: boolean) => void
+    inert?: InertSettingId | undefined
 }) {
     return (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
             <Switch id={id} checked={checked} onCheckedChange={onChange} />
             <Label htmlFor={id}>{label}</Label>
+            {inert === undefined ? null : <InertSettingBadge id={inert} />}
         </div>
     )
 }
@@ -55,15 +80,19 @@ function NumberField({
     label,
     value,
     onChange,
+    inert,
 }: {
     id: string
     label: string
     value: number
     onChange: (v: number) => void
+    inert?: InertSettingId | undefined
 }) {
     return (
         <div className="grid gap-1.5">
-            <Label htmlFor={id}>{label}</Label>
+            <FieldLabel htmlFor={id} inert={inert}>
+                {label}
+            </FieldLabel>
             <Input
                 id={id}
                 type="number"
@@ -97,13 +126,18 @@ export function DeploymentConfigCard({ projectId }: { projectId: string }) {
                         {STRATEGY_LABEL[c.deploymentStrategy] ??
                             c.deploymentStrategy}
                     </Stat>
-                    <Stat label="Rollback">
+                    <Stat label="Rollback" badge={<InertSettingBadge id="deployment.enableRollback" />}>
                         {c.enableRollback ? 'Enabled' : 'Disabled'}
                     </Stat>
                     <Stat label="Health timeout">
                         {String(c.healthCheckTimeout)}s
                     </Stat>
-                    <Stat label="Prod approval">
+                    <Stat
+                        label="Prod approval"
+                        badge={
+                            <InertSettingBadge id="deployment.requireApprovalForProduction" />
+                        }
+                    >
                         {c.requireApprovalForProduction
                             ? 'Required'
                             : 'Not required'}
@@ -117,6 +151,7 @@ export function DeploymentConfigCard({ projectId }: { projectId: string }) {
                             id="dep-cleanup"
                             label="Auto cleanup (days)"
                             value={d.autoCleanupDays}
+                            inert="deployment.autoCleanupDays"
                             onChange={(v) => {
                                 set({ ...d, autoCleanupDays: v })
                             }}
@@ -125,6 +160,7 @@ export function DeploymentConfigCard({ projectId }: { projectId: string }) {
                             id="dep-maxprev"
                             label="Max preview envs"
                             value={d.maxPreviewEnvironments}
+                            inert="deployment.maxPreviewEnvironments"
                             onChange={(v) => {
                                 set({ ...d, maxPreviewEnvironments: v })
                             }}
@@ -172,6 +208,7 @@ export function DeploymentConfigCard({ projectId }: { projectId: string }) {
                         id="dep-timeout"
                         label="Deployment timeout (s)"
                         value={d.deploymentTimeout}
+                        inert="deployment.deploymentTimeout"
                         onChange={(v) => {
                             set({ ...d, deploymentTimeout: v })
                         }}
@@ -180,6 +217,7 @@ export function DeploymentConfigCard({ projectId }: { projectId: string }) {
                         id="dep-rollback"
                         label="Enable rollback"
                         checked={d.enableRollback}
+                        inert="deployment.enableRollback"
                         onChange={(v) => {
                             set({ ...d, enableRollback: v })
                         }}
@@ -188,6 +226,7 @@ export function DeploymentConfigCard({ projectId }: { projectId: string }) {
                         id="dep-approval"
                         label="Require approval for production"
                         checked={d.requireApprovalForProduction}
+                        inert="deployment.requireApprovalForProduction"
                         onChange={(v) => {
                             set({ ...d, requireApprovalForProduction: v })
                         }}
@@ -227,13 +266,15 @@ export function SecurityConfigCard({ projectId }: { projectId: string }) {
                     <Stat label="HTTPS redirect">
                         {c.enableHttpsRedirect ? 'Enabled' : 'Disabled'}
                     </Stat>
-                    <Stat label="Basic auth">
+                    <Stat label="Basic auth" badge={<InertSettingBadge id="security.enableBasicAuth" />}>
                         {c.enableBasicAuth ? 'Enabled' : 'Disabled'}
                     </Stat>
-                    <Stat label="Allowed domains">
+                    <Stat label="Allowed domains" badge={<InertSettingBadge id="security.allowedDomains" />}>
                         {c.allowedDomains.length}
                     </Stat>
-                    <Stat label="IP allow-list">{c.ipWhitelist.length}</Stat>
+                    <Stat label="IP allow-list" badge={<InertSettingBadge id="security.ipWhitelist" />}>
+                        {c.ipWhitelist.length}
+                    </Stat>
                 </div>
             )}
             renderEdit={(d, set) => (
@@ -250,6 +291,7 @@ export function SecurityConfigCard({ projectId }: { projectId: string }) {
                         id="sec-basic"
                         label="Basic auth"
                         checked={d.enableBasicAuth}
+                        inert="security.enableBasicAuth"
                         onChange={(v) => {
                             set({ ...d, enableBasicAuth: v })
                         }}
@@ -277,17 +319,35 @@ export function ResourceConfigCard({ projectId }: { projectId: string }) {
             }}
             renderView={(c) => (
                 <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2 md:grid-cols-4">
-                    <Stat label="CPU">{c.defaultCpuLimit}</Stat>
-                    <Stat label="Memory">{c.defaultMemoryLimit}</Stat>
-                    <Stat label="Storage">{c.defaultStorageLimit}</Stat>
-                    <Stat label="Max services">{c.maxServicesPerProject}</Stat>
+                    <Stat label="CPU" badge={<InertSettingBadge id="resources.defaultCpuLimit" />}>
+                        {c.defaultCpuLimit}
+                    </Stat>
+                    <Stat label="Memory" badge={<InertSettingBadge id="resources.defaultMemoryLimit" />}>
+                        {c.defaultMemoryLimit}
+                    </Stat>
+                    <Stat label="Storage" badge={<InertSettingBadge id="resources.defaultStorageLimit" />}>
+                        {c.defaultStorageLimit}
+                    </Stat>
+                    <Stat
+                        label="Max services"
+                        badge={
+                            <InertSettingBadge id="resources.maxServicesPerProject" />
+                        }
+                    >
+                        {c.maxServicesPerProject}
+                    </Stat>
                 </div>
             )}
             renderEdit={(d, set) => (
                 <div className="space-y-3">
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div className="grid gap-1.5">
-                            <Label htmlFor="res-cpu">CPU limit</Label>
+                            <FieldLabel
+                                htmlFor="res-cpu"
+                                inert="resources.defaultCpuLimit"
+                            >
+                                CPU limit
+                            </FieldLabel>
                             <Input
                                 id="res-cpu"
                                 value={d.defaultCpuLimit}
@@ -300,7 +360,12 @@ export function ResourceConfigCard({ projectId }: { projectId: string }) {
                             />
                         </div>
                         <div className="grid gap-1.5">
-                            <Label htmlFor="res-mem">Memory limit</Label>
+                            <FieldLabel
+                                htmlFor="res-mem"
+                                inert="resources.defaultMemoryLimit"
+                            >
+                                Memory limit
+                            </FieldLabel>
                             <Input
                                 id="res-mem"
                                 value={d.defaultMemoryLimit}
@@ -313,7 +378,12 @@ export function ResourceConfigCard({ projectId }: { projectId: string }) {
                             />
                         </div>
                         <div className="grid gap-1.5">
-                            <Label htmlFor="res-sto">Storage limit</Label>
+                            <FieldLabel
+                                htmlFor="res-sto"
+                                inert="resources.defaultStorageLimit"
+                            >
+                                Storage limit
+                            </FieldLabel>
                             <Input
                                 id="res-sto"
                                 value={d.defaultStorageLimit}
@@ -330,6 +400,7 @@ export function ResourceConfigCard({ projectId }: { projectId: string }) {
                         id="res-max"
                         label="Max services per project"
                         value={d.maxServicesPerProject}
+                        inert="resources.maxServicesPerProject"
                         onChange={(v) => {
                             set({ ...d, maxServicesPerProject: v })
                         }}
@@ -344,7 +415,7 @@ export function NotificationConfigCard({ projectId }: { projectId: string }) {
     const query = useProjectNotificationConfig(projectId)
     const update = useUpdateProjectNotificationConfig()
     // Preferences are persisted and read back, but NO transport consumes them yet.
-    // Say what is true instead of rendering "Enabled" as a delivery guarantee.
+    // The badge names that; "On" is never rendered as a delivery guarantee.
     const pending = (on: boolean) => (on ? 'On (not delivered yet)' : 'Off')
     return (
         <ConfigSectionCard
@@ -361,16 +432,32 @@ export function NotificationConfigCard({ projectId }: { projectId: string }) {
             }}
             renderView={(c) => (
                 <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2 md:grid-cols-4">
-                    <Stat label="Email">
+                    <Stat
+                        label="Email"
+                        badge={<InertSettingBadge id="notifications.email" />}
+                    >
                         {pending(c.enableEmailNotifications)}
                     </Stat>
-                    <Stat label="Slack">
+                    <Stat
+                        label="Slack"
+                        badge={<InertSettingBadge id="notifications.slack" />}
+                    >
                         {pending(c.enableSlackNotifications)}
                     </Stat>
-                    <Stat label="Deploy success">
+                    <Stat
+                        label="Deploy success"
+                        badge={
+                            <InertSettingBadge id="notifications.deploymentSuccess" />
+                        }
+                    >
                         {pending(c.notifyOnDeploymentSuccess)}
                     </Stat>
-                    <Stat label="Deploy failure">
+                    <Stat
+                        label="Deploy failure"
+                        badge={
+                            <InertSettingBadge id="notifications.deploymentFailure" />
+                        }
+                    >
                         {pending(c.notifyOnDeploymentFailure)}
                     </Stat>
                 </div>
@@ -381,6 +468,7 @@ export function NotificationConfigCard({ projectId }: { projectId: string }) {
                         id="not-email"
                         label="Email notifications"
                         checked={d.enableEmailNotifications}
+                        inert="notifications.email"
                         onChange={(v) => {
                             set({ ...d, enableEmailNotifications: v })
                         }}
@@ -389,6 +477,7 @@ export function NotificationConfigCard({ projectId }: { projectId: string }) {
                         id="not-slack"
                         label="Slack notifications"
                         checked={d.enableSlackNotifications}
+                        inert="notifications.slack"
                         onChange={(v) => {
                             set({ ...d, enableSlackNotifications: v })
                         }}
@@ -397,6 +486,7 @@ export function NotificationConfigCard({ projectId }: { projectId: string }) {
                         id="not-ok"
                         label="Notify on deploy success"
                         checked={d.notifyOnDeploymentSuccess}
+                        inert="notifications.deploymentSuccess"
                         onChange={(v) => {
                             set({ ...d, notifyOnDeploymentSuccess: v })
                         }}
@@ -405,6 +495,7 @@ export function NotificationConfigCard({ projectId }: { projectId: string }) {
                         id="not-fail"
                         label="Notify on deploy failure"
                         checked={d.notifyOnDeploymentFailure}
+                        inert="notifications.deploymentFailure"
                         onChange={(v) => {
                             set({ ...d, notifyOnDeploymentFailure: v })
                         }}

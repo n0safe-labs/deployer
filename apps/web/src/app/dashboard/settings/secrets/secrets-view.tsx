@@ -37,12 +37,16 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/table'
 
 import { PageErrorState, PageHeader } from '@/components/dashboard'
+import { useProjectList } from '@/domains/project/hooks'
+import { SecretReferencePicker } from '@/domains/secrets/components/secret-reference-picker'
 import {
     useRetirePlatformSecret,
     useRotatePlatformSecret,
     useSecretInventory,
     useStoredSecrets,
 } from '@/domains/secrets/hooks'
+import { collectSecretReferences } from '@/domains/secrets/references'
+import { useServiceList } from '@/domains/service/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 
@@ -75,6 +79,16 @@ function SettingsSecretsPage() {
     const query = useSecretInventory({ enabled: canRead })
     const rotate = useRotatePlatformSecret()
     const retire = useRetirePlatformSecret()
+    // The reference inventory is a different question from the fleet secret: who
+    // depends on which `authSecretRef`. It reads existing services, no new store.
+    const services = useServiceList({
+        query: { limit: 100, offset: 0 },
+    })
+    const projects = useProjectList({ query: { limit: 100, offset: 0 } })
+    const referenceGroups = collectSecretReferences(services.data?.data ?? [])
+    const projectNames = Object.fromEntries(
+        (projects.data?.data ?? []).map((project) => [project.id, project.name])
+    )
     // What the operator is about to do, held until they confirm: both acts change what the whole fleet accepts.
     const [confirming, setConfirming] = useState<
         { kind: 'rotate' } | { kind: 'retire'; generation: number } | null
@@ -316,6 +330,11 @@ function SettingsSecretsPage() {
                     )
                 })
             )}
+
+            <SecretReferencePicker
+                groups={referenceGroups}
+                projectNames={projectNames}
+            />
 
             <Dialog
                 open={confirming !== null}

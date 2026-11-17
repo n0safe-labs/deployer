@@ -1,8 +1,7 @@
 'use client'
 
-import { type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
-import type { DockerFileEntry } from '@deployer/contracts-entities'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -26,12 +25,11 @@ import { formatBytes, shortId } from '../_utils/format'
 
 import { DockerContainerDetailModalTrigger } from './container-detail-modal'
 import { DockerCopyButton } from './docker-copy-button'
-import { DockerFileBrowser } from './docker-file-browser'
 import { DockerKeyValueGrid } from './docker-key-value-grid'
 import { DockerDetailLoadingState } from './docker-loading-states'
 import { DockerRelativeTime } from './docker-relative-time'
 
-type VolumeTab = 'overview' | 'usage' | 'files' | 'labels'
+type VolumeTab = 'overview' | 'usage' | 'labels'
 
 interface DockerVolumeDetailModalTriggerProps {
     id: string
@@ -40,18 +38,7 @@ interface DockerVolumeDetailModalTriggerProps {
     initialTab?: VolumeTab
 }
 
-/** Metadata-only preview: volume file contents are not read by the dashboard, so none is invented. */
-function describeFile(file: DockerFileEntry): string {
-    return [
-        `Path: ${file.path}`,
-        `Owner: ${file.owner}`,
-        `Permissions: ${file.permissions}`,
-        `Updated: ${file.updatedAt}`,
-        '',
-        'File contents are not available for volumes yet.',
-    ].join('\n')
-}
-
+/** Volume metadata only: the dashboard does not read file contents. */
 export function DockerVolumeDetailModalTrigger({
     id,
     children,
@@ -60,20 +47,12 @@ export function DockerVolumeDetailModalTrigger({
 }: DockerVolumeDetailModalTriggerProps) {
     const [open, setOpen] = useState(false)
     const [activeTab, setActiveTab] = useState<VolumeTab>(initialTab)
-    const [currentPath, setCurrentPath] = useState('/')
-    const [selectedFilePath, setSelectedFilePath] = useState<string | null>(
-        null
-    )
     const detailQuery = useDockerRuntimeEntityDetail('volumes', id, {
         enabled: open,
     })
     const detail = detailQuery.data
     const isDetailLoading = detailQuery.isLoading && !detail
 
-    const files = useMemo<DockerFileEntry[]>(() => {
-        const rawFiles = (detail as { files?: unknown } | null)?.files
-        return Array.isArray(rawFiles) ? (rawFiles as DockerFileEntry[]) : []
-    }, [detail])
     const labels = Object.entries(detail?.labels ?? {})
     const usedBy = detail?.usedByContainerIds ?? []
 
@@ -92,7 +71,7 @@ export function DockerVolumeDetailModalTrigger({
                 {children}
             </button>
             <Dialog open={open} onOpenChange={setOpen}>
-                <DialogContent className="flex h-[85vh] max-h-[85vh] w-[96vw]! max-w-350! flex-col overflow-hidden">
+                <DialogContent className="flex h-[85dvh] max-h-[85dvh] w-[96dvw]! max-w-350! flex-col overflow-hidden">
                     <DialogHeader>
                         <DialogTitle className="flex flex-wrap items-center gap-2">
                             Volume{' '}
@@ -137,9 +116,6 @@ export function DockerVolumeDetailModalTrigger({
                                 </TabsTrigger>
                                 <TabsTrigger className="shrink-0" value="usage">
                                     Usage ({usedBy.length})
-                                </TabsTrigger>
-                                <TabsTrigger className="shrink-0" value="files">
-                                    Files
                                 </TabsTrigger>
                                 <TabsTrigger
                                     className="shrink-0"
@@ -244,24 +220,6 @@ export function DockerVolumeDetailModalTrigger({
                                         No containers mount this volume.
                                     </p>
                                 )}
-                            </TabsContent>
-
-                            <TabsContent
-                                value="files"
-                                className="space-y-2 text-sm"
-                            >
-                                <DockerFileBrowser
-                                    files={files}
-                                    currentPath={currentPath}
-                                    selectedFilePath={selectedFilePath}
-                                    notice={`Volume root on the host: ${detail.mountpoint ?? 'unknown'}`}
-                                    emptyMessage="No file listing is available for this volume: the engine does not report its contents."
-                                    onCurrentPathChange={setCurrentPath}
-                                    onSelectedFilePathChange={
-                                        setSelectedFilePath
-                                    }
-                                    getFilePreviewContent={describeFile}
-                                />
                             </TabsContent>
 
                             <TabsContent

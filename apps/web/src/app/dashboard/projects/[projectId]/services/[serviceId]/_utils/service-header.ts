@@ -1,3 +1,8 @@
+import {
+    DEPLOYMENT_ENVIRONMENT_VALUES,
+    type DeploymentEnvironment,
+} from '@deployer/contracts-common'
+
 /**
  * Service-header evidence.
  *
@@ -162,4 +167,38 @@ export function enabledServiceEnvironments(
         .map((link) => link.environmentName)
         .filter((name): name is string => typeof name === 'string' && name.length > 0)
     return [...new Set(names)]
+}
+
+export interface DeployTarget {
+    /** The contract's environment value, or `null` when this selection cannot be represented. */
+    environment: DeploymentEnvironment | null
+    /** Why Deploy is disabled; `null` when `environment` is set. */
+    blockedReason: string | null
+}
+
+/**
+ * Resolve the environment switcher value into a trigger target.
+ *
+ * `all` is not an environment and free-form project names (`qa`, `feature-x`)
+ * are not in the deployment contract's enum, so neither can be silently mapped
+ * to a legacy name. Both return no target plus an explanation.
+ */
+export function resolveDeployTarget(selectedEnv: string): DeployTarget {
+    const name = selectedEnv.trim()
+    if (name === '' || name === 'all') {
+        return {
+            environment: null,
+            blockedReason: 'Select one environment to deploy to.',
+        }
+    }
+    if ((DEPLOYMENT_ENVIRONMENT_VALUES as readonly string[]).includes(name)) {
+        return {
+            environment: name as DeploymentEnvironment,
+            blockedReason: null,
+        }
+    }
+    return {
+        environment: null,
+        blockedReason: `Deployments cannot target “${name}” yet: the API contract only accepts ${DEPLOYMENT_ENVIRONMENT_VALUES.join(', ')}.`,
+    }
 }

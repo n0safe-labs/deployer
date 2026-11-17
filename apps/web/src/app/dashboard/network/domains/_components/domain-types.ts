@@ -24,8 +24,11 @@ export interface ReachabilityResult {
 }
 
 export interface ReachabilityState {
+    /** `null` means "not checked / could not decide", never "unreachable". */
     reachable: boolean | null
     loading: boolean
+    /** Why a result is `null`, shown next to "Not checked". */
+    unknownReason?: string
 }
 
 export type VerificationMethod = 'txt_record' | 'cname_record'

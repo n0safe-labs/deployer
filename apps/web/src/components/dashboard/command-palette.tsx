@@ -80,7 +80,16 @@ interface ServiceLike {
     id: string
     name?: string | null
     projectId?: string | null
-    project_id?: string | null
+}
+
+/**
+ * The text cmdk's own filter sees. The list is already narrowed by
+ * `fuzzyMatch` over label + hint + keywords, and cmdk filters a second time on
+ * `value`, so `value` must contain that same corpus — otherwise a hit that came
+ * from `keywords`/`hint` (or a project name) is filtered straight back out.
+ */
+function entryValue(...parts: (string | null | undefined)[]): string {
+    return parts.filter(Boolean).join(' ')
 }
 
 /**
@@ -120,13 +129,7 @@ export function CommandPalette() {
             (
                 (servicesData as { data?: ServiceLike[] } | undefined)?.data ??
                 []
-            ).filter(
-                (s) =>
-                    s.projectId !== null &&
-                    s.projectId !== undefined &&
-                    s.project_id !== null &&
-                    s.project_id !== undefined
-            ),
+            ).filter((s) => s.projectId != null),
         [servicesData]
     )
 
@@ -229,7 +232,11 @@ export function CommandPalette() {
                         {recentEntries.map((entry) => (
                             <CommandItem
                                 key={`recent:${entry.id}`}
-                                value={`recent:${entry.id}`}
+                                value={entryValue(
+                                    entry.label,
+                                    entry.hint,
+                                    entry.keywords
+                                )}
                                 onSelect={() => {
                                     go(entry.href, entry.id)
                                 }}
@@ -251,7 +258,11 @@ export function CommandPalette() {
                         {entries.map((entry) => (
                             <CommandItem
                                 key={entry.id}
-                                value={entry.id}
+                                value={entryValue(
+                                    entry.label,
+                                    entry.hint,
+                                    entry.keywords
+                                )}
                                 onSelect={() => {
                                     go(entry.href, entry.id)
                                 }}
@@ -284,7 +295,7 @@ export function CommandPalette() {
                                 return (
                                     <CommandItem
                                         key={`project:${project.id}`}
-                                        value={`project:${project.id}`}
+                                        value={entryValue(name, project.id)}
                                         onSelect={() => {
                                             go(
                                                 AuthDashboardProjectsProjectId({
@@ -313,14 +324,11 @@ export function CommandPalette() {
                         <CommandGroup heading="Services">
                             {filteredServices.map((service) => {
                                 const name = service.name ?? service.id
-                                const projectId =
-                                    service.projectId ??
-                                    service.project_id ??
-                                    ''
+                                const projectId = service.projectId ?? ''
                                 return (
                                     <CommandItem
                                         key={`service:${service.id}`}
-                                        value={`service:${service.id}`}
+                                        value={entryValue(name, service.id)}
                                         onSelect={() => {
                                             go(
                                                 AuthDashboardProjectsProjectIdServicesServiceId(

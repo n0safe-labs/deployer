@@ -8,6 +8,7 @@ import {
 import ModeToggle from '@n0safe-labs/ui/components/shadcn/mode-toggle'
 
 import { ChangeEmailCard } from '@/components/account/change-email-card'
+import { ChangePasswordCard } from '@/components/account/change-password-card'
 import { DangerZoneCard } from '@/components/account/danger-zone-card'
 import { DataExportCard } from '@/components/account/data-export-card'
 import {
@@ -86,6 +87,8 @@ export default AuthDashboardSettingsAccount.SessionRoute(({ session }) => {
             <SecurityPostureCard enabled={twoFactorEnabled} />
 
             <ChangeEmailCard />
+
+            <ChangePasswordCard />
 
             <StepUpCard />
 

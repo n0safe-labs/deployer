@@ -17,7 +17,8 @@ import { SettingsView } from './settings-view'
  * instead of "0 of N connected".
  *
  * The session is not prefetched here: `dashboard/layout.tsx` already hydrates it
- * per request for the whole subtree, which is what `useIsPlatformAdmin` reads.
+ * per request for the whole subtree, which is what `useSettingsAreas` reads to
+ * decide which areas this account may see.
  */
 export default AuthDashboardSettings.Route(
     page(

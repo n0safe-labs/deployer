@@ -4,7 +4,6 @@ import { Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { PERMISSIONS } from '@deployer/auth/authz'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -14,6 +13,14 @@ import {
     CardHeader,
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@n0safe-labs/ui/components/shadcn/dialog'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 import {
     Table,
@@ -23,6 +30,8 @@ import {
     TableHeader,
     TableRow,
 } from '@n0safe-labs/ui/components/shadcn/table'
+
+import { PERMISSIONS } from '@deployer/auth/authz'
 
 import { PageErrorState, PageHeader } from '@/components/dashboard'
 import {
@@ -36,6 +45,77 @@ import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import { RoleDialog, type PermissionGroup } from './_components/role-dialog'
 
 /**
+ * Destructive confirm for a custom role. The catalogue read carries no holder count (the user-list contract has no role
+ * filter), so the dialog says what the server enforces instead of inventing a number: a role still held is refused.
+ */
+function DeleteRoleDialog({
+    role,
+    onClose,
+    onConfirm,
+}: {
+    role: ManagedRole
+    onClose: () => void
+    onConfirm: () => Promise<void>
+}) {
+    const [pending, setPending] = useState(false)
+    const [error, setError] = useState<string | null>(null)
+
+    const submit = async () => {
+        setPending(true)
+        setError(null)
+        try {
+            await onConfirm()
+        } catch (cause) {
+            setError(getErrorMessage(cause))
+        } finally {
+            setPending(false)
+        }
+    }
+
+    return (
+        <Dialog
+            open
+            onOpenChange={(open) => {
+                if (!open) onClose()
+            }}
+        >
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>Delete {role.label}?</DialogTitle>
+                    <DialogDescription>
+                        The role is removed permanently. Accounts that still
+                        hold it would lose every capability it grants, so the
+                        server refuses to delete a role that is still in use —
+                        reassign those accounts first.
+                    </DialogDescription>
+                </DialogHeader>
+                {error === null ? null : (
+                    <p role="alert" className="text-destructive text-sm">
+                        {error}
+                    </p>
+                )}
+                <DialogFooter>
+                    <Button
+                        variant="outline"
+                        onClick={onClose}
+                        disabled={pending}
+                    >
+                        Keep role
+                    </Button>
+                    <Button
+                        variant="destructive"
+                        onClick={() => void submit()}
+                        disabled={pending}
+                    >
+                        {pending ? 'Deleting…' : `Delete ${role.label}`}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    )
+}
+
+/**
  * Settings → Roles (`SEC-054`).
  *
  * The catalogue is data: the API seeds the built-ins and the web renders whatever the deployment reports. Custom roles
@@ -43,11 +123,14 @@ import { RoleDialog, type PermissionGroup } from './_components/role-dialog'
  * escalate through this page.
  */
 export function SettingsRolesView() {
+    // One page-level gate, the same capability the settings tab strip uses; `role:write` narrows the actions below.
+    const canManageSettings = useCan('settings:manage')
     const canWrite = useCan('role:write')
     const query = useManagedRoles()
     const remove = useDeleteRole()
     const [creating, setCreating] = useState(false)
     const [editing, setEditing] = useState<ManagedRole | null>(null)
+    const [deleting, setDeleting] = useState<ManagedRole | null>(null)
 
     const roles = query.data?.data ?? []
 
@@ -68,18 +151,21 @@ export function SettingsRolesView() {
             .sort((a, b) => a.resource.localeCompare(b.resource))
     }, [])
 
-    const drop = (role: ManagedRole) => {
-        remove.mutate(
-            { params: { id: role.id } },
-            {
-                onSuccess: () => {
-                    toast.success(`Deleted ${role.label}`)
-                    void query.refetch()
-                },
-                onError: (error) => {
-                    toast.error(getErrorMessage(error))
-                },
-            }
+    /** Throws so the confirm dialog keeps itself open and shows the server's refusal (a held role is refused there). */
+    const confirmDelete = async () => {
+        if (deleting === null) return
+        await remove.mutateAsync({ params: { id: deleting.id } })
+        toast.success(`Deleted ${deleting.label}`)
+        setDeleting(null)
+        void query.refetch()
+    }
+
+    if (!canManageSettings) {
+        return (
+            <PageErrorState
+                title="Not for this account"
+                message="Managing roles needs the settings:manage capability. Ask a platform administrator."
+            />
         )
     }
 
@@ -133,7 +219,7 @@ export function SettingsRolesView() {
                                 <TableHeader>
                                     <TableRow>
                                         <TableHead>Role</TableHead>
-                                        <TableHead>Name</TableHead>
+                                        <TableHead>Slug</TableHead>
                                         <TableHead>Rank</TableHead>
                                         <TableHead>Permissions</TableHead>
                                         <TableHead className="text-right">
@@ -190,8 +276,9 @@ export function SettingsRolesView() {
                                                             disabled={
                                                                 remove.isPending
                                                             }
+                                                            aria-label={`Delete ${role.label}`}
                                                             onClick={() => {
-                                                                drop(role)
+                                                                setDeleting(role)
                                                             }}
                                                         >
                                                             <Trash2 className="size-4" />
@@ -227,6 +314,15 @@ export function SettingsRolesView() {
                     onClose={() => {
                         setEditing(null)
                     }}
+                />
+            )}
+            {deleting === null ? null : (
+                <DeleteRoleDialog
+                    role={deleting}
+                    onClose={() => {
+                        setDeleting(null)
+                    }}
+                    onConfirm={confirmDelete}
                 />
             )}
         </div>

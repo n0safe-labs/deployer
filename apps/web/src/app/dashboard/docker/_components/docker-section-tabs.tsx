@@ -16,8 +16,8 @@ import {
     AuthDashboardDockerVolumes,
 } from '@/routes'
 
-const TABS: { label: string; href: string }[] = [
-    { label: 'Overview', href: AuthDashboardDocker() },
+const TABS: { label: string; href: string; exact?: boolean }[] = [
+    { label: 'Overview', href: AuthDashboardDocker(), exact: true },
     { label: 'Containers', href: AuthDashboardDockerContainers() },
     { label: 'Logs', href: AuthDashboardDockerLogs() },
     { label: 'Images', href: AuthDashboardDockerImages() },
@@ -52,8 +52,10 @@ function DockerSectionTabsInner() {
             className="flex items-center gap-1 overflow-x-auto pb-1"
         >
             {TABS.map((tab) => {
-                const active =
-                    pathname === tab.href || pathname.startsWith(`${tab.href}/`)
+                const active = tab.exact
+                    ? pathname === tab.href
+                    : pathname === tab.href ||
+                      pathname.startsWith(`${tab.href}/`)
                 return (
                     <Link
                         key={tab.href}

@@ -1,9 +1,10 @@
 'use client'
 
 import { Copy, Link2 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
+import { projectAssignableRoleSchema } from '@deployer/contracts-entities'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Dialog,
@@ -24,8 +25,14 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/select'
 
 import type { RoleOption } from '@/domains/role/hooks'
+import {
+    useInviteProjectCollaborator,
+    useProjectList,
+} from '@/domains/project/hooks'
 import { isPlatformRole } from '@/lib/access/platform-role.rules'
 import { authClient } from '@/lib/auth'
+
+type ProjectRole = (typeof projectAssignableRoleSchema.options)[number]
 
 /**
  * Invite a person (`AUTH-010`).
@@ -45,6 +52,22 @@ export function InviteUserDialog({
     const [role, setRole] = useState(() => roles[0]?.name ?? 'user')
     const [link, setLink] = useState<string | null>(null)
     const [busy, setBusy] = useState(false)
+    const [projectIds, setProjectIds] = useState<string[]>([])
+    const [projectRole, setProjectRole] = useState<ProjectRole>('member')
+    const projects = useProjectList({ query: { limit: 100, offset: 0 } })
+    const inviteProject = useInviteProjectCollaborator()
+    const projectOptions = useMemo(
+        () => projects.data?.data ?? [],
+        [projects.data]
+    )
+
+    const toggleProject = (id: string) => {
+        setProjectIds((current) =>
+            current.includes(id)
+                ? current.filter((value) => value !== id)
+                : [...current, id]
+        )
+    }
 
     const invite = async () => {
         if (!isPlatformRole(role)) {
@@ -70,6 +93,31 @@ export function InviteUserDialog({
                 toast.error('The invitation was created but carried no token')
                 return
             }
+
+            // Optional project grants: the platform invite creates the account,
+            // then each selected project records its own collaborator row.
+            if (projectIds.length > 0) {
+                const failures: string[] = []
+                for (const projectId of projectIds) {
+                    try {
+                        await inviteProject.mutateAsync({
+                            params: { id: projectId },
+                            body: { email: email.trim(), role: projectRole },
+                        })
+                    } catch {
+                        failures.push(
+                            projectOptions.find(
+                                (project) => project.id === projectId
+                            )?.name ?? projectId
+                        )
+                    }
+                }
+                if (failures.length > 0)
+                    toast.warning(
+                        `Invitation created, but project access failed for: ${failures.join(', ')}`
+                    )
+            }
+
             setLink(
                 `${window.location.origin}/invite?token=${encodeURIComponent(token)}`
             )
@@ -139,6 +187,80 @@ export function InviteUserDialog({
                             <p className="text-muted-foreground text-xs">
                                 You can only invite a role weaker than your own;
                                 the server refuses the rest.
+                            </p>
+                        </div>
+                        <div className="space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <Label>Project access (optional)</Label>
+                                <Select
+                                    value={projectRole}
+                                    onValueChange={(value) => {
+                                        setProjectRole(
+                                            projectAssignableRoleSchema.parse(
+                                                value
+                                            )
+                                        )
+                                    }}
+                                >
+                                    <SelectTrigger
+                                        className="h-7 w-32"
+                                        aria-label="Project role for the invited user"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {projectAssignableRoleSchema.options.map(
+                                            (option) => (
+                                                <SelectItem
+                                                    key={option}
+                                                    value={option}
+                                                >
+                                                    {option}
+                                                </SelectItem>
+                                            )
+                                        )}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            {projects.isPending ? (
+                                <p className="text-muted-foreground text-xs">
+                                    Loading projects…
+                                </p>
+                            ) : projects.isError ? (
+                                <p className="text-muted-foreground text-xs">
+                                    Projects could not be listed; the
+                                    invitation can still be created without
+                                    project access.
+                                </p>
+                            ) : projectOptions.length === 0 ? (
+                                <p className="text-muted-foreground text-xs">
+                                    No project is available to grant.
+                                </p>
+                            ) : (
+                                <div className="max-h-32 space-y-1 overflow-auto rounded border p-2">
+                                    {projectOptions.map((project) => (
+                                        <label
+                                            key={project.id}
+                                            className="flex items-center gap-2 text-sm"
+                                        >
+                                            <input
+                                                type="checkbox"
+                                                checked={projectIds.includes(
+                                                    project.id
+                                                )}
+                                                onChange={() => {
+                                                    toggleProject(project.id)
+                                                }}
+                                            />
+                                            {project.name}
+                                        </label>
+                                    ))}
+                                </div>
+                            )}
+                            <p className="text-muted-foreground text-xs">
+                                Each selected project records its own
+                                collaborator row. A project where you are not an
+                                owner is refused and named after the invite.
                             </p>
                         </div>
                     </div>

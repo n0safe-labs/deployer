@@ -45,7 +45,7 @@ function DeploymentRow({ dep }: { dep: RecentDeployment }) {
             />
             <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">
-                    {dep.serviceName ?? 'Unnamed service'}
+                    {dep.serviceName ?? 'Unknown service'}
                 </p>
                 <p className="text-muted-foreground mt-0.5 flex items-center gap-1.5 text-xs">
                     <EnvironmentBadge

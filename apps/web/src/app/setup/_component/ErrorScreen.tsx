@@ -3,13 +3,12 @@
 import { useRouter } from 'next/navigation'
 
 import { Alert, AlertDescription } from '@n0safe-labs/ui/components/shadcn/alert'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
     CardHeader,
 } from '@n0safe-labs/ui/components/shadcn/card'
-
-import { Button } from '@/components/ui/button'
 
 export function ErrorScreen({ message }: { message: string }) {
     const router = useRouter()

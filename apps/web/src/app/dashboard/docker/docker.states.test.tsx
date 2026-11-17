@@ -18,11 +18,11 @@ describePageStates('Docker overview', {
 })
 describePageStates('Docker containers', {
     page: () => <ContainersView />,
-    empty: { action: /create|run|new/i },
+    empty: { action: /refresh/i },
 })
 describePageStates('Docker images', {
     page: () => <ImagesView />,
-    empty: { action: /pull|create|run|deploy/i },
+    empty: { action: /refresh/i },
     statesHandledByBoundary:
         'the image inventory suspends: page.tsx owns the fallback and the error boundary',
 })

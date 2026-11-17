@@ -68,7 +68,9 @@ export function PublicEdgePanel({
     canEdit: boolean
 }) {
     const [editing, setEditing] = useState(false)
-    const [confirmTeardown, setConfirmTeardown] = useState(false)
+    const [confirmAction, setConfirmAction] = useState<
+        'off' | 'teardown' | null
+    >(null)
     const update = useUpdateIngress()
     const teardown = useTeardownPublicEdge()
     const { run } = useNetworkAction()
@@ -107,11 +109,14 @@ export function PublicEdgePanel({
                                     size="sm"
                                     variant="outline"
                                     disabled={update.isPending}
-                                    onClick={() =>
-                                        void run('Public lane turned off', () =>
-                                            update.mutateAsync({ public: null })
-                                        )
+                                    title={
+                                        update.isPending
+                                            ? 'Saving the current change…'
+                                            : undefined
                                     }
+                                    onClick={() => {
+                                        setConfirmAction('off')
+                                    }}
                                 >
                                     <Power className="size-4" />
                                     Turn off
@@ -120,7 +125,7 @@ export function PublicEdgePanel({
                                     size="sm"
                                     variant="ghost"
                                     onClick={() => {
-                                        setConfirmTeardown(true)
+                                        setConfirmAction('teardown')
                                     }}
                                 >
                                     <Trash2 className="size-4" />
@@ -205,40 +210,62 @@ export function PublicEdgePanel({
                 )}
             </CardContent>
 
-            <Dialog open={confirmTeardown} onOpenChange={setConfirmTeardown}>
+            <Dialog
+                open={confirmAction !== null}
+                onOpenChange={(open) => {
+                    if (!open) setConfirmAction(null)
+                }}
+            >
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>Tear down the public edge?</DialogTitle>
+                        <DialogTitle>
+                            {confirmAction === 'off'
+                                ? 'Turn off the public lane?'
+                                : 'Tear down the public edge?'}
+                        </DialogTitle>
                         <DialogDescription>
                             {active?.provider?.label ?? 'The provider'} deletes
-                            what it created for this stack (a tunnel and its
-                            routing, for example), its DNS records are removed,
-                            and the public lane turns off. To only stop serving
-                            publicly and keep the edge for later, use “Turn off”
-                            instead.
+                            the tunnel it created for this stack, its DNS
+                            records are removed, and the public lane turns off.
+                            Nothing is kept for later, so re-enabling the lane
+                            provisions a new tunnel and new records.
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
                         <Button
                             variant="outline"
                             onClick={() => {
-                                setConfirmTeardown(false)
+                                setConfirmAction(null)
                             }}
                         >
                             Cancel
                         </Button>
                         <Button
                             variant="destructive"
-                            disabled={teardown.isPending}
-                            onClick={() =>
-                                void run('Public edge torn down', () =>
-                                    teardown.mutateAsync({})
-                                ).then((ok) => {
-                                    if (ok) setConfirmTeardown(false)
-                                })
+                            disabled={
+                                confirmAction === 'off'
+                                    ? update.isPending
+                                    : teardown.isPending
                             }
+                            onClick={() => {
+                                const action =
+                                    confirmAction === 'off'
+                                        ? run('Public lane turned off', () =>
+                                              update.mutateAsync({
+                                                  public: null,
+                                              })
+                                          )
+                                        : run('Public edge torn down', () =>
+                                              teardown.mutateAsync({})
+                                          )
+                                void action.then((ok) => {
+                                    if (ok) setConfirmAction(null)
+                                })
+                            }}
                         >
-                            Tear down
+                            {confirmAction === 'off'
+                                ? 'Turn off and delete'
+                                : 'Tear down'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -315,6 +342,16 @@ function EdgeEditor({
         domain.trim() === '' ||
         missingRequired ||
         (descriptor.opensInboundPorts && !acknowledged)
+    const blockedReason =
+        descriptor === null
+            ? 'Choose an edge provider.'
+            : domain.trim() === ''
+              ? 'Enter the public domain this lane serves.'
+              : missingRequired
+                ? 'Fill in the required provider options.'
+                : descriptor.opensInboundPorts && !acknowledged
+                  ? 'Acknowledge that this edge opens inbound ports.'
+                  : null
 
     const save = async () => {
         if (descriptor === null) return
@@ -467,6 +504,13 @@ function EdgeEditor({
                 </Button>
                 <Button
                     disabled={blocked || update.isPending}
+                    title={
+                        blocked
+                            ? (blockedReason ?? undefined)
+                            : update.isPending
+                              ? 'Saving the public lane…'
+                              : undefined
+                    }
                     onClick={() => void save()}
                 >
                     {update.isPending ? 'Provisioning…' : 'Save public lane'}

@@ -13,10 +13,7 @@ import {
 } from '@/components/dashboard'
 import { useMeshSseState } from '@/domains/mesh/hooks'
 import { useHydrated } from '@/lib/use-hydrated'
-import {
-    AuthDashboardNetworkMesh,
-    AuthDashboardNodes,
-} from '@/routes'
+import { AuthDashboardNetworkMesh } from '@/routes'
 
 import { DecisionsCard } from './_components/decisions-card'
 import {
@@ -33,8 +30,7 @@ import { ReplicasCard } from './_components/replicas-card'
  * talk to each other: the nodes of the swarm, the replicas they run, and the
  * replica a call would reach.
  *
- * This is NOT the WireGuard network (Network → Mesh). The map of node positions
- * and link latency lives on the Nodes overview.
+ * This is NOT the WireGuard network (Network → Mesh).
  */
 export function DiagnosticsView() {
     const hydrated = useHydrated()
@@ -67,10 +63,6 @@ export function DiagnosticsView() {
                         <AuthDashboardNetworkMesh.Link className="text-primary font-medium hover:underline">
                             Network → Mesh
                         </AuthDashboardNetworkMesh.Link>
-                        . For node positions and link latency, see the{' '}
-                        <AuthDashboardNodes.Link className="text-primary font-medium hover:underline">
-                            Nodes overview
-                        </AuthDashboardNodes.Link>
                         .
                     </>
                 }

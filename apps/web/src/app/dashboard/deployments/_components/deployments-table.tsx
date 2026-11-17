@@ -1,6 +1,7 @@
 'use client'
 
-import { RotateCw, ExternalLink, Star } from 'lucide-react'
+import { RotateCw, ExternalLink, RotateCcw, Star, XCircle } from 'lucide-react'
+import Link from 'next/link'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -25,6 +26,7 @@ import {
     deploymentDurationMs,
     deploymentStartedAt,
     formatDuration,
+    isInProgress,
 } from '../../projects/_utils/workload'
 import type { DeploymentColumn } from '../_models/deployment-view-state'
 
@@ -47,6 +49,21 @@ export interface ServiceRef {
     projectId: string
 }
 
+/** The service run detail, addressed by `?deploymentId=`, never by "newest". */
+export function deploymentDetailsHref(input: {
+    projectId: string
+    serviceId: string
+    deploymentId: string
+}): string {
+    const base =
+        AuthDashboardProjectsProjectIdServicesServiceIdDeployments({
+            projectId: input.projectId,
+            serviceId: input.serviceId,
+        })
+    const separator = base.includes('?') ? '&' : '?'
+    return `${base}${separator}deploymentId=${encodeURIComponent(input.deploymentId)}`
+}
+
 export function DeploymentsTable({
     rows,
     services,
@@ -54,8 +71,11 @@ export function DeploymentsTable({
     visibleColumns,
     favourites,
     onToggleFavourite,
-    retryPending,
+    rollbackable,
+    actionPending,
     onRetry,
+    onCancel,
+    onRollback,
 }: {
     rows: readonly DeploymentTableRow[]
     services: ReadonlyMap<string, ServiceRef>
@@ -63,8 +83,12 @@ export function DeploymentsTable({
     visibleColumns: readonly DeploymentColumn[]
     favourites: ReadonlySet<string>
     onToggleFavourite: (id: string) => void
-    retryPending: boolean
+    /** Ids whose previous successful run (same service + environment) exists. */
+    rollbackable: ReadonlySet<string>
+    actionPending: boolean
     onRetry: (id: string) => void
+    onCancel: (id: string) => void
+    onRollback: (id: string) => void
 }) {
     const shows = (column: DeploymentColumn) => visibleColumns.includes(column)
 
@@ -149,7 +173,7 @@ export function DeploymentsTable({
                                             className="text-muted-foreground"
                                             title={d.serviceId}
                                         >
-                                            Deleted service
+                                            Service unavailable
                                         </span>
                                     )}
                                     {d.domainUrl ? (
@@ -216,12 +240,26 @@ export function DeploymentsTable({
                                 </TableCell>
                                 <TableCell>
                                     <div className="flex items-center justify-end gap-1">
+                                        {isInProgress(d.status) ? (
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                disabled={actionPending}
+                                                onClick={() => {
+                                                    onCancel(d.id)
+                                                }}
+                                            >
+                                                <XCircle className="mr-1.5 size-3.5" />
+                                                Cancel
+                                            </Button>
+                                        ) : null}
                                         {d.status === 'failed' ? (
                                             <Button
                                                 type="button"
                                                 variant="outline"
                                                 size="sm"
-                                                disabled={retryPending}
+                                                disabled={actionPending}
                                                 onClick={() => {
                                                     onRetry(d.id)
                                                 }}
@@ -230,18 +268,37 @@ export function DeploymentsTable({
                                                 Retry
                                             </Button>
                                         ) : null}
+                                        {d.status === 'success' &&
+                                        rollbackable.has(d.id) ? (
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                disabled={actionPending}
+                                                onClick={() => {
+                                                    onRollback(d.id)
+                                                }}
+                                            >
+                                                <RotateCcw className="mr-1.5 size-3.5" />
+                                                Roll back
+                                            </Button>
+                                        ) : null}
                                         {svc ? (
                                             <Button
                                                 asChild
                                                 variant="ghost"
                                                 size="sm"
                                             >
-                                                <AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link
-                                                    projectId={svc.projectId}
-                                                    serviceId={d.serviceId}
+                                                <Link
+                                                    href={deploymentDetailsHref({
+                                                        projectId:
+                                                            svc.projectId,
+                                                        serviceId: d.serviceId,
+                                                        deploymentId: d.id,
+                                                    })}
                                                 >
                                                     Details
-                                                </AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link>
+                                                </Link>
                                             </Button>
                                         ) : null}
                                     </div>

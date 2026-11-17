@@ -161,13 +161,6 @@ export function VolumesTable({
                                     >
                                         Inspect
                                     </DockerVolumeDetailModalTrigger>
-                                    <DockerVolumeDetailModalTrigger
-                                        id={volume.id}
-                                        initialTab="files"
-                                        className={LINK_BUTTON}
-                                    >
-                                        Browse
-                                    </DockerVolumeDetailModalTrigger>
                                 </div>
                             </TableCell>
                         </TableRow>

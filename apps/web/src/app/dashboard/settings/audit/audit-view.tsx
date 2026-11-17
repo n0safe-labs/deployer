@@ -1,7 +1,15 @@
 'use client'
 
-import { Download, Info, RefreshCw, ShieldAlert } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import {
+    ChevronDown,
+    ChevronRight,
+    Download,
+    History,
+    Info,
+    RefreshCw,
+    ShieldAlert,
+} from 'lucide-react'
+import { Fragment, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import {
@@ -40,11 +48,16 @@ import { AUTH_AUDIT_ACTIONS } from '@deployer/auth/audit'
 
 import { PageErrorState, PageHeader } from '@/components/dashboard'
 import { useAuditEvents, useAuditExport } from '@/domains/audit/hooks'
+import { redactDetail } from '@/domains/audit/redact'
+import { auditSentence } from '@/domains/audit/sentence'
 import { useCan } from '@/lib/access/permissions'
+import { formatDateTime } from '@/lib/format/date'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 
 import { AuditActorCell } from './_components/audit-actor-cell'
+import { ResourceHistoryDialog } from './_components/resource-history-dialog'
 import { auditActor } from './_utils/audit-actor'
+import { auditFilters } from './_utils/audit-filter'
 
 const LIMITS = [50, 100, 200] as const
 
@@ -72,11 +85,14 @@ function SettingsAuditPage() {
     const [actorId, setActorId] = useState('')
     const [targetId, setTargetId] = useState('')
     const [limit, setLimit] = useState<number>(50)
+    // Expanded rows show the redacted detail; the history dialog joins one target's rows.
+    const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set())
+    const [historyTarget, setHistoryTarget] = useState<string | null>()
 
-    const query = useAuditEvents(
-        { action, actorId, targetId, limit },
-        { enabled: canRead }
-    )
+    // One payload for the list and the export, so a new filter cannot reach only one of them.
+    const filters = auditFilters({ action, actorId, targetId })
+
+    const query = useAuditEvents({ ...filters, limit }, { enabled: canRead })
     const exportAudit = useAuditExport()
     const rows = useMemo(
         () => query.data?.pages.flatMap((page) => page.data) ?? [],
@@ -99,7 +115,7 @@ function SettingsAuditPage() {
     const download = async () => {
         try {
             const result = await exportAudit.mutateAsync({
-                query: { action, actorId, limit: 5000 },
+                query: { ...filters, limit: 5000 },
             })
             downloadCsv(result.csv)
             if (result.truncated) {
@@ -110,6 +126,15 @@ function SettingsAuditPage() {
         } catch (error) {
             toast.error(getErrorMessage(error))
         }
+    }
+
+    const toggleExpanded = (id: number) => {
+        setExpanded((current) => {
+            const next = new Set(current)
+            if (next.has(id)) next.delete(id)
+            else next.add(id)
+            return next
+        })
     }
 
     return (
@@ -129,15 +154,22 @@ function SettingsAuditPage() {
 
             <Alert>
                 <Info className="size-4" />
-                <AlertTitle>Roster events are not exposed here</AlertTitle>
-                <AlertDescription>
-                    This view lists the authentication and administration events
-                    the audit API returns (read-only). It has no signed-roster
-                    or membership stream, and a row carries no actor kind, so
-                    actors are labelled from the id conventions: UUID = user,{' '}
-                    <code>node-*</code> = mesh member, otherwise a named system
-                    component. Roster changes will appear only once the API
-                    records them.
+                <AlertTitle>What this view can and cannot show</AlertTitle>
+                <AlertDescription className="space-y-1">
+                    <p>
+                        Rows are the authentication and administration events the
+                        audit API returns (read-only). A row carries no actor kind,
+                        so actors are labelled from id conventions: UUID = user,{' '}
+                        <code>node-*</code> = mesh member, otherwise a named system
+                        component. Values are redacted by key before rendering,
+                        never echoed when the producer stored a credential.
+                    </p>
+                    <p>
+                        There is no retention setting, no live stream and no JSON
+                        export in the contract — only the CSV export below. The
+                        per-resource History action reads the same log filtered by
+                        target.
+                    </p>
                 </AlertDescription>
             </Alert>
 
@@ -146,7 +178,8 @@ function SettingsAuditPage() {
                     <CardTitle>Filters</CardTitle>
                     <CardDescription>
                         Matching is exact. Leave a field empty to include every
-                        value; the last {limit} events are returned.
+                        value; the newest {limit} events are shown here, and the
+                        export covers every matching event (up to 5000).
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-wrap items-end gap-3">
@@ -207,7 +240,7 @@ function SettingsAuditPage() {
                             className="mb-1 block text-sm font-medium"
                             htmlFor="audit-limit"
                         >
-                            Limit
+                            Events shown
                         </label>
                         <Select
                             value={String(limit)}
@@ -252,6 +285,14 @@ function SettingsAuditPage() {
                 </CardContent>
             </Card>
 
+            {query.hasNextPage ? (
+                <p className="text-muted-foreground text-sm">
+                    Showing the newest {rows.length} events. Older events are
+                    outside this window — load them below, or export every
+                    matching event.
+                </p>
+            ) : null}
+
             {query.isError ? (
                 <PageErrorState
                     title="Could not read the audit log"
@@ -275,48 +316,159 @@ function SettingsAuditPage() {
                                 <TableHeader>
                                     <TableRow>
                                         <TableHead>When</TableHead>
-                                        <TableHead>Action</TableHead>
+                                        <TableHead>What happened</TableHead>
                                         <TableHead>Actor</TableHead>
                                         <TableHead>Target</TableHead>
                                         <TableHead>Source</TableHead>
-                                        <TableHead>Detail</TableHead>
+                                        <TableHead className="text-right">
+                                            Detail
+                                        </TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {rows.map((row) => (
-                                        <TableRow key={row.id}>
-                                            <TableCell className="text-sm whitespace-nowrap">
-                                                {row.createdAt.toLocaleString()}
-                                            </TableCell>
-                                            <TableCell className="font-mono text-xs">
-                                                {row.action}
-                                            </TableCell>
-                                            <TableCell>
-                                                <AuditActorCell
-                                                    actor={auditActor(row)}
-                                                />
-                                            </TableCell>
-                                            <TableCell className="font-mono text-xs">
-                                                {row.targetId ?? '—'}
-                                            </TableCell>
-                                            <TableCell className="text-muted-foreground text-xs">
-                                                {row.ip ?? '—'}
-                                            </TableCell>
-                                            <TableCell
-                                                className="max-w-72 truncate font-mono text-xs"
-                                                title={JSON.stringify(
-                                                    row.detail
-                                                )}
-                                            >
-                                                {Object.keys(row.detail)
-                                                    .length === 0
-                                                    ? '—'
-                                                    : JSON.stringify(
-                                                          row.detail
-                                                      )}
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
+                                    {rows.map((row) => {
+                                        const open = expanded.has(row.id)
+                                        const entries = redactDetail(row.detail)
+                                        return (
+                                            <Fragment key={row.id}>
+                                                <TableRow>
+                                                    <TableCell className="text-sm whitespace-nowrap">
+                                                        {formatDateTime(
+                                                            row.createdAt
+                                                        )}
+                                                    </TableCell>
+                                                    <TableCell className="text-sm">
+                                                        <p>
+                                                            {auditSentence({
+                                                                action:
+                                                                    row.action,
+                                                                targetId:
+                                                                    row.targetId,
+                                                                actor:
+                                                                    row.actorId ??
+                                                                    'an unauthenticated caller',
+                                                            })}
+                                                        </p>
+                                                        <p className="text-muted-foreground font-mono text-xs">
+                                                            {row.action}
+                                                        </p>
+                                                    </TableCell>
+                                                    <TableCell>
+                                                        <AuditActorCell
+                                                            actor={auditActor(
+                                                                row
+                                                            )}
+                                                        />
+                                                    </TableCell>
+                                                    <TableCell className="font-mono text-xs">
+                                                        {row.targetId ?? '—'}
+                                                    </TableCell>
+                                                    <TableCell className="text-muted-foreground text-xs">
+                                                        {row.ip ?? '—'}
+                                                    </TableCell>
+                                                    <TableCell className="text-right">
+                                                        <div className="flex justify-end gap-1">
+                                                            <Button
+                                                                size="sm"
+                                                                variant="ghost"
+                                                                aria-expanded={
+                                                                    open
+                                                                }
+                                                                onClick={() => {
+                                                                    toggleExpanded(
+                                                                        row.id
+                                                                    )
+                                                                }}
+                                                            >
+                                                                {open ? (
+                                                                    <ChevronDown className="mr-1 size-3.5" />
+                                                                ) : (
+                                                                    <ChevronRight className="mr-1 size-3.5" />
+                                                                )}
+                                                                {entries.length ===
+                                                                0
+                                                                    ? 'none'
+                                                                    : `${String(entries.length)} field(s)`}
+                                                            </Button>
+                                                            <Button
+                                                                size="sm"
+                                                                variant="outline"
+                                                                disabled={
+                                                                    row.targetId ===
+                                                                    null
+                                                                }
+                                                                title={
+                                                                    row.targetId ===
+                                                                    null
+                                                                        ? 'This event names no target to join on'
+                                                                        : 'Every recorded event for this target'
+                                                                }
+                                                                onClick={() => {
+                                                                    setHistoryTarget(
+                                                                        row.targetId
+                                                                    )
+                                                                }}
+                                                            >
+                                                                <History className="mr-1 size-3.5" />
+                                                                History
+                                                            </Button>
+                                                        </div>
+                                                    </TableCell>
+                                                </TableRow>
+                                                {open ? (
+                                                    <TableRow>
+                                                        <TableCell
+                                                            colSpan={6}
+                                                            className="bg-muted/40"
+                                                        >
+                                                            {entries.length ===
+                                                            0 ? (
+                                                                <p className="text-muted-foreground text-xs">
+                                                                    This event
+                                                                    recorded no
+                                                                    detail.
+                                                                </p>
+                                                            ) : (
+                                                                <dl className="grid gap-1 text-xs">
+                                                                    {entries.map(
+                                                                        (
+                                                                            entry
+                                                                        ) => (
+                                                                            <div
+                                                                                key={
+                                                                                    entry.key
+                                                                                }
+                                                                                className="flex gap-2"
+                                                                            >
+                                                                                <dt className="text-muted-foreground w-40 shrink-0 font-mono">
+                                                                                    {
+                                                                                        entry.key
+                                                                                    }
+                                                                                </dt>
+                                                                                <dd className="font-mono">
+                                                                                    {entry.redacted ? (
+                                                                                        <span className="text-destructive">
+                                                                                            (redacted
+                                                                                            —
+                                                                                            value
+                                                                                            never
+                                                                                            shown)
+                                                                                        </span>
+                                                                                    ) : (
+                                                                                        entry.value
+                                                                                    )}
+                                                                                </dd>
+                                                                            </div>
+                                                                        )
+                                                                    )}
+                                                                </dl>
+                                                            )}
+                                                        </TableCell>
+                                                    </TableRow>
+                                                ) : null}
+                                            </Fragment>
+                                        )
+                                    })}
                                     {rows.length === 0 ? (
                                         <TableRow>
                                             <TableCell
@@ -347,6 +499,14 @@ function SettingsAuditPage() {
                     </Button>
                 </div>
             ) : null}
+
+            <ResourceHistoryDialog
+                targetId={historyTarget ?? null}
+                open={historyTarget !== undefined}
+                onOpenChange={(open) => {
+                    if (!open) setHistoryTarget(undefined)
+                }}
+            />
         </div>
     )
 }

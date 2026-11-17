@@ -270,7 +270,7 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Boxes,
         items: [
             {
-                title: 'Engine',
+                title: 'Docker',
                 url: AuthDashboardDocker(),
                 icon: Boxes,
                 // The entries below are siblings under this path, not children of it.

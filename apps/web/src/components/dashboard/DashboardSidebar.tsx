@@ -61,7 +61,10 @@ function NavEntry({ item, pathname }: { item: NavItem; pathname: string }) {
     const entry = (
         <SidebarMenuItem>
             <SidebarMenuButton asChild isActive={isActive} tooltip={item.title}>
-                <Link href={item.url}>
+                <Link
+                    href={item.url}
+                    aria-current={isActive ? 'page' : undefined}
+                >
                     <item.icon />
                     <span>{item.title}</span>
                 </Link>
@@ -76,21 +79,31 @@ function NavEntry({ item, pathname }: { item: NavItem; pathname: string }) {
                     </CollapsibleTrigger>
                     <CollapsibleContent>
                         <SidebarMenuSub>
-                            {item.items?.map((subItem) => (
-                                <SidebarMenuSubItem key={subItem.url}>
-                                    <SidebarMenuSubButton
-                                        asChild
-                                        isActive={isNavItemActive(
-                                            subItem,
-                                            pathname
-                                        )}
-                                    >
-                                        <Link href={subItem.url}>
-                                            <span>{subItem.title}</span>
-                                        </Link>
-                                    </SidebarMenuSubButton>
-                                </SidebarMenuSubItem>
-                            ))}
+                            {item.items?.map((subItem) => {
+                                const subActive = isNavItemActive(
+                                    subItem,
+                                    pathname
+                                )
+                                return (
+                                    <SidebarMenuSubItem key={subItem.url}>
+                                        <SidebarMenuSubButton
+                                            asChild
+                                            isActive={subActive}
+                                        >
+                                            <Link
+                                                href={subItem.url}
+                                                aria-current={
+                                                    subActive
+                                                        ? 'page'
+                                                        : undefined
+                                                }
+                                            >
+                                                <span>{subItem.title}</span>
+                                            </Link>
+                                        </SidebarMenuSubButton>
+                                    </SidebarMenuSubItem>
+                                )
+                            })}
                         </SidebarMenuSub>
                     </CollapsibleContent>
                 </>

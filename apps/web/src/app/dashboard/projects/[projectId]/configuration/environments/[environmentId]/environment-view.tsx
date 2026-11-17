@@ -15,7 +15,6 @@ import {
 import { PageSkeleton, StatusBadge } from '@/components/dashboard'
 import { useProject, useProjectEnvironment } from '@/domains/project/hooks'
 import {
-    AuthDashboardProjectsProjectIdConfiguration,
     AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId,
     AuthDashboardProjectsProjectIdEnvironments,
 } from '@/routes'
@@ -70,13 +69,13 @@ export function DashboardProjectEnvironmentView() {
                     void envQuery.refetch()
                 }}
                 action={
-                    <AuthDashboardProjectsProjectIdConfiguration.Link
+                    <AuthDashboardProjectsProjectIdEnvironments.Link
                         projectId={projectId}
                     >
                         <Button variant="outline" size="sm">
-                            Back to configuration
+                            Back to environments
                         </Button>
-                    </AuthDashboardProjectsProjectIdConfiguration.Link>
+                    </AuthDashboardProjectsProjectIdEnvironments.Link>
                 }
             />
         )
@@ -94,14 +93,14 @@ export function DashboardProjectEnvironmentView() {
 
     return (
         <div className="space-y-6">
-            <AuthDashboardProjectsProjectIdConfiguration.Link
+            <AuthDashboardProjectsProjectIdEnvironments.Link
                 projectId={projectId}
             >
                 <Button variant="ghost" size="sm">
                     <ArrowLeft className="mr-2 size-4" />
-                    Back to configuration
+                    Back to environments
                 </Button>
-            </AuthDashboardProjectsProjectIdConfiguration.Link>
+            </AuthDashboardProjectsProjectIdEnvironments.Link>
 
             <Card>
                 <CardHeader>
@@ -111,8 +110,8 @@ export function DashboardProjectEnvironmentView() {
                         <StatusBadge status={env.status} />
                     </div>
                     <CardDescription>
-                        {env.description ?? 'No description.'} To rename, clone
-                        or delete it, use{' '}
+                        {env.description ?? 'No description.'} This view is
+                        read-only — edit the environment from{' '}
                         <AuthDashboardProjectsProjectIdEnvironments.Link
                             projectId={projectId}
                             className="underline underline-offset-2"
@@ -121,6 +120,31 @@ export function DashboardProjectEnvironmentView() {
                         </AuthDashboardProjectsProjectIdEnvironments.Link>
                         .
                     </CardDescription>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <AuthDashboardProjectsProjectIdEnvironments.Link
+                            projectId={projectId}
+                        >
+                            <Button variant="outline" size="sm">
+                                Edit in Environments
+                            </Button>
+                        </AuthDashboardProjectsProjectIdEnvironments.Link>
+                        {env.isActive ? null : (
+                            <Button
+                                size="sm"
+                                disabled
+                                title="Resume is unavailable: the environment update API does not accept isActive yet."
+                            >
+                                Resume
+                            </Button>
+                        )}
+                    </div>
+                    {env.isActive ? null : (
+                        <p className="text-muted-foreground text-sm">
+                            Deployments are paused here. Resume is unavailable
+                            until the environment update API accepts{' '}
+                            <code className="font-mono">isActive</code>.
+                        </p>
+                    )}
                 </CardHeader>
                 <CardContent>
                     <dl className="grid grid-cols-1 gap-4 md:grid-cols-2">

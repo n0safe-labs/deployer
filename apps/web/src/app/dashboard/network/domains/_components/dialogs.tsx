@@ -74,11 +74,23 @@ export function DnsCheckDialog({
     const summary =
         result === null
             ? ''
+            : result.dnsMatch === null
+              ? result.expectedIp
+                  ? 'Not checked — the probe could not decide'
+                  : 'Not checked — no public address yet'
+              : result.httpReachable
+                ? 'Reachable'
+                : result.resolvedIps.length > 0
+                  ? 'DNS resolves, but the stack does not answer'
+                  : 'Not resolving'
+    const summaryVariant =
+        result?.dnsMatch == null
+            ? 'outline'
             : result.httpReachable
-              ? 'Reachable'
+              ? 'default'
               : result.resolvedIps.length > 0
-                ? 'DNS resolves, but the stack does not answer'
-                : 'Not resolving'
+                ? 'secondary'
+                : 'destructive'
     return (
         <Dialog
             open={result !== null}
@@ -98,13 +110,7 @@ export function DnsCheckDialog({
                     <div className="space-y-4 py-2">
                         <div className="flex items-center gap-2" role="status">
                             <Badge
-                                variant={
-                                    result.httpReachable
-                                        ? 'default'
-                                        : result.resolvedIps.length > 0
-                                          ? 'secondary'
-                                          : 'destructive'
-                                }
+                                variant={summaryVariant}
                             >
                                 {summary}
                             </Badge>

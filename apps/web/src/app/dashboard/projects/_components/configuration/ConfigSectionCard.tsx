@@ -156,14 +156,18 @@ export function ConfigSectionCard<T extends object>({
 /** One "label: value" cell of a read view. */
 export function Stat({
     label,
+    badge,
     children,
 }: {
     label: string
+    /** The enforcement marker for a stored-but-inert setting. */
+    badge?: ReactNode
     children: ReactNode
 }) {
     return (
-        <div>
+        <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-muted-foreground">{label}:</span> {children}
+            {badge}
         </div>
     )
 }

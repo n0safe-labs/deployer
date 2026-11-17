@@ -14,7 +14,6 @@ import {
     CardContent,
     CardDescription,
     CardHeader,
-    CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 
 import { authClient } from '@/lib/auth'
@@ -87,14 +86,14 @@ function VerifyEmailPage() {
         <div className="flex min-h-dvh items-center justify-center p-6">
             <Card className="w-full max-w-md">
                 <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
+                    <h1 className="flex items-center gap-2 text-sm font-medium">
                         {outcome.kind === 'verified' ? (
                             <MailCheck className="size-5" />
                         ) : (
                             <TriangleAlert className="size-5" />
                         )}
                         Verify your email address
-                    </CardTitle>
+                    </h1>
                     <CardDescription>
                         Confirms that this address belongs to your account.
                     </CardDescription>

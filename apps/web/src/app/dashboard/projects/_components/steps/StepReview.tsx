@@ -17,6 +17,8 @@ import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import { useProjectDomains } from '@/domains/domain/hooks'
 
+import { InertSettingBadge } from '../configuration/InertSettingBadge'
+
 import {
     describeBinding,
     describeTls,
@@ -41,17 +43,20 @@ function Row({
     label,
     value,
     defaultVal,
+    badge,
 }: {
     label: string
     value: unknown
     defaultVal?: unknown
+    badge?: ReactNode
 }) {
     const display = value ?? defaultVal ?? '—'
     return (
         <div className="flex items-start justify-between gap-2 text-xs">
             <span className="text-muted-foreground shrink-0">{label}</span>
-            <span className="min-w-0 text-right font-medium break-words">
+            <span className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-right font-medium break-words">
                 {stringifyValue(display)}
+                {badge}
             </span>
         </div>
     )
@@ -293,6 +298,9 @@ export function StepReview({
                                                     ? 'Yes'
                                                     : 'No'
                                             }
+                                            badge={
+                                                <InertSettingBadge id="provider.autoSyncEnabled" />
+                                            }
                                         />
                                         <Row
                                             label="Webhook"
@@ -300,6 +308,9 @@ export function StepReview({
                                                 pc.webhookEnabled
                                                     ? 'Registered'
                                                     : 'Not registered'
+                                            }
+                                            badge={
+                                                <InertSettingBadge id="provider.webhookEnabled" />
                                             }
                                         />
                                     </>

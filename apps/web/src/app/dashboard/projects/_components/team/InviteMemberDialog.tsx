@@ -69,10 +69,12 @@ export function InviteMemberDialog({
         >
             <DialogContent className="sm:max-w-md">
                 <DialogHeader>
-                    <DialogTitle>Invite a member</DialogTitle>
+                    <DialogTitle>Add a member</DialogTitle>
                     <DialogDescription>
-                        Send an invitation to join this project with the role
-                        you choose.
+                        Add an existing account to this project with the role
+                        you choose. They get access immediately. If the person
+                        has no account yet, create one in Settings → Users
+                        first.
                     </DialogDescription>
                 </DialogHeader>
                 <div className="grid gap-4 py-4">
@@ -158,7 +160,7 @@ export function InviteMemberDialog({
                                 }}
                                 disabled={isSubmitting || pending}
                             >
-                                {pending ? 'Sending…' : 'Send invitation'}
+                                {pending ? 'Adding…' : 'Add member'}
                             </Button>
                         )}
                     </form.Subscribe>

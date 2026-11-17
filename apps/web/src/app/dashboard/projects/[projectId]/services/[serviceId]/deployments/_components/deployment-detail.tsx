@@ -1,5 +1,6 @@
 'use client'
 
+import { RotateCcw } from 'lucide-react'
 import * as React from 'react'
 import { toast } from 'sonner'
 
@@ -48,9 +49,14 @@ import { RelativeTime } from '../../../../../_components/workload/RelativeTime'
 import { ServiceUrl } from '../../../../../_components/workload/ServiceUrl'
 import {
     cancelDialogCopy,
+    restartToastCopy,
     rollbackToastCopy,
 } from '../../../../../_utils/deploy-action-copy'
 import { deploymentProgressCopy } from '../../../../../_utils/deployment-failure'
+import {
+    resolveRollbackTarget,
+    type RollbackCandidate,
+} from '../../../../../_utils/rollback'
 import {
     serviceUrl,
     type ServiceUrlState,
@@ -61,11 +67,7 @@ import {
     deploymentStartedAt,
     formatDuration,
 } from '../../../../../_utils/workload'
-import {
-    isRunningDeployment,
-    rollbackFrom,
-    type HeaderDeployment,
-} from '../../_utils/service-header'
+import { isRunningDeployment } from '../../_utils/service-header'
 
 import { DeploymentFailureCard } from './deployment-failure-card'
 import { DeploymentLogsViewer } from './deployment-logs-viewer'
@@ -107,6 +109,7 @@ export function DeploymentDetail({
     replicas,
     projectId,
     serviceId,
+    serviceName,
     now,
     previousLiveNote,
     laneUrl,
@@ -118,6 +121,8 @@ export function DeploymentDetail({
     replicas: readonly DetailReplica[]
     projectId: string
     serviceId: string
+    /** Human name of the service, so confirmations do not name a UUID. */
+    serviceName?: string
     now: number
     /** The "previous successful run stays live" sentence, when it is true. */
     previousLiveNote?: string | null
@@ -128,7 +133,7 @@ export function DeploymentDetail({
     /** True while the service/project/ingress reads are loading or failed. */
     routeDataMissing?: boolean
     /** Every run of this service, so cancel/rollback can name their target. */
-    allDeployments?: readonly HeaderDeployment[]
+    allDeployments?: readonly RollbackCandidate[]
 }) {
     const healthy = replicas.filter((r) => r.health === 'healthy').length
     const urlState: ServiceUrlState = deployment.domainUrl
@@ -150,7 +155,10 @@ export function DeploymentDetail({
     const rollback = useRollbackDeployment()
     const [cancelOpen, setCancelOpen] = React.useState(false)
     const [rollbackOpen, setRollbackOpen] = React.useState(false)
-    const restore = rollbackFrom(allDeployments ?? [], deployment.id)
+    const restore = resolveRollbackTarget(
+        allDeployments ?? [],
+        deployment.id
+    )
     const canCancel = isRunningDeployment(deployment)
 
     const stuck = selectStuckAfterSuccess({
@@ -163,64 +171,78 @@ export function DeploymentDetail({
         routeDataMissing,
     })
 
-    const handleRetry = async () => {
-        try {
-            await retry.mutateAsync({ params: { id: deployment.id } })
-            toast.success('Retry queued', {
-                description:
-                    'A new run started from the same source. The failed run stays in the list.',
-            })
-        } catch (err) {
-            toast.error('Could not retry this deployment', {
-                description: isDefinedORPCError(err)
-                    ? getErrorMessage(err)
-                    : UNKNOWN_ORPC_ERROR_MESSAGE,
-            })
-        }
+    const handleRetry = () => {
+        retry.mutate(
+            { params: { id: deployment.id } },
+            {
+                onSuccess: (data) => {
+                    const copy = restartToastCopy({
+                        id: data.retryDeploymentId,
+                    })
+                    toast.success(copy.title, {
+                        description: copy.description,
+                    })
+                },
+                onError: (err) => {
+                    toast.error('Could not retry this deployment', {
+                        description: isDefinedORPCError(err)
+                            ? getErrorMessage(err)
+                            : UNKNOWN_ORPC_ERROR_MESSAGE,
+                    })
+                },
+            }
+        )
     }
 
-    const handleCancel = async () => {
-        try {
-            await cancel.mutateAsync({ params: { id: deployment.id } })
-            toast.success('Deployment cancelled', {
-                description: cancelDialogCopy({
-                    id: deployment.id,
-                    status: deployment.status,
-                }).description,
-            })
-            setCancelOpen(false)
-        } catch (err) {
-            toast.error('Could not cancel this deployment', {
-                description: isDefinedORPCError(err)
-                    ? getErrorMessage(err)
-                    : UNKNOWN_ORPC_ERROR_MESSAGE,
-            })
-        }
+    const handleCancel = () => {
+        const copy = cancelDialogCopy({
+            id: deployment.id,
+            status: deployment.status,
+        })
+        cancel.mutate(
+            { params: { id: deployment.id } },
+            {
+                onSuccess: () => {
+                    toast.success('Deployment cancelled', {
+                        description: `${deployment.environment}: ${copy.description}`,
+                    })
+                    setCancelOpen(false)
+                },
+                onError: (err) => {
+                    toast.error('Could not cancel this deployment', {
+                        description: isDefinedORPCError(err)
+                            ? getErrorMessage(err)
+                            : UNKNOWN_ORPC_ERROR_MESSAGE,
+                    })
+                },
+            }
+        )
     }
 
-    const handleRollback = async () => {
+    const handleRollback = () => {
         if (restore === null) return
-        try {
-            await rollback.mutateAsync({
-                params: { id: restore.current.id },
-                body: { targetDeploymentId: restore.target.id },
-            })
-            toast.success(
-                rollbackToastCopy({ restoredId: restore.target.id }).title,
-                {
-                    description: rollbackToastCopy({
-                        restoredId: restore.target.id,
-                    }).description,
-                }
-            )
-            setRollbackOpen(false)
-        } catch (err) {
-            toast.error('Could not roll back', {
-                description: isDefinedORPCError(err)
-                    ? getErrorMessage(err)
-                    : UNKNOWN_ORPC_ERROR_MESSAGE,
-            })
-        }
+        const copy = rollbackToastCopy({ restoredId: restore.id })
+        rollback.mutate(
+            {
+                params: { id: deployment.id },
+                body: { targetDeploymentId: restore.id },
+            },
+            {
+                onSuccess: () => {
+                    toast.success(copy.title, {
+                        description: copy.description,
+                    })
+                    setRollbackOpen(false)
+                },
+                onError: (err) => {
+                    toast.error('Could not roll back', {
+                        description: isDefinedORPCError(err)
+                            ? getErrorMessage(err)
+                            : UNKNOWN_ORPC_ERROR_MESSAGE,
+                    })
+                },
+            }
+        )
     }
 
     return (
@@ -231,6 +253,17 @@ export function DeploymentDetail({
                 <Badge variant="outline">{deployment.sourceType}</Badge>
                 <IdChip id={deployment.id} label="Copy deployment id" />
                 <div className="ml-auto flex flex-wrap items-center gap-2">
+                    {deployment.status === 'failed' ? (
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={retry.isPending}
+                            onClick={handleRetry}
+                        >
+                            <RotateCcw className="mr-1.5 size-3.5" />
+                            Retry
+                        </Button>
+                    ) : null}
                     {canCancel ? (
                         <Button
                             size="sm"
@@ -248,8 +281,8 @@ export function DeploymentDetail({
                         disabled={restore === null}
                         title={
                             restore === null
-                                ? 'No successful run to restore'
-                                : `Restore ${restore.target.id.slice(0, 8)}`
+                                ? 'No earlier successful run in this environment to restore'
+                                : `Restore ${restore.id.slice(0, 8)} in ${restore.environment ?? 'an undeclared environment'}`
                         }
                         onClick={() => {
                             setRollbackOpen(true)
@@ -273,10 +306,14 @@ export function DeploymentDetail({
                     <DialogHeader>
                         <DialogTitle>Cancel this deployment?</DialogTitle>
                         <DialogDescription>
-                            {cancelDialogCopy({
-                                id: deployment.id,
-                                status: deployment.status,
-                            }).description}
+                            {serviceName ?? serviceId.slice(0, 8)} in{' '}
+                            {deployment.environment}:{' '}
+                            {
+                                cancelDialogCopy({
+                                    id: deployment.id,
+                                    status: deployment.status,
+                                }).description
+                            }
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
@@ -291,7 +328,7 @@ export function DeploymentDetail({
                         <Button
                             variant="destructive"
                             disabled={cancel.isPending}
-                            onClick={() => void handleCancel()}
+                            onClick={handleCancel}
                         >
                             Cancel deployment
                         </Button>
@@ -305,8 +342,8 @@ export function DeploymentDetail({
                         <DialogTitle>Roll back?</DialogTitle>
                         <DialogDescription>
                             {restore === null
-                                ? 'There is no successful run to restore.'
-                                : `This replaces run ${restore.current.id.slice(0, 8)} with ${restore.target.id.slice(0, 8)}. Redeploying is the way back.`}
+                                ? 'There is no earlier successful run of this service in this environment to restore.'
+                                : `This replaces run ${deployment.id.slice(0, 8)} in ${restore.environment ?? deployment.environment} with run ${restore.id.slice(0, 8)}, last started ${formatDateTime(restore.createdAt)}. Redeploying is the way back.`}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
@@ -320,7 +357,7 @@ export function DeploymentDetail({
                         </Button>
                         <Button
                             disabled={rollback.isPending || restore === null}
-                            onClick={() => void handleRollback()}
+                            onClick={handleRollback}
                         >
                             Roll back
                         </Button>
@@ -335,7 +372,7 @@ export function DeploymentDetail({
                 logsHref="#deployment-logs"
                 logsFailed={logsQuery.isError}
                 note={previousLiveNote}
-                onRetry={() => void handleRetry()}
+                onRetry={handleRetry}
                 retrying={retry.isPending}
             />
 

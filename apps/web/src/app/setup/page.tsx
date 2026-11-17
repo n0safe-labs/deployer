@@ -35,13 +35,13 @@ export default Setup.Route(async ({ searchParams }) => {
         )
     }
 
-    // Needs setup — render the wizard
+    // Needs setup — render the wizard in the page's own shell.
     return (
-        <div className="flex min-h-screen items-center justify-center p-4">
+        <main className="flex min-h-screen items-center justify-center p-4">
             <div className="w-full max-w-2xl">
                 <SetupWizard api={setupApi} />
             </div>
-        </div>
+        </main>
     )
 })
 

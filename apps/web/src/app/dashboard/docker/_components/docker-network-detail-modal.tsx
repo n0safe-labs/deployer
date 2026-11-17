@@ -78,7 +78,7 @@ export function DockerNetworkDetailModalTrigger({
                 {children}
             </button>
             <Dialog open={open} onOpenChange={setOpen}>
-                <DialogContent className="flex h-[85vh] max-h-[85vh] w-[96vw]! max-w-350! flex-col overflow-hidden">
+                <DialogContent className="flex h-[85dvh] max-h-[85dvh] w-[96dvw]! max-w-350! flex-col overflow-hidden">
                     <DialogHeader>
                         <DialogTitle className="flex flex-wrap items-center gap-2">
                             Network{' '}

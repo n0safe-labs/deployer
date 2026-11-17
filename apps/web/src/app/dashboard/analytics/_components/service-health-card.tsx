@@ -17,14 +17,8 @@ import { CardBody, DataSourceBadge } from './card-states'
 export interface ServiceHealthRow {
     serviceName: string
     status: string
-    uptime: number
-}
-
-export function formatUptime(seconds: number): string {
-    if (seconds < 60) return `${String(Math.round(seconds))} s`
-    if (seconds < 3600) return `${String(Math.round(seconds / 60))} min`
-    if (seconds < 86400) return `${String(Math.round(seconds / 3600))} h`
-    return `${String(Math.round(seconds / 86400))} d`
+    /** Share of probes that passed in the last 24 hours; `undefined` when none ran. */
+    uptime: number | undefined
 }
 
 export function ServiceHealthCard({
@@ -46,8 +40,9 @@ export function ServiceHealthCard({
                 <div>
                     <CardTitle className="text-base">Service health</CardTitle>
                     <CardDescription>
-                        Status of each service from its latest deployment, with
-                        its uptime since then.
+                        Status from each service&apos;s latest health probe, or
+                        its latest deployment when no probe has run. Uptime is
+                        the share of probes that passed in the last 24 hours.
                     </CardDescription>
                 </div>
                 <DataSourceBadge source={source} />
@@ -79,7 +74,9 @@ export function ServiceHealthCard({
                                 </span>
                                 <span className="flex shrink-0 items-center gap-3">
                                     <span className="text-muted-foreground text-xs tabular-nums">
-                                        up {formatUptime(row.uptime)}
+                                        {row.uptime === undefined
+                                            ? 'uptime not reported'
+                                            : `${String(row.uptime)}% over 24 h`}
                                     </span>
                                     <StatusBadge status={row.status} />
                                 </span>

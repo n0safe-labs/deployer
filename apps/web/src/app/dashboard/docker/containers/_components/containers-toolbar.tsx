@@ -6,7 +6,6 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { statusLabel } from '@/components/dashboard'
-import { useCan } from '@/lib/access/permissions'
 import { cn } from '@/lib/utils'
 
 import { DockerExportActions } from '../../_components/docker-page-utilities'
@@ -58,7 +57,6 @@ export function ContainersToolbar({
     isRefreshing,
     onQueryChange,
     onClearFilters,
-    onCreate,
     onRefresh,
 }: {
     query: ContainerListQuery
@@ -69,10 +67,8 @@ export function ContainersToolbar({
     isRefreshing: boolean
     onQueryChange: (patch: Partial<ContainerListQuery>) => void
     onClearFilters: () => void
-    onCreate: () => void
     onRefresh: () => void
 }) {
-    const canWrite = useCan('container:write')
     return (
         <div className="border-border/60 bg-background/70 space-y-2 border-b px-3 py-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -175,13 +171,9 @@ export function ContainersToolbar({
                     <Button
                         type="button"
                         size="sm"
-                        onClick={onCreate}
-                        disabled={!canWrite}
-                        title={
-                            canWrite
-                                ? undefined
-                                : 'Requires maintainer — creating containers needs container:write'
-                        }
+                        disabled
+                        title="Not available from the dashboard yet"
+                        aria-label="Create container — not available from the dashboard yet"
                     >
                         <Plus />
                         Create container

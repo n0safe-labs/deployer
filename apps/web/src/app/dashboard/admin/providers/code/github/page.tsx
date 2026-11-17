@@ -215,7 +215,7 @@ function GithubIntegrationPage() {
                                                     <StatusBadge
                                                         status={
                                                             app.isActive
-                                                                ? 'connected'
+                                                                ? 'configured'
                                                                 : 'inactive'
                                                         }
                                                         className="normal-case"

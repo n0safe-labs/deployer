@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 
-import { statusToneClasses, type StatusTone } from './status'
+import { statusTextClasses, type StatusTone } from './status'
 
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -112,7 +112,7 @@ export function StatStripItem({
                 <span
                     className={cn(
                         'text-sm font-medium tabular-nums',
-                        tone ? statusToneClasses[tone] : 'text-foreground'
+                        tone ? statusTextClasses[tone] : 'text-foreground'
                     )}
                 >
                     {value ?? '—'}

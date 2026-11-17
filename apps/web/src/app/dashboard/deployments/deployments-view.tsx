@@ -1,7 +1,7 @@
 'use client'
 
 import { Columns3, RefreshCw, Rocket, Search, Star } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -12,6 +12,14 @@ import {
     CardHeader,
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@n0safe-labs/ui/components/shadcn/dialog'
 import {
     DropdownMenu,
     DropdownMenuCheckboxItem,
@@ -42,12 +50,15 @@ import {
 import { usePersistedViewState } from '@/components/dashboard/persisted-state'
 import { useNow } from '@/components/dashboard/use-now'
 import {
+    useCancelDeployment,
     useDeploymentListSuspense,
     useRetryDeployment,
+    useRollbackDeployment,
 } from '@/domains/deployment/hooks'
 import { useNodeScope } from '@/domains/node/node-context'
 import { useServiceList } from '@/domains/service/hooks'
 import { useSession } from '@/lib/auth'
+import { formatDateTime } from '@/lib/format/date'
 import { AuthDashboardProjects } from '@/routes'
 import { usePush } from '@/routes/hooks'
 
@@ -56,10 +67,18 @@ import {
     InlineError,
 } from '../projects/_components/workload/WorkloadStates'
 import {
+    ROLLBACK_NO_TARGET,
+    cancelDialogCopy,
+    restartToastCopy,
+    rollbackToastCopy,
+} from '../projects/_utils/deploy-action-copy'
+import {
     filterDeployments,
     hasActiveFilters,
     sortDeployments,
 } from '../projects/_utils/deployment-list'
+import { shortId } from '../projects/_utils/deployment-states'
+import { resolveRollbackTarget } from '../projects/_utils/rollback'
 import { summarizeDeployments } from '../projects/_utils/workload'
 
 import {
@@ -83,7 +102,7 @@ export function DeploymentsSkeleton() {
         <PageFrame
             eyebrow="Workloads"
             title="Deployments"
-            description="Every deployment run across the mesh, newest first. Open a project to inspect logs and roll back."
+            description="Every deployment run across the mesh, newest first. Open a run to inspect logs and act on it."
         />
     )
 }
@@ -155,6 +174,10 @@ export function DeploymentsView() {
     const deploymentsQuery = useDeploymentListSuspense(deploymentInput)
     const servicesQuery = useServiceList({ query: { limit: 100, offset: 0 } })
     const retryDeployment = useRetryDeployment()
+    const cancelDeployment = useCancelDeployment()
+    const rollbackDeployment = useRollbackDeployment()
+    const [cancelId, setCancelId] = useState<string | null>(null)
+    const [rollbackId, setRollbackId] = useState<string | null>(null)
 
     const deployments = useMemo(
         () => deploymentsQuery.data.data,
@@ -200,18 +223,99 @@ export function DeploymentsView() {
         () => summarizeDeployments(deployments),
         [deployments]
     )
+    const rollbackable = useMemo(
+        () =>
+            new Set(
+                deployments
+                    .filter(
+                        (row) =>
+                            row.status === 'success' &&
+                            resolveRollbackTarget(deployments, row.id) !== null
+                    )
+                    .map((row) => row.id)
+            ),
+        [deployments]
+    )
+    const cancelRow = useMemo(
+        () => deployments.find((row) => row.id === cancelId) ?? null,
+        [deployments, cancelId]
+    )
+    const rollbackTarget = useMemo(
+        () => resolveRollbackTarget(deployments, rollbackId),
+        [deployments, rollbackId]
+    )
+    const actionPending =
+        retryDeployment.isPending ||
+        cancelDeployment.isPending ||
+        rollbackDeployment.isPending
 
-    const handleRetry = async (id: string) => {
-        try {
-            await retryDeployment.mutateAsync({ params: { id } })
-            toast.success('Deployment queued again', {
-                description: 'A new run was started from the failed one.',
-            })
-        } catch (err) {
-            toast.error('Could not retry this deployment', {
-                description: errorReason(err),
-            })
-        }
+    const handleRetry = (id: string) => {
+        retryDeployment.mutate(
+            { params: { id } },
+            {
+                onSuccess: (data) => {
+                    const copy = restartToastCopy({
+                        id: data.retryDeploymentId,
+                    })
+                    toast.success(copy.title, {
+                        description: copy.description,
+                    })
+                },
+                onError: (err) => {
+                    toast.error('Could not retry this deployment', {
+                        description: errorReason(err),
+                    })
+                },
+            }
+        )
+    }
+
+    const handleCancel = () => {
+        if (cancelId === null) return
+        const copy = cancelDialogCopy({
+            id: cancelId,
+            status: cancelRow?.status ?? 'pending',
+        })
+        cancelDeployment.mutate(
+            { params: { id: cancelId } },
+            {
+                onSuccess: () => {
+                    toast.success('Deployment cancelled', {
+                        description: copy.description,
+                    })
+                    setCancelId(null)
+                },
+                onError: (err) => {
+                    toast.error('Could not cancel this deployment', {
+                        description: errorReason(err),
+                    })
+                },
+            }
+        )
+    }
+
+    const handleRollback = () => {
+        if (rollbackId === null || rollbackTarget === null) return
+        const copy = rollbackToastCopy({ restoredId: rollbackTarget.id })
+        rollbackDeployment.mutate(
+            {
+                params: { id: rollbackId },
+                body: { targetDeploymentId: rollbackTarget.id },
+            },
+            {
+                onSuccess: () => {
+                    toast.success(copy.title, {
+                        description: copy.description,
+                    })
+                    setRollbackId(null)
+                },
+                onError: (err) => {
+                    toast.error('Could not roll back', {
+                        description: errorReason(err),
+                    })
+                },
+            }
+        )
     }
 
     const clearFilters = () => {
@@ -226,7 +330,7 @@ export function DeploymentsView() {
             <PageHeader
                 eyebrow="Workloads"
                 title="Deployments"
-                description={`Every deployment run ${scopeText}, newest first. Open a project to inspect logs and roll back.`}
+                description={`Every deployment run ${scopeText}, newest first. Open a run to inspect logs and act on it.`}
                 badge={<ScopeLabel scope={isNodeSelected ? 'node' : 'mesh'} />}
                 actions={
                     <>
@@ -289,7 +393,7 @@ export function DeploymentsView() {
                             value={summary.total}
                             hint={
                                 windowFull
-                                    ? `latest ${String(WINDOW)}`
+                                    ? `first ${String(WINDOW)} only`
                                     : undefined
                             }
                         />
@@ -327,11 +431,9 @@ export function DeploymentsView() {
                         <CardHeader>
                             <CardTitle>Runs</CardTitle>
                             <CardDescription>
-                                {rows.length} of {deployments.length} shown
                                 {windowFull
-                                    ? ` — only the latest ${String(WINDOW)} runs are loaded`
-                                    : ''}
-                                .
+                                    ? `Showing ${String(rows.length)} matching of the first ${String(WINDOW)} runs — older runs are not loaded.`
+                                    : `${String(rows.length)} of ${String(deployments.length)} shown.`}
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-3">
@@ -527,12 +629,87 @@ export function DeploymentsView() {
                                     visibleColumns={visibleColumns}
                                     favourites={favourites}
                                     onToggleFavourite={toggleFavourite}
-                                    retryPending={retryDeployment.isPending}
-                                    onRetry={(id) => void handleRetry(id)}
+                                    rollbackable={rollbackable}
+                                    actionPending={actionPending}
+                                    onRetry={handleRetry}
+                                    onCancel={setCancelId}
+                                    onRollback={setRollbackId}
                                 />
                             )}
                         </CardContent>
                     </Card>
+
+                    <Dialog
+                        open={cancelId !== null}
+                        onOpenChange={(open) => {
+                            if (!open) setCancelId(null)
+                        }}
+                    >
+                        <DialogContent>
+                            <DialogHeader>
+                                <DialogTitle>Cancel this deployment?</DialogTitle>
+                                <DialogDescription>
+                                    {cancelRow === null
+                                        ? 'This run is no longer in the loaded window.'
+                                        : `Run ${shortId(cancelRow.id)} of ${serviceName(cancelRow.serviceId) || shortId(cancelRow.serviceId)} in ${cancelRow.environment}. ${cancelDialogCopy({ id: cancelRow.id, status: cancelRow.status }).description}`}
+                                </DialogDescription>
+                            </DialogHeader>
+                            <DialogFooter>
+                                <Button
+                                    variant="outline"
+                                    onClick={() => {
+                                        setCancelId(null)
+                                    }}
+                                >
+                                    Keep it running
+                                </Button>
+                                <Button
+                                    variant="destructive"
+                                    disabled={cancelDeployment.isPending}
+                                    onClick={handleCancel}
+                                >
+                                    Cancel deployment
+                                </Button>
+                            </DialogFooter>
+                        </DialogContent>
+                    </Dialog>
+
+                    <Dialog
+                        open={rollbackId !== null}
+                        onOpenChange={(open) => {
+                            if (!open) setRollbackId(null)
+                        }}
+                    >
+                        <DialogContent>
+                            <DialogHeader>
+                                <DialogTitle>Roll back this deployment?</DialogTitle>
+                                <DialogDescription>
+                                    {rollbackTarget === null
+                                        ? ROLLBACK_NO_TARGET
+                                        : `This replaces run ${shortId(rollbackId ?? '')} in ${rollbackTarget.environment} with run ${shortId(rollbackTarget.id)}, last started ${formatDateTime(rollbackTarget.createdAt)}.`}
+                                </DialogDescription>
+                            </DialogHeader>
+                            <DialogFooter>
+                                <Button
+                                    variant="outline"
+                                    onClick={() => {
+                                        setRollbackId(null)
+                                    }}
+                                >
+                                    Keep current
+                                </Button>
+                                <Button
+                                    disabled={
+                                        rollbackDeployment.isPending ||
+                                        rollbackTarget === null
+                                    }
+                                    onClick={handleRollback}
+                                >
+                                    Roll back
+                                </Button>
+                            </DialogFooter>
+                        </DialogContent>
+                    </Dialog>
                 </>
             )}
         </div>

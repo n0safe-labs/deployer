@@ -47,7 +47,12 @@ import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import { RemoveAccountDialog } from '../../../../_components/remove-account-dialog'
 import { ProviderLoadError } from '../../../../_components/states'
 
-import { RecordDialog, type DnsRecordRow } from './record-dialog'
+import {
+    isEditableRecord,
+    RecordDialog,
+    type DnsRecordRow,
+    type EditableDnsRecord,
+} from './record-dialog'
 
 const PAGE_SIZE = 25
 const RECORD_TYPES = [
@@ -116,7 +121,7 @@ export function RecordsTab({ providerId }: { providerId: string }) {
 
     const deleteRecord = useCloudflareDeleteRecord()
     const [dialog, setDialog] = useState<{
-        record: DnsRecordRow | null
+        record: EditableDnsRecord | null
     } | null>(null)
     const [removing, setRemoving] = useState<DnsRecordRow | null>(null)
     const [removeError, setRemoveError] = useState<string | null>(null)
@@ -353,19 +358,23 @@ export function RecordsTab({ providerId }: { providerId: string }) {
                                             </TableCell>
                                             <TableCell>
                                                 <div className="flex justify-end gap-1">
-                                                    <Button
-                                                        size="icon"
-                                                        variant="ghost"
-                                                        className="size-8"
-                                                        aria-label={`Edit ${record.type} record ${record.name}`}
-                                                        onClick={() => {
-                                                            setDialog({
-                                                                record,
-                                                            })
-                                                        }}
-                                                    >
-                                                        <Pencil className="size-4" />
-                                                    </Button>
+                                                    {isEditableRecord(
+                                                        record
+                                                    ) ? (
+                                                        <Button
+                                                            size="icon"
+                                                            variant="ghost"
+                                                            className="size-8"
+                                                            aria-label={`Edit ${record.type} record ${record.name}`}
+                                                            onClick={() => {
+                                                                setDialog({
+                                                                    record,
+                                                                })
+                                                            }}
+                                                        >
+                                                            <Pencil className="size-4" />
+                                                        </Button>
+                                                    ) : null}
                                                     <Button
                                                         size="icon"
                                                         variant="ghost"

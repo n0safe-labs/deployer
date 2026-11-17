@@ -37,6 +37,17 @@ import {
     AlertDescription,
     AlertTitle,
 } from '@n0safe-labs/ui/components/shadcn/alert'
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+} from '@n0safe-labs/ui/components/shadcn/alert-dialog'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -76,6 +87,7 @@ import {
     usePasskeys,
     useTwoFactor,
 } from '@/domains/account/hooks'
+import { useSession } from '@/lib/auth'
 
 /** Shown when a plugin endpoint fails, with the server's own explanation. */
 function ResourceError({
@@ -316,6 +328,8 @@ export function PasskeysCard() {
 /** Every device that can reach this account, with per-device revocation. */
 export function ActiveSessionsCard() {
     const { data, error, isLoading, reload } = useActiveSessions()
+    const { data: session } = useSession()
+    const currentSessionId = session?.session.id
     const [busy, setBusy] = React.useState<string | null>(null)
     const [revokingOthers, setRevokingOthers] = React.useState(false)
 
@@ -412,45 +426,79 @@ export function ActiveSessionsCard() {
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {sessions.map((s) => (
-                                    <TableRow key={s.id}>
-                                        <TableCell className="font-medium">
-                                            {describeUserAgent(s.userAgent)}
-                                        </TableCell>
-                                        <TableCell className="font-mono text-xs">
-                                            {s.ipAddress ?? '—'}
-                                        </TableCell>
-                                        <TableCell className="text-xs">
-                                            {relativeTime(s.createdAt, '—')}
-                                        </TableCell>
-                                        <TableCell className="text-xs">
-                                            {isExpired(s.expiresAt) ? (
-                                                <Badge variant="secondary">
-                                                    expired
-                                                </Badge>
-                                            ) : (
-                                                relativeTime(s.expiresAt, '—')
-                                            )}
-                                        </TableCell>
-                                        <TableCell>
-                                            <Button
-                                                size="sm"
-                                                variant="ghost"
-                                                disabled={busy === s.token}
-                                                aria-label="Sign out this device"
-                                                onClick={() =>
-                                                    void handleRevoke(s.token)
-                                                }
-                                            >
-                                                {busy === s.token ? (
-                                                    <Loader2 className="size-4 animate-spin" />
-                                                ) : (
-                                                    <ShieldOff className="size-4" />
+                                {sessions.map((s) => {
+                                    const isCurrent = s.id === currentSessionId
+                                    return (
+                                        <TableRow key={s.id}>
+                                            <TableCell className="font-medium">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <span>
+                                                        {describeUserAgent(
+                                                            s.userAgent
+                                                        )}
+                                                    </span>
+                                                    {isCurrent ? (
+                                                        <Badge variant="secondary">
+                                                            This device
+                                                        </Badge>
+                                                    ) : null}
+                                                </div>
+                                            </TableCell>
+                                            <TableCell className="font-mono text-xs">
+                                                {s.ipAddress ?? '—'}
+                                            </TableCell>
+                                            <TableCell className="text-xs">
+                                                {relativeTime(
+                                                    s.createdAt,
+                                                    '—'
                                                 )}
-                                            </Button>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
+                                            </TableCell>
+                                            <TableCell className="text-xs">
+                                                {isExpired(s.expiresAt) ? (
+                                                    <Badge variant="secondary">
+                                                        expired
+                                                    </Badge>
+                                                ) : (
+                                                    relativeTime(
+                                                        s.expiresAt,
+                                                        '—'
+                                                    )
+                                                )}
+                                            </TableCell>
+                                            <TableCell>
+                                                <Button
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    disabled={
+                                                        isCurrent ||
+                                                        busy === s.token
+                                                    }
+                                                    title={
+                                                        isCurrent
+                                                            ? 'You are signed in on this device. Sign out from here instead.'
+                                                            : undefined
+                                                    }
+                                                    aria-label={
+                                                        isCurrent
+                                                            ? 'This device — sign out from the account menu instead'
+                                                            : 'Sign out this device'
+                                                    }
+                                                    onClick={() =>
+                                                        void handleRevoke(
+                                                            s.token
+                                                        )
+                                                    }
+                                                >
+                                                    {busy === s.token ? (
+                                                        <Loader2 className="size-4 animate-spin" />
+                                                    ) : (
+                                                        <ShieldOff className="size-4" />
+                                                    )}
+                                                </Button>
+                                            </TableCell>
+                                        </TableRow>
+                                    )
+                                })}
                             </TableBody>
                         </Table>
                     </div>
@@ -463,6 +511,23 @@ export function ActiveSessionsCard() {
 // ---------------------------------------------------------------------------
 // API keys
 // ---------------------------------------------------------------------------
+
+/**
+ * One state per key, in the order that matters to a reader about to trust it:
+ * an expired key is not usable even if it is still enabled, and an enabled key
+ * that expired is never "active". Revocation deletes the record, so a revoked
+ * key has no row to label.
+ */
+type ApiKeyState = 'expired' | 'disabled' | 'active'
+
+function apiKeyState(key: {
+    enabled: boolean
+    expiresAt: Date | string | null
+}): ApiKeyState {
+    if (isExpired(key.expiresAt)) return 'expired'
+    if (!key.enabled) return 'disabled'
+    return 'active'
+}
 
 /**
  * API keys owned by this account.
@@ -635,63 +700,102 @@ export function ApiKeysCard() {
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {keys.map((k) => (
-                                    <TableRow key={k.id}>
-                                        <TableCell className="font-medium">
-                                            {k.name ?? '—'}
-                                        </TableCell>
-                                        <TableCell className="font-mono text-xs">
-                                            {k.start ? `${k.start}…` : '—'}
-                                        </TableCell>
-                                        <TableCell>
-                                            {k.enabled ? (
-                                                <Badge>active</Badge>
-                                            ) : (
-                                                <Badge variant="secondary">
-                                                    disabled
-                                                </Badge>
-                                            )}
-                                        </TableCell>
-                                        <TableCell className="text-xs">
-                                            {!k.expiresAt ? (
-                                                <span className="text-muted-foreground">
-                                                    never
-                                                </span>
-                                            ) : isExpired(k.expiresAt) ? (
-                                                <Badge variant="destructive">
-                                                    expired
-                                                </Badge>
-                                            ) : (
-                                                relativeTime(k.expiresAt)
-                                            )}
-                                        </TableCell>
-                                        <TableCell className="text-xs">
-                                            {relativeTime(k.lastRequest)}
-                                        </TableCell>
-                                        <TableCell>
-                                            <Button
-                                                size="sm"
-                                                variant="ghost"
-                                                disabled={
-                                                    !k.enabled || busy === k.id
-                                                }
-                                                aria-label={`Revoke ${k.name ?? 'key'}`}
-                                                onClick={() =>
-                                                    void handleRevoke(
-                                                        k.id,
-                                                        k.name
-                                                    )
-                                                }
-                                            >
-                                                {busy === k.id ? (
-                                                    <Loader2 className="size-4 animate-spin" />
+                                {keys.map((k) => {
+                                    const state = apiKeyState(k)
+                                    return (
+                                        <TableRow key={k.id}>
+                                            <TableCell className="font-medium">
+                                                {k.name ?? '—'}
+                                            </TableCell>
+                                            <TableCell className="font-mono text-xs">
+                                                {k.start ? `${k.start}…` : '—'}
+                                            </TableCell>
+                                            <TableCell>
+                                                {state === 'expired' ? (
+                                                    <Badge variant="destructive">
+                                                        expired
+                                                    </Badge>
+                                                ) : state === 'disabled' ? (
+                                                    <Badge variant="secondary">
+                                                        disabled
+                                                    </Badge>
                                                 ) : (
-                                                    <Trash2 className="size-4" />
+                                                    <Badge>active</Badge>
                                                 )}
-                                            </Button>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
+                                            </TableCell>
+                                            <TableCell className="text-xs">
+                                                {!k.expiresAt ? (
+                                                    <span className="text-muted-foreground">
+                                                        never
+                                                    </span>
+                                                ) : (
+                                                    relativeTime(k.expiresAt)
+                                                )}
+                                            </TableCell>
+                                            <TableCell className="text-xs">
+                                                {relativeTime(k.lastRequest)}
+                                            </TableCell>
+                                            <TableCell>
+                                                <AlertDialog>
+                                                    <AlertDialogTrigger asChild>
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            disabled={
+                                                                !k.enabled ||
+                                                                busy === k.id
+                                                            }
+                                                            aria-label={`Revoke ${k.name ?? 'key'}`}
+                                                        >
+                                                            {busy === k.id ? (
+                                                                <Loader2 className="size-4 animate-spin" />
+                                                            ) : (
+                                                                <Trash2 className="size-4" />
+                                                            )}
+                                                        </Button>
+                                                    </AlertDialogTrigger>
+                                                    <AlertDialogContent>
+                                                        <AlertDialogHeader>
+                                                            <AlertDialogTitle>
+                                                                Revoke{' '}
+                                                                {k.name ??
+                                                                    'this key'}
+                                                                ?
+                                                            </AlertDialogTitle>
+                                                            <AlertDialogDescription>
+                                                                Anything using
+                                                                this key — CI,
+                                                                scripts, the CLI
+                                                                — stops
+                                                                authenticating
+                                                                immediately. The
+                                                                key cannot be
+                                                                recovered; issue a
+                                                                new one instead.
+                                                            </AlertDialogDescription>
+                                                        </AlertDialogHeader>
+                                                        <AlertDialogFooter>
+                                                            <AlertDialogCancel>
+                                                                Keep key
+                                                            </AlertDialogCancel>
+                                                            <AlertDialogAction
+                                                                variant="destructive"
+                                                                onClick={() => {
+                                                                    void handleRevoke(
+                                                                        k.id,
+                                                                        k.name
+                                                                    )
+                                                                }}
+                                                            >
+                                                                Revoke key
+                                                            </AlertDialogAction>
+                                                        </AlertDialogFooter>
+                                                    </AlertDialogContent>
+                                                </AlertDialog>
+                                            </TableCell>
+                                        </TableRow>
+                                    )
+                                })}
                             </TableBody>
                         </Table>
                     </div>
@@ -985,17 +1089,46 @@ export function SecurityPostureCard({ enabled }: { enabled: boolean }) {
                 {enabled && (
                     <div className="flex flex-wrap items-center gap-2">
                         <Badge>enabled</Badge>
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void twoFactor.disable()}
-                            disabled={twoFactor.isBusy}
-                        >
-                            {twoFactor.isBusy ? (
-                                <Loader2 className="size-4 animate-spin" />
-                            ) : null}
-                            <span className="ml-2">Turn off</span>
-                        </Button>
+                        <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={twoFactor.isBusy}
+                                >
+                                    {twoFactor.isBusy ? (
+                                        <Loader2 className="size-4 animate-spin" />
+                                    ) : null}
+                                    <span className="ml-2">Turn off</span>
+                                </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                                <AlertDialogHeader>
+                                    <AlertDialogTitle>
+                                        Turn off two-factor authentication?
+                                    </AlertDialogTitle>
+                                    <AlertDialogDescription>
+                                        The authenticator app is removed and
+                                        every backup code stops working. The
+                                        next sign-in will ask for your password
+                                        only, until you enrol again.
+                                    </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                    <AlertDialogCancel>
+                                        Keep it on
+                                    </AlertDialogCancel>
+                                    <AlertDialogAction
+                                        variant="destructive"
+                                        onClick={() => {
+                                            void twoFactor.disable()
+                                        }}
+                                    >
+                                        Turn off 2FA
+                                    </AlertDialogAction>
+                                </AlertDialogFooter>
+                            </AlertDialogContent>
+                        </AlertDialog>
                         <Button
                             size="sm"
                             variant="ghost"

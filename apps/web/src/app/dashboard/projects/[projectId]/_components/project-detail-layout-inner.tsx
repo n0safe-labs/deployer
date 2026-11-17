@@ -78,7 +78,9 @@ export function ProjectDetailLayoutInner({
                         ? 'team'
                         : segment === 'domains'
                           ? 'domains'
-                          : 'overview'
+                          : segment === 'secrets'
+                            ? 'secrets'
+                            : 'overview'
 
     // Loading state
     if (isLoading) {

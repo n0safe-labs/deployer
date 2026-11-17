@@ -30,7 +30,18 @@ export default AuthDashboardProjectsProjectIdServices.Route(
                 // render — the page's own error state shows it.
                 await prefetchAll(queryClient, [
                     serviceEndpoints.crud.list.queryOptions({
-                        input: { query: { limit: 100, offset: 0 } },
+                        input: {
+                            query: {
+                                filter: {
+                                    projectId: {
+                                        operator: 'eq',
+                                        value: projectId,
+                                    },
+                                },
+                                limit: 100,
+                                offset: 0,
+                            },
+                        },
                     }),
                     deploymentEndpoints.list.queryOptions({
                         input: {

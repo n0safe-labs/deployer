@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { renderPage } from '@/test-support'
 
-import { NoAccess } from './NoAccess'
 import { isNoAccessCode } from './no-access-state'
+import { NoAccess } from './NoAccess'
 
 afterEach(cleanup)
 
@@ -30,5 +30,11 @@ describe('NoAccess', () => {
         expect(screen.getByText(/don.t have access/i)).toBeTruthy()
         expect(screen.getByText(/ask an owner/i)).toBeTruthy()
         expect(screen.queryByText(/not found/i)).toBeNull()
+    })
+
+    it('does not nest a second main landmark or a duplicate h1', () => {
+        const { container } = renderPage(<NoAccess />)
+        expect(container.querySelectorAll('main')).toHaveLength(0)
+        expect(container.querySelectorAll('h1')).toHaveLength(1)
     })
 })

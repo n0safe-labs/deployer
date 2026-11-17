@@ -43,7 +43,7 @@ function SettingsNodePage() {
                 eyebrow="Settings"
                 title="This node"
                 badge={<ScopeLabel scope="node" />}
-                description="The node serving this dashboard: who it is, how it is reached and which database it uses. Most changes are written to the node's configuration and apply on the next service restart."
+                description="The node serving this dashboard: who it is, how it is reached and which database it uses. Configuration changes are written to the node's file and apply only after the service restarts from the host — this page cannot restart it."
             />
 
             <SettingsSection
@@ -55,7 +55,7 @@ function SettingsNodePage() {
 
             <SettingsSection
                 title="Configuration file"
-                description="Identity, region, roles and routing defaults persisted for this node. Editing does not restart anything; restart the service to apply."
+                description="Identity, region, roles and routing defaults persisted for this node. Editing does not restart anything; after saving, restart the service from the host (docker restart <container>) to apply."
             >
                 <NodeConfigCard />
             </SettingsSection>

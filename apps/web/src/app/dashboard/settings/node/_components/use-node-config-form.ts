@@ -81,7 +81,7 @@ export function useNodeConfigForm() {
             })
             setOpen(false)
             toast.success(
-                'Node configuration saved — it applies on the next service restart'
+                'Node configuration saved — restart the service from the host (docker restart <container>) to apply it'
             )
         } catch (error) {
             const message = isDefinedORPCError(error)

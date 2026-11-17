@@ -1,8 +1,8 @@
-import { Compass, LayoutDashboard } from 'lucide-react'
+import { Compass, LogIn } from 'lucide-react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
-import { AuthDashboard, Home } from '@/routes'
+import { AuthSignin, Home } from '@/routes'
 
 export default function NotFound() {
     return (
@@ -19,10 +19,10 @@ export default function NotFound() {
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
                 <Button asChild size="sm">
-                    <AuthDashboard.Link>
-                        <LayoutDashboard className="size-3.5" />
-                        Back to dashboard
-                    </AuthDashboard.Link>
+                    <AuthSignin.Link>
+                        <LogIn className="size-3.5" />
+                        Sign in
+                    </AuthSignin.Link>
                 </Button>
                 <Button asChild size="sm" variant="ghost">
                     <Home.Link>Home</Home.Link>

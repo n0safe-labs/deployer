@@ -20,9 +20,11 @@ import {
 } from '@/domains/project/hooks'
 import { useUserList } from '@/domains/user/hooks'
 import { useCan } from '@/lib/access/permissions'
+import { useProjectCan } from '@/lib/access/project-permissions'
 import {
     getErrorMessage,
     isDefinedORPCError,
+    isDomainError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
 } from '@/lib/orpc/typed-errors'
 import { AuthDashboardProjectsProjectIdTeam } from '@/routes'
@@ -43,11 +45,8 @@ import { InlineError } from '../../_components/workload/WorkloadStates'
 import {
     UNDO_WINDOW_MS,
     countOwners,
-    inviteRevokeUndo,
     memberIdentities,
     memberIdentity,
-    memberState,
-    memberSummary,
     roleChangeUndo,
     undoExpiresAt,
     undoWindowOpen,
@@ -62,6 +61,10 @@ export function ProjectTeamView() {
     const invite = useInviteProjectCollaborator()
     const update = useUpdateProjectCollaborator()
     const remove = useRemoveProjectCollaborator()
+    const canAddMember = useProjectCan(projectId, 'member:invite')
+    const canChangeRole = useProjectCan(projectId, 'member:role:write')
+    const canRemoveMember = useProjectCan(projectId, 'member:remove')
+    const canManageMembers = canAddMember || canChangeRole || canRemoveMember
 
     const [inviteOpen, setInviteOpen] = useState(false)
     const [removing, setRemoving] = useState<Member | null>(null)
@@ -112,17 +115,29 @@ export function ProjectTeamView() {
                     <div>
                         <CardTitle>Team</CardTitle>
                         <CardDescription>
-                            {memberSummary(members)} — who can see and change
-                            this project, and with which role.
+                            {members.length}{' '}
+                            {members.length === 1 ? 'member' : 'members'} — who
+                            can see and change this project, and with which
+                            role.
                         </CardDescription>
                     </div>
                     <InviteButton
+                        disabled={!canAddMember}
                         onClick={() => {
                             setInviteOpen(true)
                         }}
                     />
                 </CardHeader>
                 <CardContent>
+                    {canManageMembers ? null : (
+                        <p
+                            role="note"
+                            className="text-muted-foreground mb-3 text-sm"
+                        >
+                            You can view the team. Adding, changing or removing
+                            members requires a project admin role.
+                        </p>
+                    )}
                     <MembersTable
                         members={members}
                         profiles={profiles}
@@ -132,11 +147,14 @@ export function ProjectTeamView() {
                                 ? update.variables.params.userId
                                 : null
                         }
+                        canChangeRole={canChangeRole}
+                        canRemove={canRemoveMember}
+                        canAdd={canAddMember}
                         onChangeRole={(member, role) => {
                             setChanging({ member, role })
                         }}
                         onRemove={setRemoving}
-                        onInvite={() => {
+                        onAdd={() => {
                             setInviteOpen(true)
                         }}
                     />
@@ -155,10 +173,19 @@ export function ProjectTeamView() {
                                 params: { id: projectId },
                                 body: { email, role },
                             })
-                            toast.success('Invitation sent')
+                            toast.success('Member added', {
+                                description: `${email} now has access to this project as ${role}.`,
+                            })
                             setInviteOpen(false)
                         } catch (err) {
-                            toast.error('Failed to send invitation', {
+                            if (isDomainError(err, 'NOT_FOUND')) {
+                                toast.error('No account with that email', {
+                                    description:
+                                        'Create the account in Settings → Users, then add them here.',
+                                })
+                                return
+                            }
+                            toast.error('Could not add the member', {
                                 description: errDescription(err),
                             })
                         }
@@ -260,29 +287,16 @@ export function ProjectTeamView() {
             ) : null}
             {removing ? (
                 <ConfirmDialog
-                    title={
-                        memberState(removing) === 'pending'
-                            ? 'Revoke invitation'
-                            : 'Remove member'
-                    }
+                    title="Remove member"
                     objectName={memberIdentity(removing.userId, profiles).name}
-                    consequence={
-                        memberState(removing) === 'pending'
-                            ? 'the pending invitation is withdrawn and they are removed from this list. They can be invited again later.'
-                            : 'loses access to this project immediately. They can be invited again later.'
-                    }
-                    confirmLabel={
-                        memberState(removing) === 'pending'
-                            ? 'Revoke invitation'
-                            : 'Remove member'
-                    }
+                    consequence="loses access to this project immediately. You can add them again later."
+                    confirmLabel="Remove member"
                     pending={remove.isPending}
                     onClose={() => {
                         setRemoving(null)
                     }}
                     onConfirm={() => {
                         const member = removing
-                        const pending = memberState(member) === 'pending'
                         const identity = memberIdentity(member.userId, profiles)
                         void remove
                             .mutateAsync({
@@ -293,83 +307,14 @@ export function ProjectTeamView() {
                             })
                             .then(() => {
                                 setRemoving(null)
-                                if (!pending) {
-                                    toast.success('Member removed', {
-                                        description: `${identity.name} no longer has access to this project.`,
-                                    })
-                                    return
-                                }
-
-                                const undo = inviteRevokeUndo({
-                                    email: identity.email,
-                                    role: member.role,
+                                toast.success('Member removed', {
+                                    description: `${identity.name} no longer has access to this project.`,
                                 })
-                                const email = identity.email
-                                if (!undo.canUndo || email === null) {
-                                    toast.success(
-                                        `Invitation revoked: ${identity.name} cannot join with that invite`,
-                                        {
-                                            description: undo.explanation,
-                                            duration: UNDO_WINDOW_MS,
-                                        }
-                                    )
-                                    return
-                                }
-
-                                const expiresAt = undoExpiresAt(Date.now())
-                                toast.success(
-                                    `Invitation revoked: ${identity.name} cannot join with that invite`,
-                                    {
-                                        description: undo.explanation,
-                                        duration: UNDO_WINDOW_MS,
-                                        action: {
-                                            label: 'Undo',
-                                            onClick: () => {
-                                                if (
-                                                    !undoWindowOpen(
-                                                        expiresAt,
-                                                        Date.now()
-                                                    )
-                                                )
-                                                    return
-                                                void invite
-                                                    .mutateAsync({
-                                                        params: {
-                                                            id: projectId,
-                                                        },
-                                                        body: {
-                                                            email,
-                                                            role: member.role as ProjectRole,
-                                                        },
-                                                    })
-                                                    .then(() => {
-                                                        toast.success(
-                                                            `Invitation restored: ${identity.name} can join as ${member.role}`
-                                                        )
-                                                    })
-                                                    .catch((err: unknown) => {
-                                                        toast.error(
-                                                            'Could not restore the invitation',
-                                                            {
-                                                                description:
-                                                                    errDescription(
-                                                                        err
-                                                                    ),
-                                                            }
-                                                        )
-                                                    })
-                                            },
-                                        },
-                                    }
-                                )
                             })
                             .catch((err: unknown) => {
-                                toast.error(
-                                    pending
-                                        ? 'Failed to revoke invitation'
-                                        : 'Failed to remove member',
-                                    { description: errDescription(err) }
-                                )
+                                toast.error('Failed to remove member', {
+                                    description: errDescription(err),
+                                })
                             })
                     }}
                 />

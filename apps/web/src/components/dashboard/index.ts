@@ -1,13 +1,8 @@
 export { DashboardSidebar, DashboardSidebarShell } from './DashboardSidebar'
 export { DashboardSidebarSkeleton } from './DashboardSidebarSkeleton'
 export { DashboardBreadcrumbs } from './DashboardBreadcrumbs'
-export {
-    DashboardLoadingSkeleton,
-    DashboardLoadingSpinner,
-    DashboardLoadingBranded,
-} from './DashboardLoadingSkeleton'
 export { PageHeader, PageFrame } from './PageHeader'
-export { PageLoadingState, PageErrorState } from './PageStates'
+export { PageErrorState } from './PageStates'
 export { PageSkeleton, TableSkeleton, LineSkeleton } from './Skeletons'
 export {
     Freshness,
@@ -23,9 +18,9 @@ export { EmptyState, FilteredEmptyState } from './EmptyState'
 export {
     StatusDot,
     StatusBadge,
-    StatusMetric,
     statusToneFrom,
     statusToneClasses,
+    statusTextClasses,
     statusMeta,
     statusLabel,
     type StatusTone,

@@ -56,12 +56,15 @@ export function useServicePreviews(serviceId: string) {
     })
 }
 
-export function useDeployment(deploymentId: string) {
+export function useDeployment(
+    deploymentId: string,
+    options?: { enabled?: boolean }
+) {
     return useQuery({
         ...deploymentEndpoints.findById.queryOptions({
             input: { params: { id: deploymentId } },
         }),
-        enabled: isIdUsable(deploymentId),
+        enabled: isIdUsable(deploymentId) && (options?.enabled ?? true),
     })
 }
 

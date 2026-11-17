@@ -11,7 +11,8 @@
  * The API's `state` read stays public so the URL can answer when the app is down,
  * but every action here stops, restarts or exposes the web app. Those are
  * platform-admin operations: the UI shows an honest "administrators only" state,
- * and the service refuses non-admins independently.
+ * and the service refuses non-admins independently. The reach points are only
+ * rendered (and only prefetched) for administrators.
  */
 
 import {
@@ -50,6 +51,11 @@ import { Separator } from '@n0safe-labs/ui/components/shadcn/separator'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import {
+    StatusBadge,
+    StatusDot,
+    type StatusTone,
+} from '@/components/dashboard/status'
+import {
     useDisableManagedWebTunnel,
     useEnableManagedWebTunnel,
     useManagedWebState,
@@ -64,32 +70,28 @@ import {
     UNKNOWN_ORPC_ERROR_MESSAGE,
     getErrorMessage,
 } from '@/lib/orpc/typed-errors'
+import { cn } from '@/lib/utils'
 import { AuthDashboardNetworkIngress } from '@/routes'
 
-type LedTone = 'green' | 'amber' | 'red' | 'gray'
-
-/** Front-panel LED: glow + subtle pulse for active states. */
-function Led({ tone }: { tone: LedTone }) {
-    const color =
-        tone === 'green'
-            ? '#22c55e'
-            : tone === 'amber'
-              ? '#f59e0b'
-              : tone === 'red'
-                ? '#ef4444'
-                : '#64748b'
+/** The one `<main>` for every state of this page, so the landmark never nests. */
+function ConsoleShell({
+    children,
+    className,
+}: {
+    children: ReactNode
+    className?: string
+}) {
     return (
-        <span
-            className="inline-block size-2.5 shrink-0 rounded-full"
-            style={{
-                backgroundColor: color,
-                boxShadow: `0 0 6px 1px ${tone === 'gray' ? 'transparent' : color}66`,
-                animation:
-                    tone === 'amber'
-                        ? 'pulse 1.4s ease-in-out infinite'
-                        : undefined,
-            }}
-        />
+        <main
+            id="main-content"
+            tabIndex={-1}
+            className={cn(
+                'mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-6 px-4 py-10',
+                className
+            )}
+        >
+            {children}
+        </main>
     )
 }
 
@@ -110,30 +112,24 @@ function StatusRow({
     )
 }
 
-/** Patch-panel row: a mode tag + mono address (one public reach point of the web appliance). */
+/** One public reach point of the web appliance: mode tag + mono address. */
 function PatchRow({
     mode,
     address,
     chip,
-    tone = 'gray',
+    tone = 'neutral',
 }: {
     mode: 'PLATFORM' | 'CUSTOM' | 'TUNNEL'
     address: string
     chip?: string
-    tone?: LedTone
+    tone?: StatusTone
 }) {
-    const modeColor =
-        mode === 'PLATFORM'
-            ? 'border-sky-500/30 bg-sky-500/10 text-sky-300'
-            : mode === 'CUSTOM'
-              ? 'border-violet-500/30 bg-violet-500/10 text-violet-300'
-              : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
     return (
         <div className="border-border/60 bg-card/60 flex items-center gap-3 rounded-lg border px-3 py-2.5">
-            <Led tone={tone} />
+            <StatusDot tone={tone} />
             <Badge
                 variant="outline"
-                className={`font-mono text-xs tracking-wider ${modeColor}`}
+                className="text-muted-foreground font-mono text-xs tracking-wider"
             >
                 {mode}
             </Badge>
@@ -150,9 +146,12 @@ function PatchRow({
 /** The honest state for a signed-out visitor or a non-admin account: no controls, no state. */
 function AdministratorsOnly({ signedIn }: { signedIn: boolean }) {
     return (
-        <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-4 px-4 py-10">
+        <div className="flex flex-col gap-4">
             <div className="flex items-center gap-3">
-                <ShieldAlert className="size-6 text-amber-500" aria-hidden />
+                <ShieldAlert
+                    className="text-status-pending size-6"
+                    aria-hidden
+                />
                 <h1 className="text-xl font-semibold tracking-tight">
                     Administrators only
                 </h1>
@@ -168,13 +167,11 @@ function AdministratorsOnly({ signedIn }: { signedIn: boolean }) {
                     {signedIn ? 'Back to dashboard' : 'Sign in'}
                 </Link>
             </Button>
-        </main>
+        </div>
     )
 }
 
-function ManageWebAppPage() {
-    const { data: session, isPending: sessionPending } = useSession()
-    const isAdmin = useIsPlatformAdmin()
+function Console() {
     const { data, isLoading, isError, error, refetch } = useManagedWebState()
     const toggle = useToggleManagedWeb()
     const restart = useRestartManagedWeb()
@@ -197,19 +194,19 @@ function ManageWebAppPage() {
         setCustomKey(state.customOrigin)
     }
 
-    const ledTone: LedTone =
+    const tone: StatusTone =
         state === undefined
-            ? 'gray'
+            ? 'neutral'
             : state.external
-              ? 'gray'
+              ? 'neutral'
               : !enabled
-                ? 'red'
+                ? 'danger'
                 : state.supervisorState === 'converging' ||
                     state.supervisorState === 'pending'
-                  ? 'amber'
+                  ? 'pending'
                   : state.healthy === false
-                    ? 'red'
-                    : 'green'
+                    ? 'danger'
+                    : 'live'
 
     const busy =
         toggle.isPending ||
@@ -233,21 +230,8 @@ function ManageWebAppPage() {
         })()
     }
 
-    if (sessionPending) {
-        return (
-            <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-6 px-4 py-10">
-                <Skeleton className="h-36 w-full" />
-                <Skeleton className="h-44 w-full" />
-                <Skeleton className="h-24 w-full" />
-            </main>
-        )
-    }
-
-    // The API refuses the mutations independently; this keeps a non-admin from seeing controls that cannot work.
-    if (!isAdmin) return <AdministratorsOnly signedIn={Boolean(session)} />
-
     return (
-        <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-6 px-4 py-10">
+        <ConsoleShell>
             {/* Eyebrow + title */}
             <div>
                 <p className="text-muted-foreground text-xs font-medium tracking-[0.2em] uppercase">
@@ -258,19 +242,9 @@ function ManageWebAppPage() {
                         Managed Web App
                     </h1>
                     {state !== undefined && (
-                        <Badge
-                            variant="outline"
-                            className={
-                                enabled
-                                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                                    : 'border-red-500/40 bg-red-500/10 text-red-300'
-                            }
-                        >
-                            <Led tone={ledTone} />
-                            <span className="ml-1.5">
-                                {enabled ? 'Enabled' : 'Disabled'}
-                            </span>
-                        </Badge>
+                        <StatusBadge status={enabled ? 'running' : 'stopped'}>
+                            {enabled ? 'Enabled' : 'Disabled'}
+                        </StatusBadge>
                     )}
                 </div>
                 <p className="text-muted-foreground mt-1 text-sm">
@@ -319,7 +293,7 @@ function ManageWebAppPage() {
                         </CardHeader>
                         <CardContent className="pt-1">
                             <StatusRow label="Reconciler">
-                                <Led tone={ledTone} />
+                                <StatusDot tone={tone} />
                                 <span className="font-mono">
                                     {state.supervisorState ?? 'not registered'}
                                 </span>
@@ -330,11 +304,11 @@ function ManageWebAppPage() {
                                         supervisor not registered
                                     </span>
                                 ) : state.healthy ? (
-                                    <span className="text-emerald-300">
+                                    <span className="text-status-live">
                                         healthy
                                     </span>
                                 ) : (
-                                    <span className="text-red-300">
+                                    <span className="text-status-danger">
                                         {state.detail ?? 'unhealthy'}
                                     </span>
                                 )}
@@ -347,7 +321,7 @@ function ManageWebAppPage() {
                         </CardContent>
                     </Card>
 
-                    {/* Public surface — the patch panel */}
+                    {/* Public surface — the reach points */}
                     <Card>
                         <CardHeader className="pb-2">
                             <CardTitle className="flex items-center gap-2 text-sm">
@@ -363,7 +337,7 @@ function ManageWebAppPage() {
                             <PatchRow
                                 mode="PLATFORM"
                                 address={state.webHostname}
-                                tone="green"
+                                tone={enabled ? 'live' : 'neutral'}
                             />
                             {state.customOrigin !== null && (
                                 <PatchRow
@@ -376,7 +350,7 @@ function ManageWebAppPage() {
                                 <PatchRow
                                     mode="TUNNEL"
                                     address={state.tunnel.hostname}
-                                    tone="green"
+                                    tone={enabled ? 'live' : 'neutral'}
                                     chip={`tunnel ${state.tunnel.tunnelId.slice(0, 8)}…`}
                                 />
                             )}
@@ -596,7 +570,7 @@ function ManageWebAppPage() {
                                 </span>
                             </Button>
                             {state.external && (
-                                <span className="text-xs text-amber-300">
+                                <span className="text-status-pending text-xs">
                                     External mode — lifecycle belongs to the
                                     compose stack.
                                 </span>
@@ -609,15 +583,43 @@ function ManageWebAppPage() {
                         The ingress lanes and the public edge (Network → Ingress
                         &amp; edge) serve the API via Traefik — this console is
                         the web app&apos;s own surface.
-                        <AuthDashboardNetworkIngress.Link className="inline-flex items-center gap-0.5 text-sky-300 hover:underline">
+                        <AuthDashboardNetworkIngress.Link className="text-primary inline-flex items-center gap-0.5 hover:underline">
                             Ingress &amp; edge{' '}
                             <ArrowUpRight className="size-3" />
                         </AuthDashboardNetworkIngress.Link>
                     </p>
                 </>
             )}
-        </main>
+        </ConsoleShell>
     )
+}
+
+function ManageWebAppPage() {
+    const { data: session, isPending: sessionPending } = useSession()
+    const isAdmin = useIsPlatformAdmin()
+
+    if (sessionPending) {
+        return (
+            <ConsoleShell>
+                <h1 className="sr-only">Managed Web App</h1>
+                <Skeleton className="h-36 w-full" />
+                <Skeleton className="h-44 w-full" />
+                <Skeleton className="h-24 w-full" />
+            </ConsoleShell>
+        )
+    }
+
+    // The API refuses the mutations independently; this keeps a non-admin from
+    // seeing controls that cannot work — and from reading the reach points.
+    if (!isAdmin) {
+        return (
+            <ConsoleShell className="justify-center">
+                <AdministratorsOnly signedIn={Boolean(session)} />
+            </ConsoleShell>
+        )
+    }
+
+    return <Console />
 }
 
 export { ManageWebAppPage as ManageWebAppView }

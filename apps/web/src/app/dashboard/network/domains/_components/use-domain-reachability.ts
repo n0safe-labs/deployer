@@ -32,6 +32,7 @@ export function useDomainReachability(domains: readonly DomainRow[]) {
 
     const [states, setStates] = useState<Record<string, ReachabilityState>>({})
     const requested = useRef(new Set<string>())
+    const lastPublicIp = useRef<string | null>(publicIp)
 
     const { mutateAsync } = check
     const run = useCallback(
@@ -48,19 +49,33 @@ export function useDomainReachability(domains: readonly DomainRow[]) {
                     domain,
                     expectedIp: publicIp ?? undefined,
                 })) as ReachabilityResult
+                // `dnsMatch: null` means the probe could not decide (no public
+                // address yet, or nothing to compare against) — not a failure.
                 setStates((prev) => ({
                     ...prev,
                     [domainId]: {
                         reachable:
-                            result.dnsMatch === true && result.httpReachable,
+                            result.dnsMatch === null
+                                ? null
+                                : result.dnsMatch && result.httpReachable,
                         loading: false,
+                        unknownReason:
+                            result.dnsMatch === null
+                                ? publicIp === null
+                                    ? 'no public address yet'
+                                    : 'the probe could not decide'
+                                : undefined,
                     },
                 }))
                 return { ...result, domain, expectedIp: publicIp ?? undefined }
             } catch {
                 setStates((prev) => ({
                     ...prev,
-                    [domainId]: { reachable: false, loading: false },
+                    [domainId]: {
+                        reachable: null,
+                        loading: false,
+                        unknownReason: 'the check could not run',
+                    },
                 }))
                 return null
             }
@@ -69,12 +84,18 @@ export function useDomainReachability(domains: readonly DomainRow[]) {
     )
 
     useEffect(() => {
+        // The first pass may run before the public address is known, which
+        // leaves every result "not checked". Re-probe once when it arrives.
+        if (lastPublicIp.current === null && publicIp !== null) {
+            requested.current.clear()
+        }
+        lastPublicIp.current = publicIp
         for (const d of domains) {
             if (requested.current.has(d.id)) continue
             requested.current.add(d.id)
             void run(d.domain, d.id)
         }
-    }, [domains, run])
+    }, [domains, run, publicIp])
 
     return { states, run, publicIp, isChecking: check.isPending }
 }

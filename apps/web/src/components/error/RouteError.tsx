@@ -109,7 +109,7 @@ export function RouteError({
                             ) : (
                                 <Copy className="size-3.5" />
                             )}
-                            {copied ? 'Copied' : 'Copy error id'}
+                            {copied ? 'Copied' : 'Copy diagnostics'}
                         </Button>
                     </div>
                 ) : null}

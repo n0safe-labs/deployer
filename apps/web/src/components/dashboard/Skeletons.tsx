@@ -34,7 +34,6 @@ export function PageSkeleton({
 }) {
     return (
         <div
-            role="status"
             aria-busy="true"
             aria-label={label}
             className={cn('space-y-6', className)}
@@ -82,7 +81,6 @@ export function TableSkeleton({
 }) {
     return (
         <div
-            role="status"
             aria-busy="true"
             aria-label={label}
             className={cn('w-full space-y-2', className)}
@@ -127,7 +125,6 @@ export function LineSkeleton({
 }) {
     return (
         <div
-            role="status"
             aria-busy="true"
             aria-label={label}
             className={cn('space-y-2', className)}

@@ -1,6 +1,7 @@
 'use client'
 
 import { Rocket, Search } from 'lucide-react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { Fragment, useMemo, useState } from 'react'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
@@ -36,7 +37,7 @@ import {
     StatusBadge,
 } from '@/components/dashboard'
 import { useNow } from '@/components/dashboard/use-now'
-import { useDeploymentList } from '@/domains/deployment/hooks'
+import { useDeployment, useDeploymentList } from '@/domains/deployment/hooks'
 import { useDockerContainerList } from '@/domains/docker/hooks'
 import { useProject, useProjectEnvironments } from '@/domains/project/hooks'
 import { useIngress } from '@/domains/reachability/hooks'
@@ -102,12 +103,15 @@ export function DashboardServiceDeploymentsView() {
     const projectId = params.projectId
     const serviceId = params.serviceId
     const pushDeployments = usePush(AuthDashboardProjectsProjectIdDeployments)
+    const router = useRouter()
+    const pathname = usePathname()
+    const searchParams = useSearchParams()
+    const selectedId = searchParams.get('deploymentId')
     const now = useNow(30_000)
 
     const [search, setSearch] = useState('')
     const [status, setStatus] = useState<StatusFilter>('all')
     const { env: environment, setEnv: setEnvironment } = useServiceEnv()
-    const [selectedId, setSelectedId] = useState<string | null>(null)
 
     const deploymentsQuery = useDeploymentList({
         query: {
@@ -199,8 +203,49 @@ export function DashboardServiceDeploymentsView() {
         [groups]
     )
 
-    // Default selection: the newest run that is still in the filtered list.
-    const selected = rows.find((d) => d.id === selectedId) ?? rows[0] ?? null
+    // Selection is the URL. With no id, the newest run is a convenience only;
+    // with an id, there is never a fallback to a different run.
+    const selectedInWindow = useMemo(
+        () =>
+            selectedId === null
+                ? null
+                : (deployments.find((d) => d.id === selectedId) ?? null),
+        [deployments, selectedId]
+    )
+    // A run from an older window than this service's newest 100 is still
+    // addressable: Details carries its id, so fetch that one explicitly.
+    const selectedQuery = useDeployment(selectedId ?? '', {
+        enabled: selectedId !== null && selectedInWindow === null,
+    })
+    const fetchedSelection =
+        selectedQuery.data?.serviceId === serviceId
+            ? selectedQuery.data
+            : null
+    const selected =
+        selectedInWindow ??
+        fetchedSelection ??
+        (selectedId === null ? (rows[0] ?? null) : null)
+    const rollbackPool = useMemo(
+        () =>
+            selected === null ||
+            deployments.some((d) => d.id === selected.id)
+                ? deployments
+                : [...deployments, selected],
+        [deployments, selected]
+    )
+    const selectDeployment = (id: string) => {
+        const next = new URLSearchParams(searchParams.toString())
+        next.set('deploymentId', id)
+        router.replace(`${pathname}?${next.toString()}`, { scroll: false })
+    }
+    const clearSelection = () => {
+        const next = new URLSearchParams(searchParams.toString())
+        next.delete('deploymentId')
+        const query = next.toString()
+        router.replace(query ? `${pathname}?${query}` : pathname, {
+            scroll: false,
+        })
+    }
     const failure = selected ? failureNotice(selected, deployments) : null
     /**
      * A run that did not succeed has no route on the lanes, so it may only use
@@ -567,9 +612,13 @@ export function DashboardServiceDeploymentsView() {
                                                                             isSelected
                                                                         }
                                                                         onClick={() => {
-                                                                            setSelectedId(
-                                                                                d.id
-                                                                            )
+                                                                            if (
+                                                                                !isSelected
+                                                                            ) {
+                                                                                selectDeployment(
+                                                                                    d.id
+                                                                                )
+                                                                            }
                                                                         }}
                                                                     >
                                                                         {isSelected
@@ -607,6 +656,11 @@ export function DashboardServiceDeploymentsView() {
                                         replicas={replicas}
                                         projectId={projectId}
                                         serviceId={serviceId}
+                                        serviceName={
+                                            (serviceData as
+                                                | { name?: string }
+                                                | undefined)?.name
+                                        }
                                         now={now}
                                         previousLiveNote={failure?.description}
                                         laneUrl={selectedUrlFallback}
@@ -615,8 +669,46 @@ export function DashboardServiceDeploymentsView() {
                                             containersQuery.isError
                                         }
                                         routeDataMissing={routeDataMissing}
-                                        allDeployments={deployments}
+                                        allDeployments={rollbackPool}
                                     />
+                                ) : selectedId !== null ? (
+                                    selectedQuery.isError ? (
+                                        <InlineError
+                                            title="Could not load this run"
+                                            error={selectedQuery.error}
+                                            onRetry={() => {
+                                                void selectedQuery.refetch()
+                                            }}
+                                            action={
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    onClick={clearSelection}
+                                                >
+                                                    Clear selection
+                                                </Button>
+                                            }
+                                        />
+                                    ) : selectedQuery.isLoading ? (
+                                        <p
+                                            role="status"
+                                            className="text-muted-foreground text-sm"
+                                        >
+                                            Loading run {selectedId.slice(0, 8)}
+                                            …
+                                        </p>
+                                    ) : (
+                                        <EmptyState
+                                            icon={Rocket}
+                                            title="Run not found"
+                                            description="This run is not in this service’s history. Clear the selection to return to the list."
+                                            action={{
+                                                label: 'Clear selection',
+                                                onClick: clearSelection,
+                                            }}
+                                            compact
+                                        />
+                                    )
                                 ) : (
                                     <EmptyState
                                         icon={Rocket}
