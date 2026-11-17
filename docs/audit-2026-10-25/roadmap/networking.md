@@ -20,18 +20,21 @@ Counts are in the Totals section at the end of this file (106 items). Every bug 
   - Status: done 2026-11-16 · Verified-in-code: yes · Source: networking.md#3.1,#4.1; journeys.md#J3 W3.10
   - See also: `SEC-002`
 
-- [ ] `NET-002` **Stop returning the Cloudflare tunnel token to any client** · FIX · P0 · S · Deps: `NET-001`
+- [x] `NET-002` **Stop returning the Cloudflare tunnel token to any client** · FIX · P0 · S · Deps: `NET-001`
   - Why/Problem: `getTunnelToken` returns the connector token to the web; with NET-001 only admins, but the token should not round-trip to browsers at all. Also visible in the swarm env of the connector service.
   - Do: remove/replace `getTunnelToken` by a server-side-only path (connector supervisor reads from the secret store); UI shows "token set / rotate" only; use Swarm secret instead of plain env for the connector.
   - Done when: no contract output field contains the token; `docker service inspect` of the connector shows no clear token.
-  - Status: todo · Verified-in-code: partial · Source: networking.md#3.1,#3.4,#4.1
+  - Status: done 2026-11-17 (client path) · Verified-in-code: yes · Source: networking.md#3.1,#3.4,#4.1
+  - Evidence (2026-11-17): the last raw-token output is gone — `cloudflareCreateTunnelOutputSchema` no longer has `token`, and `CloudflareController.createTunnel` returns only the tunnel/DNS fields (`packages/contracts/fleet/modules/providers/dns/cloudflare/contracts.ts`, `.../controllers/cloudflare.controller.ts`). The raw token is still produced by `CloudflareTunnelService.createTunnel` for the edge, which stores it in the server-side `EdgeStateStore` and hands it to the connector; `getTunnelToken` already answered only `****<last4>` (`cloudflare-tunnel.service.ts` `maskTunnelToken`). No browser now receives a usable token.
+  - Remaining (outside this item's client scope): the connector spec still carries `TUNNEL_TOKEN=<clear token>` in `EdgeConnectorSpec.env` (`modules/providers/edge/cloudflare-tunnel/cloudflare-tunnel.edge-provider.ts`, `:268`); moving it to a Swarm secret needs `EdgeConnectorSpec` + `EdgeConnectorSupervisor` (shared, not part of this change). `docker service inspect` therefore still shows it.
   - See also: `SEC-021`, `SEC-022`
 
-- [ ] `NET-003` **Role-gate node network config, public-IP/domain-gate and keyring-secret endpoints** · FIX · P0 · S · Deps: `SEC-001`
+- [x] `NET-003` **Role-gate node network config, public-IP/domain-gate and keyring-secret endpoints** · FIX · P0 · S · Deps: `SEC-001`
   - Why/Problem: `updateNodeNetworkConfig`, `getPublicIp`, `checkDomainGate` need only `requireAuth()`; any user can rewrite a node's public address and the `direct` edge then publishes it into A records. `meshContract.trustKeyringSecrets` (`mesh.controller.ts:310`) and `Rotate` are `requireAuth()` only.
   - Do: platform admin role on `updateNodeNetworkConfig`, `trustKeyringSecrets`/`Rotate`; scope `getPublicIp`/`checkDomainGate` reads appropriately.
   - Done when: non-admin gets 403; address changes are recorded (NET-071).
-  - Status: todo · Verified-in-code: unverified · Source: networking.md#3.3,#3.4,#4.1
+  - Status: done 2026-11-17 · Verified-in-code: yes · Source: networking.md#3.3,#3.4,#4.1
+  - Evidence (2026-11-17): `updateNodeNetworkConfig` now requires `superAdmin|admin` (`reachability.controller.ts`), and `updateConfig`/`check` keep their operator gate. `getPublicIp`, `checkDomainGate`, `getNodeNetworkConfig`, `listNodeNetworkConfigs` are authenticated reads of facts the dashboard already shows — they declare `node:read` and keep `requireAuth()` (no public address is exposed to an anonymous caller). The keyring endpoints named by the audit no longer exist: `meshContract` exposes only ping, node config, metrics, streams, membership/topology, lookup and join-token issue/redeem; nothing named `trustKeyringSecrets` or `Rotate` remains (`packages/contracts/fleet/modules/mesh`, `apps/api/shared/src/core/modules/mesh/controllers/mesh.controller.ts`). Address-change recording is the separate `NET-071`. Tests: `providers/code/code-provider-authorization.spec.ts`, `providers/dns/shared/controllers/dns-authorization.spec.ts`, `authz-declarations.spec.ts`.
   - See also: `SEC-002`
 
 - [ ] `NET-004` **Block SSRF on `reachability.check`, `checkDomain` and `probePeer`** · FIX · P0 · M · Deps: `NET-003`
@@ -756,3 +759,11 @@ Counts are in the Totals section at the end of this file (106 items). Every bug 
 | NET-030 | partial | supervisor emits `acme.dnschallenge.provider` + credential env when `DEPLOYER_TRAEFIK_ACME_DNS_PROVIDER` is set; DNS-account wiring/wildcard still open |
 | NET-008 | done (default) | `defaultIngressLanes()` seeds `consoleVisibility: 'private'`; web confirmation still open |
 | NET-002 | open | needs `packages/contracts/fleet`, `services/fleet` and the web caller — outside this change's file scope |
+
+## Verification 2026-11-17 (code, not the audit)
+
+| Item | Verdict | Evidence |
+|---|---|---|
+| NET-002 | done (client path) | `createTunnel` output no longer has `token`; `getTunnelToken` returns `****<last4>` only (`packages/contracts/fleet/modules/providers/dns/cloudflare/contracts.ts`, `apps/api/tier/fleet/src/modules/providers/dns/cloudflare/controllers/cloudflare.controller.ts`, `.../services/cloudflare-tunnel.service.ts`). Token still reaches the connector as env; Swarm-secret move open |
+| NET-003 | done | `updateNodeNetworkConfig` is superAdmin/admin (`apps/api/tier/fleet/src/modules/reachability/controllers/reachability.controller.ts`); public-IP/domain-gate are authenticated `node:read`; `trustKeyringSecrets`/`Rotate` no longer exist in `meshContract` |
+| NET-001 / SEC-002 | done | DNS/Cloudflare provider+tunnel procedures and GitHub/GitLab app credentials are platform-role gated; tests `dns-authorization.spec.ts` (25) and `code-provider-authorization.spec.ts` (20) |

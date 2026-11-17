@@ -22,20 +22,64 @@ lets a `live` class keep `private` helpers under a spec.
 **Progress (2026-11-08):** 10 files still use `serviceOver(…)` (was 52), 175 exported `make<…>` functions remain, and 26 files
 still carry a `Ports` record / `portsOf` / `implOverX` / a single-use `<X>Ports` union (was 42). Per package:
 
-| package | remaining |
-|---|---|
-| `svc-runtime` | **0** (was 11+) |
-| `svc-project`, `svc-health`, `svc-node-agent`, `apps/setup` | **0** |
-| `svc-identity` | 6 (the services; the 6 repositories are done) |
-| `svc-fleet` | 2 (`fleet.service`, `platform-managed-web.service`) |
-| `api/shared` | 16 |
-| `api/bff` | 2 |
+| package                                                     | remaining                                           |
+| ----------------------------------------------------------- | --------------------------------------------------- |
+| `svc-runtime`                                               | **0** (was 11+)                                     |
+| `svc-project`, `svc-health`, `svc-node-agent`, `apps/setup` | **0**                                               |
+| `svc-identity`                                              | 6 (the services; the 6 repositories are done)       |
+| `svc-fleet`                                                 | 2 (`fleet.service`, `platform-managed-web.service`) |
+| `api/shared`                                                | 16                                                  |
+| `api/bff`                                                   | 2                                                   |
 
 Done on 2026-11-07/08: fleet `IngressEdgeService` / `NodeReachabilityService` / `CustomSourceProviderService` and the
 `CodeProvider<R>` generic; runtime's docker catalog, containers, entity, images, runtime-activity, the deployment artifact
 builder and the stream orchestrator; shared's reachability, platform-ingress, traefik, domain repositories and the
 verification service; identity's six repositories (`user`, `audit`, `step-up`, `role`, `push`, `approval`).
 `ServiceDomainMappingService` was thirteen pure pass-throughs and was deleted rather than converted.
+
+**Progress (2026-11-17) — `packages/**` (contracts/ui/access excluded) plus node-agent/setup.** Seven packages are now
+free of `make*` service factories, and two more lost their last tagged builder:
+
+| package                          | before | after | what changed                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------- | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@deployer/rate-limit`           | 1      | **0** | `makeSlidingWindowLimiter` → `RateLimiter.live` (named `RateLimiterImpl`; `buckets`/`sweptAtMs`/`options` are private fields); `RateLimiter.layer` unchanged; `rateLimit` middleware builds `new RateLimiter.live(options)`                                                                                                                                                                                       |
+| `@deployer/system-metrics`       | 1      | **0** | `makeSystemMetrics` → `SystemMetrics.live` (`SystemMetricsImpl`; cache `Ref`, semaphore, probe/ttl/now/pid are private fields); spec uses `new SystemMetrics.live({…})`                                                                                                                                                                                                                                           |
+| `@deployer/node-state`           | 6      | **0** | `makeLocalDatabaseFrom`/`makeLocalDatabase` folded into `LocalDatabase.live` + `LocalDatabase.layer`; three repositories became `Tag.live` classes with a constructor `LocalDatabaseShape` and `Layer.effect(Tag, Effect.map(LocalDatabase, db => new Tag.live(db)))`; `makeAgentFirstNodeConfigRepository` is `new NodeConfigRepository.live(db, records)` (records is the optional second constructor argument) |
+| `@deployer/database`             | 1      | **0** | `makeDatabaseHandle` → `DatabaseHandle` class (private `Ref`), getters for `db`/`probe`/`healthy`/`isInitialized`                                                                                                                                                                                                                                                                                                 |
+| `@deployer/events`               | 1      | **0** | `makeEventJournal` → `EventJournal` class; maps, queue, fibers and outage flags are private fields; `flush`/`start`/`close`/`clear` are getters                                                                                                                                                                                                                                                                   |
+| `@deployer/environment`          | 2      | **0** | `makeEnvironment`/`makeLenientEnvironment` → `Environment.validate` / `Environment.lenient`; the shape impl is the named `EnvironmentImpl` class                                                                                                                                                                                                                                                                  |
+| `@deployer/node/agent-container` | 1      | **0** | `makeNodeAgentEngine` → `NodeAgentEngineAdapter` class (engine's containers/images are private fields)                                                                                                                                                                                                                                                                                                            |
+| `@deployer/nest/schema`          | 1      | **0** | `makePgResealStore` → `PgResealStore` class over the pg queryable (checked first: the package is not only a pure schema builder)                                                                                                                                                                                                                                                                                  |
+| `@deployer/nest/effect`          | 2      | **0** | `makeAuthz` → `Authz.live` (`AuthzImpl`; memo `Ref` private) and `authzLive` uses `Layer.succeed`; `makeEffectHost` → `EffectHost.live` (`EffectHostImpl`; fiber map private), `effectHostProvider` uses `useFactory: (runtime) => new EffectHost.live(runtime)`                                                                                                                                                  |
+| `@deployer/effect/infra`         | 5      | 1     | file-system `makeLiveFileSystem`/`makeMemoryFileSystem` → `LiveFileSystem` / `MemoryFileSystem` (`FileSystem.live = LiveFileSystem`); `makePgDb` → `PgDb<D>` class; `makeSafeHttpClient` → `SafeHttpClient` class                                                                                                                                                                                                 |
+| `@deployer/platform-supervisors` | 11     | 10    | `makeSwarmServiceOps` → `SwarmServiceOpsLive` class (`engine` is a constructor argument; the supervisor builders build `new SwarmServiceOpsLive(engine)`)                                                                                                                                                                                                                                                         |
+
+Named implementation classes, not `static live = class … { private … }`: declaration emit rejects an exported anonymous
+class with private/protected members (TS4094). `static readonly live` aliases a module-level class, which is what
+`SupervisorOrchestrator` already did.
+
+Consumer call sites updated with the packages: shared env/database/events/node-state/secrets/mesh-node modules, setup env,
+BFF reseal CLI, orchestrator node-agent launcher and test-support env.
+
+**Left with a reason (not `make*` service factories):**
+
+- `packages/platform-supervisors` — the ten `make*Supervisor` / `makeDatabaseInstance` / `makeSwarmAppWiring` functions
+  build a `SupervisorSpec` value once at boot; nothing provides them under a tag. Recipe case 3: leave them and record
+  it rather than invent a tag. `makeSwarmServiceOps` was the one operation-shape and is converted above.
+- `packages/supervision` `makeSupervisor` — builds the running `Supervisor` value (state + effects) for a spec; no
+  `Context.Service` tag, and `shared`'s `buildSupervisor` owns the call site. Boot builder, case 3.
+- `packages/service-client` `makeServiceFetch` — a curried adapter that returns the `fetch` function oRPC's link expects,
+  not a service shape; it reads headers per request by design.
+- `packages/effect/infra` `makeSyncSecretBox` — an `Effect`-returning builder whose key derivation can fail
+  (`WeakRootSecret` / `KeyRingConfigInvalid`); the drizzle column codec runs the result synchronously. No tag, no state
+  to own beyond the derived key map.
+- `packages/routing/declarative` `makeRoute` / `makeGetRoute` / … — route builders (a factory that produces a typed route
+  descriptor), not services; unaffected by this migration.
+- `packages/docker` — `makeContainers`, `makeImages`, `makeNetworks`, `makeEvents`, `makeSwarmServices`,
+  `makeDockerEngine`, `makeDockerHost`, `makeScannerPool`, `makePostgresProvisioner` are deferred to the final dedicated
+  pass: they compose one shared dockerode client by closure and must convert together (recipe case 4).
+- `apps/api/tier/node-agent/src/**` and `apps/setup/src/**` — re-grepped on 2026-11-17: no exported `make*` service
+  factory and no `serviceOver` remains in either tree.
 
 **Runtime is fixed.** `docker-runtime-runner.service.ts` read a `syncedAt` that `SyncResult` never declared, its declared
 requirement channel was `never`, and it was in the banned forwarding shape; it is now a `live` class with `private` helpers.
@@ -44,7 +88,136 @@ properties, so a `live` class — whose operations are on the prototype — came
 "is not a function"; both now walk the prototype chain. The e2e spec runs its Traefik calls through the app's `EffectRuntime`
 instead of a bare `Effect.runPromise`.
 
-**What is left and why it is harder:** the remaining identity files are *services*, not repositories, and their shapes
+**Progress (2026-11-17) — `apps/api/shared`, `apps/api/tier/identity`, `apps/api/tier/bff`:** `serviceOver(…)` is **0** in
+all three scopes (the 5 `domain` files listed below had already been converted and committed). **34 files converted** to
+`static readonly live = class …`; 15 exported `make<…>` functions remain in scope, every one a boot builder/registration or a
+plugin value with **no tag** (case 3), listed under "Left as a builder" below. `@deployer/shared` and `@deployer/bff` are
+clean; `@deployer/svc-identity` needed no change (its six repositories and no service factories were left).
+
+Validation (one invocation): `bun x turbo run type-check test --filter=@deployer/shared --filter=@deployer/svc-identity
+--filter=@deployer/bff` — 100/100 tasks pass; `shared` 113 files / 1068 tests, `svc-identity` 21 / 331, `bff` 10 / 46. Lint of
+the touched files only: no problems.
+
+Converted (`live` class; module now `useClass`/`useFactory` on the class; specs instantiate it):
+
+| file                                                                                 | case                                                                             |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `core/authz/role-catalogue.module.ts`                                                | constructor db (`run` is a lifecycle member)                                     |
+| `core/middlewares/internal-error/internal-error-insight.service.ts`                  | plain class (no tag; built by the oRPC host)                                     |
+| `core/modules/app-config/app-config.service.ts`                                      | db yielded per method                                                            |
+| `core/modules/auth/orpc/session-resolver.ts`                                         | constructor `Auth`                                                               |
+| `core/modules/auth/services/auth-core.service.ts`                                    | constructor options                                                              |
+| `core/modules/configuration/services/configuration-definition.service.ts`            | constructor definitions (default)                                                |
+| `core/modules/configuration/services/configuration-resolver.service.ts`              | constructor definitions                                                          |
+| `core/modules/configuration/services/configuration-state-machine-builder.service.ts` | stateless                                                                        |
+| `core/modules/configuration/services/runtime-configuration-accessor.service.ts`      | constructor resolver                                                             |
+| `core/modules/database/services/bootstrap-advisory-lock.service.ts`                  | constructor pool, private holder                                                 |
+| `core/modules/database/services/database-failure-tracker.service.ts`                 | constructor lifecycle, private counters/timer                                    |
+| `core/modules/database/services/database-probe.service.ts`                           | stateless                                                                        |
+| `core/modules/deployment/services/preview-cleanup-policy.service.ts`                 | stateless                                                                        |
+| `core/modules/deployment/services/preview-naming.service.ts`                         | stateless                                                                        |
+| `core/modules/domain/services/domain-verification.service.ts`                        | constructor repo + db (`run` is lifecycle)                                       |
+| `core/modules/edge/edge-provider.registry.ts`                                        | private provider map                                                             |
+| `core/modules/edge/edge-state.store.ts`                                              | constructor settings                                                             |
+| `core/modules/edge/providers/direct.edge-provider.ts`                                | stateless provider                                                               |
+| `core/modules/events/base/core-event-stream-pool.service.ts`                         | private pooled map, constructor logger (default)                                 |
+| `core/modules/events/outbox/local-event-outbox.repository.ts`                        | constructor db (dispatcher's `run` cannot yield)                                 |
+| `core/modules/events/repositories/core-event-log.repository.ts`                      | constructor db (journal store has no channel)                                    |
+| `core/modules/events/repositories/core-event-stream.repository.ts`                   | constructor db                                                                   |
+| `core/modules/events/services/core-event-sync.service.ts`                            | constructor repo + pool (`streamSync` returns a Stream)                          |
+| `core/modules/git/git/services/git.service.ts`                                       | constructor workspace dir, private helpers                                       |
+| `core/modules/git/github/services/github.service.ts`                                 | private App cache + public octokit                                               |
+| `core/modules/mesh-node/cluster-settings.ts`                                         | constructor node door                                                            |
+| `core/modules/notifications/repository.ts`                                           | constructor db                                                                   |
+| `core/modules/platform-ingress/services/app-instance.service.ts`                     | constructor db                                                                   |
+| `core/modules/platform-ingress/services/platform-routes-source.service.ts`           | constructor db, private route builders                                           |
+| `core/modules/setup/services/initialization.service.ts`                              | constructor deps object (lifecycle + per-instance state); `Ports` record deleted |
+| `core/modules/supervision/supervisor-event.bus.ts`                                   | private inner bus                                                                |
+| `core/modules/traefik/services/traefik-middleware-library.service.ts`                | stateless; members are arrow fields                                              |
+| `server/service-client.ts`                                                           | private client cache                                                             |
+| `apps/api/tier/bff/src/modules/health/services/platform-health.service.ts`           | constructor `fetch` (default `globalThis.fetch`)                                 |
+
+Left as a builder (case 3 — no tag to convert; recorded rather than inventing one):
+
+- `config/auth/mail-sink.ts` `makeMailSink` — builds a Better Auth `MailSink` value from env/options.
+- `config/auth/step-up-sink.ts` `makeHasStepUp` — returns a Postgres-backed async predicate.
+- `database/local/local-database.module.ts` `makeLocalDatabaseHost` — its fields ARE the SQLite handle + scope; it owns
+  `onModuleInit`/`onModuleDestroy` and stays a `useFactory` provider (the AGENTS.md pool-bound-handle case).
+- `supervision/supervisor-registration.ts` `makeSupervisorRegistrar` and `supervisors.module.ts`
+  `makeSupervisorDriftControl` — boot builders handed to `ServiceLifecycleRunner`, no tag.
+- `supervisors/**/*.supervisor.ts` (9 `make…Registration`) — build `{ registration, supervisor }` bundles at boot.
+- `apps/api/tier/identity/src/modules/push/adapters/push-channel.adapter.ts` `makePushChannelAdapter` — builds a
+  `ChannelAdapter` plugin value (the dispatcher's channel registry holds those).
+
+Pre-existing issues met while validating (not caused by this migration):
+
+- `apps/api/shared/src/core/modules/node-state/node-state.module.ts` had a duplicate `NodeConfigRepository` import (TS2300);
+  deduplicated so the three scopes type-check.
+- `apps/api/tier/bff/vitest.config.mts` resolved `sharedSrc` as `../shared/src` (→ `apps/api/tier/shared/src`), so the two
+  specs with value imports from `@/core/*` failed to load; now `../../shared/src`.
+- `tooling/config-vitest`'s `dist/` was stale (without the array-alias/`extraAliases` work in its `src/`); rebuilt locally.
+- The events journal's `EventLogStoreShape` has no requirement channel, which is why the outbox/log repositories and the
+  sync service take the database (or the repository) as a constructor argument instead of yielding it.
+
+**Progress (2026-11-17) — `svc-runtime` deployment/build trees, `svc-fleet` services, `svc-project` gateway.**
+Converted every `make*` service factory in the areas below; no `make*`, `serviceOver`, `Ports` record or
+forwarding shape remains there. Validated with one invocation:
+`bun x turbo run type-check test --filter=@deployer/svc-runtime --filter=@deployer/svc-fleet --filter=@deployer/svc-project`
+— 590 runtime, 388 fleet and 243 project tests pass; `svc-runtime` and `svc-project` type-check clean; lint of
+the touched files is clean. `svc-fleet`'s type-check failure is the contract regression described below, in files
+this pass did not touch.
+
+| file | case |
+| --- | --- |
+| `deployment/builders/builder-registry.service.ts` | `BuilderRegistryImpl`, private `byType`/`duplicates`, constructor strategies |
+| `deployment/builders/strategies/{dockerfile,docker-compose,buildpack-family,static-site}-builder.strategy.ts` | named classes implementing `BuilderStrategy`, engine is a constructor argument (not a tag: the module assembles the array once at boot) |
+| `deployment/queue/deployment-queue.worker.service.ts` | `DeploymentQueueWorkerImpl`; queue/lifecycle/host are constructor arguments (lifecycle members cannot yield), `processQueueJob` still yields the artifact builder |
+| `deployment/queue/deployment-queue-lifecycle.service.ts` | `DeploymentQueueLifecycleImpl`; two `PubSub`s + retry-fiber map are private fields, repository/events constructor arguments |
+| `deployment/queue/deployment-queue-reconciliation.service.ts` | `DeploymentQueueReconciliationImpl`; repository/queue/swarm constructor arguments, `DockerEngine` still yielded |
+| `deployment/queue/repositories/deployment-queue.repository.ts` | `DeploymentQueueRepositoryImpl`, database constructor argument; helpers are module-level |
+| `deployment/queue/repositories/in-memory-deployment-queue.repository.ts` | `InMemoryDeploymentQueueRepository`, private maps |
+| `deployment/queue/worker/job-runner.ts` | `JobRunner<…>` class; callbacks renamed `JobRunnerQueue` (a genuine callback interface, not a collaborator record) |
+| `deployment/events/deployment-read-model-projector.service.ts` | `DeploymentReadModelProjectorServiceImpl`, projections/cursor private, outbox/logs constructor arguments |
+| `deployment/storage/storage-provider-registry.service.ts` | `StorageProviderRegistryImpl`, provider map private, fixed set as a constructor default |
+| `deployment/storage/policy/storage-policy-resolver-registry.service.ts` | `StoragePolicyResolverRegistryImpl`, ordered resolvers private, fixed set as a constructor default |
+| `deployment/triggers/deployment-trigger-registry.service.ts` | `DeploymentTriggerRegistryImpl`, ordered/duplicates private, sources constructor argument |
+| `providers/code/{custom,github,gitlab,upload}/**` | `CustomSourceProvider.live` (stateless anonymous class) and named `Github/Gitlab/UploadSourceProviderImpl`; `CodeProviderShape` stays `R = never` because the git port and bundle registry are constructor arguments |
+| `providers/code/shared/code-provider-registry.service.ts` | `CodeProviderRegistryImpl`, provider map private, collection constructor argument |
+| `runners/base/delegated-runner.ts` | `DelegatedRunner<R>` class; type parameters kept because a spec instantiates its own |
+| `docker/domains/containers/mesh/local-node-operations.ts` | `LocalNodeOperationsImpl`, repository constructor argument, ops/sessions yielded per method |
+| fleet `fleet/services/fleet.service.ts` | `FleetServiceImpl` with the repository constructor argument; shape is `Pick<FleetServiceImpl, …>` (was a forwarding `shape` field + `makeFleetService`) |
+| fleet `provider-schema/services/provider-schema.service.ts` | stateless anonymous `ProviderSchemaServiceImpl` |
+| project `network/dns-provider.gateway.ts` | `DnsProviderGateway` class, service client constructor argument; `DnsProviderShape` still `Pick<…>` of it |
+
+**Left unchanged with a conversion plan (last pass, too large to do safely in one change):**
+
+- `deployment/services/deployment.service.ts` — 3.3k lines, `makeDeploymentService(ports: DeploymentServicePorts)`
+  closes over 16 collaborators and 8 maps, then `lift()`s ~60 async functions. Plan: (1) `lift` walks **own
+  enumerable** properties, so a class must not rely on it — make each public method return
+  `attempt(async () => { …body… })` directly; (2) rename `DeploymentServiceImpl`, keep the 16 collaborators as
+  constructor arguments (inline object, no `Ports` type), the 8 maps as `private readonly` fields; (3) the pure helpers
+  (`resolveHealthGateConfig`, `resolveRuntimeConvergenceConfig`, `extractArtifactResult`, `getResult*`,
+  `mergeMetadata`, `normalizePositiveInteger`, `sleep`, …) stay module-level plain functions; (4) delete
+  `DeploymentServicePorts`/`makeDeploymentService`, module uses `useFactory: (…) => new DeploymentService.live({…})`;
+  (5) specs build `new DeploymentService.live({…})`.
+- `deployment/services/deployment-execution-workflow.service.ts` — same `lift()` issue over 7 async methods and
+  ~10 collaborator-touching helpers. Plan: move the helpers to the class, wrap each public body in
+  `attempt(async () => …)`, keep the pure `resolve*`/`getResult*`/`mergeMetadata` helpers module-level, drop
+  `DeploymentExecutionWorkflowPorts`, and make the module `useFactory: (…) => new DeploymentExecutionWorkflow.live({…})`.
+
+**Pre-existing blocker met on 2026-11-17 (another agent's working-tree edit, not fixed here):**
+
+- `packages/contracts/runtime/modules/deployment/crud.ts` makes `DeploymentTriggerInput.source` optional. fleet's
+  not-yet-converted `providers/code/**` services still read `input.source.x` unguarded (`TS18048`/`TS2339`). Runtime's
+  copies were converted here and guard with `source?.sourceType`.
+
+**Bug found in the just-landed cancel work:** `DeploymentService.cancelDeployment` calls
+`deploymentRepository.updateStatus(id, 'cancelled', { cancelReason, cancelledAt })`, and `updateStatus` replaces
+`metadata` wholesale. Cancelling therefore discards `buildExecution`, `artifact`, `containerLifecycle`,
+`reachableUrls` and `swarmIdentity`. Fix: `mergeMetadata(deployment.metadata, { cancelReason, cancelledAt })`, the
+pattern every other write path uses. Left untouched because the cancel work is out of this pass's scope.
+
+**What is left and why it is harder:** the remaining identity files are _services_, not repositories, and their shapes
 declare narrow requirement channels (`CurrentActor | DatabasePort`) that a repository tag now widens. Converting them one at
 a time is fine; converting `StepUpService` ripples into `RoleService`, `ApprovalService` and `UserService` at once, because
 each calls `stepUp.assertCritical()`. That group must be converted together, in one change set, with the shape channels
@@ -102,13 +275,15 @@ Cases:
 ## Inventory by workspace (largest first)
 
 ### `apps/api/shared` — 5 `serviceOver` files, 85 `make` functions
+
 `serviceOver` files:
+
 - `apps/api/shared/src/core/modules/domain/repositories/project-domain.repository.ts`
 - `apps/api/shared/src/core/modules/domain/repositories/service-domain-mapping.repository.ts`
 - `apps/api/shared/src/core/modules/domain/services/domain-conflict.service.ts`
 - `apps/api/shared/src/core/modules/domain/services/domain-routing.service.ts`
 - `apps/api/shared/src/core/modules/domain/services/service-domain-mapping.service.ts`
-`make` functions:
+  `make` functions:
 - `makeMailSink` in `apps/api/shared/src/config/auth/mail-sink.ts`
 - `makeHasStepUp` in `apps/api/shared/src/config/auth/step-up-sink.ts`
 - `makeRoleCatalogueRefresher` in `apps/api/shared/src/core/authz/role-catalogue.module.ts`
@@ -195,47 +370,31 @@ Cases:
 - `makePreflightService` in `apps/api/shared/src/server/preflight/preflight.service.ts`
 - `makeServiceClient` in `apps/api/shared/src/server/service-client.ts`
 
-### `apps/api/services/runtime` — 10 `serviceOver` files, 25 `make` functions
-`serviceOver` files:
-- `apps/api/services/runtime/src/modules/deployment/builders/deployment-artifact-builder.service.ts`
-- `apps/api/services/runtime/src/modules/deployment/mesh/services/deployment-stream-orchestrator.service.ts`
-- `apps/api/services/runtime/src/modules/docker/catalog/docker-catalog.ts`
-- `apps/api/services/runtime/src/modules/docker/domains/containers/orchestration/docker-container-resolution.ts`
-- `apps/api/services/runtime/src/modules/docker/domains/containers/orchestration/docker-containers.service.ts`
-- `apps/api/services/runtime/src/modules/docker/domains/entity/orchestration/docker-entity.service.ts`
-- `apps/api/services/runtime/src/modules/docker/domains/images/orchestration/docker-images.service.ts`
-- `apps/api/services/runtime/src/modules/docker/domains/runtime/orchestration/docker-runtime-activity.service.ts`
-- `apps/api/services/runtime/src/modules/docker/repositories/containers/links/docker-container-links.ts`
-- `apps/api/services/runtime/src/modules/docker/repositories/runtime/docker-runtime-activities.ts`
-`make` functions:
-- `makeBuilderRegistry` in `apps/api/services/runtime/src/modules/deployment/builders/builder-registry.service.ts`
-- `makeDeploymentArtifactBuilder` in `apps/api/services/runtime/src/modules/deployment/builders/deployment-artifact-builder.service.ts`
-- `makeBuildpackFamilyBuilderStrategy` in `apps/api/services/runtime/src/modules/deployment/builders/strategies/buildpack-family-builder.strategy.ts`
-- `makeDockerComposeBuilderStrategy` in `apps/api/services/runtime/src/modules/deployment/builders/strategies/docker-compose-builder.strategy.ts`
-- `makeDockerfileBuilderStrategy` in `apps/api/services/runtime/src/modules/deployment/builders/strategies/dockerfile-builder.strategy.ts`
-- `makeDeploymentReadModelProjector` in `apps/api/services/runtime/src/modules/deployment/events/deployment-read-model-projector.service.ts`
-- `makeDeploymentQueueLifecycle` in `apps/api/services/runtime/src/modules/deployment/queue/deployment-queue-lifecycle.service.ts`
-- `makeDeploymentQueueReconciliation` in `apps/api/services/runtime/src/modules/deployment/queue/deployment-queue-reconciliation.service.ts`
-- `makeDeploymentQueueWorker` in `apps/api/services/runtime/src/modules/deployment/queue/deployment-queue.worker.service.ts`
-- `makeDeploymentQueueRepository` in `apps/api/services/runtime/src/modules/deployment/queue/repositories/deployment-queue.repository.ts`
-- `makeInMemoryDeploymentQueueRepository` in `apps/api/services/runtime/src/modules/deployment/queue/repositories/in-memory-deployment-queue.repository.ts`
-- `makeJobRunner` in `apps/api/services/runtime/src/modules/deployment/queue/worker/job-runner.ts`
-- `makeDeploymentExecutionWorkflow` in `apps/api/services/runtime/src/modules/deployment/services/deployment-execution-workflow.service.ts`
-- `makeDeploymentService` in `apps/api/services/runtime/src/modules/deployment/services/deployment.service.ts`
-- `makeStoragePolicyResolverRegistry` in `apps/api/services/runtime/src/modules/deployment/storage/policy/storage-policy-resolver-registry.service.ts`
-- `makeStorageProviderRegistry` in `apps/api/services/runtime/src/modules/deployment/storage/storage-provider-registry.service.ts`
-- `makeDeploymentTriggerRegistry` in `apps/api/services/runtime/src/modules/deployment/triggers/deployment-trigger-registry.service.ts`
-- `makeLocalNodeOperations` in `apps/api/services/runtime/src/modules/docker/domains/containers/mesh/local-node-operations.ts`
-- `makeCustomSourceProvider` in `apps/api/services/runtime/src/modules/providers/code/custom/services/custom-source-provider.service.ts`
-- `makeGithubSourceProvider` in `apps/api/services/runtime/src/modules/providers/code/github/services/github-source-provider.service.ts`
-- `makeGitlabSourceProvider` in `apps/api/services/runtime/src/modules/providers/code/gitlab/services/gitlab-source-provider.service.ts`
-- `makeCodeProviderRegistry` in `apps/api/services/runtime/src/modules/providers/code/shared/code-provider-registry.service.ts`
-- `makeUploadBundleRegistry` in `apps/api/services/runtime/src/modules/providers/code/upload/services/upload-bundle-registry.service.ts`
-- `makeUploadSourceProvider` in `apps/api/services/runtime/src/modules/providers/code/upload/services/upload-source-provider.service.ts`
-- `makeDelegatedRunner` in `apps/api/services/runtime/src/modules/runners/base/delegated-runner.ts`
+### `apps/api/tier/runtime` — deployment/build trees cleaned 2026-11-17
 
-### `apps/api/services/fleet` — 21 `serviceOver` files, 0 `make` functions
+Re-grepped after this pass: `serviceOver(…)` is **0** in `modules/deployment/**`, `modules/providers/code/**`,
+`modules/runners/base/delegated-runner.ts` and `modules/docker/domains/containers/mesh/local-node-operations.ts`.
+Converted files are listed in the 2026-11-17 progress block above.
+
+Remaining in this package (both carry a `Ports` record and a `lift()`-wrapped factory; see the conversion plan):
+
+- `deployment/services/deployment.service.ts` — `makeDeploymentService` + `DeploymentServicePorts`
+- `deployment/services/deployment-execution-workflow.service.ts` — `makeDeploymentExecutionWorkflow` +
+  `DeploymentExecutionWorkflowPorts`
+
+Also still `make*` but outside these deployment trees (not in this pass): `makeUploadBundleRegistry` in
+`providers/code/upload/services/upload-bundle-registry.service.ts` (a registry over a private map) and the docker
+catalog/domain repositories listed in the 2026-11-08 note.
+
+### `apps/api/tier/fleet` — 21 `serviceOver` files (historical), 0 `make` functions
+
+2026-11-17: `fleet/services/fleet.service.ts` lost its forwarding `makeFleetService` + `shape` field
+(`FleetServiceImpl` + `static live`, repository is a constructor argument) and
+`provider-schema/services/provider-schema.service.ts` is a stateless `live` class. Both specs and modules
+now instantiate `new Tag.live(…)`. The remaining files in this list were converted by the earlier passes.
+
 `serviceOver` files:
+
 - `apps/api/services/fleet/src/modules/cluster/services/cluster.service.ts`
 - `apps/api/services/fleet/src/modules/fleet/repositories/fleet.repository.ts`
 - `apps/api/services/fleet/src/modules/fleet/services/fleet.service.ts`
@@ -259,7 +418,9 @@ Cases:
 - `apps/api/services/fleet/src/modules/reachability/services/node-reachability.service.ts`
 
 ### `apps/setup` — 0 `serviceOver` files, 18 `make` functions
+
 `make` functions:
+
 - `makeClusterOrchestratorService` in `apps/setup/src/modules/cluster/services/cluster-orchestrator.service.ts`
 - `makeNodeAgentLauncherService` in `apps/setup/src/modules/cluster/services/node-agent-launcher.service.ts`
 - `makeSwarmBootstrapService` in `apps/setup/src/modules/cluster/services/swarm-bootstrap.service.ts`
@@ -280,7 +441,9 @@ Cases:
 - `makeWizardUpstreamService` in `apps/setup/src/modules/wizard/wizard-upstream.service.ts`
 
 ### `packages/docker` — 0 `serviceOver` files, 17 `make` functions
+
 `make` functions:
+
 - `makeDockerHost` in `packages/docker/src/client/docker-host.ts`
 - `makeContainers` in `packages/docker/src/engine/containers/containers.ts`
 - `makeExec` in `packages/docker/src/engine/containers/exec.ts`
@@ -300,7 +463,9 @@ Cases:
 - `makeScannerPool` in `packages/docker/src/scanning/scanner-pool.ts`
 
 ### `apps/api/services/identity` — 14 `serviceOver` files, 0 `make` functions
+
 `serviceOver` files:
+
 - `apps/api/services/identity/src/modules/analytics/repositories/analytics.repository.ts`
 - `apps/api/services/identity/src/modules/analytics/services/analytics.service.ts`
 - `apps/api/services/identity/src/modules/approval/approval.repository.ts`
@@ -316,8 +481,11 @@ Cases:
 - `apps/api/services/identity/src/modules/user/repositories/user.repository.ts`
 - `apps/api/services/identity/src/modules/user/services/user.service.ts`
 
-### `packages/platform-supervisors` — 0 `serviceOver` files, 11 `make` functions
+### `packages/platform-supervisors` — 0 `serviceOver` files, 10 `make` functions
+
+`makeSwarmServiceOps` converted 2026-11-17 (`SwarmServiceOpsLive`); the ten left are boot-time `SupervisorSpec` builders (see 2026-11-17).
 `make` functions:
+
 - `makeDatabaseInstance` in `packages/platform-supervisors/src/database-service/database-instance.ts`
 - `makeDatabaseServiceSupervisor` in `packages/platform-supervisors/src/database-service/database-service-supervisor.ts`
 - `makeEdgeConnectorSupervisor` in `packages/platform-supervisors/src/edge-connector/edge-connector-supervisor.ts`
@@ -330,8 +498,10 @@ Cases:
 - `makeSwarmServiceOps` in `packages/platform-supervisors/src/swarm-service/swarm-service-ops.ts`
 - `makeTraefikSupervisor` in `packages/platform-supervisors/src/traefik/traefik-supervisor.ts`
 
-### `packages/swarm` — 0 `serviceOver` files, 7 `make` functions
+### `packages/swarm` — 0 `serviceOver` files, **0** `make` functions (stale inventory; re-grepped 2026-11-17)
+
 `make` functions:
+
 - `makeSwarmBootstrap` in `packages/swarm/src/bootstrap/swarm-bootstrap.ts`
 - `makeSwarmCluster` in `packages/swarm/src/cluster/swarm-cluster.ts`
 - `makeSwarmServices` in `packages/swarm/src/compose.ts`
@@ -340,8 +510,10 @@ Cases:
 - `makeSwarmJoinGrant` in `packages/swarm/src/join/swarm-join-grant.ts`
 - `makeSwarmParticipation` in `packages/swarm/src/participation/swarm-participation.ts`
 
-### `packages/node-state` — 0 `serviceOver` files, 6 `make` functions
+### `packages/node-state` — 0 `serviceOver` files, **0** `make` functions (converted 2026-11-17)
+
 `make` functions:
+
 - `makeLocalDatabase` in `packages/node-state/src/database/local-database.ts`
 - `makeLocalDatabaseFrom` in `packages/node-state/src/database/local-database.ts`
 - `makeClusterNodeInventoryRepository` in `packages/node-state/src/nodes/cluster-node-inventory.repository.ts`
@@ -350,71 +522,100 @@ Cases:
 - `makeNodeConfigRepository` in `packages/node-state/src/nodes/node-config.repository.ts`
 
 ### `apps/api/bff` — 2 `serviceOver` files, 3 `make` functions
+
 `serviceOver` files:
+
 - `apps/api/bff/src/domains/setup/services/post-setup-destination.service.ts`
 - `apps/api/bff/src/domains/setup/services/post-setup-verification.service.ts`
-`make` functions:
+  `make` functions:
 - `makePostSetupDestinationService` in `apps/api/bff/src/domains/setup/services/post-setup-destination.service.ts`
 - `makePostSetupVerificationService` in `apps/api/bff/src/domains/setup/services/post-setup-verification.service.ts`
 - `makePlatformHealthService` in `apps/api/bff/src/modules/health/services/platform-health.service.ts`
 
-### `packages/effect/infra` — 0 `serviceOver` files, 5 `make` functions
+### `packages/effect/infra` — 0 `serviceOver` files, 1 `make` function (4 converted 2026-11-17)
+
 `make` functions:
+
 - `makeSyncSecretBox` in `packages/effect/infra/src/crypto/sync-secret-box.ts`
 - `makePgDb` in `packages/effect/infra/src/db/pg-db.ts`
 - `makeLiveFileSystem` in `packages/effect/infra/src/fs/file-system/live.ts`
 - `makeMemoryFileSystem` in `packages/effect/infra/src/fs/file-system/memory.ts`
 - `makeSafeHttpClient` in `packages/effect/infra/src/net/safe-http-client.ts`
 
-### `packages/supervision` — 0 `serviceOver` files, 4 `make` functions
+### `packages/supervision` — 0 `serviceOver` files, 1 `make` function (`makeSupervisor`, a boot builder; see 2026-11-17)
+
 `make` functions:
+
 - `makeSupervisorEventBus` in `packages/supervision/src/events/event-bus.ts`
 - `makeSupervisorOrchestrator` in `packages/supervision/src/orchestration/orchestrator.ts`
 - `makeSupervisorRegistry` in `packages/supervision/src/orchestration/registry.ts`
 - `makeSupervisor` in `packages/supervision/src/supervisor/supervisor.ts`
 
-### `packages/nest/effect` — 0 `serviceOver` files, 2 `make` functions
+### `packages/nest/effect` — 0 `serviceOver` files, **0** `make` functions (converted 2026-11-17; `src/access/**` excluded)
+
 `make` functions:
+
 - `makeAuthz` in `packages/nest/effect/src/authz.ts`
 - `makeEffectHost` in `packages/nest/effect/src/effect-host.ts`
 
-### `packages/environment` — 0 `serviceOver` files, 2 `make` functions
+### `packages/environment` — 0 `serviceOver` files, **0** `make` functions (converted 2026-11-17)
+
 `make` functions:
+
 - `makeEnvironment` in `packages/environment/src/environment.ts`
 - `makeLenientEnvironment` in `packages/environment/src/environment.ts`
 
-### `apps/api/services/project` — 0 `serviceOver` files, 1 `make` functions
-`make` functions:
-- `makeDnsProviderGateway` in `apps/api/services/project/src/modules/network/dns-provider.gateway.ts`
+### `apps/api/tier/project` — 0 `serviceOver` files, **0** `make` functions (2026-11-17)
 
-### `packages/nest/schema` — 0 `serviceOver` files, 1 `make` functions
 `make` functions:
+
+`makeDnsProviderGateway` → `DnsProviderGateway` class (service client is a constructor argument; `DnsProviderShape` is
+still `Pick<DnsProviderGateway, …>`), built by the module with `useFactory: (clients) => new DnsProviderGateway(clients)`.
+
+### `packages/nest/schema` — 0 `serviceOver` files, **0** `make` functions (converted 2026-11-17)
+
+`make` functions:
+
 - `makePgResealStore` in `packages/nest/schema/src/codecs/reseal.ts`
 
-### `packages/rate-limit` — 0 `serviceOver` files, 1 `make` functions
+### `packages/rate-limit` — 0 `serviceOver` files, **0** `make` functions (converted 2026-11-17)
+
 `make` functions:
+
 - `makeSlidingWindowLimiter` in `packages/rate-limit/src/sliding-window.ts`
 
-### `packages/service-client` — 0 `serviceOver` files, 1 `make` functions
+### `packages/service-client` — 0 `serviceOver` files, 1 `make` function (`makeServiceFetch`, a curried adapter; see 2026-11-17)
+
 `make` functions:
+
 - `makeServiceFetch` in `packages/service-client/src/transport/service-fetch.ts`
 
-### `packages/system-metrics` — 0 `serviceOver` files, 1 `make` functions
+### `packages/system-metrics` — 0 `serviceOver` files, **0** `make` functions (converted 2026-11-17)
+
 `make` functions:
+
 - `makeSystemMetrics` in `packages/system-metrics/src/system-metrics.ts`
 
-### `packages/events` — 0 `serviceOver` files, 1 `make` functions
+### `packages/events` — 0 `serviceOver` files, **0** `make` functions (converted 2026-11-17)
+
 `make` functions:
+
 - `makeEventJournal` in `packages/events/src/journal/event-journal.ts`
 
-### `packages/node/agent-container` — 0 `serviceOver` files, 1 `make` functions
+### `packages/node/agent-container` — 0 `serviceOver` files, **0** `make` functions (converted 2026-11-17)
+
 `make` functions:
+
 - `makeNodeAgentEngine` in `packages/node/agent-container/src/agent-container.ts`
 
-### `packages/lifecycle` — 0 `serviceOver` files, 1 `make` functions
+### `packages/lifecycle` — package no longer exists (stale inventory)
+
 `make` functions:
+
 - `makeAppLifecycle` in `packages/lifecycle/src/app-lifecycle.ts`
 
-### `packages/database` — 0 `serviceOver` files, 1 `make` functions
+### `packages/database` — 0 `serviceOver` files, **0** `make` functions (converted 2026-11-17)
+
 `make` functions:
+
 - `makeDatabaseHandle` in `packages/database/src/database-handle.ts`
