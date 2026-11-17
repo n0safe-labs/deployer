@@ -1,7 +1,8 @@
 import { Effect } from 'effect'
 
-import { EventLogUnavailable, type EventLogStoreShape } from '@deployer/events'
 import { AppLifecycle, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
+
+import { EventLogUnavailable, type EventLogStoreShape } from '@deployer/events'
 import {
     createGlobalModule,
     EffectHost,
@@ -14,34 +15,22 @@ import {
 import { DatabaseModule } from '../database/database.module'
 import { DatabasePort } from '../database/storage'
 
-import {
-    BaseEventService,
-    CoreEventStreamPoolService,
-    makeCoreEventStreamPoolService,
-} from './base/index'
+import { BaseEventService, CoreEventStreamPoolService } from './base/index'
 import { EventConsumerRegistry } from './consumers/event-consumer-registry'
 import { LocalEventOutboxDispatcherService } from './outbox/local-event-outbox-dispatcher.service'
 import {
     LocalEventOutboxRepository,
-    makeLocalEventOutboxRepository,
     type LocalEventOutboxRepositoryShape,
 } from './outbox/local-event-outbox.repository'
 import {
     CoreEventLogRepository,
-    makeCoreEventLogRepository,
     type CoreEventLogRepositoryShape,
 } from './repositories/core-event-log.repository'
-import {
-    CoreEventStreamRepository,
-    makeCoreEventStreamRepository,
-    type CoreEventStreamRepositoryShape,
-} from './repositories/core-event-stream.repository'
-import {
-    CoreEventSyncService,
-    makeCoreEventSyncService,
-} from './services/core-event-sync.service'
+import { CoreEventStreamRepository } from './repositories/core-event-stream.repository'
+import { CoreEventSyncService } from './services/core-event-sync.service'
 
 import type { CoreEventStreamPoolServiceShape } from './base/index'
+import type { CoreEventStreamRepositoryShape } from './repositories/core-event-stream.repository'
 import type { Context } from 'effect'
 
 /** The log repository as the journal's Effect store: a failure becomes an `EventLogUnavailable` carrying the original error. */
@@ -86,33 +75,33 @@ export const EventsModule = createGlobalModule({
             provide: CoreEventLogRepository,
             useFactory: (
                 database: Context.Service.Shape<typeof DatabasePort>
-            ) => makeCoreEventLogRepository(database),
+            ) => new CoreEventLogRepository.live(database),
             inject: [DatabasePort],
         },
         {
             provide: CoreEventStreamRepository,
             useFactory: (
                 database: Context.Service.Shape<typeof DatabasePort>
-            ) => makeCoreEventStreamRepository(database),
+            ) => new CoreEventStreamRepository.live(database),
             inject: [DatabasePort],
         },
         {
             provide: LocalEventOutboxRepository,
             useFactory: (
                 database: Context.Service.Shape<typeof DatabasePort>
-            ) => makeLocalEventOutboxRepository(database),
+            ) => new LocalEventOutboxRepository.live(database),
             inject: [DatabasePort],
         },
         {
             provide: CoreEventStreamPoolService,
-            useFactory: () => makeCoreEventStreamPoolService(),
+            useClass: CoreEventStreamPoolService.live,
         },
         {
             provide: CoreEventSyncService,
             useFactory: (
                 repository: CoreEventStreamRepositoryShape,
                 streamPool: CoreEventStreamPoolServiceShape
-            ) => makeCoreEventSyncService({ repository, streamPool }),
+            ) => new CoreEventSyncService.live(repository, streamPool),
             inject: [CoreEventStreamRepository, CoreEventStreamPoolService],
         },
         {

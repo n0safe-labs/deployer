@@ -34,66 +34,52 @@ export class PlatformHealthService extends Context.Service<
     PlatformHealthService,
     PlatformHealthServiceShape
 >()('bff/PlatformHealthService') {
-    /** The platform's `fetch`; a spec passes a fake to `makePlatformHealthService`. */
-    static readonly live: PlatformHealthServiceShape =
-        makePlatformHealthService(globalThis.fetch)
-}
+    /** The platform's `fetch` is a constructor argument; a spec passes a fake. */
+    static readonly live = class PlatformHealthServiceImpl implements PlatformHealthServiceShape {
+        constructor(
+            private readonly fetchReady: typeof fetch = globalThis.fetch
+        ) {}
 
-/**
- * Services whose absence must not fail the platform verdict.
- *
- * `node-agent` is one-per-node and scheduled per deployment: the compose dev
- * profile has no agent at all, and the agent brings up the mesh address the swarm
- * binds in prod. Probing it is still useful (it is listed, with its reason), but a
- * deployment that does not run one is not a degraded platform — treating it as one
- * made the wizard's handover report failure on a stack where every API service was
- * green.
- */
-const OPTIONAL_SERVICES: ReadonlySet<string> = new Set(['node-agent'])
+        private async probe(name: ApiServiceName): Promise<ServiceHealth> {
+            const url = apiServiceUrl(name)
+            const started = Date.now()
 
-export function makePlatformHealthService(
-    fetchReady: typeof fetch
-): PlatformHealthServiceShape {
-    const probe = async (name: ApiServiceName): Promise<ServiceHealth> => {
-        const url = apiServiceUrl(name)
-        const started = Date.now()
+            try {
+                const response = await this.fetchReady(`${url}/health/ready`, {
+                    // Bounded: a hung service must not hang the roll-up, or `deployer status`
+                    // would be unusable in exactly the situation it is needed.
+                    signal: AbortSignal.timeout(3_000),
+                })
+                const latencyMs = Date.now() - started
 
-        try {
-            const response = await fetchReady(`${url}/health/ready`, {
-                // Bounded: a hung service must not hang the roll-up, or `deployer status`
-                // would be unusable in exactly the situation it is needed.
-                signal: AbortSignal.timeout(3_000),
-            })
-            const latencyMs = Date.now() - started
-
-            if (response.ok) {
-                return { name, healthy: true, url, latencyMs }
-            }
-            return {
-                name,
-                healthy: false,
-                url,
-                latencyMs,
-                reason:
-                    response.status === 503
-                        ? 'not ready (starting or a dependency is down)'
-                        : `HTTP ${String(response.status)}`,
-            }
-        } catch (error: unknown) {
-            return {
-                name,
-                healthy: false,
-                url,
-                reason: error instanceof Error ? error.message : String(error),
+                if (response.ok) {
+                    return { name, healthy: true, url, latencyMs }
+                }
+                return {
+                    name,
+                    healthy: false,
+                    url,
+                    latencyMs,
+                    reason:
+                        response.status === 503
+                            ? 'not ready (starting or a dependency is down)'
+                            : `HTTP ${String(response.status)}`,
+                }
+            } catch (error: unknown) {
+                return {
+                    name,
+                    healthy: false,
+                    url,
+                    reason:
+                        error instanceof Error ? error.message : String(error),
+                }
             }
         }
-    }
 
-    return {
-        getHealth: () =>
-            Effect.promise(async () => {
+        getHealth(): Effect.Effect<PlatformHealth> {
+            return Effect.promise(async () => {
                 const results = await Promise.all(
-                    API_SERVICE_NAMES.map((name) => probe(name))
+                    API_SERVICE_NAMES.map((name) => this.probe(name))
                 )
 
                 // Three states, not a boolean — see `platformHealthSchema`. `latencyMs` is what
@@ -107,18 +93,30 @@ export function makePlatformHealthService(
                 const required = results.filter(
                     (result) => !OPTIONAL_SERVICES.has(result.name)
                 )
-                const state =
-                    required.every((result) => result.healthy)
-                        ? 'healthy'
-                        : reachable.length === 0
-                          ? 'unreachable'
-                          : 'degraded'
+                const state = required.every((result) => result.healthy)
+                    ? 'healthy'
+                    : reachable.length === 0
+                      ? 'unreachable'
+                      : 'degraded'
 
                 return {
                     state,
                     services: results,
                     checkedAt: new Date().toISOString(),
                 }
-            }),
+            })
+        }
     }
 }
+
+/**
+ * Services whose absence must not fail the platform verdict.
+ *
+ * `node-agent` is one-per-node and scheduled per deployment: the compose dev
+ * profile has no agent at all, and the agent brings up the mesh address the swarm
+ * binds in prod. Probing it is still useful (it is listed, with its reason), but a
+ * deployment that does not run one is not a degraded platform — treating it as one
+ * made the wizard's handover report failure on a stack where every API service was
+ * green.
+ */
+const OPTIONAL_SERVICES: ReadonlySet<string> = new Set(['node-agent'])

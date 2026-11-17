@@ -3,6 +3,7 @@ import { Test, type TestingModule } from '@nestjs/testing'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 import { AppLifecycle } from '@n0safe-labs/lifecycle'
+
 import { EffectRuntime } from '@deployer/nest-effect'
 import { LocalDatabase, NodeConfigRepository } from '@deployer/node-state'
 
@@ -72,12 +73,14 @@ vi.mock('./services/database-startup-guard.service', () => ({
     },
 }))
 vi.mock('./services/database-probe.service', () => ({
-    DatabaseProbeService: class {},
-    makeDatabaseProbeService: () => ({}),
+    DatabaseProbeService: class {
+        static readonly live = class {}
+    },
 }))
 vi.mock('./services/database-failure-tracker.service', () => ({
-    DatabaseFailureTracker: class {},
-    makeDatabaseFailureTracker: () => ({}),
+    DatabaseFailureTracker: class {
+        static readonly live = class {}
+    },
 }))
 
 /** What the real lifecycle module and the node-state module would provide to the factories below. */

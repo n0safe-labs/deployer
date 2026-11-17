@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { makeEffectHost } from './effect-host'
+import { EffectHost } from './effect-host'
 
 import type { EffectRuntime } from './effect-runtime'
 
@@ -35,7 +35,7 @@ const fakeRuntime = () => {
 describe('EffectHost', () => {
     it('runs a program through the runtime', async () => {
         const { runtime } = fakeRuntime()
-        const host = makeEffectHost(runtime)
+        const host = new EffectHost.live(runtime)
 
         await expect(host.run(Effect.succeed(42))).resolves.toBe(42)
         expect(runtime.runPromise).toHaveBeenCalledTimes(1)
@@ -43,7 +43,7 @@ describe('EffectHost', () => {
 
     it('runs a program and rejects with the original failure', async () => {
         const { runtime } = fakeRuntime()
-        const host = makeEffectHost(runtime)
+        const host = new EffectHost.live(runtime)
 
         await expect(
             host.runUnwrapped(Effect.fail(new Error('boom')))
@@ -53,7 +53,7 @@ describe('EffectHost', () => {
 
     it('forks a long-lived program, counts it, and stops it on demand', async () => {
         const { runtime, runFork } = fakeRuntime()
-        const host = makeEffectHost(runtime)
+        const host = new EffectHost.live(runtime)
 
         const stop = host.fork('loop', Effect.never)
         expect(runFork).toHaveBeenCalledTimes(1)
@@ -65,7 +65,7 @@ describe('EffectHost', () => {
 
     it('is safe to stop twice', async () => {
         const { runtime } = fakeRuntime()
-        const host = makeEffectHost(runtime)
+        const host = new EffectHost.live(runtime)
 
         const stop = host.fork('loop', Effect.never)
         await stop()

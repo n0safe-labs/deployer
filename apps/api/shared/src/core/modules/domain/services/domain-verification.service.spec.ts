@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '../../database/storage'
 import { ProjectDomainNotFoundError } from '../errors'
+
+import { DomainVerificationService } from './domain-verification.service'
+
 import type { ProjectDomainRepositoryShape } from '../repositories/project-domain.repository'
 
-import { makeDomainVerificationService } from './domain-verification.service'
 
 const resolveTxt = vi.fn()
 
@@ -43,7 +45,7 @@ function service(domain: unknown, pending: unknown[] = []) {
     } as unknown as ProjectDomainRepositoryShape
     return {
         repository,
-        service: makeDomainVerificationService(repository, {} as never),
+        service: new DomainVerificationService.live(repository, {} as never),
     }
 }
 
@@ -176,7 +178,7 @@ describe('DomainVerificationService', () => {
     it('declares its sweep in the shape, and no onModuleInit', () => {
         const { service: s } = service(verified)
         expect(s.run).toBeTypeOf('function')
-        expect(s.onModuleInit).toBeUndefined()
+        expect((s as { onModuleInit?: unknown }).onModuleInit).toBeUndefined()
     })
 
     it('builds a verification token carrying the domain', () => {

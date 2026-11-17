@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { API_SERVICE_NAMES } from '@deployer/env'
 
-import { makePlatformHealthService } from './platform-health.service'
+import { PlatformHealthService } from './platform-health.service'
 
 const answer = (status: number) =>
     (() =>
@@ -11,7 +11,7 @@ const answer = (status: number) =>
             new Response(null, { status })
         )) as unknown as typeof fetch
 const run = (fetchReady: typeof fetch) =>
-    Effect.runPromise(makePlatformHealthService(fetchReady).getHealth())
+    Effect.runPromise(new PlatformHealthService.live(fetchReady).getHealth())
 
 describe('PlatformHealthService', () => {
     it('is healthy when every service answers ready', async () => {

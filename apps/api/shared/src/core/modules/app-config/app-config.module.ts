@@ -6,21 +6,9 @@
  */
 import { createGlobalModule } from '@deployer/nest-effect'
 
-import { DatabasePort } from '../database/storage'
-
-import { AppConfigService, makeAppConfigService } from './app-config.service'
-
-import type { Context } from 'effect'
+import { AppConfigService } from './app-config.service'
 
 export const AppConfigModule = createGlobalModule({
-    providers: [
-        {
-            provide: AppConfigService,
-            useFactory: (
-                database: Context.Service.Shape<typeof DatabasePort>
-            ) => makeAppConfigService(database),
-            inject: [DatabasePort],
-        },
-    ],
+    providers: [{ provide: AppConfigService, useClass: AppConfigService.live }],
     exports: [AppConfigService],
 })

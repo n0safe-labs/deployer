@@ -35,46 +35,50 @@ const OBJECT_ID = 1
  * pool would release the lock the moment that statement ends. The client is therefore taken with `pool.connect()` and kept
  * until release. The key is fixed: it names the BOOT sequence, not a caller, so every replica contends on purpose.
  */
-export function makeBootstrapAdvisoryLockService(
-    pool: Pool
-): BootstrapAdvisoryLockServiceShape {
-    /** The connection holding the lock; `null` when this replica does not hold it. */
-    let holder: PoolClient | null = null
+export class BootstrapAdvisoryLockService extends Context.Service<
+    BootstrapAdvisoryLockService,
+    BootstrapAdvisoryLockServiceShape
+>()('shared/BootstrapAdvisoryLockService') {
+    static readonly live = class BootstrapAdvisoryLockServiceImpl implements BootstrapAdvisoryLockServiceShape {
+        /** The connection holding the lock; `null` when this replica does not hold it. */
+        private holder: PoolClient | null = null
 
-    const release: BootstrapAdvisoryLockServiceShape['release'] = () =>
-        Effect.gen(function* () {
-            const client = holder
-            if (client === null) return
-            holder = null
+        constructor(private readonly pool: Pool) {}
 
-            // The connection is dropped below either way; a lost unlock cannot be recovered here, and it only lasts for the
-            // life of that session.
-            yield* Effect.tryPromise(() =>
-                client.query('SELECT pg_advisory_unlock($1, $2)', [
-                    CLASS_ID,
-                    OBJECT_ID,
-                ])
-            ).pipe(
-                Effect.catch((error: unknown) =>
-                    Effect.logWarning(
-                        `Advisory lock release failed: ${error instanceof Error ? error.message : String(error)}`
+        release(): ReturnType<BootstrapAdvisoryLockServiceShape['release']> {
+            return Effect.gen({ self: this }, function* () {
+                const client = this.holder
+                if (client === null) return
+                this.holder = null
+
+                // The connection is dropped below either way; a lost unlock cannot be recovered here, and it only lasts for the
+                // life of that session.
+                yield* Effect.tryPromise(() =>
+                    client.query('SELECT pg_advisory_unlock($1, $2)', [
+                        CLASS_ID,
+                        OBJECT_ID,
+                    ])
+                ).pipe(
+                    Effect.catch((error: unknown) =>
+                        Effect.logWarning(
+                            `Advisory lock release failed: ${error instanceof Error ? error.message : String(error)}`
+                        )
+                    ),
+                    Effect.ensuring(
+                        Effect.sync(() => {
+                            client.release()
+                        })
                     )
-                ),
-                Effect.ensuring(
-                    Effect.sync(() => {
-                        client.release()
-                    })
                 )
-            )
-        })
+            })
+        }
 
-    return {
-        acquire: () =>
-            Effect.gen(function* () {
-                if (holder !== null) return true
+        acquire(): ReturnType<BootstrapAdvisoryLockServiceShape['acquire']> {
+            return Effect.gen({ self: this }, function* () {
+                if (this.holder !== null) return true
 
                 const client = yield* Effect.tryPromise({
-                    try: () => pool.connect(),
+                    try: () => this.pool.connect(),
                     catch: (cause) => new AdvisoryLockFailed({ cause }),
                 })
                 const locked = yield* Effect.tryPromise({
@@ -96,16 +100,16 @@ export function makeBootstrapAdvisoryLockService(
                     client.release()
                     return false
                 }
-                holder = client
+                this.holder = client
                 return true
-            }),
-        release,
+            })
+        }
+
         // Teardown safety net: a lock must not outlive the scope that took it.
-        onModuleDestroy: () => release(),
+        onModuleDestroy(): ReturnType<
+            BootstrapAdvisoryLockServiceShape['release']
+        > {
+            return this.release()
+        }
     }
 }
-
-export class BootstrapAdvisoryLockService extends Context.Service<
-    BootstrapAdvisoryLockService,
-    BootstrapAdvisoryLockServiceShape
->()('shared/BootstrapAdvisoryLockService') {}

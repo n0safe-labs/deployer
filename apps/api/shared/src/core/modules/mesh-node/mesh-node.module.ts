@@ -13,7 +13,7 @@ import { createGlobalModule } from '@deployer/nest-effect'
 
 import { EnvModule, EnvService } from '../../../config/env/env.module'
 
-import { ClusterSettings, makeClusterSettings } from './cluster-settings'
+import { ClusterSettings } from './cluster-settings'
 import {
     NodeAgentBootstrap,
     nodeAgentBootstrapLifecycle,
@@ -27,7 +27,7 @@ export const MeshNodeModule = createGlobalModule({
         {
             provide: ClusterSettings,
             useFactory: (env: EnvService) =>
-                makeClusterSettings(nodeDoorFromEnv(env)),
+                new ClusterSettings.live(nodeDoorFromEnv(env)),
             inject: [EnvService],
         },
         NodeAgentBootstrap.provider,

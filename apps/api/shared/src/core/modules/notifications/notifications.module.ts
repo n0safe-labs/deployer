@@ -11,10 +11,7 @@ import { builtInChannelAdapters } from './channels/adapters'
 import { ChannelAdapterRegistry } from './channels/registry'
 import { NotificationChannelsService } from './channels-service'
 import { NotificationDispatcher } from './dispatcher'
-import {
-    NotificationRepository,
-    makeNotificationRepository,
-} from './repository'
+import { NotificationRepository } from './repository'
 
 import type { NotificationRepositoryShape } from './repository'
 import type { Context } from 'effect'
@@ -45,7 +42,7 @@ export const NotificationsModule = createGlobalModule({
             provide: NotificationRepository,
             useFactory: (
                 database: Context.Service.Shape<typeof DatabasePort>
-            ) => makeNotificationRepository(database),
+            ) => new NotificationRepository.live(database),
             inject: [DatabasePort],
         },
         {

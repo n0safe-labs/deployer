@@ -1,10 +1,10 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { makeConfigurationStateMachineBuilderService } from './configuration-state-machine-builder.service'
+import { ConfigurationStateMachineBuilderService } from './configuration-state-machine-builder.service'
 
 describe('ConfigurationStateMachineBuilderService', () => {
-    const service = makeConfigurationStateMachineBuilderService()
+    const service = new ConfigurationStateMachineBuilderService.live()
 
     it('builds typed state-machine definitions with dependencies, transitions, and rules', () => {
         const machine = service

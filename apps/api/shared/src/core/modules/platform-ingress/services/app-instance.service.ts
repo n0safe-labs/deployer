@@ -65,14 +65,24 @@ export type AppInstanceServiceShape = {
 const hash = (rawToken: string): string =>
     createHash('sha256').update(rawToken).digest('hex')
 
-export function makeAppInstanceService(
-    database: Context.Service.Shape<typeof DatabasePort>
-): AppInstanceServiceShape {
-    return {
-        create: (input) =>
-            Effect.gen(function* () {
+export class AppInstanceService extends Context.Service<
+    AppInstanceService,
+    AppInstanceServiceShape
+>()('shared/AppInstanceService') {
+    /** The database is a constructor argument: the module builds it over the global `DatabasePort`. */
+    static readonly live = class AppInstanceServiceImpl implements AppInstanceServiceShape {
+        constructor(
+            private readonly database: Context.Service.Shape<
+                typeof DatabasePort
+            >
+        ) {}
+
+        create(
+            input: Parameters<AppInstanceServiceShape['create']>[0]
+        ): ReturnType<AppInstanceServiceShape['create']> {
+            return Effect.gen({ self: this }, function* () {
                 const raw = randomBytes(32).toString('base64url')
-                const [row] = yield* storage(database, (db) =>
+                const [row] = yield* storage(this.database, (db) =>
                     db
                         .insert(appInstances)
                         .values({
@@ -92,10 +102,13 @@ export function makeAppInstanceService(
                     `Created ${input.kind} app instance "${input.label}" (${row.id})`
                 )
                 return { instanceId: row.id, appToken: raw }
-            }),
+            })
+        }
 
-        verifyByToken: (rawToken) =>
-            storage(database, (db) =>
+        verifyByToken(
+            rawToken: string
+        ): ReturnType<AppInstanceServiceShape['verifyByToken']> {
+            return storage(this.database, (db) =>
                 db
                     .select()
                     .from(appInstances)
@@ -106,13 +119,16 @@ export function makeAppInstanceService(
                     const row = rows[0]
                     return row?.status === 'active' ? row : null
                 })
-            ),
+            )
+        }
 
-        heartbeat: (rawToken) =>
-            Effect.gen(function* () {
+        heartbeat(
+            rawToken: string
+        ): ReturnType<AppInstanceServiceShape['heartbeat']> {
+            return Effect.gen({ self: this }, function* () {
                 const tokenHash = hash(rawToken)
                 const touch = (status: 'active' | 'stale') =>
-                    storage(database, (db) =>
+                    storage(this.database, (db) =>
                         db
                             .update(appInstances)
                             .set({
@@ -132,13 +148,20 @@ export function makeAppInstanceService(
                 if (updated !== undefined) return updated.lastSeenAt
                 // A stale-but-not-revoked heartbeat reactivates the instance.
                 return (yield* touch('stale'))[0]?.lastSeenAt ?? null
-            }),
+            })
+        }
 
-        list: () => storage(database, (db) => db.select().from(appInstances)),
+        list(): ReturnType<AppInstanceServiceShape['list']> {
+            return storage(this.database, (db) =>
+                db.select().from(appInstances)
+            )
+        }
 
-        revoke: (instanceId) =>
-            Effect.gen(function* () {
-                const updated = yield* storage(database, (db) =>
+        revoke(
+            instanceId: string
+        ): ReturnType<AppInstanceServiceShape['revoke']> {
+            return Effect.gen({ self: this }, function* () {
+                const updated = yield* storage(this.database, (db) =>
                     db
                         .update(appInstances)
                         .set({ status: 'revoked', updatedAt: new Date() })
@@ -152,11 +175,14 @@ export function makeAppInstanceService(
                 if (row?.status !== 'revoked') return false
                 yield* Effect.logWarning(`Revoked app instance ${instanceId}`)
                 return true
-            }),
+            })
+        }
 
-        sweepStale: (now = new Date()) =>
-            Effect.gen(function* () {
-                yield* storage(database, (db) =>
+        sweepStale(
+            now: Date = new Date()
+        ): ReturnType<AppInstanceServiceShape['sweepStale']> {
+            return Effect.gen({ self: this }, function* () {
+                yield* storage(this.database, (db) =>
                     db
                         .update(appInstances)
                         .set({ status: 'stale', updatedAt: now })
@@ -170,7 +196,7 @@ export function makeAppInstanceService(
                             )
                         )
                 )
-                yield* storage(database, (db) =>
+                yield* storage(this.database, (db) =>
                     db
                         .update(appInstances)
                         .set({ status: 'revoked', updatedAt: now })
@@ -186,10 +212,11 @@ export function makeAppInstanceService(
                             )
                         )
                 )
-            }),
+            })
+        }
 
-        findManaged: () =>
-            storage(database, (db) =>
+        findManaged(): ReturnType<AppInstanceServiceShape['findManaged']> {
+            return storage(this.database, (db) =>
                 db
                     .select()
                     .from(appInstances)
@@ -200,11 +227,7 @@ export function makeAppInstanceService(
                         )
                     )
                     .limit(1)
-            ).pipe(Effect.map((rows) => rows[0] ?? null)),
+            ).pipe(Effect.map((rows) => rows[0] ?? null))
+        }
     }
 }
-
-export class AppInstanceService extends Context.Service<
-    AppInstanceService,
-    AppInstanceServiceShape
->()('shared/AppInstanceService') {}

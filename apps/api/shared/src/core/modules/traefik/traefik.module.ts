@@ -105,7 +105,7 @@ export class TraefikCoreModule extends createModuleContext({
         },
         {
             provide: TraefikMiddlewareLibraryService,
-            useValue: TraefikMiddlewareLibraryService.live,
+            useClass: TraefikMiddlewareLibraryService.live,
         },
         {
             provide: TraefikEventService,

@@ -15,7 +15,7 @@ import { buildTar, buildZip, gzip } from '@deployer/effect-platform/testing'
 
 import { ArchiveExtractionFailure, ArchiveRejected } from '../errors'
 
-import { makeGitService, type GitServiceShape } from './git.service'
+import { GitService, type GitServiceShape } from './git.service'
 
 /**
  * `extractUploadedFile` is the upload entry point for zip/tar deployments. These specs pin the
@@ -35,7 +35,7 @@ describe('GitService.extractUploadedFile', () => {
         workspace = join(root, 'workspace')
         uploads = join(root, 'uploads')
         mkdirSync(uploads, { recursive: true })
-        service = makeGitService({ workspaceDir: workspace })
+        service = new GitService.live(workspace)
     })
 
     afterEach(() => {

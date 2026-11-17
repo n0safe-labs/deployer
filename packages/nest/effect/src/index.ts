@@ -5,7 +5,6 @@ export { EffectHostModule } from './effect-host.module'
 export {
     EffectHost,
     effectHostProvider,
-    makeEffectHost,
     type EffectHostShape,
 } from './effect-host'
 export { EffectRuntimeModule } from './effect-runtime.module'

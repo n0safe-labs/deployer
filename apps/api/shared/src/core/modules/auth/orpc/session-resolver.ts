@@ -17,21 +17,22 @@ export type SessionResolverShape = {
     ) => Effect.Effect<UserSession | null, SessionLookupFailed>
 }
 
-/** Tag and contract: how a request's session is found. Better Auth is the implementation (`makeSessionResolver`). */
+/** Tag and contract: how a request's session is found. Better Auth is the implementation (`SessionResolver.live`). */
 export class SessionResolver extends Context.Service<
     SessionResolver,
     SessionResolverShape
->()('auth/SessionResolver') {}
+>()('auth/SessionResolver') {
+    /**
+     * Resolves the session through Better Auth's `getSession`, which verifies the signed cookie and reads the
+     * session row. Its answer comes back in one of three shapes (a wrapped `Response`, a bare `Response`, or the
+     * session itself), all of which are read here.
+     */
+    static readonly live = class SessionResolverImpl implements SessionResolverShape {
+        constructor(private readonly auth: Auth) {}
 
-/**
- * Resolves the session through Better Auth's `getSession`, which verifies the signed cookie and reads the
- * session row. Its answer comes back in one of three shapes (a wrapped `Response`, a bare `Response`, or the
- * session itself), all of which are read here.
- */
-export function makeSessionResolver(auth: Auth): SessionResolverShape {
-    return {
-        resolve: (headers) =>
-            Effect.tryPromise({
+        resolve(headers: Headers): ReturnType<SessionResolverShape['resolve']> {
+            const auth = this.auth
+            return Effect.tryPromise({
                 try: async (): Promise<UserSession | null> => {
                     const raw: unknown = await auth.api.getSession({
                         headers,
@@ -58,6 +59,7 @@ export function makeSessionResolver(auth: Auth): SessionResolverShape {
                         : null
                 },
                 catch: (cause) => new SessionLookupFailed({ cause }),
-            }),
+            })
+        }
     }
 }

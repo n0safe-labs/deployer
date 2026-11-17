@@ -1,4 +1,5 @@
 import { AppLifecycle, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
+
 import {
     createModuleContext,
     EffectHost,
@@ -10,14 +11,8 @@ import {
     NodeConfigRepository,
     type NodeConfigRepositoryShape,
 } from '@deployer/node-state'
-import {
-    SwarmBootstrap,
-    SwarmCluster,
-    type SwarmBootstrapShape,
-    type SwarmClusterShape,
-} from '@deployer/swarm'
 
-import { EnvModule, EnvService } from '../../../config/env/env.module'
+import { EnvModule } from '../../../config/env/env.module'
 import { LocalDatabaseModule } from '../database/local/local-database.module'
 import { CoreDockerModule } from '../docker/docker.module'
 import {
@@ -39,10 +34,7 @@ import { CoreReachabilityModule } from '../reachability/core-reachability.module
 import { SupervisorsModule } from '../supervision/index'
 import { SwarmCoreModule } from '../swarm/swarm.module'
 
-import {
-    InitializationService,
-    makeInitializationService,
-} from './services/initialization.service'
+import { InitializationService } from './services/initialization.service'
 import {
     LocalInitializationService,
     type LocalInitializationServiceShape,
@@ -113,7 +105,7 @@ export class CoreInitializationModule extends createModuleContext({
                 lifecycle: AppLifecycleShape,
                 host: EffectHostShape
             ) =>
-                makeInitializationService({
+                new InitializationService.live({
                     nodeConfigRepository,
                     localInitializationService,
                     remoteInitializationService,

@@ -67,55 +67,67 @@ export type EdgeProviderRegistryShape = {
     readonly accountsInUse: (lanes: IngressLanes) => string[]
 }
 
-export function makeEdgeProviderRegistry(): EdgeProviderRegistryShape {
-    const logger = new Logger('EdgeProviderRegistry')
-    const providers = new Map<string, EdgeProvider>()
+export class EdgeProviderRegistry extends Context.Service<
+    EdgeProviderRegistry,
+    EdgeProviderRegistryShape
+>()('shared/EdgeProviderRegistry') {
+    /**
+     * The plugin set is process state, so it lives in the instance. The reads are pure lookups and stay synchronous;
+     * the two operations that can refuse (`get`, `normalize`) and `register` are Effects with tagged failures.
+     */
+    static readonly live = class EdgeProviderRegistryImpl implements EdgeProviderRegistryShape {
+        private readonly logger = new Logger('EdgeProviderRegistry')
+        private readonly providers = new Map<string, EdgeProvider>()
 
-    const find = (id: string): EdgeProvider | null => providers.get(id) ?? null
-    const get = (
-        id: string
-    ): Effect.Effect<EdgeProvider, EdgeProviderUnknown> => {
-        const provider = find(id)
-        return provider === null
-            ? Effect.fail(
-                  new EdgeProviderUnknown({
-                      id,
-                      available: [...providers.keys()],
-                  })
-              )
-            : Effect.succeed(provider)
-    }
-    const active = (lanes: IngressLanes): EdgeProvider | null =>
-        lanes.public === null ? null : find(lanes.public.provider)
-
-    return {
-        register: (provider) =>
-            Effect.gen(function* () {
+        register(
+            provider: EdgeProvider
+        ): ReturnType<EdgeProviderRegistryShape['register']> {
+            return Effect.gen({ self: this }, function* () {
                 const { id } = provider.descriptor
-                if (providers.has(id))
+                if (this.providers.has(id))
                     return yield* new EdgeProviderAlreadyRegistered({ id })
-                providers.set(id, provider)
+                this.providers.set(id, provider)
                 yield* Effect.logInfo(
                     `Edge provider registered: ${id} (${provider.descriptor.kind})`
                 )
-            }),
+            })
+        }
 
-        descriptors: () =>
-            [...providers.values()]
+        descriptors(): EdgeProviderDescriptor[] {
+            return [...this.providers.values()]
                 .map((provider) => provider.descriptor)
                 .sort(
                     (a, b) =>
                         Number(a.opensInboundPorts) -
                             Number(b.opensInboundPorts) ||
                         a.label.localeCompare(b.label)
-                ),
+                )
+        }
 
-        find,
-        get,
-        active,
+        find(id: string): EdgeProvider | null {
+            return this.providers.get(id) ?? null
+        }
 
-        ingressPlan: (lanes) => {
-            const provider = active(lanes)
+        get(id: string): ReturnType<EdgeProviderRegistryShape['get']> {
+            const provider = this.find(id)
+            return provider === null
+                ? Effect.fail(
+                      new EdgeProviderUnknown({
+                          id,
+                          available: [...this.providers.keys()],
+                      })
+                  )
+                : Effect.succeed(provider)
+        }
+
+        active(lanes: IngressLanes): EdgeProvider | null {
+            return lanes.public === null
+                ? null
+                : this.find(lanes.public.provider)
+        }
+
+        ingressPlan(lanes: IngressLanes): EdgeIngressPlan {
+            const provider = this.active(lanes)
             if (provider === null || lanes.public === null)
                 return NO_PUBLIC_EDGE
             const plan = provider.ingress(lanes.public)
@@ -123,17 +135,19 @@ export function makeEdgeProviderRegistry(): EdgeProviderRegistryShape {
                 plan.publishedPorts.length > 0 &&
                 !lanes.public.acknowledgedInboundPorts
             ) {
-                logger.error(
+                this.logger.error(
                     `Edge provider '${provider.descriptor.id}' asks for inbound ports without acknowledgement — none published`
                 )
                 return { ...plan, publishedPorts: [] }
             }
             return plan
-        },
+        }
 
-        normalize: (lane) =>
-            Effect.gen(function* () {
-                const provider = yield* get(lane.provider)
+        normalize(
+            lane: PublicLane
+        ): ReturnType<EdgeProviderRegistryShape['normalize']> {
+            return Effect.gen({ self: this }, function* () {
+                const provider = yield* this.get(lane.provider)
                 const { descriptor } = provider
                 const options = yield* normalizeOptions(
                     descriptor,
@@ -167,10 +181,11 @@ export function makeEdgeProviderRegistry(): EdgeProviderRegistryShape {
                         }),
                 })
                 return normalized
-            }),
+            })
+        }
 
-        accountsInUse: (lanes) => {
-            const provider = active(lanes)
+        accountsInUse(lanes: IngressLanes): string[] {
+            const provider = this.active(lanes)
             if (provider === null || lanes.public === null) return []
             const { options } = lanes.public
             return provider.descriptor.options.flatMap((field) => {
@@ -179,14 +194,9 @@ export function makeEdgeProviderRegistry(): EdgeProviderRegistryShape {
                     ? [value]
                     : []
             })
-        },
+        }
     }
 }
-
-export class EdgeProviderRegistry extends Context.Service<
-    EdgeProviderRegistry,
-    EdgeProviderRegistryShape
->()('shared/EdgeProviderRegistry') {}
 
 function normalizeOptions(
     descriptor: EdgeProviderDescriptor,

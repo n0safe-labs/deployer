@@ -60,26 +60,35 @@ async function probeOnce(
     }
 }
 
-export function makeDatabaseProbeService(): DatabaseProbeServiceShape {
-    const probe: DatabaseProbeServiceShape['probe'] = (databaseUrl, options) =>
-        Effect.promise(() => probeOnce(databaseUrl, options?.timeout ?? 5_000))
+export class DatabaseProbeService extends Context.Service<
+    DatabaseProbeService,
+    DatabaseProbeServiceShape
+>()('shared/DatabaseProbeService') {
+    static readonly live = class DatabaseProbeServiceImpl implements DatabaseProbeServiceShape {
+        probe(
+            databaseUrl: string,
+            options?: { timeout?: number }
+        ): ReturnType<DatabaseProbeServiceShape['probe']> {
+            return Effect.promise(() =>
+                probeOnce(databaseUrl, options?.timeout ?? 5_000)
+            )
+        }
 
-    return {
-        probe,
-        probeWithRetry: (databaseUrl, maxRetries = 3) =>
-            Effect.gen(function* () {
+        probeWithRetry(
+            databaseUrl: string,
+            maxRetries = 3
+        ): ReturnType<DatabaseProbeServiceShape['probeWithRetry']> {
+            return Effect.gen({ self: this }, function* () {
                 for (let attempt = 1; attempt <= maxRetries; attempt++) {
-                    const result = yield* probe(databaseUrl, { timeout: 5_000 })
+                    const result = yield* this.probe(databaseUrl, {
+                        timeout: 5_000,
+                    })
                     if (result.reachable) return result
                     if (attempt < maxRetries)
                         yield* Effect.sleep(1000 * Math.pow(2, attempt - 1))
                 }
-                return yield* probe(databaseUrl, { timeout: 5_000 })
-            }),
+                return yield* this.probe(databaseUrl, { timeout: 5_000 })
+            })
+        }
     }
 }
-
-export class DatabaseProbeService extends Context.Service<
-    DatabaseProbeService,
-    DatabaseProbeServiceShape
->()('shared/DatabaseProbeService') {}

@@ -12,6 +12,7 @@
  */
 
 import { AppLifecycle, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
+
 import {
     createGlobalModule,
     effectHostProvider,
@@ -27,17 +28,10 @@ import { AppLifecycleModule } from '../lifecycle'
 import { GLOBAL_DATABASE_POOL } from './database-connection'
 import { GlobalDatabaseModule } from './global/global-database.module'
 import { LocalDatabaseModule } from './local/local-database.module'
-import {
-    BootstrapAdvisoryLockService,
-    makeBootstrapAdvisoryLockService,
-} from './services/bootstrap-advisory-lock.service'
-import {
-    DatabaseFailureTracker,
-    makeDatabaseFailureTracker,
-} from './services/database-failure-tracker.service'
+import { BootstrapAdvisoryLockService } from './services/bootstrap-advisory-lock.service'
+import { DatabaseFailureTracker } from './services/database-failure-tracker.service'
 import {
     DatabaseProbeService,
-    makeDatabaseProbeService,
     type DatabaseProbeServiceShape,
 } from './services/database-probe.service'
 import { DatabaseStartupGuard } from './services/database-startup-guard.service'
@@ -67,7 +61,7 @@ export const DatabaseModule = createGlobalModule({
         effectHostProvider(),
         {
             provide: DatabaseProbeService,
-            useFactory: () => makeDatabaseProbeService(),
+            useClass: DatabaseProbeService.live,
         },
         {
             provide: DatabaseStartupGuard,
@@ -86,7 +80,7 @@ export const DatabaseModule = createGlobalModule({
         {
             provide: DatabaseFailureTracker,
             useFactory: (lifecycle: AppLifecycleShape) =>
-                makeDatabaseFailureTracker(lifecycle),
+                new DatabaseFailureTracker.live(lifecycle),
             inject: [AppLifecycle],
         },
         serviceLifecycle(DatabaseFailureTracker),
@@ -94,7 +88,8 @@ export const DatabaseModule = createGlobalModule({
         // pool it borrows a connection from.
         {
             provide: BootstrapAdvisoryLockService,
-            useFactory: (pool: Pool) => makeBootstrapAdvisoryLockService(pool),
+            useFactory: (pool: Pool) =>
+                new BootstrapAdvisoryLockService.live(pool),
             inject: [GLOBAL_DATABASE_POOL],
         },
         serviceLifecycle(BootstrapAdvisoryLockService),

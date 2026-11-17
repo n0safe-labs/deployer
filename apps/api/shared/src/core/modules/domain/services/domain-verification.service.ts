@@ -6,8 +6,8 @@ import { Context, Effect } from 'effect'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { DatabasePort, type StorageFailure } from '../../database/storage'
-
 import { ProjectDomainNotFoundError, VerificationAttemptError } from '../errors'
+
 import type {
     VerificationInstructions,
     VerifyDomainResult,
@@ -127,14 +127,39 @@ const lookupTxt = (recordName: string): Effect.Effect<TxtLookup> =>
         })
     )
 
-/** Stateful (it owns the periodic sweep), so it is built once over a repository whose requirements are already settled. */
-export function makeDomainVerificationService(
-    projectDomains: ProjectDomainRepositoryShape,
-    database: Context.Service.Shape<typeof DatabasePort>
-): DomainVerificationServiceShape {
-    const verifyProjectDomain: DomainVerificationServiceShape['verifyProjectDomain'] =
-        (projectId, domainId) =>
-            Effect.gen(function* () {
+export class DomainVerificationService extends Context.Service<
+    DomainVerificationService,
+    DomainVerificationServiceShape
+>()('shared/DomainVerificationService') {
+    /**
+     * Both collaborators are constructor arguments: `run` is a lifecycle member, whose channel cannot
+     * name the repository nor the `DatabasePort` its queries need.
+     */
+    static readonly live = class DomainVerificationServiceImpl implements DomainVerificationServiceShape {
+        constructor(
+            private readonly projectDomains: ProjectDomainRepositoryShape,
+            private readonly database: Context.Service.Shape<
+                typeof DatabasePort
+            >
+        ) {}
+
+        generateVerificationToken(registeredDomain: string): string {
+            return generateVerificationToken(registeredDomain)
+        }
+
+        getVerificationInstructions(
+            domain: string,
+            token: string
+        ): VerificationInstructions {
+            return getVerificationInstructions(domain, token)
+        }
+
+        verifyProjectDomain(
+            projectId: string,
+            domainId: string
+        ): ReturnType<DomainVerificationServiceShape['verifyProjectDomain']> {
+            return Effect.gen({ self: this }, function* () {
+                const projectDomains = this.projectDomains
                 const projectDomain = yield* projectDomains.findById(domainId)
                 if (projectDomain?.projectId !== projectId) {
                     return yield* new ProjectDomainNotFoundError({
@@ -242,64 +267,14 @@ export function makeDomainVerificationService(
                     },
                 } satisfies VerifyDomainResult
             })
+        }
 
-    const autoVerifyPendingDomains = (): Effect.Effect<
-        void,
-        never,
-        DatabasePort
-    > =>
-        Effect.gen(function* () {
-            yield* Effect.logInfo(
-                'Running auto-verification for pending domains...'
-            )
-            const candidates = yield* projectDomains.findPending()
-            const now = Date.now()
-            // `findPending` returns pending AND failed rows; back off per row instead of skipping failed forever.
-            const pending = candidates.filter((domain) => {
-                const last = domain.lastVerificationAttempt?.getTime()
-                if (last === undefined) return true
-                const interval =
-                    domain.verificationStatus === 'failed'
-                        ? FAILED_RETRY_MS
-                        : PENDING_RETRY_MS
-                return now - last >= interval
-            })
-            yield* Effect.logInfo(
-                `Found ${String(pending.length)} due domains to verify (of ${String(candidates.length)})`
-            )
-            yield* Effect.forEach(pending, (domain) =>
-                verifyProjectDomain(domain.projectId, domain.id).pipe(
-                    Effect.tap((result) =>
-                        result.success
-                            ? Effect.logInfo(
-                                  `Auto-verified domain: ${domain.domain}`
-                              )
-                            : Effect.logDebug(
-                                  `Auto-verification failed for ${domain.domain}: ${result.message}`
-                              )
-                    ),
-                    Effect.catch((error) =>
-                        Effect.logError(
-                            `Auto-verification error for domain ${domain.domain}: ${error.message}`
-                        )
-                    )
-                )
-            )
-            yield* Effect.logInfo('Auto-verification completed')
-        }).pipe(
-            Effect.catch((error) =>
-                Effect.logError(
-                    `Auto-verification job failed: ${error.message}`
-                )
-            )
-        )
-
-    return {
-        generateVerificationToken,
-        getVerificationInstructions,
-        verifyProjectDomain,
-        getPendingDomainsCount: (projectId) =>
-            projectDomains
+        getPendingDomainsCount(
+            projectId: string
+        ): ReturnType<
+            DomainVerificationServiceShape['getPendingDomainsCount']
+        > {
+            return this.projectDomains
                 .findByProjectId(projectId)
                 .pipe(
                     Effect.map(
@@ -308,36 +283,85 @@ export function makeDomainVerificationService(
                                 (d) => d.verificationStatus === 'pending'
                             ).length
                     )
-                ),
-        retryVerification: (projectId, domainId) =>
-            projectDomains
-                .update(domainId, {
+                )
+        }
+
+        retryVerification(
+            projectId: string,
+            domainId: string
+        ): ReturnType<DomainVerificationServiceShape['retryVerification']> {
+            return Effect.gen({ self: this }, function* () {
+                yield* this.projectDomains.update(domainId, {
                     verificationStatus: 'pending',
                     updatedAt: new Date(),
                 })
-                .pipe(
-                    Effect.flatMap(() =>
-                        verifyProjectDomain(projectId, domainId)
+                return yield* this.verifyProjectDomain(projectId, domainId)
+            })
+        }
+
+        autoVerifyPendingDomains(): ReturnType<
+            DomainVerificationServiceShape['autoVerifyPendingDomains']
+        > {
+            return Effect.gen({ self: this }, function* () {
+                yield* Effect.logInfo(
+                    'Running auto-verification for pending domains...'
+                )
+                const candidates = yield* this.projectDomains.findPending()
+                const now = Date.now()
+                // `findPending` returns pending AND failed rows; back off per row instead of skipping failed forever.
+                const pending = candidates.filter((domain) => {
+                    const last = domain.lastVerificationAttempt?.getTime()
+                    if (last === undefined) return true
+                    const interval =
+                        domain.verificationStatus === 'failed'
+                            ? FAILED_RETRY_MS
+                            : PENDING_RETRY_MS
+                    return now - last >= interval
+                })
+                yield* Effect.logInfo(
+                    `Found ${String(pending.length)} due domains to verify (of ${String(candidates.length)})`
+                )
+                yield* Effect.forEach(pending, (domain) =>
+                    this.verifyProjectDomain(domain.projectId, domain.id).pipe(
+                        Effect.tap((result) =>
+                            result.success
+                                ? Effect.logInfo(
+                                      `Auto-verified domain: ${domain.domain}`
+                                  )
+                                : Effect.logDebug(
+                                      `Auto-verification failed for ${domain.domain}: ${result.message}`
+                                  )
+                        ),
+                        Effect.catch((error) =>
+                            Effect.logError(
+                                `Auto-verification error for domain ${domain.domain}: ${error.message}`
+                            )
+                        )
                     )
-                ),
-        autoVerifyPendingDomains,
+                )
+                yield* Effect.logInfo('Auto-verification completed')
+            }).pipe(
+                Effect.catch((error) =>
+                    Effect.logError(
+                        `Auto-verification job failed: ${error.message}`
+                    )
+                )
+            )
+        }
+
         // First sweep after one interval, like the timer this replaces, so a boot does not hit DNS for every pending domain.
         // The lifecycle member cannot carry a requirement, so the sweep's port is settled here, once.
-        run: () =>
-            Effect.provideService(
+        run(): Effect.Effect<void> {
+            return Effect.provideService(
                 Effect.forever(
                     Effect.andThen(
                         Effect.sleep(AUTO_VERIFICATION_INTERVAL),
-                        autoVerifyPendingDomains()
+                        this.autoVerifyPendingDomains()
                     )
                 ),
                 DatabasePort,
-                database
-            ),
+                this.database
+            )
+        }
     }
 }
-
-export class DomainVerificationService extends Context.Service<
-    DomainVerificationService,
-    DomainVerificationServiceShape
->()('shared/DomainVerificationService') {}

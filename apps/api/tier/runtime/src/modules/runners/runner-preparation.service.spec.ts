@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { makeDelegatedRunner } from './base/delegated-runner'
+import { DelegatedRunner } from './base/delegated-runner'
 import { prepareBuildpackExecutionInput } from './buildpack/buildpack-runtime-runner.service'
 import { prepareDockerComposeExecutionInput } from './docker-compose/docker-compose-runtime-runner.service'
 import { prepareDockerfileExecutionInput } from './dockerfile/dockerfile-runtime-runner.service'
@@ -77,7 +77,7 @@ function delegated(
         input: RuntimeExecutionInput
     ) => Effect.Effect<RuntimeExecutionResult, unknown>
 ) {
-    const runner = makeDelegatedRunner(
+    const runner = new DelegatedRunner(
         runnerType,
         { runnerType: 'docker', executeRuntime },
         prepare

@@ -20,7 +20,7 @@ async function load(socket: string | undefined) {
     vi.resetModules()
     if (socket === undefined) delete process.env.NODE_AGENT_SOCKET
     else process.env.NODE_AGENT_SOCKET = socket
-    return (await import('./service-client')).makeServiceClient
+    return (await import('./service-client')).ServiceClient
 }
 
 // Each case re-imports the module from cold (`vi.resetModules()`), and the first transform of its import graph can exceed the
@@ -48,11 +48,9 @@ describe('ServiceClient', () => {
     })
 
     it("calls the service's own HTTP surface when the node has no agent, as a node does alone", async () => {
-        const makeServiceClient = await load(
-            join(directory, 'no-such-agent.sock')
-        )
+        const ServiceClient = await load(join(directory, 'no-such-agent.sock'))
 
-        const client = makeServiceClient().clientFor(
+        const client = new ServiceClient.live().clientFor(
             'project',
             contract as never
         ) as unknown as PingClient
@@ -70,9 +68,9 @@ describe('ServiceClient', () => {
     it("sends the call to the agent and never to the service's HTTP surface when the node has one", async () => {
         const socket = join(directory, 'agent.sock')
         writeFileSync(socket, '')
-        const makeServiceClient = await load(socket)
+        const ServiceClient = await load(socket)
 
-        const client = makeServiceClient().clientFor(
+        const client = new ServiceClient.live().clientFor(
             'project',
             contract as never
         ) as unknown as PingClient
@@ -83,8 +81,8 @@ describe('ServiceClient', () => {
     })
 
     it('gives one client per service and contract', async () => {
-        const makeServiceClient = await load(undefined)
-        const clients = makeServiceClient()
+        const ServiceClient = await load(undefined)
+        const clients = new ServiceClient.live()
 
         expect(clients.clientFor('project', contract as never)).toBe(
             clients.clientFor('project', contract as never)
@@ -95,8 +93,8 @@ describe('ServiceClient', () => {
     })
 
     it('builds a fresh client for each system-actor call, since the claim is short-lived', async () => {
-        const makeServiceClient = await load(undefined)
-        const clients = makeServiceClient()
+        const ServiceClient = await load(undefined)
+        const clients = new ServiceClient.live()
 
         expect(
             clients.systemActorClientFor(

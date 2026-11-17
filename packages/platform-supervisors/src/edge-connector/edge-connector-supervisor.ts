@@ -38,7 +38,7 @@ import {
 import { SupervisedResourceNotRunning } from '../errors'
 import {
     attachOverlay,
-    makeSwarmServiceOps,
+    SwarmServiceOpsLive,
     PLATFORM_ROLE_LABEL,
 } from '../swarm-service/swarm-service-ops'
 
@@ -100,7 +100,7 @@ export function makeEdgeConnectorSupervisor({
     config,
     logger,
 }: EdgeConnectorDeps): EdgeConnectorSupervisor {
-    const ops = makeSwarmServiceOps(engine)
+    const ops = new SwarmServiceOpsLive(engine)
 
     /** The last resolved answer, cached because probes and the spec are synchronous reads of it. */
     const desiredRef = Ref.makeUnsafe<DesiredEdgeConnector | null>(null)

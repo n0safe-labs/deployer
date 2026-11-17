@@ -2,43 +2,35 @@ import { createModuleContext } from '@deployer/nest-effect'
 
 import {
     ConfigurationDefinitionService,
-    makeConfigurationDefinitionService,
     type ConfigurationDefinitionServiceShape,
 } from './services/configuration-definition.service'
 import {
     ConfigurationResolverService,
-    makeConfigurationResolverService,
     type ConfigurationResolverServiceShape,
 } from './services/configuration-resolver.service'
-import {
-    ConfigurationStateMachineBuilderService,
-    makeConfigurationStateMachineBuilderService,
-} from './services/configuration-state-machine-builder.service'
-import {
-    makeRuntimeConfigurationAccessorService,
-    RuntimeConfigurationAccessorService,
-} from './services/runtime-configuration-accessor.service'
+import { ConfigurationStateMachineBuilderService } from './services/configuration-state-machine-builder.service'
+import { RuntimeConfigurationAccessorService } from './services/runtime-configuration-accessor.service'
 
 export class ConfigurationCoreModule extends createModuleContext({
     providers: [
         {
             provide: ConfigurationDefinitionService,
-            useFactory: () => makeConfigurationDefinitionService(),
+            useClass: ConfigurationDefinitionService.live,
         },
         {
             provide: ConfigurationResolverService,
             useFactory: (definitions: ConfigurationDefinitionServiceShape) =>
-                makeConfigurationResolverService(definitions),
+                new ConfigurationResolverService.live(definitions),
             inject: [ConfigurationDefinitionService],
         },
         {
             provide: ConfigurationStateMachineBuilderService,
-            useFactory: () => makeConfigurationStateMachineBuilderService(),
+            useClass: ConfigurationStateMachineBuilderService.live,
         },
         {
             provide: RuntimeConfigurationAccessorService,
             useFactory: (resolver: ConfigurationResolverServiceShape) =>
-                makeRuntimeConfigurationAccessorService(resolver),
+                new RuntimeConfigurationAccessorService.live(resolver),
             inject: [ConfigurationResolverService],
         },
     ],

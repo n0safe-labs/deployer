@@ -6,7 +6,7 @@ import { SwarmCluster } from '@deployer/swarm'
 
 import { RuntimeInvalid } from '../../core/runtime.errors'
 
-import { makeDelegatedRunner } from './base/delegated-runner'
+import { DelegatedRunner } from './base/delegated-runner'
 import { prepareBuildpackExecutionInput } from './buildpack/buildpack-runtime-runner.service'
 import {
     DockerRuntimeRunner,
@@ -54,7 +54,10 @@ export class RuntimeRunnerRegistry extends Context.Service<
 >()('runtime/RuntimeRunnerRegistry') {
     /** The runners are yielded when `execute` runs, so this is a constant a module provides with `useValue`. */
     static readonly live = class RuntimeRunnerRegistryImpl implements RuntimeRunnerRegistryShape {
-        execute = (runnerKind, input) =>
+        execute = (
+            runnerKind: string | null | undefined,
+            input: RuntimeExecutionInput
+        ) =>
             Effect.gen(function* () {
                 const docker = yield* DockerRuntimeRunner
                 const swarm = yield* SwarmRuntimeRunner
@@ -62,32 +65,32 @@ export class RuntimeRunnerRegistry extends Context.Service<
                 const all: readonly DeploymentRuntimeRunner<RunnerRegistryServices>[] =
                     [
                         docker,
-                        makeDelegatedRunner(
+                        new DelegatedRunner(
                             'dockerfile',
                             docker,
                             prepareDockerfileExecutionInput
                         ),
-                        makeDelegatedRunner(
+                        new DelegatedRunner(
                             'docker_compose',
                             docker,
                             prepareDockerComposeExecutionInput
                         ),
-                        makeDelegatedRunner(
+                        new DelegatedRunner(
                             'nixpacks',
                             docker,
                             prepareNixpacksExecutionInput
                         ),
-                        makeDelegatedRunner(
+                        new DelegatedRunner(
                             'buildpack',
                             docker,
                             prepareBuildpackExecutionInput
                         ),
-                        makeDelegatedRunner(
+                        new DelegatedRunner(
                             'railpack',
                             docker,
                             prepareRailpackExecutionInput
                         ),
-                        makeDelegatedRunner(
+                        new DelegatedRunner(
                             'static',
                             docker,
                             prepareStaticSiteExecutionInput

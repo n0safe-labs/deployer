@@ -4,7 +4,6 @@
  * The framework itself (lifecycle, registry, drift control) is `@deployer/supervision`.
  */
 export {
-    makeSupervisorEventBusFacade,
     SupervisorEventBus,
     type SupervisorEventBusFacade,
 } from './supervisor-event.bus'

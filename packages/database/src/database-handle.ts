@@ -52,45 +52,68 @@ const selectOne = (db: AnyDrizzleDatabase): Promise<unknown> => {
 }
 
 /** A holder for one database connection. `owner` names it in errors. */
-export function makeDatabaseHandle<DB extends AnyDrizzleDatabase>(
-    owner: string,
-    initial?: DB
-): DatabaseHandleShape<DB> {
-    const ref = Ref.makeUnsafe<DB | undefined>(initial)
-    const db = Effect.suspend(() => {
-        const current = Ref.getUnsafe(ref)
-        return current === undefined
-            ? Effect.fail(new DatabaseNotInitialized({ owner }))
-            : Effect.succeed(current)
-    })
-    const probe = db.pipe(
-        Effect.flatMap((connection) =>
-            Effect.tryPromise({
-                try: () => selectOne(connection),
-                catch: (cause) =>
-                    new DatabaseUnhealthy({
-                        reason: `Health check failed: ${describeFailure(cause)}`,
-                    }),
-            })
-        ),
-        Effect.asVoid
-    )
-    return {
-        init: (connection) => Ref.set(ref, connection),
-        isInitialized: Effect.sync(() => Ref.getUnsafe(ref) !== undefined),
-        db,
-        probe,
-        healthy: probe.pipe(
+export class DatabaseHandle<
+    DB extends AnyDrizzleDatabase,
+> implements DatabaseHandleShape<DB> {
+    private readonly owner: string
+    private readonly ref: Ref.Ref<DB | undefined>
+
+    constructor(owner: string, initial?: DB) {
+        this.owner = owner
+        this.ref = Ref.makeUnsafe<DB | undefined>(initial)
+    }
+
+    get db(): Effect.Effect<DB, DatabaseNotInitialized> {
+        return Effect.suspend(() => {
+            const current = Ref.getUnsafe(this.ref)
+            return current === undefined
+                ? Effect.fail(new DatabaseNotInitialized({ owner: this.owner }))
+                : Effect.succeed(current)
+        })
+    }
+
+    get probe(): Effect.Effect<
+        void,
+        DatabaseNotInitialized | DatabaseUnhealthy
+    > {
+        return this.db.pipe(
+            Effect.flatMap((connection) =>
+                Effect.tryPromise({
+                    try: () => selectOne(connection),
+                    catch: (cause) =>
+                        new DatabaseUnhealthy({
+                            reason: `Health check failed: ${describeFailure(cause)}`,
+                        }),
+                })
+            ),
+            Effect.asVoid
+        )
+    }
+
+    get healthy(): Effect.Effect<boolean> {
+        return this.probe.pipe(
             Effect.as(true),
             Effect.catch((failure) =>
                 Effect.logWarning(failure.publicMessage()).pipe(
                     Effect.as(false)
                 )
             )
-        ),
-        dbNow: () => Ref.getUnsafe(ref),
-        initNow: (connection) => {
-            Effect.runSync(Ref.set(ref, connection))
-        },
+        )
+    }
+
+    get isInitialized(): Effect.Effect<boolean> {
+        return Effect.sync(() => Ref.getUnsafe(this.ref) !== undefined)
+    }
+
+    init(connection: DB): Effect.Effect<void> {
+        return Ref.set(this.ref, connection)
+    }
+
+    dbNow(): DB | undefined {
+        return Ref.getUnsafe(this.ref)
+    }
+
+    initNow(connection: DB): void {
+        Effect.runSync(Ref.set(this.ref, connection))
     }
 }

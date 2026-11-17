@@ -187,135 +187,182 @@ export type PlatformRoutesSourceShape = {
     >
 }
 
-export function makePlatformRoutesSource(
-    database: Context.Service.Shape<typeof DatabasePort>
-): PlatformRoutesSourceShape {
-    /** Global public address (hostname / tunnel) → this API. */
-    const globalHostnameRoutes = Effect.gen(function* () {
-        const rows = yield* storage(database, (db) =>
-            db.select().from(nodeNetworkConfig).limit(1)
-        )
-        const config = rows[0]
-        if (config === undefined) return []
+export class PlatformRoutesSource extends Context.Service<
+    PlatformRoutesSource,
+    PlatformRoutesSourceShape
+>()('shared/PlatformRoutesSource') {
+    /** The database is a constructor argument: the module builds it over the global `DatabasePort`. */
+    static readonly live = class PlatformRoutesSourceImpl implements PlatformRoutesSourceShape {
+        constructor(
+            private readonly database: Context.Service.Shape<
+                typeof DatabasePort
+            >
+        ) {}
 
-        const routes: SupervisedRoute[] = []
-
-        // Every public entry point of the node terminates at the platform
-        // TRAEFIK: a domain (Host → API) or a public IP (Host(<ip>) → API)
-        // both resolve here — Traefik is the single gateway, and deployments
-        // route by their own Host rules. The STACK's tunnel wildcard also enters
-        // Traefik, which routes it by matching the Host against these routes.
-        //
-        // The per-node tunnel hostname is gone: the tunnel belongs to the stack
-        // (a single wildcard rule covers every app), so there is no per-node
-        // hostname to publish here.
-        const publicHost = hostnameOf(config.publicAddress ?? '')
-        if (publicHost !== null) {
-            routes.push({
-                name: routeNameFromHost(publicHost),
-                label: null,
-                hosts: [publicHost],
-                visibility: 'public',
-                source: 'global-hostname',
-                target: { kind: 'api' },
-            })
-        }
-
-        return routes
-    })
-
-    /** Successful deployments → their container:port. */
-    const deploymentRoutes = Effect.gen(function* () {
-        const rows = yield* storage(database, (db) =>
-            db
-                .select({
-                    deployment: deployments,
-                    service: services,
-                    project: projects,
-                })
-                .from(deployments)
-                .innerJoin(services, eq(deployments.serviceId, services.id))
-                .innerJoin(projects, eq(services.projectId, projects.id))
-                .where(eq(deployments.status, 'success'))
-                .orderBy(desc(deployments.createdAt))
-        )
-
-        // Newest first: the first deployment of a service claims its label, so the
-        // label always routes to the latest successful deployment.
-        const routes: SupervisedRoute[] = []
-        for (const { deployment, service, project } of rows) {
-            const containerName = deployment.containerName?.trim()
-            const port = service.port
-            if (!containerName || port === null || port < 1) continue
-
-            const hosts: string[] = []
-            const fromDomainUrl = hostnameOf(deployment.domainUrl ?? '')
-            if (fromDomainUrl !== null) hosts.push(fromDomainUrl)
-            // Free-text `service.customDomains` is NOT routable: a hostname becomes a
-            // route only through a verified project domain + service mapping.
-            const label = dnsLabel(service.name, project.name)
-            routes.push({
-                name: routeNameFromHost(label),
-                label,
-                hosts,
-                visibility: serviceVisibility(service.network),
-                source: 'deployment',
-                target: { kind: 'container', name: containerName, port },
-            })
-        }
-        return routes
-    })
-
-    /** Active preview environments → their deployment container. */
-    const previewRoutes = Effect.gen(function* () {
-        const rows = yield* storage(database, (db) =>
-            db
-                .select({
-                    preview: previewEnvironments,
-                    deployment: deployments,
-                    service: services,
-                })
-                .from(previewEnvironments)
-                .innerJoin(
-                    deployments,
-                    eq(previewEnvironments.deploymentId, deployments.id)
+        /** Global public address (hostname / tunnel) → this API. */
+        private globalHostnameRoutes(): Effect.Effect<
+            SupervisedRoute[],
+            StorageFailure
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db.select().from(nodeNetworkConfig).limit(1)
                 )
-                .innerJoin(services, eq(deployments.serviceId, services.id))
-                .where(
-                    and(
-                        eq(previewEnvironments.isActive, true),
-                        eq(deployments.status, 'success')
+                const config = rows[0]
+                if (config === undefined) return []
+
+                const routes: SupervisedRoute[] = []
+
+                // Every public entry point of the node terminates at the platform
+                // TRAEFIK: a domain (Host → API) or a public IP (Host(<ip>) → API)
+                // both resolve here — Traefik is the single gateway, and deployments
+                // route by their own Host rules. The STACK's tunnel wildcard also enters
+                // Traefik, which routes it by matching the Host against these routes.
+                //
+                // The per-node tunnel hostname is gone: the tunnel belongs to the stack
+                // (a single wildcard rule covers every app), so there is no per-node
+                // hostname to publish here.
+                const publicHost = hostnameOf(config.publicAddress ?? '')
+                if (publicHost !== null) {
+                    routes.push({
+                        name: routeNameFromHost(publicHost),
+                        label: null,
+                        hosts: [publicHost],
+                        visibility: 'public',
+                        source: 'global-hostname',
+                        target: { kind: 'api' },
+                    })
+                }
+
+                return routes
+            })
+        }
+
+        /** Successful deployments → their container:port. */
+        private deploymentRoutes(): Effect.Effect<
+            SupervisedRoute[],
+            StorageFailure
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            deployment: deployments,
+                            service: services,
+                            project: projects,
+                        })
+                        .from(deployments)
+                        .innerJoin(
+                            services,
+                            eq(deployments.serviceId, services.id)
+                        )
+                        .innerJoin(
+                            projects,
+                            eq(services.projectId, projects.id)
+                        )
+                        .where(eq(deployments.status, 'success'))
+                        .orderBy(desc(deployments.createdAt))
+                )
+
+                // Newest first: the first deployment of a service claims its label, so the
+                // label always routes to the latest successful deployment.
+                const routes: SupervisedRoute[] = []
+                for (const { deployment, service, project } of rows) {
+                    const containerName = deployment.containerName?.trim()
+                    const port = service.port
+                    if (!containerName || port === null || port < 1) continue
+
+                    const hosts: string[] = []
+                    const fromDomainUrl = hostnameOf(deployment.domainUrl ?? '')
+                    if (fromDomainUrl !== null) hosts.push(fromDomainUrl)
+                    // Free-text `service.customDomains` is NOT routable: a hostname becomes a
+                    // route only through a verified project domain + service mapping.
+                    const label = dnsLabel(service.name, project.name)
+                    routes.push({
+                        name: routeNameFromHost(label),
+                        label,
+                        hosts,
+                        visibility: serviceVisibility(service.network),
+                        source: 'deployment',
+                        target: {
+                            kind: 'container',
+                            name: containerName,
+                            port,
+                        },
+                    })
+                }
+                return routes
+            })
+        }
+
+        /** Active preview environments → their deployment container. */
+        private previewRoutes(): Effect.Effect<
+            SupervisedRoute[],
+            StorageFailure
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            preview: previewEnvironments,
+                            deployment: deployments,
+                            service: services,
+                        })
+                        .from(previewEnvironments)
+                        .innerJoin(
+                            deployments,
+                            eq(previewEnvironments.deploymentId, deployments.id)
+                        )
+                        .innerJoin(
+                            services,
+                            eq(deployments.serviceId, services.id)
+                        )
+                        .where(
+                            and(
+                                eq(previewEnvironments.isActive, true),
+                                eq(deployments.status, 'success')
+                            )
+                        )
+                )
+
+                const routes: SupervisedRoute[] = []
+                for (const { preview, deployment, service } of rows) {
+                    const containerName = deployment.containerName?.trim()
+                    const port = service.port
+                    const host = hostnameOf(preview.fullDomain)
+                    if (
+                        !containerName ||
+                        port === null ||
+                        port < 1 ||
+                        host === null
                     )
-                )
-        )
+                        continue
 
-        const routes: SupervisedRoute[] = []
-        for (const { preview, deployment, service } of rows) {
-            const containerName = deployment.containerName?.trim()
-            const port = service.port
-            const host = hostnameOf(preview.fullDomain)
-            if (!containerName || port === null || port < 1 || host === null)
-                continue
-
-            routes.push({
-                name: routeNameFromHost(host),
-                label: dnsLabel(host.split('.')[0] ?? host),
-                hosts: [host],
-                visibility: serviceVisibility(service.network),
-                source: 'preview',
-                target: { kind: 'container', name: containerName, port },
+                    routes.push({
+                        name: routeNameFromHost(host),
+                        label: dnsLabel(host.split('.')[0] ?? host),
+                        hosts: [host],
+                        visibility: serviceVisibility(service.network),
+                        source: 'preview',
+                        target: {
+                            kind: 'container',
+                            name: containerName,
+                            port,
+                        },
+                    })
+                }
+                return routes
             })
         }
-        return routes
-    })
 
-    return {
-        listSupervisedRoutes: () =>
-            Effect.gen(function* () {
+        listSupervisedRoutes(): ReturnType<
+            PlatformRoutesSourceShape['listSupervisedRoutes']
+        > {
+            return Effect.gen({ self: this }, function* () {
                 const ordered = [
-                    ...(yield* globalHostnameRoutes),
-                    ...(yield* deploymentRoutes),
-                    ...(yield* previewRoutes),
+                    ...(yield* this.globalHostnameRoutes()),
+                    ...(yield* this.deploymentRoutes()),
+                    ...(yield* this.previewRoutes()),
                 ]
                 return yield* Effect.try({
                     try: () =>
@@ -324,11 +371,7 @@ export function makePlatformRoutesSource(
                             .parse(dedupeRoutes(ordered)),
                     catch: (cause) => new PlatformRoutesInvalid({ cause }),
                 })
-            }),
+            })
+        }
     }
 }
-
-export class PlatformRoutesSource extends Context.Service<
-    PlatformRoutesSource,
-    PlatformRoutesSourceShape
->()('shared/PlatformRoutesSource') {}

@@ -14,7 +14,6 @@ export {
     type MeshCredentialVerifier,
 } from './mesh-orpc-host'
 export {
-    makeServiceClient,
     ServiceClient,
     ServiceClientModule,
     type ServiceClientShape,

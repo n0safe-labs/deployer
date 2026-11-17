@@ -65,70 +65,93 @@ type Tx<D> = {
  * module holds remembers its backend pid; on interruption the pid is cancelled from a different
  * pool connection and the interrupted connection is destroyed rather than returned to the pool.
  */
-export function makePgDb<D>(options: PgDbOptions<D>): DbShape<D> {
-    const { pool, makeDb } = options
-    const CurrentTx = Context.Reference<Tx<D> | undefined>(
-        `${options.name}/CurrentTx`,
-        {
-            defaultValue: () => undefined,
-        }
-    )
+export class PgDb<D> implements DbShape<D> {
+    private readonly pool: PgPoolLike
+    private readonly makeDb: (client: PgClientLike) => D
+    private readonly CurrentTx: Context.Reference<Tx<D> | undefined>
 
-    const pidOf = async (client: PgClientLike): Promise<number | null> => {
+    constructor(options: PgDbOptions<D>) {
+        this.pool = options.pool
+        this.makeDb = options.makeDb
+        this.CurrentTx = Context.Reference<Tx<D> | undefined>(
+            `${options.name}/CurrentTx`,
+            {
+                defaultValue: () => undefined,
+            }
+        )
+    }
+
+    private async pidOf(client: PgClientLike): Promise<number | null> {
         if (typeof client.processID === 'number') return client.processID
         const result = await client.query('select pg_backend_pid() as pid')
         const pid = result.rows[0]?.pid
         return typeof pid === 'number' ? pid : null
     }
 
-    const connect = Effect.tryPromise({
-        try: async () => {
-            const client = await pool.connect()
-            try {
-                return { client, pid: await pidOf(client) }
-            } catch (cause) {
-                client.release(true)
-                throw cause
-            }
-        },
-        catch: (cause) => new DbError({ cause }),
-    })
+    private get connect(): Effect.Effect<
+        { readonly client: PgClientLike; readonly pid: number | null },
+        DbError
+    > {
+        return Effect.tryPromise({
+            try: async () => {
+                const client = await this.pool.connect()
+                try {
+                    return { client, pid: await this.pidOf(client) }
+                } catch (cause) {
+                    client.release(true)
+                    throw cause
+                }
+            },
+            catch: (cause) => new DbError({ cause }),
+        })
+    }
 
     /** Stop whatever the backend is running, from a different connection. Best effort. */
-    const cancelBackend = (pid: number | null) =>
-        pid === null
+    private cancelBackend(pid: number | null): Effect.Effect<void> {
+        return pid === null
             ? Effect.void
             : Effect.ignore(
                   Effect.promise(() =>
-                      pool.query('select pg_cancel_backend($1)', [pid])
+                      this.pool.query('select pg_cancel_backend($1)', [pid])
                   )
               )
+    }
 
-    const run = <A>(
+    private run<A>(
         client: PgClientLike,
         fn: (db: D, signal: AbortSignal) => Promise<A>
-    ) =>
-        Effect.tryPromise({
-            try: (signal) => fn(makeDb(client), signal),
+    ): Effect.Effect<A, DbError> {
+        return Effect.tryPromise({
+            try: (signal) => fn(this.makeDb(client), signal),
             catch: (cause) => new DbError({ cause }),
         })
+    }
 
-    const statement = (client: PgClientLike, sql: string) =>
-        Effect.tryPromise({
+    private statement(
+        client: PgClientLike,
+        sql: string
+    ): Effect.Effect<
+        { readonly rows: readonly Record<string, unknown>[] },
+        DbError
+    > {
+        return Effect.tryPromise({
             try: () => client.query(sql),
             catch: (cause) => new DbError({ cause }),
         })
+    }
 
-    const use: DbShape<D>['use'] = (fn) =>
-        Effect.gen(function* () {
-            const tx = yield* CurrentTx
-            if (tx !== undefined) return yield* run(tx.client, fn)
+    use<A>(
+        fn: (db: D, signal: AbortSignal) => Promise<A>
+    ): Effect.Effect<A, DbError> {
+        return Effect.gen({ self: this }, function* () {
+            const tx = yield* this.CurrentTx
+            if (tx !== undefined) return yield* this.run(tx.client, fn)
 
             return yield* Effect.acquireUseRelease(
-                connect,
+                this.connect,
                 ({ client, pid }) =>
-                    run(client, fn).pipe(
-                        Effect.onInterrupt(() => cancelBackend(pid))
+                    this.run(client, fn).pipe(
+                        Effect.onInterrupt(() => this.cancelBackend(pid))
                     ),
                 ({ client }, exit) =>
                     Effect.sync(() => {
@@ -136,32 +159,35 @@ export function makePgDb<D>(options: PgDbOptions<D>): DbShape<D> {
                     })
             )
         })
+    }
 
-    const transaction: DbShape<D>['transaction'] = <A, E, R>(
+    transaction<A, E, R>(
         effect: Effect.Effect<A, E, R>
-    ) =>
-        Effect.gen(function* () {
-            const outer = yield* CurrentTx
+    ): Effect.Effect<A, E | DbError, R> {
+        return Effect.gen({ self: this }, function* () {
+            const outer = yield* this.CurrentTx
 
             if (outer !== undefined) {
                 const savepoint = `sp_${String(outer.depth + 1)}`
                 const inner: Tx<D> = { ...outer, depth: outer.depth + 1 }
-                return yield* statement(
+                return yield* this.statement(
                     outer.client,
                     `savepoint ${savepoint}`
                 ).pipe(
                     Effect.andThen(
-                        effect.pipe(Effect.provideService(CurrentTx, inner))
+                        effect.pipe(
+                            Effect.provideService(this.CurrentTx, inner)
+                        )
                     ),
                     Effect.tap(() =>
-                        statement(
+                        this.statement(
                             outer.client,
                             `release savepoint ${savepoint}`
                         )
                     ),
                     Effect.onError(() =>
                         Effect.ignore(
-                            statement(
+                            this.statement(
                                 outer.client,
                                 `rollback to savepoint ${savepoint}`
                             )
@@ -171,24 +197,28 @@ export function makePgDb<D>(options: PgDbOptions<D>): DbShape<D> {
             }
 
             return yield* Effect.acquireUseRelease(
-                connect,
+                this.connect,
                 ({ client, pid }) => {
                     const tx: Tx<D> = {
                         client,
                         pid,
-                        db: makeDb(client),
+                        db: this.makeDb(client),
                         depth: 0,
                     }
-                    return statement(client, 'begin').pipe(
+                    return this.statement(client, 'begin').pipe(
                         Effect.andThen(
-                            effect.pipe(Effect.provideService(CurrentTx, tx))
+                            effect.pipe(
+                                Effect.provideService(this.CurrentTx, tx)
+                            )
                         ),
-                        Effect.tap(() => statement(client, 'commit')),
+                        Effect.tap(() => this.statement(client, 'commit')),
                         // Failure or interruption: stop any running statement, then roll back.
                         Effect.onError(() =>
-                            cancelBackend(pid).pipe(
+                            this.cancelBackend(pid).pipe(
                                 Effect.andThen(
-                                    Effect.ignore(statement(client, 'rollback'))
+                                    Effect.ignore(
+                                        this.statement(client, 'rollback')
+                                    )
                                 )
                             )
                         )
@@ -201,8 +231,7 @@ export function makePgDb<D>(options: PgDbOptions<D>): DbShape<D> {
                     })
             )
         })
-
-    return { use, transaction }
+    }
 }
 
 /** A `DbShape` that reads its pool from the Effect context (`R`) when a call runs. */
@@ -217,7 +246,7 @@ export type LazyDbShape<D, R> = {
 
 /**
  * A Postgres database that is a constant: the source of the pool (a port tag) is yielded when a call
- * runs, and one `makePgDb` handle is built per pool and reused, so every call over the same pool shares
+ * runs, and one `PgDb` handle is built per pool and reused, so every call over the same pool shares
  * its transaction context. Nothing is built at the root and no factory is injected.
  */
 export function lazyPgDb<D, S, R>(
@@ -233,7 +262,7 @@ export function lazyPgDb<D, S, R>(
         const pool = options.pool(resolved)
         let handle = handles.get(pool)
         if (handle === undefined) {
-            handle = makePgDb<D>({
+            handle = new PgDb<D>({
                 name: options.name,
                 pool,
                 makeDb: options.makeDb(resolved),

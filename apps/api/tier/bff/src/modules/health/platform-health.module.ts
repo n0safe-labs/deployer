@@ -15,7 +15,7 @@ export class PlatformHealthModule extends createModuleContext({
     providers: [
         {
             provide: PlatformHealthService,
-            useValue: PlatformHealthService.live,
+            useClass: PlatformHealthService.live,
         },
     ],
     exports: [PlatformHealthService],

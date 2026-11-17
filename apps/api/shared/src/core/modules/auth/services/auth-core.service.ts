@@ -69,17 +69,35 @@ export type AuthCoreServiceShape<T extends AuthWithPlugins = Auth> = {
     >
 }
 
-export function makeAuthCoreService<T extends AuthWithPlugins = Auth>(
-    options: AuthModuleOptions<T>
-): AuthCoreServiceShape<T> {
-    return {
-        getModuleOptions: () => options,
-        api: options.auth.api,
-        instance: options.auth,
-        createEmptyAuthUtils: () => new AuthUtilsEmpty(),
-        requireAuth: (session) => new AuthUtils(session).requireAuth(),
-        generateAuthOpenAPISchema: () => {
-            const api = options.auth.api as {
+export class AuthCoreService extends Context.Service<
+    AuthCoreService,
+    AuthCoreServiceShape
+>()('shared/AuthCoreService') {
+    static readonly live = class AuthCoreServiceImpl<
+        T extends AuthWithPlugins = Auth,
+    > implements AuthCoreServiceShape<T> {
+        constructor(private readonly options: AuthModuleOptions<T>) {}
+
+        get api(): T['api'] {
+            return this.options.auth.api
+        }
+
+        get instance(): T {
+            return this.options.auth
+        }
+
+        getModuleOptions = (): AuthModuleOptions<T> => this.options
+
+        createEmptyAuthUtils = (): AuthUtilsEmpty => new AuthUtilsEmpty()
+
+        requireAuth = (session: UserSession | null): UserSession =>
+            new AuthUtils(session).requireAuth()
+
+        generateAuthOpenAPISchema = (): Effect.Effect<
+            unknown,
+            AuthOpenApiGeneratorMissing
+        > => {
+            const api = this.options.auth.api as {
                 generateOpenAPISchema?: (
                     input: Record<string, never>
                 ) => unknown
@@ -88,11 +106,6 @@ export function makeAuthCoreService<T extends AuthWithPlugins = Auth>(
             return generate === undefined
                 ? Effect.fail(new AuthOpenApiGeneratorMissing({}))
                 : Effect.sync(() => generate({}))
-        },
+        }
     }
 }
-
-export class AuthCoreService extends Context.Service<
-    AuthCoreService,
-    AuthCoreServiceShape
->()('shared/AuthCoreService') {}

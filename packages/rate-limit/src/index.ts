@@ -6,7 +6,7 @@
 export { clientKey, readHeader, UNKNOWN_CLIENT } from './client-key'
 export { rateLimit } from './orpc-middleware'
 export type { RateLimitOptions, RequestContext } from './orpc-middleware'
-export { makeSlidingWindowLimiter, RateLimiter } from './sliding-window'
+export { RateLimiter } from './sliding-window'
 export type {
     RateLimitDecision,
     RateLimiterShape,

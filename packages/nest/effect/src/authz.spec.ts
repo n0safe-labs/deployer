@@ -13,7 +13,6 @@ import {
     authzGate,
     authzLive,
     configureAuthz,
-    makeAuthz,
     platformRoleStore,
     resolveScope,
     type AuthzOptions,
@@ -346,9 +345,9 @@ describe('resolveScope', () => {
     })
 })
 
-describe('makeAuthz', () => {
+describe('Authz.live', () => {
     it('is constructible without a layer, for a caller that already holds an Effect context', async () => {
-        const authz = await Effect.runPromise(makeAuthz(store))
+        const authz = new Authz.live(store)
         const decision = await Effect.runPromise(
             authz.check({
                 actor: { id: 'u1', role: 'superAdmin' },

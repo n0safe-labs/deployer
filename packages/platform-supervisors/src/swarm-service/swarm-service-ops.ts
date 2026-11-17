@@ -80,16 +80,20 @@ export const attachOverlay = (
     networks: [{ target: overlay, aliases: [...aliases] }],
 })
 
-export function makeSwarmServiceOps(
-    engine: DockerEngineShape
-): SwarmServiceOps {
-    const { swarmServices, swarmCluster, networks } = engine
+export class SwarmServiceOpsLive implements SwarmServiceOps {
+    private readonly swarmServices: DockerEngineShape['swarmServices']
+    private readonly swarmCluster: DockerEngineShape['swarmCluster']
+    private readonly networks: DockerEngineShape['networks']
 
-    const ensureOverlay: SwarmServiceOps['ensureOverlay'] = (
-        baseNetworkName
-    ) => {
+    constructor(engine: DockerEngineShape) {
+        this.swarmServices = engine.swarmServices
+        this.swarmCluster = engine.swarmCluster
+        this.networks = engine.networks
+    }
+
+    ensureOverlay(baseNetworkName: string): Effect.Effect<string, DockerError> {
         const overlay = platformOverlayNetworkName(baseNetworkName)
-        return networks
+        return this.networks
             .ensureOverlay({
                 name: overlay,
                 driver: 'overlay',
@@ -104,8 +108,10 @@ export function makeSwarmServiceOps(
             .pipe(Effect.as(overlay))
     }
 
-    const countRunning = (name: string) =>
-        swarmServices.listTasks(name).pipe(
+    private countRunning(
+        name: string
+    ): Effect.Effect<{ readonly running: number; readonly total: number }> {
+        return this.swarmServices.listTasks(name).pipe(
             Effect.map((tasks) => ({
                 running: tasks.filter((task) => task.Status.State === 'running')
                     .length,
@@ -114,90 +120,108 @@ export function makeSwarmServiceOps(
             // Task counts are a convenience: an engine that cannot list them reports none.
             Effect.orElseSucceed(() => ({ running: 0, total: 0 }))
         )
+    }
 
-    return {
-        ensureOverlay,
-        wireExternalToSwarm: (baseNetworkName, hostContainerName) =>
-            Effect.gen(function* () {
-                if (!(yield* swarmCluster.isActive())) return null
-                const overlay = yield* ensureOverlay(baseNetworkName)
-                yield* networks.connectContainer(overlay, hostContainerName)
-                return overlay
-            }),
-        describeProcess: (spec) =>
-            Effect.gen(function* () {
-                const empty: SwarmProcessInfo['live'] = {
-                    serviceId: null,
-                    exists: false,
-                    createdAt: null,
-                    updatedAt: null,
-                    serviceName: null,
-                    runningTasks: null,
-                    totalTasks: null,
-                }
-                const live = yield* swarmServices.inspect(spec.name).pipe(
-                    Effect.flatMap((service) =>
-                        countRunning(spec.name).pipe(
-                            Effect.map(
-                                ({
-                                    running,
-                                    total,
-                                }): SwarmProcessInfo['live'] => ({
-                                    serviceId: service.ID ?? null,
-                                    exists: true,
-                                    createdAt: service.CreatedAt,
-                                    updatedAt: service.UpdatedAt,
-                                    serviceName: service.Spec.Name,
-                                    runningTasks: running,
-                                    totalTasks: total,
-                                })
-                            )
+    wireExternalToSwarm(
+        baseNetworkName: string,
+        hostContainerName: string
+    ): Effect.Effect<string | null, DockerError> {
+        return Effect.gen({ self: this }, function* () {
+            if (!(yield* this.swarmCluster.isActive())) return null
+            const overlay = yield* this.ensureOverlay(baseNetworkName)
+            yield* this.networks.connectContainer(overlay, hostContainerName)
+            return overlay
+        })
+    }
+
+    describeProcess(
+        spec: SwarmServiceSpecInput
+    ): Effect.Effect<SwarmProcessInfo, DockerError> {
+        return Effect.gen({ self: this }, function* () {
+            const empty: SwarmProcessInfo['live'] = {
+                serviceId: null,
+                exists: false,
+                createdAt: null,
+                updatedAt: null,
+                serviceName: null,
+                runningTasks: null,
+                totalTasks: null,
+            }
+            const live = yield* this.swarmServices.inspect(spec.name).pipe(
+                Effect.flatMap((service) =>
+                    this.countRunning(spec.name).pipe(
+                        Effect.map(
+                            ({ running, total }): SwarmProcessInfo['live'] => ({
+                                serviceId: service.ID ?? null,
+                                exists: true,
+                                createdAt: service.CreatedAt,
+                                updatedAt: service.UpdatedAt,
+                                serviceName: service.Spec.Name,
+                                runningTasks: running,
+                                totalTasks: total,
+                            })
                         )
-                    ),
-                    Effect.catchTag('DockerNotFound', () =>
-                        Effect.succeed(empty)
                     )
-                )
-                return {
-                    kind: 'swarm' as const,
-                    runtime:
-                        spec.mode === 'global'
-                            ? ('swarm-global' as const)
-                            : ('swarm-replicated' as const),
-                    desired: {
-                        name: spec.name,
-                        image: spec.image,
-                        command: spec.command,
-                        labels: spec.labels,
-                        networkName: spec.networks[0]?.target ?? null,
-                        mode: spec.mode,
-                        replicas: spec.replicas,
-                    },
-                    live,
-                }
-            }),
-        serviceHealth: (name) =>
-            Effect.gen(function* () {
-                const service = yield* swarmServices.inspect(name)
-                const { running, total } = yield* countRunning(name)
-                return {
-                    id: service.ID,
-                    name: service.Spec.Name,
-                    createdAt: service.CreatedAt,
-                    updatedAt: service.UpdatedAt,
-                    runningTasks: running,
-                    totalTasks: total,
-                }
-            }),
-        blockerUntilSwarm: ({ managed, swarmOnly = true }) =>
-            managed || !swarmOnly
-                ? Effect.succeed(null)
-                : swarmCluster
-                      .isActive()
-                      .pipe(
-                          Effect.map((active) =>
-                              active ? null : DEFERRED_UNTIL_SWARM
-                          )
-                      ),
+                ),
+                Effect.catchTag('DockerNotFound', () => Effect.succeed(empty))
+            )
+            return {
+                kind: 'swarm' as const,
+                runtime:
+                    spec.mode === 'global'
+                        ? ('swarm-global' as const)
+                        : ('swarm-replicated' as const),
+                desired: {
+                    name: spec.name,
+                    image: spec.image,
+                    command: spec.command,
+                    labels: spec.labels,
+                    networkName: spec.networks[0]?.target ?? null,
+                    mode: spec.mode,
+                    replicas: spec.replicas,
+                },
+                live,
+            }
+        })
+    }
+
+    serviceHealth(name: string): Effect.Effect<
+        {
+            readonly id: string | undefined
+            readonly name: string
+            readonly createdAt: string
+            readonly updatedAt: string
+            readonly runningTasks: number
+            readonly totalTasks: number
+        },
+        DockerError
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const service = yield* this.swarmServices.inspect(name)
+            const { running, total } = yield* this.countRunning(name)
+            return {
+                id: service.ID,
+                name: service.Spec.Name,
+                createdAt: service.CreatedAt,
+                updatedAt: service.UpdatedAt,
+                runningTasks: running,
+                totalTasks: total,
+            }
+        })
+    }
+
+    blockerUntilSwarm(options: {
+        readonly managed: boolean
+        readonly swarmOnly?: boolean
+    }): Effect.Effect<string | null> {
+        return options.managed || options.swarmOnly === false
+            ? Effect.succeed(null)
+            : this.swarmCluster
+                  .isActive()
+                  .pipe(
+                      Effect.map((active) =>
+                          active ? null : DEFERRED_UNTIL_SWARM
+                      )
+                  )
     }
 }

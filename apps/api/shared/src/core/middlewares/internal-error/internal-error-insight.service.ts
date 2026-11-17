@@ -44,25 +44,32 @@ export type InternalErrorInsightServiceShape = {
 }
 
 /** A registry of error describers, built by the HTTP/oRPC host that owns the request boundary (it logs through Nest's logger, a sync edge). */
-export function makeInternalErrorInsightService(): InternalErrorInsightServiceShape {
-    const logger = new Logger('InternalErrorInsightService')
-    const modules = new Map<string, InternalErrorInsightModule>()
-    const includeStackInLogs = process.env.NODE_ENV !== 'production'
+export class InternalErrorInsightService implements InternalErrorInsightServiceShape {
+    private readonly logger = new Logger('InternalErrorInsightService')
+    private readonly modules = new Map<string, InternalErrorInsightModule>()
+    private readonly includeStackInLogs = process.env.NODE_ENV !== 'production'
 
-    const registerModule = (module: InternalErrorInsightModule): void => {
-        modules.set(module.id, module)
+    constructor() {
+        this.registerModule(createOrpcModule())
+        this.registerModule(createBetterAuthModule())
+        this.registerModule(createMeshDomainModule())
+        this.registerModule(createFallbackModule())
     }
 
-    const capture = (
+    registerModule(module: InternalErrorInsightModule): void {
+        this.modules.set(module.id, module)
+    }
+
+    capture(
         error: unknown,
         options: InternalErrorCaptureOptions
-    ): InternalErrorCaptureResult => {
+    ): InternalErrorCaptureResult {
         const traceId = randomUUID()
         const requestContext = options.request
             ? getInternalErrorRequestContext(options.request)
             : undefined
 
-        const applicableModules = [...modules.values()].filter((module) =>
+        const applicableModules = [...this.modules.values()].filter((module) =>
             module.supports(error)
         )
         const selectedModules =
@@ -82,10 +89,10 @@ export function makeInternalErrorInsightService(): InternalErrorInsightServiceSh
         }
 
         const stack =
-            includeStackInLogs && error instanceof Error
+            this.includeStackInLogs && error instanceof Error
                 ? error.stack
                 : undefined
-        logger.error(
+        this.logger.error(
             `Captured internal error: ${safeStringify(insightPayload)}`,
             stack
         )
@@ -96,33 +103,19 @@ export function makeInternalErrorInsightService(): InternalErrorInsightServiceSh
         }
     }
 
-    const shouldExposeDebugPayload = (): boolean => {
-        return includeStackInLogs
+    shouldExposeDebugPayload(): boolean {
+        return this.includeStackInLogs
     }
 
-    const buildClientDebugPayload = (
-        error: unknown
-    ): Record<string, unknown> => {
+    buildClientDebugPayload(error: unknown): Record<string, unknown> {
         return {
             name: error instanceof Error ? error.name : 'UnknownError',
             message: error instanceof Error ? error.message : 'Unknown error',
             stack:
-                includeStackInLogs && error instanceof Error
+                this.includeStackInLogs && error instanceof Error
                     ? error.stack
                     : undefined,
         }
-    }
-
-    registerModule(createOrpcModule())
-    registerModule(createBetterAuthModule())
-    registerModule(createMeshDomainModule())
-    registerModule(createFallbackModule())
-
-    return {
-        registerModule,
-        capture,
-        shouldExposeDebugPayload,
-        buildClientDebugPayload,
     }
 }
 

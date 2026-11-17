@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { MetricsUnavailable } from './errors'
 import { toSnapshot } from './snapshot'
-import { makeSystemMetrics } from './system-metrics'
+import { SystemMetrics } from './system-metrics'
 
 import type { Readings } from './readings'
 
@@ -165,7 +165,7 @@ describe('SystemMetrics.snapshot', () => {
         let clock = 0
         const probe = vi.fn(() => Effect.sync(() => readings()))
         return {
-            metrics: makeSystemMetrics({
+            metrics: new SystemMetrics.live({
                 probe: Effect.suspend(probe),
                 ttlMs,
                 now: () => clock,
@@ -216,7 +216,7 @@ describe('SystemMetrics.snapshot', () => {
                 ? Effect.fail(new MetricsUnavailable({ reason: 'no /proc' }))
                 : Effect.succeed(readings())
         )
-        const metrics = makeSystemMetrics({
+        const metrics = new SystemMetrics.live({
             probe: Effect.suspend(probe),
             now: () => 0,
         })

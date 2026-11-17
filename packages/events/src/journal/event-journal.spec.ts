@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { EventLogUnavailable } from '../errors'
 
-import { makeEventJournal, type JournalSettings } from './event-journal'
+import { EventJournal, type JournalSettings } from './event-journal'
 
 import type {
     EventLogStoreShape,
@@ -55,7 +55,7 @@ const journalWith = (
     patch?: Partial<JournalSettings>
 ) => ({
     logger,
-    journal: makeEventJournal({
+    journal: new EventJournal({
         namespace: 'demo',
         store: () => store,
         logger,

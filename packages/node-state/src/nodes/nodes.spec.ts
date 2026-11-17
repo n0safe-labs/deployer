@@ -4,14 +4,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ClusterSnapshot } from '@deployer/contracts-entities'
 import { LOCAL_MIGRATIONS_DIR } from '@deployer/nest-schema/migrations'
 
-import { makeLocalDatabase } from '../database/local-database'
+import {
+    migrateLocalDatabase,
+    openLocalDatabase,
+} from '../database/local-database'
 
-import { makeClusterNodeInventoryRepository } from './cluster-node-inventory.repository'
-import { makeClusterNodeRepository } from './cluster-node.repository'
+import { ClusterNodeInventoryRepository } from './cluster-node-inventory.repository'
+import { ClusterNodeRepository } from './cluster-node.repository'
 import { toEngineNodeRow } from './engine-node-row'
 import {
-    makeAgentFirstNodeConfigRepository,
-    makeNodeConfigRepository,
+    NodeConfigRepository,
     type NewNodeConfigRow,
     type NodeConfigRow,
 } from './node-config.repository'
@@ -62,10 +64,11 @@ const open = () =>
     run(
         Effect.gen(function* () {
             scope = yield* Scope.make()
-            return yield* makeLocalDatabase({
+            const database = yield* openLocalDatabase({
                 databasePath: ':memory:',
-                migrationsDir: LOCAL_MIGRATIONS_DIR,
             }).pipe(Scope.provide(scope))
+            yield* migrateLocalDatabase(database, LOCAL_MIGRATIONS_DIR)
+            return database
         })
     )
 
@@ -109,7 +112,7 @@ describe('LocalDatabase', () => {
 
 describe('NodeConfigRepository', () => {
     it('has no config until one is written, then returns what was upserted', async () => {
-        const repository = makeNodeConfigRepository(database)
+        const repository = new NodeConfigRepository.live(database)
         expect(await run(repository.find())).toBeNull()
 
         const written = await run(
@@ -127,7 +130,7 @@ describe('NodeConfigRepository', () => {
     })
 
     it('merges mesh peers without duplicates, and does nothing before there is a row', async () => {
-        const repository = makeNodeConfigRepository(database)
+        const repository = new NodeConfigRepository.live(database)
         expect(await run(repository.updateMeshPeers(['http://x']))).toBeNull()
         await run(
             repository.upsert({
@@ -173,7 +176,7 @@ const localRows = () => database.client.query('SELECT * FROM node_config').all()
 describe('AgentFirstNodeConfigRepository', () => {
     it("answers from the agent's record and never touches the local file", async () => {
         const writes: NewNodeConfigRow[] = []
-        const repository = makeAgentFirstNodeConfigRepository(database, {
+        const repository = new NodeConfigRepository.live(database, {
             read: () => Effect.succeed(AGENT_ROW),
             write: (row) => {
                 writes.push(row)
@@ -194,13 +197,13 @@ describe('AgentFirstNodeConfigRepository', () => {
 
     it('falls back to the local file when the record store has no answer', async () => {
         await run(
-            makeNodeConfigRepository(database).upsert({
+            new NodeConfigRepository.live(database).upsert({
                 nodeId: 'file-node',
                 strategy: 'local',
                 updatedAt: '2026-10-30T10:00:00.000Z',
             })
         )
-        const repository = makeAgentFirstNodeConfigRepository(database, {
+        const repository = new NodeConfigRepository.live(database, {
             read: () => Effect.succeed(null),
             write: () => Effect.succeed(null),
         })
@@ -221,7 +224,7 @@ describe('AgentFirstNodeConfigRepository', () => {
 
     it('merges mesh peers through the record store, deduplicated', async () => {
         const writes: NewNodeConfigRow[] = []
-        const repository = makeAgentFirstNodeConfigRepository(database, {
+        const repository = new NodeConfigRepository.live(database, {
             read: () => Effect.succeed(AGENT_ROW),
             write: (row) => {
                 writes.push(row)
@@ -244,33 +247,35 @@ describe('AgentFirstNodeConfigRepository', () => {
 
 describe('platform secret', () => {
     const seed = () =>
-        makeNodeConfigRepository(database).upsert({
+        new NodeConfigRepository.live(database).upsert({
             nodeId: 'n1',
             strategy: 'local',
             updatedAt: '2026-10-30T10:00:00.000Z',
         })
 
     it('is not invented before the node has a config row', async () => {
-        const repository = makeNodeConfigRepository(database)
+        const repository = new NodeConfigRepository.live(database)
         expect(await run(repository.ensurePlatformSecret())).toBeNull()
         expect(await run(repository.getPlatformSecret())).toBeNull()
     })
 
     it('is generated once, then stays the same across reads and a restart', async () => {
         await run(seed())
-        const repository = makeNodeConfigRepository(database)
+        const repository = new NodeConfigRepository.live(database)
         const first = await run(repository.ensurePlatformSecret())
 
         expect(first).toMatch(/^[0-9a-f]{64}$/)
         expect(await run(repository.ensurePlatformSecret())).toBe(first)
         expect(
-            await run(makeNodeConfigRepository(database).getPlatformSecret())
+            await run(
+                new NodeConfigRepository.live(database).getPlatformSecret()
+            )
         ).toBe(first)
     })
 
     it('adopts the secret an upgraded node already lived under, once', async () => {
         await run(seed())
-        const repository = makeNodeConfigRepository(database)
+        const repository = new NodeConfigRepository.live(database)
 
         expect(
             await run(repository.ensurePlatformSecret('old-root-secret'))
@@ -282,7 +287,7 @@ describe('platform secret', () => {
 
     it('keeps a secret the node received instead of replacing it', async () => {
         await run(seed())
-        const repository = makeNodeConfigRepository(database)
+        const repository = new NodeConfigRepository.live(database)
         const row = await run(repository.find())
         if (row === null) throw new Error('seeded row missing')
         const { id: _id, ...rest } = row
@@ -299,13 +304,13 @@ describe('platform secret', () => {
 describe('platform secret ring', () => {
     const configured = async () => {
         await run(
-            makeNodeConfigRepository(database).upsert({
+            new NodeConfigRepository.live(database).upsert({
                 nodeId: 'n1',
                 strategy: 'local',
                 updatedAt: '2026-10-30T10:00:00.000Z',
             })
         )
-        return makeNodeConfigRepository(database)
+        return new NodeConfigRepository.live(database)
     }
 
     it('starts at generation 1 with nothing earlier', async () => {
@@ -427,7 +432,7 @@ describe('platform secret ring', () => {
 
 describe('ClusterNodeRepository', () => {
     it('stores a snapshot, with the join tokens passed explicitly', async () => {
-        const repository = makeClusterNodeRepository(database)
+        const repository = new ClusterNodeRepository.live(database)
 
         const row = await run(
             repository.upsertFromSnapshot(snapshot(4), {
@@ -446,7 +451,7 @@ describe('ClusterNodeRepository', () => {
     })
 
     it('leaves the tokens null when none are passed', async () => {
-        const repository = makeClusterNodeRepository(database)
+        const repository = new ClusterNodeRepository.live(database)
 
         const row = await run(repository.upsertFromSnapshot(snapshot(4)))
 
@@ -455,7 +460,7 @@ describe('ClusterNodeRepository', () => {
     })
 
     it('lets exactly one claimant win a term, and refuses a stale one', async () => {
-        const repository = makeClusterNodeRepository(database)
+        const repository = new ClusterNodeRepository.live(database)
         await run(repository.upsertFromSnapshot(snapshot(4)))
 
         expect(await run(repository.claimMaster('n2', 4, 'failover'))).toBe(
@@ -470,7 +475,7 @@ describe('ClusterNodeRepository', () => {
     })
 
     it('records election history and refreshes the heartbeat', async () => {
-        const repository = makeClusterNodeRepository(database)
+        const repository = new ClusterNodeRepository.live(database)
         await run(repository.upsertFromSnapshot(snapshot(1)))
 
         await run(repository.recordMasterHistory('n1', 2, 'failover', 120))
@@ -499,7 +504,7 @@ describe('ClusterNodeInventoryRepository', () => {
     })
 
     it('upserts nodes and marks the ones missing from a sweep as down', async () => {
-        const repository = makeClusterNodeInventoryRepository(database)
+        const repository = new ClusterNodeInventoryRepository.live(database)
         await run(repository.upsertFromEngine(engineNode('a')))
         await run(repository.upsertFromEngine(engineNode('b')))
 
@@ -515,7 +520,7 @@ describe('ClusterNodeInventoryRepository', () => {
         database.client.run('DROP TABLE cluster_nodes')
 
         expect(
-            await run(makeClusterNodeInventoryRepository(database).list())
+            await run(new ClusterNodeInventoryRepository.live(database).list())
         ).toEqual([])
     })
 })
@@ -552,7 +557,7 @@ describe('toEngineNodeRow', () => {
     })
 
     it('persists a ready node as active and an engine-down node as down', async () => {
-        const repository = makeClusterNodeInventoryRepository(database)
+        const repository = new ClusterNodeInventoryRepository.live(database)
         const ready = toEngineNodeRow(node('ready', 'active') as never)
         const down = { ...ready, nodeId: 'node-2', state: 'down' as const }
 

@@ -10,8 +10,6 @@ export { NodeStateClusterLayer, NodeStateLayer } from './node-state.layer'
 export { LocalDatabaseError, NodeStateConflict } from './database/errors'
 export {
     LocalDatabase,
-    makeLocalDatabase,
-    makeLocalDatabaseFrom,
     migrateLocalDatabase,
     openLocalDatabase,
 } from './database/local-database'
@@ -19,8 +17,6 @@ export type { LocalDatabaseShape, LocalDb } from './database/local-database'
 export type { LocalDatabaseOptions } from './database/options'
 
 export {
-    makeAgentFirstNodeConfigRepository,
-    makeNodeConfigRepository,
     NodeConfigRepository,
     platformSecretRingOf,
 } from './nodes/node-config.repository'
@@ -31,15 +27,9 @@ export type {
     NewNodeConfigRow,
     PlatformSecretRing,
 } from './nodes/node-config.repository'
-export {
-    ClusterNodeRepository,
-    makeClusterNodeRepository,
-} from './nodes/cluster-node.repository'
+export { ClusterNodeRepository } from './nodes/cluster-node.repository'
 export type { ClusterNodeRepositoryShape } from './nodes/cluster-node.repository'
-export {
-    ClusterNodeInventoryRepository,
-    makeClusterNodeInventoryRepository,
-} from './nodes/cluster-node-inventory.repository'
+export { ClusterNodeInventoryRepository } from './nodes/cluster-node-inventory.repository'
 export type { ClusterNodeInventoryRepositoryShape } from './nodes/cluster-node-inventory.repository'
 export { toEngineNodeRow } from './nodes/engine-node-row'
 export type { EngineNodeRow } from './nodes/engine-node-row'

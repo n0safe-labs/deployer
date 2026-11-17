@@ -11,7 +11,6 @@ export type { AnyEventEmission, EventSubscription } from './base-event.service'
 export { BasePooledEventService } from './base-pooled-event.service'
 export {
     CoreEventStreamPoolService,
-    makeCoreEventStreamPoolService,
     type CoreEventStreamPoolServiceShape,
 } from './core-event-stream-pool.service'
 export {

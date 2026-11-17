@@ -22,20 +22,22 @@ export type ConfigurationStateMachineBuilderServiceShape = {
 }
 
 /** The builders are fluent value objects (each call starts a fresh one), so the service itself is pure. */
-export function makeConfigurationStateMachineBuilderService(): ConfigurationStateMachineBuilderServiceShape {
-    return {
-        create: () => new RuntimeConfigurationStateMachineBuilder(),
-        policy: () =>
-            new RuntimeConfigurationPolicyDsl(
-                new RuntimeConfigurationStateMachineBuilder()
-            ),
-    }
-}
-
 export class ConfigurationStateMachineBuilderService extends Context.Service<
     ConfigurationStateMachineBuilderService,
     ConfigurationStateMachineBuilderServiceShape
->()('shared/ConfigurationStateMachineBuilderService') {}
+>()('shared/ConfigurationStateMachineBuilderService') {
+    static readonly live = class ConfigurationStateMachineBuilderServiceImpl implements ConfigurationStateMachineBuilderServiceShape {
+        create(): RuntimeConfigurationStateMachineBuilder {
+            return new RuntimeConfigurationStateMachineBuilder()
+        }
+
+        policy(): RuntimeConfigurationPolicyDsl {
+            return new RuntimeConfigurationPolicyDsl(
+                new RuntimeConfigurationStateMachineBuilder()
+            )
+        }
+    }
+}
 
 export class RuntimeConfigurationStateMachineBuilder {
     private readonly nodes: RuntimeConfigurationStateNodeInput[] = []

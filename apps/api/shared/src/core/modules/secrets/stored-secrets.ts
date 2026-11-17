@@ -1,7 +1,7 @@
 import {
     countStoredKeys,
     findEncryptedColumns,
-    makePgResealStore,
+    PgResealStore,
     type PgQueryable,
     type StoredKeyReport,
 } from '@deployer/nest-schema/codecs/reseal'
@@ -19,7 +19,7 @@ export function storedSecretsReport(
     pool: PgQueryable
 ): Promise<StoredKeyReport> {
     return countStoredKeys(
-        makePgResealStore(pool),
+        new PgResealStore(pool),
         findEncryptedColumns(globalSchema).targets
     )
 }

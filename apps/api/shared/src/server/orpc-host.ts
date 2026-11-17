@@ -11,7 +11,7 @@ import { configureBoundary, type BoundaryOptions } from '@deployer/nest-effect'
 import { configureAuthz } from '@deployer/nest-effect/authz'
 
 import { authzFromEnv } from '../core/authz/access-policy'
-import { makeInternalErrorInsightService } from '../core/middlewares/internal-error/internal-error-insight.service'
+import { InternalErrorInsightService } from '../core/middlewares/internal-error/internal-error-insight.service'
 import {
     logOrpcErrors,
     transformDomainErrorToOrpcError,
@@ -122,7 +122,7 @@ export function createOrpcModule<ExtraD extends ExtraTokens = []>(
         ) => {
             const emptyAuthUtils = authCoreService.createEmptyAuthUtils()
             const internalErrorInsightService =
-                makeInternalErrorInsightService()
+                new InternalErrorInsightService()
 
             /**
              * The app owns the extra keys (e.g. `effect/context`); shared cannot

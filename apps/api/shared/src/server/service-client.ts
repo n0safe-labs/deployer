@@ -83,74 +83,92 @@ export type ServiceClientShape = {
  * What it returns are oRPC clients (Promise-based by nature), and building one is synchronous: the shape is plain
  * functions, not Effects.
  */
-export function makeServiceClient(): ServiceClientShape {
-    /**
-     * Keyed by the CONTRACT OBJECT rather than by name: two callers reaching the same service through different
-     * sub-contracts must not receive each other's client — a link built for one shape answers the other with a 404 rather
-     * than something actionable. A WeakMap makes that identity exact and lets a contract be collected with its client.
-     */
-    const clients = new WeakMap<object, Map<ApiServiceName, unknown>>()
+export class ServiceClient extends Context.Service<
+    ServiceClient,
+    ServiceClientShape
+>()('shared/ServiceClient') {
+    static readonly live = class ServiceClientImpl implements ServiceClientShape {
+        /**
+         * Keyed by the CONTRACT OBJECT rather than by name: two callers reaching the same service through different
+         * sub-contracts must not receive each other's client — a link built for one shape answers the other with a 404 rather
+         * than something actionable. A WeakMap makes that identity exact and lets a contract be collected with its client.
+         */
+        private readonly clients = new WeakMap<
+            object,
+            Map<ApiServiceName, unknown>
+        >()
 
-    /** A link for `name` + `contract`, choosing mesh or direct HTTP the same way for both client modes. */
-    const linkFor = (name: ApiServiceName, contract: RouterContract) =>
-        nodeAgent === undefined
-            ? new OpenAPILink(contract, { origin: apiServiceUrl(name) })
-            : serviceLink({ agent: nodeAgent, service: name, contract })
+        /** A link for `name` + `contract`, choosing mesh or direct HTTP the same way for both client modes. */
+        private linkFor(name: ApiServiceName, contract: RouterContract) {
+            return nodeAgent === undefined
+                ? new OpenAPILink(contract, { origin: apiServiceUrl(name) })
+                : serviceLink({ agent: nodeAgent, service: name, contract })
+        }
 
-    /**
-     * The same link, with the stream plugin installed, for an Effect caller.
-     *
-     * The plugin is applied by WRAPPING THE LINK, not by passing it to the constructor, because
-     * `OpenAPILink` has no `plugins` option (verified: the options type has no such field) and
-     * `serviceLink` returns a bare `ClientLink`. Wrapping `call` is the one seam both branches share, so
-     * a node with an agent and a node working alone convert identically.
-     */
-    const effectLinkFor = (name: ApiServiceName, contract: RouterContract) =>
-        withLinkPlugins(linkFor(name, contract), [streamLinkPlugin(contract)])
+        /**
+         * The same link, with the stream plugin installed, for an Effect caller.
+         *
+         * The plugin is applied by WRAPPING THE LINK, not by passing it to the constructor, because
+         * `OpenAPILink` has no `plugins` option (verified: the options type has no such field) and
+         * `serviceLink` returns a bare `ClientLink`. Wrapping `call` is the one seam both branches share, so
+         * a node with an agent and a node working alone convert identically.
+         */
+        private effectLinkFor(name: ApiServiceName, contract: RouterContract) {
+            return withLinkPlugins(this.linkFor(name, contract), [
+                streamLinkPlugin(contract),
+            ])
+        }
 
-    return {
-        clientFor: (name, contract) => {
+        clientFor<TContract extends RouterContract>(
+            name: ApiServiceName,
+            contract: TContract
+        ): ContractRouterClient<TContract> {
             const perContract =
-                clients.get(contract) ?? new Map<ApiServiceName, unknown>()
-            clients.set(contract, perContract)
+                this.clients.get(contract) ?? new Map<ApiServiceName, unknown>()
+            this.clients.set(contract, perContract)
 
             const existing = perContract.get(name)
             if (existing !== undefined)
-                return existing as ContractRouterClient<typeof contract>
+                return existing as ContractRouterClient<TContract>
 
-            const client = createORPCClient<
-                ContractRouterClient<typeof contract>
-            >(linkFor(name, contract))
+            const client = createORPCClient<ContractRouterClient<TContract>>(
+                this.linkFor(name, contract)
+            )
             perContract.set(name, client)
             return client
-        },
+        }
 
-        effectClientFor: (name, contract) => {
+        effectClientFor<TContract extends RouterContract>(
+            name: ApiServiceName,
+            contract: TContract
+        ): EffectClient<ContractRouterClient<TContract>> {
             const perContract =
-                clients.get(contract) ?? new Map<ApiServiceName, unknown>()
-            clients.set(contract, perContract)
+                this.clients.get(contract) ?? new Map<ApiServiceName, unknown>()
+            this.clients.set(contract, perContract)
 
             // Distinct key: the Effect client is a different object over the same link, and handing a
             // caller the Promise one would silently drop interruption and the typed error channel.
             const cacheKey = `effect:${name}`
             const existing = perContract.get(cacheKey as ApiServiceName)
             if (existing !== undefined)
-                return existing as EffectClient<
-                    ContractRouterClient<typeof contract>
-                >
+                return existing as EffectClient<ContractRouterClient<TContract>>
 
             const client = createEffectClient(
-                createORPCClient<ContractRouterClient<typeof contract>>(
-                    effectLinkFor(name, contract)
+                createORPCClient<ContractRouterClient<TContract>>(
+                    this.effectLinkFor(name, contract)
                 )
-            ) as EffectClient<ContractRouterClient<typeof contract>>
+            )
             perContract.set(cacheKey as ApiServiceName, client)
             return client
-        },
+        }
 
-        systemActorClientFor: (name, contract, token) => {
+        systemActorClientFor<TContract extends RouterContract>(
+            name: ApiServiceName,
+            contract: TContract,
+            token: string
+        ): ContractRouterClient<TContract> {
             const headers = { [SYSTEM_ACTOR_HEADER]: token }
-            return createORPCClient<ContractRouterClient<typeof contract>>(
+            return createORPCClient<ContractRouterClient<TContract>>(
                 nodeAgent === undefined
                     ? new OpenAPILink(contract, {
                           origin: apiServiceUrl(name),
@@ -163,14 +181,9 @@ export function makeServiceClient(): ServiceClientShape {
                           headers: () => headers,
                       })
             )
-        },
+        }
     }
 }
-
-export class ServiceClient extends Context.Service<
-    ServiceClient,
-    ServiceClientShape
->()('shared/ServiceClient') {}
 
 /**
  * Provides `ServiceClient`.
@@ -189,7 +202,7 @@ export class ServiceClientModule {
                 providers: [
                     {
                         provide: ServiceClient,
-                        useFactory: () => makeServiceClient(),
+                        useClass: ServiceClient.live,
                     },
                     {
                         provide: ApprovalGuard,

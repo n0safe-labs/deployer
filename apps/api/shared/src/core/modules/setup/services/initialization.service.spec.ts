@@ -4,7 +4,7 @@ import { describe, beforeEach, it, expect, vi } from 'vitest'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
 
 import {
-    makeInitializationService,
+    InitializationService,
     type InitializationServiceShape,
 } from './initialization.service'
 
@@ -14,7 +14,7 @@ describe('InitializationService', () => {
 
     beforeEach(() => {
         find = vi.fn(() => Effect.succeed(null))
-        service = makeInitializationService({
+        service = new InitializationService.live({
             nodeConfigRepository: {
                 find,
                 save: vi.fn(),

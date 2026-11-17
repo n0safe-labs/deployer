@@ -146,54 +146,146 @@ export const LOCAL_NODE_OPERATIONS = Symbol('runtime:local-node-operations')
  * The container operations and terminal sessions are yielded at the point each operation runs, so a node procedure
  * declares what it needs instead of the router unwrapping an Effect for a Promise handler. The engine reads are the
  * repository's Promises, converted here with `tryPromise` so a rejection stays in the error channel.
+ *
+ * The repository is a constructor argument: the module builds the operations once next to the port they answer.
  */
-export function makeLocalNodeOperations(
-    repository: Pick<
-        DockerRepository,
-        | 'listContainers'
-        | 'getLocalDockerDaemonId'
-        | 'inspectContainer'
-        | 'getRuntimeCatalogSnapshot'
-        | 'inspectImage'
-    >
-): LocalNodeOperations {
-    const read = <A>(use: () => Promise<A>): Effect.Effect<A, unknown> =>
-        Effect.tryPromise({ try: use, catch: (error) => error })
+export class LocalNodeOperationsImpl implements LocalNodeOperations {
+    constructor(
+        private readonly repository: Pick<
+            DockerRepository,
+            | 'listContainers'
+            | 'getLocalDockerDaemonId'
+            | 'inspectContainer'
+            | 'getRuntimeCatalogSnapshot'
+            | 'inspectImage'
+        >
+    ) {}
 
-    const ops = <A>(
+    private read<A>(use: () => Promise<A>): Effect.Effect<A, unknown> {
+        return Effect.tryPromise({ try: use, catch: (error) => error })
+    }
+
+    private ops<A>(
         use: (
             ops: DockerContainerOps['Service']
         ) => Effect.Effect<A, unknown, DockerEngine>
-    ) => Effect.flatMap(DockerContainerOps, use)
+    ): Effect.Effect<A, unknown, DockerEngine | DockerContainerOps> {
+        return Effect.flatMap(DockerContainerOps, use)
+    }
 
-    const sessions = <A>(
+    private sessions<A>(
         use: (
             sessions: DockerTerminalSessions['Service']
         ) => Effect.Effect<A, unknown, DockerEngine>
-    ) => Effect.flatMap(DockerTerminalSessions, use)
+    ): Effect.Effect<A, unknown, DockerEngine | DockerTerminalSessions> {
+        return Effect.flatMap(DockerTerminalSessions, use)
+    }
 
-    return {
-        listContainers: (query) => read(() => repository.listContainers(query)),
-        getLocalDockerDaemonId: () =>
-            read(() => repository.getLocalDockerDaemonId()),
-        inspectContainer: (containerId) =>
-            read(() => repository.inspectContainer(containerId)),
-        getRuntimeCatalogSnapshot: () =>
-            read(() => repository.getRuntimeCatalogSnapshot()),
-        inspectImage: (imageId) => read(() => repository.inspectImage(imageId)),
-        logsSnapshot: (query) => ops((o) => o.logsSnapshot(query)),
-        processes: (query) => ops((o) => o.processes(query)),
-        processLogsSnapshot: (query) =>
-            ops((o) => o.processLogsSnapshot(query)),
-        listFiles: (query) => ops((o) => o.listFiles(query)),
-        readFile: (query) => ops((o) => o.readFile(query)),
-        writeFile: (body) => ops((o) => o.writeFile(body)),
-        deletePath: (body) => ops((o) => o.deletePath(body)),
-        renamePath: (body) => ops((o) => o.renamePath(body)),
-        createDirectory: (body) => ops((o) => o.createDirectory(body)),
-        openTerminal: (body) => sessions((s) => s.open(body)),
-        terminalEvents: (query) => sessions((s) => s.events(query)),
-        sendTerminalInput: (body) => sessions((s) => s.sendInput(body)),
-        closeTerminal: (body) => sessions((s) => s.close(body)),
+    listContainers(
+        query: DockerContainerListRequestPayload['query']
+    ): ReturnType<LocalNodeOperations['listContainers']> {
+        return this.read(() => this.repository.listContainers(query))
+    }
+
+    getLocalDockerDaemonId(): ReturnType<
+        LocalNodeOperations['getLocalDockerDaemonId']
+    > {
+        return this.read(() => this.repository.getLocalDockerDaemonId())
+    }
+
+    inspectContainer(
+        containerId: string
+    ): ReturnType<LocalNodeOperations['inspectContainer']> {
+        return this.read(() => this.repository.inspectContainer(containerId))
+    }
+
+    getRuntimeCatalogSnapshot(): ReturnType<
+        LocalNodeOperations['getRuntimeCatalogSnapshot']
+    > {
+        return this.read(() => this.repository.getRuntimeCatalogSnapshot())
+    }
+
+    inspectImage(
+        imageId: string
+    ): ReturnType<LocalNodeOperations['inspectImage']> {
+        return this.read(() => this.repository.inspectImage(imageId))
+    }
+
+    logsSnapshot(
+        query: DockerContainerLogsSnapshotRequestPayload['query']
+    ): ReturnType<LocalNodeOperations['logsSnapshot']> {
+        return this.ops((o) => o.logsSnapshot(query))
+    }
+
+    processes(
+        query: DockerContainerProcessesSnapshotRequestPayload['query']
+    ): ReturnType<LocalNodeOperations['processes']> {
+        return this.ops((o) => o.processes(query))
+    }
+
+    processLogsSnapshot(
+        query: DockerContainerProcessLogsSnapshotRequestPayload['query']
+    ): ReturnType<LocalNodeOperations['processLogsSnapshot']> {
+        return this.ops((o) => o.processLogsSnapshot(query))
+    }
+
+    listFiles(
+        query: DockerContainerFilesSnapshotRequestPayload['query']
+    ): ReturnType<LocalNodeOperations['listFiles']> {
+        return this.ops((o) => o.listFiles(query))
+    }
+
+    readFile(
+        query: DockerContainerReadFileSnapshotRequestPayload['query']
+    ): ReturnType<LocalNodeOperations['readFile']> {
+        return this.ops((o) => o.readFile(query))
+    }
+
+    writeFile(
+        body: DockerContainerWriteFileRequestPayload['body']
+    ): ReturnType<LocalNodeOperations['writeFile']> {
+        return this.ops((o) => o.writeFile(body))
+    }
+
+    deletePath(
+        body: DockerContainerDeletePathRequestPayload['body']
+    ): ReturnType<LocalNodeOperations['deletePath']> {
+        return this.ops((o) => o.deletePath(body))
+    }
+
+    renamePath(
+        body: DockerContainerRenamePathRequestPayload['body']
+    ): ReturnType<LocalNodeOperations['renamePath']> {
+        return this.ops((o) => o.renamePath(body))
+    }
+
+    createDirectory(
+        body: DockerContainerCreateDirectoryRequestPayload['body']
+    ): ReturnType<LocalNodeOperations['createDirectory']> {
+        return this.ops((o) => o.createDirectory(body))
+    }
+
+    openTerminal(
+        body: DockerContainerTerminalOpenRequestPayload['body']
+    ): ReturnType<LocalNodeOperations['openTerminal']> {
+        return this.sessions((s) => s.open(body))
+    }
+
+    terminalEvents(
+        query: DockerContainerTerminalEventsRequestPayload['query']
+    ): ReturnType<LocalNodeOperations['terminalEvents']> {
+        return this.sessions((s) => s.events(query))
+    }
+
+    sendTerminalInput(
+        body: DockerContainerTerminalInputRequestPayload['body']
+    ): ReturnType<LocalNodeOperations['sendTerminalInput']> {
+        return this.sessions((s) => s.sendInput(body))
+    }
+
+    closeTerminal(
+        body: DockerContainerTerminalCloseRequestPayload['body']
+    ): ReturnType<LocalNodeOperations['closeTerminal']> {
+        return this.sessions((s) => s.close(body))
     }
 }

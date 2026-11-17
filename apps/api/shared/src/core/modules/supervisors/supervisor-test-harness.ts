@@ -1,17 +1,18 @@
 import { Effect } from 'effect'
 
 import { runPromiseUnwrapped, runSyncUnwrapped } from '@n0safe-labs/effect-core'
+
 import type { SupervisorOrchestratorShape } from '@deployer/supervision'
 
 import {
-    makeSupervisorEventBusFacade,
+    SupervisorEventBus,
     type SupervisorEventBusFacade,
     type SupervisorRegistration,
 } from '../supervision/index'
 
 /** A bus for a spec: the registrations publish on it, nothing else listens. */
 export const testBus = (): SupervisorEventBusFacade =>
-    makeSupervisorEventBusFacade()
+    new SupervisorEventBus.live()
 
 /**
  * Drives a `SupervisorRegistration` the way the module does, with Promise-returning helpers so a spec reads
@@ -25,8 +26,10 @@ export function harness(registration: SupervisorRegistration) {
         ensureDesiredState: () =>
             runPromiseUnwrapped(supervisor.ensureDesiredState),
         // A registration erases the payload types (the registry holds them all); a spec asserts on its own shape.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a spec asserts on its own supervisor's shape
         getHealth: (): Promise<any> =>
             runPromiseUnwrapped(supervisor.getHealth),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a spec asserts on its own supervisor's shape
         getProcessInfo: (): Promise<any> =>
             runPromiseUnwrapped(supervisor.getProcessInfo),
         getStateSnapshot: () => runSyncUnwrapped(supervisor.getStateSnapshot),

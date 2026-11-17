@@ -27,7 +27,7 @@ import {
 import {
     ensureNodeAgentContainer,
     isNodeAgentSwarmMode,
-    makeNodeAgentEngine,
+    NodeAgentEngineAdapter,
 } from '@deployer/node-agent-container'
 import {
     NodeConfigRepository,
@@ -107,9 +107,12 @@ export class NodeAgentBootstrap extends Context.Service<
                         return
                     }
                     const outcome = yield* Effect.promise(() =>
-                        ensureNodeAgentContainer(makeNodeAgentEngine(docker), {
-                            image,
-                        })
+                        ensureNodeAgentContainer(
+                            new NodeAgentEngineAdapter(docker),
+                            {
+                                image,
+                            }
+                        )
                     )
                     if (outcome !== 'running')
                         yield* Effect.logInfo(

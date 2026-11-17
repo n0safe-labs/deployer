@@ -60,20 +60,10 @@ const failed =
         })
     }
 
-export const makeLocalDatabaseFrom = (client: Database): LocalDatabaseShape => {
-    const db: LocalDb = drizzle({ client, relations: localRelations })
-    return {
-        db,
-        client,
-        use: (operation, run) =>
-            Effect.try({ try: () => run(db), catch: failed(operation) }),
-    }
-}
-
 /**
  * Opens the file (creating its directory) and shapes the connection; it is closed when the scope
  * ends. Pass `client` to use a handle you opened yourself (an in-memory one under test). The schema is
- * NOT migrated here: see `migrateLocalDatabase`, and `makeLocalDatabase` for both together.
+ * NOT migrated here: see `migrateLocalDatabase`, and `LocalDatabase.layer` for both together.
  *
  * `bun:sqlite`'s `close()` checkpoints the WAL and releases the file, so no repository can still be
  * using the handle when it runs: the scope ends after everything that depends on this layer.
@@ -118,7 +108,7 @@ export const openLocalDatabase = (
             },
             catch: failed('configure'),
         })
-        return makeLocalDatabaseFrom(client)
+        return new LocalDatabase.live(client)
     })
 
 /**
@@ -131,26 +121,33 @@ export const migrateLocalDatabase = (
 ): Effect.Effect<void, LocalDatabaseError> =>
     runMigrations(database.client, migrationsDir)
 
-/** Opens, shapes and migrates, in that order. */
-export const makeLocalDatabase = (
-    options: LocalDatabaseOptions & { readonly client?: Database }
-): Effect.Effect<LocalDatabaseShape, LocalDatabaseError, Scope.Scope> =>
-    Effect.gen(function* () {
-        const database = yield* openLocalDatabase(options)
-        yield* migrateLocalDatabase(database, options.migrationsDir)
-        return database
-    })
-
 function ensureDirectory(databasePath: string): void {
     const dir = path.dirname(databasePath)
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
 }
 
-/** The local SQLite database, opened and migrated once per layer. */
+class LocalDatabaseImpl implements LocalDatabaseShape {
+    readonly db: LocalDb
+
+    constructor(readonly client: Database) {
+        this.db = drizzle({ client, relations: localRelations })
+    }
+
+    use<A>(
+        operation: string,
+        run: (db: LocalDb) => A
+    ): Effect.Effect<A, LocalDatabaseError> {
+        return Effect.try({ try: () => run(this.db), catch: failed(operation) })
+    }
+}
+
+/** The local SQLite database handle, opened and migrated once per layer. */
 export class LocalDatabase extends Context.Service<
     LocalDatabase,
     LocalDatabaseShape
 >()('node-state/LocalDatabase') {
+    static readonly live = LocalDatabaseImpl
+
     /**
      * The handle is opened and migrated over the app's own path and migrations directory, and it holds
      * a scope, so this stays a factory: a definition would need a config tag to carry the options the
@@ -159,5 +156,12 @@ export class LocalDatabase extends Context.Service<
     static readonly layer = (
         options: LocalDatabaseOptions & { readonly client?: Database }
     ): Layer.Layer<LocalDatabase, LocalDatabaseError> =>
-        Layer.effect(LocalDatabase, makeLocalDatabase(options))
+        Layer.effect(
+            LocalDatabase,
+            Effect.gen(function* () {
+                const database = yield* openLocalDatabase(options)
+                yield* migrateLocalDatabase(database, options.migrationsDir)
+                return database
+            })
+        )
 }

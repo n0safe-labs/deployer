@@ -6,10 +6,10 @@ import { PreviewNamingService } from './services/preview-naming.service'
 
 export class DeploymentCoreModule extends createModuleContext({
     providers: [
-        { provide: PreviewNamingService, useValue: PreviewNamingService.live },
+        { provide: PreviewNamingService, useClass: PreviewNamingService.live },
         {
             provide: PreviewCleanupPolicyService,
-            useValue: PreviewCleanupPolicyService.live,
+            useClass: PreviewCleanupPolicyService.live,
         },
         {
             provide: DeploymentProviderBuilderRunnerStateMachineService,

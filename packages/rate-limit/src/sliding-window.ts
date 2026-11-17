@@ -23,14 +23,6 @@ export type RateLimiterShape = {
     readonly tracked: () => number
 }
 
-export class RateLimiter extends Context.Service<
-    RateLimiter,
-    RateLimiterShape
->()('rate-limit/RateLimiter') {
-    static readonly layer = (options: SlidingWindowOptions) =>
-        Layer.sync(RateLimiter, () => makeSlidingWindowLimiter(options))
-}
-
 /**
  * An in-process sliding-window limiter: a key may make `max` requests in any `windowMs`.
  *
@@ -42,45 +34,67 @@ export class RateLimiter extends Context.Service<
  * Keys whose requests have all left the window are forgotten, so the map stays the size of the clients
  * active in one window instead of every client ever seen.
  */
-export function makeSlidingWindowLimiter(
-    options: SlidingWindowOptions
-): RateLimiterShape {
-    const { windowMs, max, now = Date.now } = options
-    const buckets = new Map<string, number[]>()
-    let sweptAtMs = now()
+class RateLimiterImpl implements RateLimiterShape {
+    private readonly buckets = new Map<string, number[]>()
+    private sweptAtMs: number
+    private readonly now: () => number
+
+    constructor(private readonly options: SlidingWindowOptions) {
+        this.now = options.now ?? Date.now
+        this.sweptAtMs = this.now()
+    }
 
     /** Drops idle keys, at most once per window: a request is O(its own bucket), the sweep is amortized. */
-    const sweep = (at: number): void => {
-        if (at - sweptAtMs < windowMs) return
-        sweptAtMs = at
-        for (const [key, timestamps] of buckets) {
-            if (timestamps.every((timestamp) => at - timestamp >= windowMs))
-                buckets.delete(key)
+    private sweep(at: number): void {
+        if (at - this.sweptAtMs < this.options.windowMs) return
+        this.sweptAtMs = at
+        for (const [key, timestamps] of this.buckets) {
+            if (
+                timestamps.every(
+                    (timestamp) => at - timestamp >= this.options.windowMs
+                )
+            )
+                this.buckets.delete(key)
         }
     }
 
-    const consumeNow = (key: string): RateLimitDecision => {
-        const at = now()
-        sweep(at)
-        const recent = (buckets.get(key) ?? []).filter(
-            (timestamp) => at - timestamp < windowMs
+    consumeNow(key: string): RateLimitDecision {
+        const at = this.now()
+        this.sweep(at)
+        const recent = (this.buckets.get(key) ?? []).filter(
+            (timestamp) => at - timestamp < this.options.windowMs
         )
-        if (recent.length >= max) {
-            buckets.set(key, recent)
+        if (recent.length >= this.options.max) {
+            this.buckets.set(key, recent)
             const oldest = recent[0] ?? at
             return {
                 allowed: false,
-                retryAfterMs: Math.max(0, windowMs - (at - oldest)),
+                retryAfterMs: Math.max(
+                    0,
+                    this.options.windowMs - (at - oldest)
+                ),
             }
         }
         recent.push(at)
-        buckets.set(key, recent)
-        return { allowed: true, remaining: max - recent.length }
+        this.buckets.set(key, recent)
+        return { allowed: true, remaining: this.options.max - recent.length }
     }
 
-    return {
-        consume: (key) => Effect.sync(() => consumeNow(key)),
-        consumeNow,
-        tracked: () => buckets.size,
+    consume(key: string): Effect.Effect<RateLimitDecision> {
+        return Effect.sync(() => this.consumeNow(key))
     }
+
+    tracked(): number {
+        return this.buckets.size
+    }
+}
+
+export class RateLimiter extends Context.Service<
+    RateLimiter,
+    RateLimiterShape
+>()('rate-limit/RateLimiter') {
+    static readonly live = RateLimiterImpl
+
+    static readonly layer = (options: SlidingWindowOptions) =>
+        Layer.sync(RateLimiter, () => new RateLimiter.live(options))
 }

@@ -1,6 +1,5 @@
 import { ORPCError } from '@orpc/server'
 import { Context, Effect, Layer, Ref } from 'effect'
-
 import {
     AuthzDenied,
     SYSTEM_ROLES_TABLE,
@@ -93,87 +92,97 @@ export type AuthzShape = {
     ) => Effect.Effect<Decision & { readonly capabilities: CapabilitySet }>
 }
 
-export class Authz extends Context.Service<Authz, AuthzShape>()(
-    'authz/Authz'
-) {}
+class AuthzImpl implements AuthzShape {
+    // One memo per instance. A request-scoped layer gives one per request; a process-wide one would need the
+    // `authz_epoch` key, which is a later optimisation rather than a correctness dependency.
+    private readonly memo: Ref.Ref<Map<string, CapabilitySet>>
 
-export const makeAuthz = (store: PermissionStore): Effect.Effect<AuthzShape> =>
-    Effect.gen(function* () {
-        // One memo per layer instance. A request-scoped layer gives one per request; a process-wide one would need the
-        // `authz_epoch` key, which is a later optimisation rather than a correctness dependency.
-        const memo = yield* Ref.make(new Map<string, CapabilitySet>())
+    constructor(private readonly store: PermissionStore) {
+        this.memo = Ref.makeUnsafe(new Map<string, CapabilitySet>())
+    }
 
-        const capabilitiesFor = (
-            actor: Actor,
-            scope: Scope
-        ): Effect.Effect<CapabilitySet> =>
-            Effect.gen(function* () {
-                // The role is part of the key: a user's capabilities change when their grants change, and the legacy store
-                // derives them from the role.
-                const key = `${actor.id}\u0000${actor.role}\u0000${scope.kind}\u0000${scope.id ?? ''}`
-                const hit = (yield* Ref.get(memo)).get(key)
-                if (hit !== undefined) return hit
-                const resolved = yield* Effect.promise(() =>
-                    store.capabilities(actor, scope)
-                )
-                yield* Ref.update(memo, (current) =>
-                    new Map(current).set(key, resolved)
-                )
-                return resolved
-            })
+    private capabilitiesFor(
+        actor: Actor,
+        scope: Scope
+    ): Effect.Effect<CapabilitySet> {
+        return Effect.gen({ self: this }, function* () {
+            // The role is part of the key: a user's capabilities change when their grants change, and the legacy store
+            // derives them from the role.
+            const key = `${actor.id}\u0000${actor.role}\u0000${scope.kind}\u0000${scope.id ?? ''}`
+            const hit = (yield* Ref.get(this.memo)).get(key)
+            if (hit !== undefined) return hit
+            const resolved = yield* Effect.promise(() =>
+                this.store.capabilities(actor, scope)
+            )
+            yield* Ref.update(this.memo, (current) =>
+                new Map(current).set(key, resolved)
+            )
+            return resolved
+        })
+    }
 
-        const decisionOf = (
-            query: AuthzQuery,
-            capabilities: CapabilitySet
-        ): Decision =>
-            decide({
-                permission: query.permission,
-                scope: query.scope,
+    private decisionOf(
+        query: AuthzQuery,
+        capabilities: CapabilitySet
+    ): Decision {
+        return decide({
+            permission: query.permission,
+            scope: query.scope,
+            capabilities,
+            facts: {
+                actorId: query.actor.id,
+                ownerId: query.facts?.ownerId ?? null,
+                environmentKind: query.facts?.environmentKind ?? null,
+                now: Date.now(),
+            },
+        })
+    }
+
+    check(query: AuthzQuery): Effect.Effect<Decision> {
+        return Effect.map(
+            this.capabilitiesFor(query.actor, query.scope),
+            (capabilities) => this.decisionOf(query, capabilities)
+        )
+    }
+
+    require(query: AuthzQuery): Effect.Effect<void, AuthzDenied> {
+        return Effect.flatMap(
+            this.capabilitiesFor(query.actor, query.scope),
+            (capabilities) => {
+                const decision = this.decisionOf(query, capabilities)
+                return decision.allowed
+                    ? Effect.void
+                    : Effect.fail(
+                          new AuthzDenied(
+                              query.permission,
+                              query.scope,
+                              decision.reason
+                          )
+                      )
+            }
+        )
+    }
+
+    explain(
+        query: AuthzQuery
+    ): Effect.Effect<Decision & { readonly capabilities: CapabilitySet }> {
+        return Effect.map(
+            this.capabilitiesFor(query.actor, query.scope),
+            (capabilities) => ({
+                ...this.decisionOf(query, capabilities),
                 capabilities,
-                facts: {
-                    actorId: query.actor.id,
-                    ownerId: query.facts?.ownerId ?? null,
-                    environmentKind: query.facts?.environmentKind ?? null,
-                    now: Date.now(),
-                },
             })
+        )
+    }
+}
 
-        return {
-            check: (query) =>
-                Effect.map(
-                    capabilitiesFor(query.actor, query.scope),
-                    (capabilities) => decisionOf(query, capabilities)
-                ),
-            require: (query) =>
-                Effect.flatMap(
-                    capabilitiesFor(query.actor, query.scope),
-                    (capabilities) => {
-                        const decision = decisionOf(query, capabilities)
-                        return decision.allowed
-                            ? Effect.void
-                            : Effect.fail(
-                                  new AuthzDenied(
-                                      query.permission,
-                                      query.scope,
-                                      decision.reason
-                                  )
-                              )
-                    }
-                ),
-            explain: (query) =>
-                Effect.map(
-                    capabilitiesFor(query.actor, query.scope),
-                    (capabilities) => ({
-                        ...decisionOf(query, capabilities),
-                        capabilities,
-                    })
-                ),
-        }
-    })
+export class Authz extends Context.Service<Authz, AuthzShape>()('authz/Authz') {
+    static readonly live = AuthzImpl
+}
 
 /** `authzLive(store)` for a host that keeps one process-wide layer; the store is the only thing a deployment swaps. */
 export const authzLive = (store: PermissionStore) =>
-    Layer.effect(Authz, makeAuthz(store))
+    Layer.succeed(Authz, new Authz.live(store))
 
 /**
  * The capabilities a role holds, read from a role TABLE rather than a constant.

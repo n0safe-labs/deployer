@@ -9,7 +9,7 @@ import {
 import { TraefikMiddlewareLibraryService } from './traefik-middleware-library.service'
 import { TraefikValidationService } from './traefik-validation.service'
 
-const library = TraefikMiddlewareLibraryService.live
+const library = new TraefikMiddlewareLibraryService.live()
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect)
 
 describe('TraefikMiddlewareLibrary', () => {

@@ -5,7 +5,7 @@ import { encryptSecret } from '@deployer/nest-schema/codecs/codec-registry'
 import {
     countStoredKeys,
     findEncryptedColumns,
-    makePgResealStore,
+    PgResealStore,
     resealEncryptedColumns,
     rewriteToKey,
     type ColumnReport,
@@ -117,7 +117,7 @@ export class ResealSecretsCommand extends CommandRunner {
             }
 
             const report = await resealEncryptedColumns(
-                makePgResealStore(this.pool),
+                new PgResealStore(this.pool),
                 targets,
                 {
                     dryRun,
@@ -156,7 +156,7 @@ export class ResealSecretsCommand extends CommandRunner {
         dryRun: boolean,
         batchSize: number | undefined
     ): Promise<void> {
-        const store = makePgResealStore(this.pool)
+        const store = new PgResealStore(this.pool)
         // The key id the codec writes under now: seal a probe and read it back, rather than assuming a number.
         const kid = /"kid":"([^"]+)"/.exec(encryptSecret('probe'))?.[1]
         if (kid === undefined) {

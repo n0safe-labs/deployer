@@ -10,7 +10,7 @@ import {
 import {
     ensureNodeAgentContainer,
     isNodeAgentSwarmMode,
-    makeNodeAgentEngine,
+    NodeAgentEngineAdapter,
 } from '@deployer/node-agent-container'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 
@@ -59,7 +59,7 @@ class NodeAgentLauncherServiceImpl {
             return null
         }
         const outcome = await ensureNodeAgentContainer(
-            makeNodeAgentEngine(this.docker),
+            new NodeAgentEngineAdapter(this.docker),
             { image }
         )
         if (outcome !== 'running') this.logger.log(`Mesh agent ${outcome}`)
@@ -128,4 +128,3 @@ export class NodeAgentLauncherService extends Context.Service<
 >()('orchestrator/NodeAgentLauncherService') {
     static readonly live = NodeAgentLauncherServiceImpl
 }
-

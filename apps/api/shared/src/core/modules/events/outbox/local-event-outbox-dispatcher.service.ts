@@ -1,6 +1,9 @@
 import { Context, Effect } from 'effect'
 
-import { AppLifecyclePhase, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
+import {
+    AppLifecyclePhase,
+    type AppLifecycleShape,
+} from '@n0safe-labs/lifecycle'
 
 import { coreDomainEventEnvelopeSchema } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
@@ -109,11 +112,13 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
                 const deliver =
                     consumers === undefined
                         ? Effect.void
-                        : consumers.publish(parsed.data).pipe(
-                              Effect.mapError(
-                                  (cause) => new StorageFailure({ cause })
+                        : consumers
+                              .publish(parsed.data)
+                              .pipe(
+                                  Effect.mapError(
+                                      (cause) => new StorageFailure({ cause })
+                                  )
                               )
-                          )
                 yield* deliver.pipe(
                     Effect.andThen(outbox.markSent(row.id)),
                     Effect.catch((error) =>

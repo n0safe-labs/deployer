@@ -9,7 +9,7 @@ import {
     HttpFailed,
     type EgressPolicy as Policy,
 } from './safe-http/index'
-import { makeSafeHttpClient, publicEgressMessage } from './safe-http-client'
+import { SafeHttpClient, publicEgressMessage } from './safe-http-client'
 
 let server: Bun.Server<undefined>
 let base: string
@@ -52,9 +52,9 @@ const local: Policy = {
     timeout: '2 seconds',
 }
 
-describe('makeSafeHttpClient (the Promise edge of SafeHttp)', () => {
+describe('SafeHttpClient (the Promise edge of SafeHttp)', () => {
     it('resolves with the response', async () => {
-        const res = await makeSafeHttpClient().request(
+        const res = await new SafeHttpClient().request(
             { url: `${base}/json` },
             local
         )
@@ -66,7 +66,7 @@ describe('makeSafeHttpClient (the Promise edge of SafeHttp)', () => {
     })
 
     it('keeps every Set-Cookie, joined the way Headers.get joins them', async () => {
-        const res = await makeSafeHttpClient().request(
+        const res = await new SafeHttpClient().request(
             { url: `${base}/cookies` },
             local
         )
@@ -76,7 +76,7 @@ describe('makeSafeHttpClient (the Promise edge of SafeHttp)', () => {
     })
 
     it('throws the tagged error so callers can instanceof it', async () => {
-        const client = makeSafeHttpClient()
+        const client = new SafeHttpClient()
         await expect(
             client.request({ url: 'http://169.254.169.254/' }, local)
         ).rejects.toBeInstanceOf(EgressDenied)
@@ -89,7 +89,7 @@ describe('makeSafeHttpClient (the Promise edge of SafeHttp)', () => {
     })
 
     it('uses the injected resolver', async () => {
-        const client = makeSafeHttpClient({
+        const client = new SafeHttpClient({
             resolve: () => Promise.resolve([{ address: '127.0.0.1' }]),
         })
         const res = await client.request(

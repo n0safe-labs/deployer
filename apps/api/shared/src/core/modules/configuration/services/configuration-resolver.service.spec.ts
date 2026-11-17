@@ -1,8 +1,8 @@
 import { Effect } from 'effect'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import { makeConfigurationDefinitionService } from './configuration-definition.service'
-import { makeConfigurationResolverService } from './configuration-resolver.service'
+import { ConfigurationDefinitionService } from './configuration-definition.service'
+import { ConfigurationResolverService } from './configuration-resolver.service'
 
 import type {
     RuntimeConfigurationResolverInputByScope,
@@ -10,8 +10,8 @@ import type {
 } from '../schemas/runtime-configuration.schema'
 
 describe('ConfigurationResolverService', () => {
-    const definitionService = makeConfigurationDefinitionService()
-    const service = makeConfigurationResolverService(definitionService)
+    const definitionService = new ConfigurationDefinitionService.live()
+    const service = new ConfigurationResolverService.live(definitionService)
 
     it('exposes typed definitions for all scopes', () => {
         const definitions = service.listDefinitions()

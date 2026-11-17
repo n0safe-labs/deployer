@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { SupervisorOrchestratorShape } from '@deployer/supervision'
 
-import { makeSupervisorEventBusFacade } from './supervisor-event.bus'
+import { SupervisorEventBus } from './supervisor-event.bus'
 import {
     makeSupervisorRegistrar,
     type SupervisorRegistration,
@@ -101,7 +101,7 @@ describe('makeSupervisorDriftControl', () => {
 
 describe('SupervisorEventBus facade', () => {
     it('lets the Effect bus see what the facade emits', async () => {
-        const bus = makeSupervisorEventBusFacade()
+        const bus = new SupervisorEventBus.live()
         const seen = await Effect.runPromise(
             Effect.gen(function* () {
                 // Start the read first: the bus delivers a live event only to a

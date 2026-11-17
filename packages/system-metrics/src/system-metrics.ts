@@ -30,72 +30,84 @@ export type SystemMetricsOptions = {
     readonly pid?: number
 }
 
-export class SystemMetrics extends Context.Service<
-    SystemMetrics,
-    SystemMetricsShape
->()('system-metrics/SystemMetrics') {
-    static readonly layer = (options?: SystemMetricsOptions) =>
-        Layer.sync(SystemMetrics, () => makeSystemMetrics(options))
-}
-
-export function makeSystemMetrics(
-    options: SystemMetricsOptions = {}
-): SystemMetricsShape {
-    const {
-        probe = systeminformationProbe,
-        ttlMs = DEFAULT_SNAPSHOT_TTL_MS,
-        now = Date.now,
-        pid = process.pid,
-    } = options
-    const cache = Ref.makeUnsafe<{
-        /** When the sampling started: what the TTL counts from. */
-        readonly capturedAtMs: number
-        /** When it finished: a caller that arrived before this shares it. */
-        readonly completedAtMs: number
-        readonly snapshot: SystemMetricsSnapshot
-    } | null>(null)
+class SystemMetricsImpl implements SystemMetricsShape {
+    private readonly probe: MachineProbe
+    private readonly ttlMs: number
+    private readonly now: () => number
+    private readonly pid: number
+    private readonly cache: Ref.Ref<CachedSnapshot | null>
     /** One sampling at a time: a caller that waits here finds the snapshot the first one took. */
-    const oneAtATime = Semaphore.makeUnsafe(1)
+    private readonly oneAtATime = Semaphore.makeUnsafe(1)
 
-    const fresh = (force: boolean, arrivedAtMs: number) =>
-        Effect.gen(function* () {
-            const cached = yield* Ref.get(cache)
+    constructor(options: SystemMetricsOptions = {}) {
+        this.probe = options.probe ?? systeminformationProbe
+        this.ttlMs = options.ttlMs ?? DEFAULT_SNAPSHOT_TTL_MS
+        this.now = options.now ?? Date.now
+        this.pid = options.pid ?? process.pid
+        this.cache = Ref.makeUnsafe<CachedSnapshot | null>(null)
+    }
+
+    private fresh(
+        force: boolean,
+        arrivedAtMs: number
+    ): Effect.Effect<SystemMetricsSnapshot, MetricsUnavailable> {
+        return Effect.gen({ self: this }, function* () {
+            const cached = yield* Ref.get(this.cache)
             // A sampling that finished since this caller arrived is the one it was waiting for, forced or not.
             if (
                 cached !== null &&
                 (cached.completedAtMs >= arrivedAtMs ||
-                    (!force && now() - cached.capturedAtMs < ttlMs))
+                    (!force && this.now() - cached.capturedAtMs < this.ttlMs))
             ) {
                 return cached.snapshot
             }
-            const startedAtMs = now()
-            const readings = yield* probe
-            const snapshot = toSnapshot(readings, pid, new Date())
-            yield* Ref.set(cache, {
+            const startedAtMs = this.now()
+            const readings = yield* this.probe
+            const snapshot = toSnapshot(readings, this.pid, new Date())
+            yield* Ref.set(this.cache, {
                 capturedAtMs: startedAtMs,
-                completedAtMs: now(),
+                completedAtMs: this.now(),
                 snapshot,
             })
             return snapshot
         })
-
-    return {
-        snapshot: (opts) => {
-            const force = opts?.force ?? false
-            const arrivedAtMs = now()
-            return Effect.gen(function* () {
-                // A fresh cache is answered at once, without queueing behind a sampling.
-                const cached = yield* Ref.get(cache)
-                if (
-                    !force &&
-                    cached !== null &&
-                    now() - cached.capturedAtMs < ttlMs
-                )
-                    return cached.snapshot
-                return yield* oneAtATime.withPermits(1)(
-                    fresh(force, arrivedAtMs)
-                )
-            })
-        },
     }
+
+    snapshot(opts?: {
+        readonly force?: boolean
+    }): Effect.Effect<SystemMetricsSnapshot, MetricsUnavailable> {
+        const force = opts?.force ?? false
+        const arrivedAtMs = this.now()
+        return Effect.gen({ self: this }, function* () {
+            // A fresh cache is answered at once, without queueing behind a sampling.
+            const cached = yield* Ref.get(this.cache)
+            if (
+                !force &&
+                cached !== null &&
+                this.now() - cached.capturedAtMs < this.ttlMs
+            )
+                return cached.snapshot
+            return yield* this.oneAtATime.withPermits(1)(
+                this.fresh(force, arrivedAtMs)
+            )
+        })
+    }
+}
+
+export class SystemMetrics extends Context.Service<
+    SystemMetrics,
+    SystemMetricsShape
+>()('system-metrics/SystemMetrics') {
+    static readonly live = SystemMetricsImpl
+
+    static readonly layer = (options?: SystemMetricsOptions) =>
+        Layer.sync(SystemMetrics, () => new SystemMetrics.live(options))
+}
+
+type CachedSnapshot = {
+    /** When the sampling started: what the TTL counts from. */
+    readonly capturedAtMs: number
+    /** When it finished: a caller that arrived before this shares it. */
+    readonly completedAtMs: number
+    readonly snapshot: SystemMetricsSnapshot
 }

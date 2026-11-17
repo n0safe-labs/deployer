@@ -2,12 +2,12 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { clientKey, readHeader } from './client-key'
-import { makeSlidingWindowLimiter } from './sliding-window'
+import { RateLimiter } from './sliding-window'
 
 const limiterAt = (windowMs: number, max: number) => {
     let clock = 0
     return {
-        limiter: makeSlidingWindowLimiter({ windowMs, max, now: () => clock }),
+        limiter: new RateLimiter.live({ windowMs, max, now: () => clock }),
         tick: (ms: number) => {
             clock += ms
         },

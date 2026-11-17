@@ -4,7 +4,7 @@ import {
     serviceLifecycle,
 } from '@deployer/nest-effect'
 
-import { GitService, makeGitService } from './services/git.service'
+import { GitService } from './services/git.service'
 
 /**
  * CORE MODULE: Git Operations
@@ -26,10 +26,9 @@ export class GitModule extends createModuleContext({
         {
             provide: GitService,
             useFactory: () =>
-                makeGitService({
-                    workspaceDir:
-                        process.env.WORKSPACE_DIR ?? '/tmp/deployer-workspace',
-                }),
+                new GitService.live(
+                    process.env.WORKSPACE_DIR ?? '/tmp/deployer-workspace'
+                ),
         },
         serviceLifecycle(GitService),
     ],

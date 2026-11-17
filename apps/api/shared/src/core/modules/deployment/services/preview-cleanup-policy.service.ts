@@ -26,15 +26,23 @@ export type PreviewCleanupPolicyShape = {
 }
 
 /** Pure and total: no ports, no failure. */
-export function makePreviewCleanupPolicy(): PreviewCleanupPolicyShape {
-    const computeExpiryDate: PreviewCleanupPolicyShape['computeExpiryDate'] = (
-        createdAt,
-        ttlHours
-    ) => new Date(createdAt.getTime() + ttlHours * 60 * 60 * 1000)
-    return {
-        computeExpiryDate,
-        isTtlExpired: (createdAt, ttlHours, now = new Date()) =>
-            now >= computeExpiryDate(createdAt, ttlHours),
+export class PreviewCleanupPolicyService extends Context.Service<
+    PreviewCleanupPolicyService,
+    PreviewCleanupPolicyShape
+>()('shared/PreviewCleanupPolicyService') {
+    static readonly live = class PreviewCleanupPolicyServiceImpl implements PreviewCleanupPolicyShape {
+        computeExpiryDate(createdAt: Date, ttlHours: number): Date {
+            return new Date(createdAt.getTime() + ttlHours * 60 * 60 * 1000)
+        }
+
+        isTtlExpired(
+            createdAt: Date,
+            ttlHours: number,
+            now = new Date()
+        ): boolean {
+            return now >= this.computeExpiryDate(createdAt, ttlHours)
+        }
+
         shouldCleanup(
             trigger: PreviewCleanupTrigger,
             config: Pick<
@@ -65,13 +73,6 @@ export function makePreviewCleanupPolicy(): PreviewCleanupPolicyShape {
                         reason: `ttl_expired_after_${String(config.ttlHours)}h`,
                     }
             }
-        },
+        }
     }
-}
-
-export class PreviewCleanupPolicyService extends Context.Service<
-    PreviewCleanupPolicyService,
-    PreviewCleanupPolicyShape
->()('shared/PreviewCleanupPolicyService') {
-    static readonly live: PreviewCleanupPolicyShape = makePreviewCleanupPolicy()
 }

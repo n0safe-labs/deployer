@@ -28,7 +28,10 @@ import {
     type MockInstance,
 } from 'vitest'
 
-import { makeInitializationService } from '../initialization.service'
+import {
+    InitializationService,
+    type InitializationServiceShape,
+} from '../initialization.service'
 
 // ─── Mock implementations ─────────────────────────────────────────────────────
 
@@ -60,14 +63,19 @@ function createMockSetupEventService() {
                 listener(event)
             }
         }),
-        observeProgress$: vi.fn(() => new Observable<void>(() => {})),
+        observeProgress$: vi.fn(
+            () =>
+                new Observable<void>(() => {
+                    // nothing to emit
+                })
+        ),
         _onEvent: (listener: (event: any) => void) => {
             listeners.push(listener)
         },
     }
 }
 
-function promised(real: ReturnType<typeof makeInitializationService>) {
+function promised(real: InitializationServiceShape) {
     return {
         getSetupState: () => Effect.runPromise(real.getSetupState()),
         getNodeStatus: () => Effect.runPromise(real.getNodeStatus()),
@@ -95,8 +103,6 @@ describe('Startup Flow Integration', { timeout: 30_000 }, () => {
         _set: (key: string, val: any) => void
     }
     let mockSetupEventService: ReturnType<typeof createMockSetupEventService>
-    let mockMeshInit: Record<string, MockInstance>
-    let mockReachability: Record<string, MockInstance>
     let mockLocalInit: { initialize: MockInstance }
     let mockRemoteInit: { initialize: MockInstance }
     let mockLifecycle: Record<string, MockInstance>
@@ -105,7 +111,7 @@ describe('Startup Flow Integration', { timeout: 30_000 }, () => {
     const TEST_NODE_ID = 'test-node-0000-0000-000000000001'
     const TEST_DB_URL = 'postgresql://test:pass@localhost:5432/testdb'
 
-    beforeEach(async () => {
+    beforeEach(() => {
         mockNodeConfigRepo = createMockNodeConfigRepository()
         mockEnvService = {
             get: vi.fn(() => undefined),
@@ -118,16 +124,6 @@ describe('Startup Flow Integration', { timeout: 30_000 }, () => {
         mockSetupEventService = createMockSetupEventService()
         mockLocalInit = { initialize: vi.fn() }
         mockRemoteInit = { initialize: vi.fn() }
-        mockMeshInit = {
-            connectToMesh: vi.fn(),
-            bootstrap: vi.fn(),
-            issueRemoteJoinGrant: vi.fn(),
-            getMeshNodeUrls: vi.fn(),
-            reconnectToMesh: vi.fn(),
-        }
-        mockReachability = {
-            checkMeshUrlReachability: vi.fn(),
-        }
 
         // Setup completion advances the lifecycle (phase + database + mesh), which
         // is exactly what the readiness indicators read. Stubbed so the flow can be
@@ -139,7 +135,7 @@ describe('Startup Flow Integration', { timeout: 30_000 }, () => {
             markMeshConnectedNow: vi.fn(),
         }
 
-        const real = makeInitializationService({
+        const real = new InitializationService.live({
             nodeConfigRepository: mockNodeConfigRepo as never,
             // The flows are mocked with no requirements, so the bare runtime is enough here.
             host: {
@@ -172,7 +168,7 @@ describe('Startup Flow Integration', { timeout: 30_000 }, () => {
         })
         service = promised(real)
         module = {
-            init: () => Effect.runPromise(real.onModuleInit?.() ?? Effect.void),
+            init: () => Effect.runPromise(real.onModuleInit()),
             close: () => Promise.resolve(),
         }
         vi.clearAllMocks()
@@ -255,7 +251,7 @@ describe('Startup Flow Integration', { timeout: 30_000 }, () => {
             // and return the completion handle. (The boot-time SETUP_AUTO branch is
             // owned by OrchestratorService → SetupDevService → triggerInitialize, so
             // the tests below drive triggerInitialize directly.)
-            mockLocalInit.initialize = vi.fn(async () => {
+            mockLocalInit.initialize = vi.fn(() => {
                 mockNodeConfigRepo.upsert({
                     nodeId: TEST_NODE_ID,
                     strategy: 'local',
@@ -266,7 +262,10 @@ describe('Startup Flow Integration', { timeout: 30_000 }, () => {
                     meshUrlsSnapshot: [],
                     updatedAt: '2024-06-01T00:00:00.000Z',
                 })
-                return { nodeId: TEST_NODE_ID, databaseUrl: TEST_DB_URL }
+                return Promise.resolve({
+                    nodeId: TEST_NODE_ID,
+                    databaseUrl: TEST_DB_URL,
+                })
             })
         })
 
@@ -507,7 +506,7 @@ describe('Startup Flow Integration', { timeout: 30_000 }, () => {
             mockNodeConfigRepo._clear()
             mockEnvService._set('SETUP_AUTO', 'true')
             // Need the emulating local-init mock in this scenario too.
-            mockLocalInit.initialize = vi.fn(async () => {
+            mockLocalInit.initialize = vi.fn(() => {
                 mockNodeConfigRepo.upsert({
                     nodeId: TEST_NODE_ID,
                     strategy: 'local',
@@ -518,7 +517,10 @@ describe('Startup Flow Integration', { timeout: 30_000 }, () => {
                     meshUrlsSnapshot: [],
                     updatedAt: '2024-06-01T00:00:00.000Z',
                 })
-                return { nodeId: TEST_NODE_ID, databaseUrl: TEST_DB_URL }
+                return Promise.resolve({
+                    nodeId: TEST_NODE_ID,
+                    databaseUrl: TEST_DB_URL,
+                })
             })
 
             // Before: not_started

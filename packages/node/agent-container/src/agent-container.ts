@@ -11,8 +11,9 @@ import { hostname, networkInterfaces, type NetworkInterfaceInfo } from 'node:os'
 
 import { Effect } from 'effect'
 
-import type { DockerEngineShape } from '@deployer/docker'
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
+
+import type { DockerEngineShape } from '@deployer/docker'
 
 /** Container name. One agent per host: it owns the host's `deployer-mesh` interface. */
 export const NODE_AGENT_CONTAINER_NAME = 'deployer-node-agent'
@@ -188,38 +189,60 @@ export type EnsureAgentOutcome = 'created' | 'started' | 'replaced' | 'running'
  * The Promise face of the Effect docker engine. `ensureNodeAgentContainer` speaks Promises, so this maps the engine's
  * inspect result onto what the agent code reads and holds no logic beyond that.
  */
-export function makeNodeAgentEngine(
-    engine: DockerEngineShape
-): NodeAgentEngine {
-    const { containers, images } = engine
-    return {
-        inspect: (name) =>
-            runPromiseUnwrapped(
-                containers.inspect(name).pipe(
-                    Effect.map((info) => ({
-                        id: info.Id,
-                        running: info.State.Running,
-                        image: info.Config.Image,
-                        managed:
-                            info.Config.Labels[NODE_AGENT_ROLE_LABEL] ===
-                            NODE_AGENT_ROLE,
-                        env: info.Config.Env,
-                    })),
-                    Effect.catchTag('DockerNotFound', () =>
-                        Effect.succeed(null)
-                    )
-                )
-            ),
-        create: (name, spec) =>
-            runPromiseUnwrapped(
-                containers
-                    .create({ name, ...spec })
-                    .pipe(Effect.map(({ id }) => id))
-            ),
-        start: (id) => runPromiseUnwrapped(containers.start(id)),
-        remove: (id) => runPromiseUnwrapped(containers.removeIfExists(id)),
-        imageExists: (image) => runPromiseUnwrapped(images.exists(image)),
-        pull: (image) => runPromiseUnwrapped(images.pull(image)),
+export class NodeAgentEngineAdapter implements NodeAgentEngine {
+    private readonly containers: DockerEngineShape['containers']
+    private readonly images: DockerEngineShape['images']
+
+    constructor(engine: DockerEngineShape) {
+        this.containers = engine.containers
+        this.images = engine.images
+    }
+
+    inspect(name: string): Promise<{
+        id: string
+        running: boolean
+        image: string
+        managed: boolean
+        env: readonly string[]
+    } | null> {
+        return runPromiseUnwrapped(
+            this.containers.inspect(name).pipe(
+                Effect.map((info) => ({
+                    id: info.Id,
+                    running: info.State.Running,
+                    image: info.Config.Image,
+                    managed:
+                        info.Config.Labels[NODE_AGENT_ROLE_LABEL] ===
+                        NODE_AGENT_ROLE,
+                    env: info.Config.Env,
+                })),
+                Effect.catchTag('DockerNotFound', () => Effect.succeed(null))
+            )
+        )
+    }
+
+    create(name: string, spec: Record<string, unknown>): Promise<string> {
+        return runPromiseUnwrapped(
+            this.containers
+                .create({ name, ...spec })
+                .pipe(Effect.map(({ id }) => id))
+        )
+    }
+
+    start(id: string): Promise<void> {
+        return runPromiseUnwrapped(this.containers.start(id))
+    }
+
+    remove(id: string): Promise<void> {
+        return runPromiseUnwrapped(this.containers.removeIfExists(id))
+    }
+
+    imageExists(image: string): Promise<boolean> {
+        return runPromiseUnwrapped(this.images.exists(image))
+    }
+
+    pull(image: string): Promise<void> {
+        return runPromiseUnwrapped(this.images.pull(image))
     }
 }
 

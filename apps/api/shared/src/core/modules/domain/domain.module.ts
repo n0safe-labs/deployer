@@ -1,23 +1,16 @@
-import {
-    createGlobalModule,
-    effectHostProvider,
-} from '@deployer/nest-effect'
+import { createGlobalModule, effectHostProvider } from '@deployer/nest-effect'
 
 import { DatabaseModule } from '../database/database.module'
 import { DatabasePort } from '../database/storage'
 import { TraefikCoreModule } from '../traefik/traefik.module'
 
 import { ProjectDomainRepository } from './repositories/project-domain.repository'
-
-import type { ProjectDomainRepositoryShape } from './repositories/project-domain.repository'
 import { ServiceDomainMappingRepository } from './repositories/service-domain-mapping.repository'
 import { DomainConflictService } from './services/domain-conflict.service'
 import { DomainRoutingService } from './services/domain-routing.service'
-import {
-    DomainVerificationService,
-    makeDomainVerificationService,
-} from './services/domain-verification.service'
+import { DomainVerificationService } from './services/domain-verification.service'
 
+import type { ProjectDomainRepositoryShape } from './repositories/project-domain.repository'
 import type { Context } from 'effect'
 
 /**
@@ -64,7 +57,7 @@ export const CoreDomainModule = createGlobalModule({
             useFactory: (
                 projectDomains: ProjectDomainRepositoryShape,
                 database: Context.Service.Shape<typeof DatabasePort>
-            ) => makeDomainVerificationService(projectDomains, database),
+            ) => new DomainVerificationService.live(projectDomains, database),
             inject: [ProjectDomainRepository, DatabasePort],
         },
     ],

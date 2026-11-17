@@ -21,30 +21,27 @@ import {
  * caller can `instanceof`-check it or pass it to {@link publicEgressMessage}. It goes away
  * when those classes become Effect services and yield `SafeHttp` directly.
  */
-export type SafeHttpClient = {
-    readonly request: (req: HttpReq, policy: EgressPolicy) => Promise<HttpRes>
-}
+export class SafeHttpClient {
+    private readonly layer: ReturnType<typeof SafeHttp.layerWith>
 
-export const makeSafeHttpClient = (
-    options: SafeHttpOptions = {}
-): SafeHttpClient => {
-    const layer = SafeHttp.layerWith(options)
-    return {
-        request: async (req, policy) => {
-            const exit = await Effect.runPromiseExit(
-                Effect.gen(function* () {
-                    return yield* (yield* SafeHttp).request(req, policy)
-                }).pipe(Effect.provide(layer))
-            )
-            if (Exit.isSuccess(exit)) return exit.value
-            const failure = exit.cause.reasons.find(
-                (reason) => reason._tag === 'Fail'
-            )
-            if (failure !== undefined) throw failure.error
-            throw new Error(
-                `egress request failed unexpectedly: ${Cause.pretty(exit.cause)}`
-            )
-        },
+    constructor(options: SafeHttpOptions = {}) {
+        this.layer = SafeHttp.layerWith(options)
+    }
+
+    async request(req: HttpReq, policy: EgressPolicy): Promise<HttpRes> {
+        const exit = await Effect.runPromiseExit(
+            Effect.gen(function* () {
+                return yield* (yield* SafeHttp).request(req, policy)
+            }).pipe(Effect.provide(this.layer))
+        )
+        if (Exit.isSuccess(exit)) return exit.value
+        const failure = exit.cause.reasons.find(
+            (reason) => reason._tag === 'Fail'
+        )
+        if (failure !== undefined) throw failure.error
+        throw new Error(
+            `egress request failed unexpectedly: ${Cause.pretty(exit.cause)}`
+        )
     }
 }
 

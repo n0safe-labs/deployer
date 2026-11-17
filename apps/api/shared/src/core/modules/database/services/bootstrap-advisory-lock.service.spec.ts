@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { makeBootstrapAdvisoryLockService } from './bootstrap-advisory-lock.service'
+import { BootstrapAdvisoryLockService } from './bootstrap-advisory-lock.service'
 
 import type { Pool, PoolClient } from 'pg'
 
@@ -21,7 +21,7 @@ function fakePool(locked: boolean) {
     return {
         pool,
         client,
-        service: makeBootstrapAdvisoryLockService(pool as unknown as Pool),
+        service: new BootstrapAdvisoryLockService.live(pool as unknown as Pool),
     }
 }
 
@@ -79,7 +79,7 @@ describe('BootstrapAdvisoryLockService', () => {
         const { client, service } = fakePool(true)
 
         await Effect.runPromise(service.acquire())
-        await Effect.runPromise(service.onModuleDestroy?.() ?? Effect.void)
+        await Effect.runPromise(service.onModuleDestroy())
 
         expect(client.query).toHaveBeenCalledWith(
             expect.stringContaining('pg_advisory_unlock'),
@@ -94,7 +94,7 @@ describe('BootstrapAdvisoryLockService', () => {
             release: vi.fn(),
         }
         const pool = { connect: vi.fn(() => Promise.resolve(client)) }
-        const service = makeBootstrapAdvisoryLockService(
+        const service = new BootstrapAdvisoryLockService.live(
             pool as unknown as Pool
         )
 

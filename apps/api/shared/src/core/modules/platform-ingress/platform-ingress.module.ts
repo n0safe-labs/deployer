@@ -20,20 +20,14 @@ import { EnvModule, EnvService } from '../../../config/env/env.module'
 import { DatabasePort } from '../database/storage'
 import { CoreDockerModule } from '../docker/docker.module'
 
-import {
-    AppInstanceService,
-    makeAppInstanceService,
-} from './services/app-instance.service'
+import { AppInstanceService } from './services/app-instance.service'
 import {
     EnvHostnameService,
     HostnameService,
 } from './services/hostname.service'
 import { IngressLanesService } from './services/ingress-lanes.service'
 import { PlatformConfigService } from './services/platform-config.service'
-import {
-    makePlatformRoutesSource,
-    PlatformRoutesSource,
-} from './services/platform-routes-source.service'
+import { PlatformRoutesSource } from './services/platform-routes-source.service'
 import { PlatformWebTargetService } from './services/platform-web-target.service'
 
 import type { Context } from 'effect'
@@ -58,7 +52,7 @@ export const CorePlatformIngressModule = createGlobalModule({
             provide: AppInstanceService,
             useFactory: (
                 database: Context.Service.Shape<typeof DatabasePort>
-            ) => makeAppInstanceService(database),
+            ) => new AppInstanceService.live(database),
             inject: [DatabasePort],
         },
         {
@@ -86,7 +80,7 @@ export const CorePlatformIngressModule = createGlobalModule({
             provide: PlatformRoutesSource,
             useFactory: (
                 database: Context.Service.Shape<typeof DatabasePort>
-            ) => makePlatformRoutesSource(database),
+            ) => new PlatformRoutesSource.live(database),
             inject: [DatabasePort],
         },
     ],

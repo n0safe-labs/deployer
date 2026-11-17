@@ -33,7 +33,7 @@ export {
 export {
     attachOverlay,
     DEFERRED_UNTIL_SWARM,
-    makeSwarmServiceOps,
+    SwarmServiceOpsLive,
     PLATFORM_ROLE_LABEL,
 } from './swarm-service/swarm-service-ops'
 export type { SwarmServiceOps } from './swarm-service/swarm-service-ops'

@@ -1,9 +1,6 @@
 import { Context, type Effect } from 'effect'
 
-import {
-    makeDatabaseHandle,
-    type DatabaseHandleShape,
-} from '@deployer/database'
+import { DatabaseHandle, type DatabaseHandleShape } from '@deployer/database'
 import * as globalSchema from '@deployer/nest-schema/global'
 
 import { DatabaseNotInitialized } from '../database.errors'
@@ -68,7 +65,7 @@ export class GlobalDatabaseService extends Context.Service<
      * constructor argument rather than something a method yields.
      */
     static readonly live = class GlobalDatabaseServiceImpl implements GlobalDatabaseServiceShape {
-        private readonly connection = makeDatabaseHandle<GlobalDatabase>(OWNER)
+        private readonly connection = new DatabaseHandle<GlobalDatabase>(OWNER)
 
         constructor(initial?: GlobalDatabase) {
             if (initial !== undefined) this.connection.initNow(initial)

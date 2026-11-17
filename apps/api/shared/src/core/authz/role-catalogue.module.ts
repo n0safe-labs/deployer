@@ -30,41 +30,46 @@ export type RoleCatalogueRefresherShape = ServiceLifecycleShape & {
  *
  * A failed read keeps the previous snapshot: a database blip must not turn every permission check into a denial.
  */
-export function makeRoleCatalogueRefresher(
-    database: Context.Service.Shape<typeof DatabasePort>,
-    options: { readonly refreshIntervalMs: number } = {
-        refreshIntervalMs: REFRESH_INTERVAL_MS,
-    }
-): RoleCatalogueRefresherShape {
-    const refresh: RoleCatalogueRefresherShape['refresh'] = () =>
-        storage(database, (db) => loadRoleCatalogue(db)).pipe(
-            Effect.map((catalogue) => {
-                installRoleSnapshot(catalogue.epoch, catalogue.roles)
-            }),
-            Effect.catch((error) =>
-                Effect.logWarning(
-                    `role catalogue refresh failed, keeping the previous snapshot: ${error.cause instanceof Error ? error.cause.message : error.message}`
-                )
-            )
-        )
-
-    return {
-        refresh,
-        onApplicationBootstrap: () => refresh(),
-        // The runner owns the fiber and interrupts it at shutdown: a refresh never keeps the process alive.
-        run: () =>
-            Effect.forever(
-                Effect.sleep(options.refreshIntervalMs).pipe(
-                    Effect.andThen(refresh())
-                )
-            ),
-    }
-}
-
 export class RoleCatalogueRefresher extends Context.Service<
     RoleCatalogueRefresher,
     RoleCatalogueRefresherShape
->()('shared/RoleCatalogueRefresher') {}
+>()('shared/RoleCatalogueRefresher') {
+    /** The database is a constructor argument: `run` is a lifecycle member, whose channel cannot yield it. */
+    static readonly live = class RoleCatalogueRefresherImpl implements RoleCatalogueRefresherShape {
+        constructor(
+            private readonly database: Context.Service.Shape<
+                typeof DatabasePort
+            >,
+            private readonly refreshIntervalMs: number = REFRESH_INTERVAL_MS
+        ) {}
+
+        refresh(): Effect.Effect<void> {
+            return storage(this.database, (db) => loadRoleCatalogue(db)).pipe(
+                Effect.map((catalogue) => {
+                    installRoleSnapshot(catalogue.epoch, catalogue.roles)
+                }),
+                Effect.catch((error) =>
+                    Effect.logWarning(
+                        `role catalogue refresh failed, keeping the previous snapshot: ${error.cause instanceof Error ? error.cause.message : error.message}`
+                    )
+                )
+            )
+        }
+
+        onApplicationBootstrap(): Effect.Effect<void> {
+            return this.refresh()
+        }
+
+        // The runner owns the fiber and interrupts it at shutdown: a refresh never keeps the process alive.
+        run(): Effect.Effect<never> {
+            return Effect.forever(
+                Effect.sleep(this.refreshIntervalMs).pipe(
+                    Effect.andThen(this.refresh())
+                )
+            )
+        }
+    }
+}
 
 /**
  * The catalogue refresher, registered once per process.
@@ -80,7 +85,7 @@ export class RoleCatalogueModule extends createModuleContext({
             provide: RoleCatalogueRefresher,
             useFactory: (
                 database: Context.Service.Shape<typeof DatabasePort>
-            ) => makeRoleCatalogueRefresher(database),
+            ) => new RoleCatalogueRefresher.live(database),
             inject: [DatabasePort],
         },
         serviceLifecycle(RoleCatalogueRefresher),

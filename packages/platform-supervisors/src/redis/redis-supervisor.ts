@@ -31,7 +31,7 @@ import {
 import { SupervisedResourceMissing } from '../errors'
 import {
     attachOverlay,
-    makeSwarmServiceOps,
+    SwarmServiceOpsLive,
     PLATFORM_ROLE_LABEL,
 } from '../swarm-service/swarm-service-ops'
 
@@ -95,7 +95,7 @@ export function makeRedisSupervisor({
     config,
     logger,
 }: RedisSupervisorDeps): RedisSupervisor {
-    const ops = makeSwarmServiceOps(engine)
+    const ops = new SwarmServiceOpsLive(engine)
 
     const serviceName = (): string => {
         const prefix = config.prefix()

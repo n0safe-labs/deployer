@@ -36,27 +36,11 @@ export type ClusterNodeInventoryRepositoryShape = {
  * The local cache of `docker node ls`: one row per Swarm node, upserted from engine output. Cross-node
  * reads for the UI and ops use this stable snapshot; only the node inventory sweep polls the engine.
  */
-export class ClusterNodeInventoryRepository extends Context.Service<
-    ClusterNodeInventoryRepository,
-    ClusterNodeInventoryRepositoryShape
->()('node-state/ClusterNodeInventoryRepository') {
-    static readonly layer: Layer.Layer<
-        ClusterNodeInventoryRepository,
-        never,
-        LocalDatabase
-    > = Layer.effect(
-        ClusterNodeInventoryRepository,
-        Effect.gen(function* () {
-            return makeClusterNodeInventoryRepository(yield* LocalDatabase)
-        })
-    )
-}
+class ClusterNodeInventoryRepositoryImpl implements ClusterNodeInventoryRepositoryShape {
+    constructor(private readonly database: LocalDatabaseShape) {}
 
-export function makeClusterNodeInventoryRepository(
-    database: LocalDatabaseShape
-): ClusterNodeInventoryRepositoryShape {
-    const list: ClusterNodeInventoryRepositoryShape['list'] = () =>
-        database
+    list(): ReturnType<ClusterNodeInventoryRepositoryShape['list']> {
+        return this.database
             .use('read cluster_nodes', (db) =>
                 db.select().from(clusterNodes).all()
             )
@@ -69,83 +53,108 @@ export function makeClusterNodeInventoryRepository(
                         : Effect.fail(error)
                 )
             )
+    }
 
-    const findByNodeId: ClusterNodeInventoryRepositoryShape['findByNodeId'] = (
-        nodeId
-    ) =>
-        list().pipe(
+    findByNodeId(
+        nodeId: string
+    ): ReturnType<ClusterNodeInventoryRepositoryShape['findByNodeId']> {
+        return this.list().pipe(
             Effect.map(
                 (rows) => rows.find((row) => row.nodeId === nodeId) ?? null
             )
         )
+    }
 
-    const upsertFromEngine: ClusterNodeInventoryRepositoryShape['upsertFromEngine'] =
-        (node) =>
-            Effect.gen(function* () {
-                const now = new Date().toISOString()
-                const values = {
-                    hostname: node.hostname,
-                    swarmRole: node.swarmRole,
-                    platformRole: node.platformRole,
-                    isLeader: node.isLeader,
-                    isIngress: node.isIngress,
-                    availability: node.availability,
-                    nanoCpus: node.nanoCpus,
-                    memoryBytes: node.memoryBytes,
-                    labels: node.labels,
-                    state:
-                        node.state === 'ready'
-                            ? ('active' as const)
-                            : ('down' as const),
-                    lastSeenAt: now,
-                    updatedAt: now,
-                }
-                yield* database.use('write cluster_nodes', (db) => {
-                    db.insert(clusterNodes)
-                        .values({ nodeId: node.nodeId, ...values })
-                        .onConflictDoUpdate({
-                            target: clusterNodes.nodeId,
-                            set: values,
-                        })
+    upsertFromEngine(
+        node: EngineNodeRow
+    ): ReturnType<ClusterNodeInventoryRepositoryShape['upsertFromEngine']> {
+        return Effect.gen({ self: this }, function* () {
+            const now = new Date().toISOString()
+            const values = {
+                hostname: node.hostname,
+                swarmRole: node.swarmRole,
+                platformRole: node.platformRole,
+                isLeader: node.isLeader,
+                isIngress: node.isIngress,
+                availability: node.availability,
+                nanoCpus: node.nanoCpus,
+                memoryBytes: node.memoryBytes,
+                labels: node.labels,
+                state:
+                    node.state === 'ready'
+                        ? ('active' as const)
+                        : ('down' as const),
+                lastSeenAt: now,
+                updatedAt: now,
+            }
+            yield* this.database.use('write cluster_nodes', (db) => {
+                db.insert(clusterNodes)
+                    .values({ nodeId: node.nodeId, ...values })
+                    .onConflictDoUpdate({
+                        target: clusterNodes.nodeId,
+                        set: values,
+                    })
+                    .run()
+            })
+            const stored = yield* this.findByNodeId(node.nodeId)
+            return yield* stored === null
+                ? Effect.fail(
+                      new LocalDatabaseError({
+                          operation: 'write cluster_nodes',
+                          reason: 'upsert succeeded but row was not found',
+                      })
+                  )
+                : Effect.succeed(stored)
+        })
+    }
+
+    markMissingNodeDown(
+        nodeIdsSeen: string[]
+    ): ReturnType<ClusterNodeInventoryRepositoryShape['markMissingNodeDown']> {
+        return Effect.gen({ self: this }, function* () {
+            const now = new Date().toISOString()
+            const seen = new Set(nodeIdsSeen)
+            let changed = 0
+            for (const row of yield* this.list()) {
+                if (seen.has(row.nodeId)) continue
+                yield* this.database.use('mark node down', (db) => {
+                    db.update(clusterNodes)
+                        .set({ state: 'down', updatedAt: now })
+                        .where(eq(clusterNodes.nodeId, row.nodeId))
                         .run()
                 })
-                const stored = yield* findByNodeId(node.nodeId)
-                return yield* stored === null
-                    ? Effect.fail(
-                          new LocalDatabaseError({
-                              operation: 'write cluster_nodes',
-                              reason: 'upsert succeeded but row was not found',
-                          })
-                      )
-                    : Effect.succeed(stored)
-            })
-
-    return {
-        list,
-        findByNodeId,
-        upsertFromEngine,
-        markMissingNodeDown: (nodeIdsSeen) =>
-            Effect.gen(function* () {
-                const now = new Date().toISOString()
-                const seen = new Set(nodeIdsSeen)
-                let changed = 0
-                for (const row of yield* list()) {
-                    if (seen.has(row.nodeId)) continue
-                    yield* database.use('mark node down', (db) => {
-                        db.update(clusterNodes)
-                            .set({ state: 'down', updatedAt: now })
-                            .where(eq(clusterNodes.nodeId, row.nodeId))
-                            .run()
-                    })
-                    changed += 1
-                }
-                return changed
-            }),
-        upsertAllFromEngine: (nodes) =>
-            Effect.gen(function* () {
-                for (const node of nodes)
-                    yield* upsertFromEngine(toEngineNodeRow(node))
-                return nodes.length
-            }),
+                changed += 1
+            }
+            return changed
+        })
     }
+
+    upsertAllFromEngine(
+        nodes: DockerodeNodeSummary[]
+    ): ReturnType<ClusterNodeInventoryRepositoryShape['upsertAllFromEngine']> {
+        return Effect.gen({ self: this }, function* () {
+            for (const node of nodes)
+                yield* this.upsertFromEngine(toEngineNodeRow(node))
+            return nodes.length
+        })
+    }
+}
+
+export class ClusterNodeInventoryRepository extends Context.Service<
+    ClusterNodeInventoryRepository,
+    ClusterNodeInventoryRepositoryShape
+>()('node-state/ClusterNodeInventoryRepository') {
+    static readonly live = ClusterNodeInventoryRepositoryImpl
+
+    static readonly layer: Layer.Layer<
+        ClusterNodeInventoryRepository,
+        never,
+        LocalDatabase
+    > = Layer.effect(
+        ClusterNodeInventoryRepository,
+        Effect.map(
+            LocalDatabase,
+            (database) => new ClusterNodeInventoryRepository.live(database)
+        )
+    )
 }

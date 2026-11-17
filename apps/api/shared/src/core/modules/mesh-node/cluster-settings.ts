@@ -17,6 +17,7 @@
 import { Context, Effect } from 'effect'
 
 import { domainError } from '@n0safe-labs/effect-core'
+
 import type { NodeDoorClient } from '@deployer/mesh-client'
 
 import type z from 'zod/v4'
@@ -57,49 +58,75 @@ export type ClusterSettingsShape = {
     ) => Effect.Effect<void, ClusterSettingsUnavailable>
 }
 
-/** The node door is still a Promise-based client of the mesh package, so every call is lifted. */
-export function makeClusterSettings(
-    door: NodeDoorClient
-): ClusterSettingsShape {
-    const lift = <A>(operation: string, run: () => Promise<A>) =>
-        Effect.tryPromise({
-            try: run,
-            catch: (cause) =>
-                new ClusterSettingsUnavailable({ operation, cause }),
-        })
+export class ClusterSettings extends Context.Service<
+    ClusterSettings,
+    ClusterSettingsShape
+>()('shared/ClusterSettings') {
+    /**
+     * The door is a constructor argument: it is a Promise-based client of the mesh package, not an
+     * Effect tag, so the service that owns this node's door builds this one over it.
+     */
+    static readonly live = class ClusterSettingsImpl implements ClusterSettingsShape {
+        constructor(private readonly door: NodeDoorClient) {}
 
-    const readAll: ClusterSettingsShape['readAll'] = () =>
-        Effect.gen(function* () {
-            const settings: Record<string, unknown> = {}
-            for (const setting of (yield* lift('read', () =>
-                door.settings()
-            )) ?? []) {
-                const decoded = yield* Effect.try({
-                    try: () => JSON.parse(setting.value) as unknown,
-                    catch: (cause) => cause,
-                }).pipe(
-                    Effect.map((value) => ({ ok: true as const, value })),
-                    Effect.catch((cause) =>
-                        Effect.logWarning(
-                            `Ignoring malformed cluster setting ${setting.key}: ${cause instanceof Error ? cause.message : String(cause)}`
-                        ).pipe(Effect.as({ ok: false as const }))
+        /** The node door is still a Promise-based client of the mesh package, so every call is lifted. */
+        private lift<A>(
+            operation: string,
+            run: () => Promise<A>
+        ): Effect.Effect<A, ClusterSettingsUnavailable> {
+            return Effect.tryPromise({
+                try: run,
+                catch: (cause) =>
+                    new ClusterSettingsUnavailable({ operation, cause }),
+            })
+        }
+
+        private readAllSettings(): Effect.Effect<
+            Record<string, unknown>,
+            ClusterSettingsUnavailable
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const settings: Record<string, unknown> = {}
+                for (const setting of (yield* this.lift('read', () =>
+                    this.door.settings()
+                )) ?? []) {
+                    const decoded = yield* Effect.try({
+                        try: () => JSON.parse(setting.value) as unknown,
+                        catch: (cause) => cause,
+                    }).pipe(
+                        Effect.map((value) => ({ ok: true as const, value })),
+                        Effect.catch((cause) =>
+                            Effect.logWarning(
+                                `Ignoring malformed cluster setting ${setting.key}: ${cause instanceof Error ? cause.message : String(cause)}`
+                            ).pipe(Effect.as({ ok: false as const }))
+                        )
                     )
-                )
-                if (decoded.ok) settings[setting.key] = decoded.value
-            }
-            return settings
-        })
+                    if (decoded.ok) settings[setting.key] = decoded.value
+                }
+                return settings
+            })
+        }
 
-    return {
-        available: () =>
-            lift('probe', () => door.settings()).pipe(
+        available(): Effect.Effect<boolean, ClusterSettingsUnavailable> {
+            return this.lift('probe', () => this.door.settings()).pipe(
                 Effect.map((settings) => settings !== null)
-            ),
-        readAll,
+            )
+        }
 
-        read: <T>(key: string, schema: z.ZodType<T> | null, fallback: T) =>
-            Effect.gen(function* () {
-                const raw = (yield* readAll())[key]
+        readAll(): Effect.Effect<
+            Record<string, unknown>,
+            ClusterSettingsUnavailable
+        > {
+            return this.readAllSettings()
+        }
+
+        read<T>(
+            key: string,
+            schema: z.ZodType<T> | null,
+            fallback: T
+        ): Effect.Effect<T, ClusterSettingsUnavailable> {
+            return Effect.gen({ self: this }, function* () {
+                const raw = (yield* this.readAllSettings())[key]
                 if (raw === undefined) return fallback
                 if (schema === null) return raw as T
                 const parsed = schema.safeParse(raw)
@@ -108,10 +135,16 @@ export function makeClusterSettings(
                     `Ignoring malformed cluster setting ${key}: ${parsed.error.message}`
                 )
                 return fallback
-            }),
+            })
+        }
 
-        write: (key, value) =>
-            lift('written', () => door.writeSetting(key, value)).pipe(
+        write(
+            key: string,
+            value: unknown
+        ): Effect.Effect<void, ClusterSettingsUnavailable> {
+            return this.lift('written', () =>
+                this.door.writeSetting(key, value)
+            ).pipe(
                 Effect.flatMap((written) =>
                     written === null
                         ? Effect.fail(
@@ -121,11 +154,7 @@ export function makeClusterSettings(
                           )
                         : Effect.void
                 )
-            ),
+            )
+        }
     }
 }
-
-export class ClusterSettings extends Context.Service<
-    ClusterSettings,
-    ClusterSettingsShape
->()('shared/ClusterSettings') {}

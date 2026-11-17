@@ -36,21 +36,6 @@ export type EnvironmentShape<T extends Record<string, unknown>> = {
     readonly isTest: () => boolean
 }
 
-const wrap = <T extends Record<string, unknown>>(
-    values: T,
-    source: EnvironmentSource
-): EnvironmentShape<T> => {
-    const nodeEnv = (): unknown => source.read('NODE_ENV')
-    return {
-        get: (key) => values[key],
-        values,
-        use: (next) => makeEnvironment(next, source),
-        isDevelopment: () => nodeEnv() === 'development',
-        isProduction: () => nodeEnv() === 'production',
-        isTest: () => nodeEnv() === 'test',
-    }
-}
-
 /** The keys the schema declares, when it is an object schema; the whole source otherwise. */
 const rawFor = (
     schema: z.ZodType,
@@ -67,63 +52,103 @@ const rawFor = (
 }
 
 /** Validates the environment through `schema`; fails with `EnvironmentInvalid` naming every bad variable. */
-export const makeEnvironment = <T extends Record<string, unknown>>(
-    schema: z.ZodType<T>,
-    source: EnvironmentSource = processEnvironment
-): Effect.Effect<EnvironmentShape<T>, EnvironmentInvalid> =>
-    Effect.suspend(() => {
-        const parsed = schema.safeParse(rawFor(schema, source))
-        if (parsed.success) return Effect.succeed(wrap(parsed.data, source))
-        return Effect.fail(
-            new EnvironmentInvalid({
-                issues: parsed.error.issues.map((issue) => ({
-                    variable:
-                        issue.path.map(String).join('.') || '(environment)',
-                    message: issue.message,
-                })),
-            })
-        )
-    })
-
-/**
- * Like `makeEnvironment`, but an invalid environment degrades to the raw values with a warning
- * instead of failing: for a CLI or a test that only needs a couple of variables. Apps that must not
- * boot misconfigured use `makeEnvironment`.
- */
-export const makeLenientEnvironment = <T extends Record<string, unknown>>(
-    schema: z.ZodType<T>,
-    source: EnvironmentSource = processEnvironment
-): Effect.Effect<EnvironmentShape<T>> =>
-    makeEnvironment(schema, source).pipe(
-        Effect.catchTag('EnvironmentInvalid', (invalid) =>
-            Effect.logWarning(
-                `Environment validation failed, using the raw values: ${invalid.publicMessage()}`
-            ).pipe(Effect.as(wrap((source.all?.() ?? {}) as T, source)))
-        )
-    )
-
-/**
- * The app's environment as a service, for Effect code. The app provides it with `Environment.layer`.
- *
- * ── WHY THIS IS A FACTORY AND NOT A `defineEffectLayer` VALUE ───────────────
- * The schema IS the app's declaration: `Environment.layer(setupEnvSchema, source)` and
- * `Environment.layer(apiEnvSchema)` are different services with the same tag. A single exported
- * definition would have to pick one schema (or invent a config tag for it), so the factory returns
- * the `Layer` and the host registers the result — the same shape a definition carries.
- */
 export class Environment extends Context.Service<
     Environment,
     EnvironmentShape<Record<string, unknown>>
 >()('environment/Environment') {
+    static validate = <T extends Record<string, unknown>>(
+        schema: z.ZodType<T>,
+        source: EnvironmentSource = processEnvironment
+    ): Effect.Effect<EnvironmentShape<T>, EnvironmentInvalid> =>
+        Effect.suspend(() => {
+            const parsed = schema.safeParse(rawFor(schema, source))
+            if (parsed.success)
+                return Effect.succeed(new EnvironmentImpl(parsed.data, source))
+            return Effect.fail(
+                new EnvironmentInvalid({
+                    issues: parsed.error.issues.map((issue) => ({
+                        variable:
+                            issue.path.map(String).join('.') || '(environment)',
+                        message: issue.message,
+                    })),
+                })
+            )
+        })
+
+    /**
+     * Like `validate`, but an invalid environment degrades to the raw values with a warning
+     * instead of failing: for a CLI or a test that only needs a couple of variables. Apps that must not
+     * boot misconfigured use `validate`.
+     */
+    static lenient = <T extends Record<string, unknown>>(
+        schema: z.ZodType<T>,
+        source: EnvironmentSource = processEnvironment
+    ): Effect.Effect<EnvironmentShape<T>> =>
+        Environment.validate(schema, source).pipe(
+            Effect.catchTag('EnvironmentInvalid', (invalid) =>
+                Effect.logWarning(
+                    `Environment validation failed, using the raw values: ${invalid.publicMessage()}`
+                ).pipe(
+                    Effect.as(
+                        new EnvironmentImpl((source.all?.() ?? {}) as T, source)
+                    )
+                )
+            )
+        )
+
+    /**
+     * The app's environment as a service, for Effect code.
+     *
+     * ── WHY THIS IS A FACTORY AND NOT A `defineEffectLayer` VALUE ───────────────
+     * The schema IS the app's declaration: `Environment.layer(setupEnvSchema, source)` and
+     * `Environment.layer(apiEnvSchema)` are different services with the same tag. A single exported
+     * definition would have to pick one schema (or invent a config tag for it), so the factory returns
+     * the `Layer` and the host registers the result — the same shape a definition carries.
+     */
     static layer = <T extends Record<string, unknown>>(
         schema: z.ZodType<T>,
         source?: EnvironmentSource
     ) =>
         Layer.effect(
             Environment,
-            makeEnvironment(schema, source) as Effect.Effect<
+            Environment.validate(schema, source) as Effect.Effect<
                 EnvironmentShape<Record<string, unknown>>,
                 EnvironmentInvalid
             >
         )
+}
+
+class EnvironmentImpl<
+    T extends Record<string, unknown>,
+> implements EnvironmentShape<T> {
+    constructor(
+        private readonly data: T,
+        private readonly source: EnvironmentSource
+    ) {}
+
+    get<K extends keyof T>(key: K): T[K] {
+        return this.data[key]
+    }
+
+    get values(): Readonly<T> {
+        return this.data
+    }
+
+    use<U extends Record<string, unknown>>(
+        schema: z.ZodType<U>
+    ): Effect.Effect<EnvironmentShape<U>, EnvironmentInvalid> {
+        return Environment.validate(schema, this.source)
+    }
+
+    isDevelopment(): boolean {
+        return this.source.read('NODE_ENV') === 'development'
+    }
+
+    isProduction(): boolean {
+        return this.source.read('NODE_ENV') === 'production'
+    }
+
+    isTest(): boolean {
+        return this.source.read('NODE_ENV') === 'test'
+    }
 }

@@ -1,9 +1,8 @@
 import { Logger } from '@nestjs/common'
 import { Effect, PubSub, Stream } from 'effect'
 
-import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import {
-    makeEventJournal,
+    EventJournal,
     type EventJournalShape,
     type EventLogStoreShape,
     type PersistedEventLog,
@@ -150,7 +149,7 @@ export abstract class BaseEventService<
     ) {
         this.eventPrefix = eventPrefix
         this.logger = new Logger(`${eventPrefix}EventService`)
-        this.journal = makeEventJournal({
+        this.journal = new EventJournal({
             namespace: eventPrefix,
             store: () => BaseEventService.eventLogStore,
             logger: {

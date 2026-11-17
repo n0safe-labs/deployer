@@ -30,7 +30,7 @@ import {
 } from '../errors'
 import {
     attachOverlay,
-    makeSwarmServiceOps,
+    SwarmServiceOpsLive,
     PLATFORM_ROLE_LABEL,
 } from '../swarm-service/swarm-service-ops'
 
@@ -106,7 +106,7 @@ export function makeManagedWebSupervisor({
     engine,
     config,
 }: ManagedWebDeps): ManagedWebSupervisor {
-    const ops = makeSwarmServiceOps(engine)
+    const ops = new SwarmServiceOpsLive(engine)
 
     const swarmSpec = (): SwarmServiceSpecInput => ({
         name: config.serviceName(),

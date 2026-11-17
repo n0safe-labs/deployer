@@ -1,13 +1,9 @@
 import { createModuleContext } from '@deployer/nest-effect'
 
-import { DatabasePort } from '../../database/storage'
-
 import { GithubDeploymentCacheRepository } from './repositories/github-deployment-cache.repository'
 import { GithubDeploymentRulesRepository } from './repositories/github-deployment-rules.repository'
 import { GithubRepositoryConfigRepository } from './repositories/github-repository-config.repository'
-import { GitHubService, makeGitHubService } from './services/github.service'
-
-import type { Context } from 'effect'
+import { GitHubService } from './services/github.service'
 
 /**
  * CORE MODULE: GitHub API Integration
@@ -29,7 +25,7 @@ import type { Context } from 'effect'
 export class GitHubModule extends createModuleContext({
     providers: [
         // The App registry is in-memory state: one instance per process.
-        { provide: GitHubService, useFactory: makeGitHubService },
+        { provide: GitHubService, useClass: GitHubService.live },
         {
             provide: GithubDeploymentCacheRepository,
             useClass: GithubDeploymentCacheRepository.live,

@@ -3,7 +3,7 @@ import { Context } from 'effect'
 
 import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 import { apiEnvSchema, type ApiEnv } from '@deployer/env'
-import { makeEnvironment, type EnvironmentShape } from '@deployer/environment'
+import { Environment, type EnvironmentShape } from '@deployer/environment'
 
 /**
  * The API's environment, as the `@deployer/environment` Effect service bound to the API's contract.
@@ -39,7 +39,7 @@ export const apiEnvironmentProvider = {
     provide: EnvService,
     useFactory: (config: ConfigService): EnvService =>
         runSyncUnwrapped(
-            makeEnvironment(apiEnvSchema, {
+            Environment.validate(apiEnvSchema, {
                 read: (key) => config.get(key),
                 all: () => ({ ...process.env }),
             })

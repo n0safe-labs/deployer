@@ -68,10 +68,13 @@ function publicIps(ctx: EdgeContext): string[] {
     ].sort()
 }
 
-/** The built-in provider: a plain object (no state, no collaborators). The module registers it at boot. */
-export function makeDirectEdgeProvider(): EdgeProvider {
-    return {
-        descriptor: DESCRIPTOR,
+/** The built-in provider: a plain class (no state, no collaborators). The module registers it at boot. */
+export class DirectEdgeProvider extends Context.Service<
+    DirectEdgeProvider,
+    EdgeProvider
+>()('shared/DirectEdgeProvider') {
+    static readonly live = class DirectEdgeProviderImpl implements EdgeProvider {
+        readonly descriptor = DESCRIPTOR
 
         ingress(lane: PublicLane): EdgeIngressPlan {
             return usesTls(lane)
@@ -86,21 +89,21 @@ export function makeDirectEdgeProvider(): EdgeProvider {
                       publishedPorts: [{ published: 80, entrypoint: 'public' }],
                       tls: 'none',
                   }
-        },
+        }
 
         /** Nothing to create: the nodes ARE the edge (the Traefik supervisor publishes `ingress()`'s ports). */
-        provision() {
+        provision(): Effect.Effect<void> {
             return Effect.void
-        },
+        }
 
         /** Nothing to remove: no provider-side resource, no state. */
-        teardown() {
+        teardown(): Effect.Effect<void> {
             return Effect.void
-        },
+        }
 
-        connector() {
+        connector(): Effect.Effect<null> {
             return Effect.succeed(null)
-        },
+        }
 
         dnsRecords(ctx: EdgeContext): Effect.Effect<EdgeDnsRecord[]> {
             const addresses = publicIps(ctx)
@@ -114,7 +117,7 @@ export function makeDirectEdgeProvider(): EdgeProvider {
                     preferredAccountId: null,
                 },
             ])
-        },
+        }
 
         status(ctx: EdgeContext): Effect.Effect<EdgeStatus> {
             const addresses = publicIps(ctx)
@@ -163,7 +166,7 @@ export function makeDirectEdgeProvider(): EdgeProvider {
                 ],
                 resources: [],
             })
-        },
+        }
 
         joinPath(ctx: EdgeContext, status: EdgeStatus): PublicJoinPath {
             const addresses = publicIps(ctx)
@@ -177,13 +180,6 @@ export function makeDirectEdgeProvider(): EdgeProvider {
                     ? `A node anywhere dials api.${ctx.lane.domain}, which resolves to ${String(addresses.length)} declared address${addresses.length === 1 ? '' : 'es'}. Requires the inbound ports open on those nodes.`
                     : (status.detail ?? 'No public address is declared.'),
             }
-        },
+        }
     }
-}
-
-export class DirectEdgeProvider extends Context.Service<
-    DirectEdgeProvider,
-    EdgeProvider
->()('shared/DirectEdgeProvider') {
-    static readonly live: EdgeProvider = makeDirectEdgeProvider()
 }

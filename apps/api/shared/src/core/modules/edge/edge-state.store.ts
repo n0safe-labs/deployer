@@ -38,36 +38,53 @@ export type EdgeStateStoreShape = {
     ) => Effect.Effect<void, EdgeStateFailure>
 }
 
-export function makeEdgeStateStore(
-    settings: Pick<ClusterSettingsShape, 'read' | 'write'>
-): EdgeStateStoreShape {
-    const failed = (operation: string) => (cause: unknown) =>
-        new EdgeStateFailure({ operation, cause })
-
-    return {
-        read: (providerId, schema) =>
-            settings
-                .read(edgeStateKey(providerId), schema.nullable(), null)
-                .pipe(Effect.mapError(failed('read'))),
-        write: (providerId, schema, value) =>
-            Effect.try({
-                try: () => schema.parse(value),
-                catch: failed('validated'),
-            }).pipe(
-                Effect.flatMap((parsed) =>
-                    settings
-                        .write(edgeStateKey(providerId), parsed)
-                        .pipe(Effect.mapError(failed('written')))
-                )
-            ),
-        clear: (providerId) =>
-            settings
-                .write(edgeStateKey(providerId), null)
-                .pipe(Effect.mapError(failed('cleared'))),
-    }
-}
-
 export class EdgeStateStore extends Context.Service<
     EdgeStateStore,
     EdgeStateStoreShape
->()('shared/EdgeStateStore') {}
+>()('shared/EdgeStateStore') {
+    static readonly live = class EdgeStateStoreImpl implements EdgeStateStoreShape {
+        constructor(
+            private readonly settings: Pick<
+                ClusterSettingsShape,
+                'read' | 'write'
+            >
+        ) {}
+
+        private readonly failed =
+            (operation: string) =>
+            (cause: unknown): EdgeStateFailure =>
+                new EdgeStateFailure({ operation, cause })
+
+        read<T extends z.ZodType>(
+            providerId: string,
+            schema: T
+        ): Effect.Effect<z.output<T> | null, EdgeStateFailure> {
+            return this.settings
+                .read(edgeStateKey(providerId), schema.nullable(), null)
+                .pipe(Effect.mapError(this.failed('read')))
+        }
+
+        write<T extends z.ZodType>(
+            providerId: string,
+            schema: T,
+            value: z.input<T>
+        ): Effect.Effect<void, EdgeStateFailure> {
+            return Effect.try({
+                try: () => schema.parse(value),
+                catch: this.failed('validated'),
+            }).pipe(
+                Effect.flatMap((parsed) =>
+                    this.settings
+                        .write(edgeStateKey(providerId), parsed)
+                        .pipe(Effect.mapError(this.failed('written')))
+                )
+            )
+        }
+
+        clear(providerId: string): Effect.Effect<void, EdgeStateFailure> {
+            return this.settings
+                .write(edgeStateKey(providerId), null)
+                .pipe(Effect.mapError(this.failed('cleared')))
+        }
+    }
+}

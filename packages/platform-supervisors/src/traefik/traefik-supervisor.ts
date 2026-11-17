@@ -57,7 +57,7 @@ import {
 } from '../errors'
 import {
     attachOverlay,
-    makeSwarmServiceOps,
+    SwarmServiceOpsLive,
     PLATFORM_ROLE_LABEL,
 } from '../swarm-service/swarm-service-ops'
 
@@ -234,7 +234,7 @@ export function makeTraefikSupervisor({
     config,
     logger,
 }: TraefikDeps): TraefikSupervisor {
-    const ops = makeSwarmServiceOps(engine)
+    const ops = new SwarmServiceOpsLive(engine)
     const { entrypoints } = config
 
     /** The lanes and edge plan in effect, cached because the spec is built synchronously. Seeded to local-only: a spec built before the first read publishes NOTHING on the host. */
@@ -695,5 +695,5 @@ export function describeWithCause(error: unknown): string {
     if (!(error instanceof Error)) return String(error)
     const cause: unknown = error.cause
     if (cause === undefined) return error.message
-    return `${error.message}: ${cause instanceof Error ? cause.message : String(cause)}`
+    return `${error.message}: ${cause instanceof Error ? cause.message : JSON.stringify(cause)}`
 }

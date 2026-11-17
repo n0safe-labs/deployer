@@ -21,28 +21,27 @@ import { MeshNodeModule } from '../mesh-node/mesh-node.module'
 
 import {
     EdgeProviderRegistry,
-    makeEdgeProviderRegistry,
     type EdgeProviderRegistryShape,
 } from './edge-provider.registry'
-import { EdgeStateStore, makeEdgeStateStore } from './edge-state.store'
+import { EdgeStateStore } from './edge-state.store'
 import { DirectEdgeProvider } from './providers/direct.edge-provider'
 
 export const CoreEdgeModule = createGlobalModule({
     imports: [MeshNodeModule],
     providers: [
-        { provide: EdgeProviderRegistry, useFactory: makeEdgeProviderRegistry },
+        { provide: EdgeProviderRegistry, useClass: EdgeProviderRegistry.live },
         {
             provide: EdgeStateStore,
             useFactory: (settings: ClusterSettingsShape) =>
-                makeEdgeStateStore(settings),
+                new EdgeStateStore.live(settings),
             inject: [ClusterSettings],
         },
         {
             // Built in: it needs nothing but the nodes, so the module registers it when it builds the provider.
             provide: DirectEdgeProvider,
             useFactory: (registry: EdgeProviderRegistryShape) => {
-                Effect.runSync(registry.register(DirectEdgeProvider.live))
-                return DirectEdgeProvider.live
+                Effect.runSync(registry.register(new DirectEdgeProvider.live()))
+                return new DirectEdgeProvider.live()
             },
             inject: [EdgeProviderRegistry],
         },

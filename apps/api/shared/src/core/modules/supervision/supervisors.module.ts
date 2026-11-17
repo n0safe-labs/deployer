@@ -15,7 +15,6 @@ import {
 } from '@deployer/supervision'
 
 import {
-    makeSupervisorEventBusFacade,
     SupervisorEventBus,
     type SupervisorEventBusFacade,
 } from './supervisor-event.bus'
@@ -64,7 +63,7 @@ class SupervisorsNestModule {
                     effectHostProvider(),
                     {
                         provide: SupervisorEventBus,
-                        useFactory: makeSupervisorEventBusFacade,
+                        useClass: SupervisorEventBus.live,
                     },
                     {
                         provide: SupervisorOrchestrator,

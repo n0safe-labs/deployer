@@ -10,8 +10,8 @@ import { coreEventStreams } from '@deployer/nest-schema/global/platform/events'
 
 import { listBuilder } from '../../../utils/drizzle-filter.utils'
 import {
+    DatabasePort,
     storage,
-    type DatabasePort,
     type StorageFailure,
 } from '../../database/storage'
 
@@ -48,12 +48,22 @@ export type CoreEventStreamRepositoryShape = {
     ) => Effect.Effect<CoreEventStreamDefinition | null, StorageFailure>
 }
 
-export function makeCoreEventStreamRepository(
-    database: Context.Service.Shape<typeof DatabasePort>
-): CoreEventStreamRepositoryShape {
-    return {
-        findMany: (input) =>
-            storage(database, async (db) => {
+export class CoreEventStreamRepository extends Context.Service<
+    CoreEventStreamRepository,
+    CoreEventStreamRepositoryShape
+>()('shared/CoreEventStreamRepository') {
+    /** The database is a constructor argument: the sync service exposes Streams, whose channel is fixed. */
+    static readonly live = class CoreEventStreamRepositoryImpl implements CoreEventStreamRepositoryShape {
+        constructor(
+            private readonly database: Context.Service.Shape<
+                typeof DatabasePort
+            >
+        ) {}
+
+        findMany(
+            input: CoreEventStreamListInput | undefined
+        ): ReturnType<CoreEventStreamRepositoryShape['findMany']> {
+            return storage(this.database, async (db) => {
                 const filter = input?.filter ?? {}
                 const sort = input?.sortBy ?? 'createdAt'
                 const direction = input?.sortDirection ?? 'desc'
@@ -122,20 +132,19 @@ export function makeCoreEventStreamRepository(
                     data: result.data.map(toDto),
                     meta: result.meta,
                 }))
-            ),
+            )
+        }
 
-        findById: (id) =>
-            storage(database, (db) =>
+        findById(
+            id: string
+        ): ReturnType<CoreEventStreamRepositoryShape['findById']> {
+            return storage(this.database, (db) =>
                 db
                     .select()
                     .from(coreEventStreams)
                     .where(eq(coreEventStreams.id, id))
                     .limit(1)
-            ).pipe(Effect.map(([row]) => (row ? toDto(row) : null))),
+            ).pipe(Effect.map(([row]) => (row ? toDto(row) : null)))
+        }
     }
 }
-
-export class CoreEventStreamRepository extends Context.Service<
-    CoreEventStreamRepository,
-    CoreEventStreamRepositoryShape
->()('shared/CoreEventStreamRepository') {}

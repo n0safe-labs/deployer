@@ -5,7 +5,7 @@ import { Effect } from 'effect'
 import { domainErrorOptions } from '@deployer/orpc-utils'
 
 import { clientKey } from './client-key'
-import { makeSlidingWindowLimiter } from './sliding-window'
+import { RateLimiter } from './sliding-window'
 
 /** Minimal context contract: the runtime provides `request` on every call (set as the initial context by `ORPCModule`). */
 export type RequestContext = {
@@ -29,7 +29,7 @@ export type RateLimitOptions = {
  * you make" is protected by the same implementation.
  */
 export function rateLimit(options: RateLimitOptions) {
-    const limiter = makeSlidingWindowLimiter(options)
+    const limiter = new RateLimiter.live(options)
 
     return middlewareGen<RequestContext>(function* ({ context, next }) {
         if (!limiter.consumeNow(clientKey(context.request)).allowed) {

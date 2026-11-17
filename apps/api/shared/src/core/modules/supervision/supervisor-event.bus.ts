@@ -21,28 +21,27 @@ export type SupervisorEventBusFacade = {
     readonly emit: (event: SupervisorEvent) => void
 }
 
-/** One bus per container: built once, over the package's own bus. */
-export function makeSupervisorEventBusFacade(): SupervisorEventBusFacade {
-    const inner = Effect.runSync(PackageEventBus.live)
-    // The inner bus's methods live on its prototype, so they are delegated explicitly rather than
-    // copied by a spread: every member must still reach the inner bus.
-    const core: SupervisorEventBusShape = {
-        // Called as a method of `inner`, never extracted: the bus holds its channel in
-        // `this`, and an unbound reference loses it.
-        emit: (event: SupervisorEvent) => inner.emit(event),
-        events: inner.events,
-        of: (filterSpec) => inner.of(filterSpec),
-        once: (filterSpec) => inner.once(filterSpec),
-    }
-    return {
-        core,
-        emit: (event) => {
-            Effect.runSync(core.emit(event))
-        },
-    }
-}
-
+/** One bus per container: the tag is the facade, built over the package's own bus. */
 export class SupervisorEventBus extends Context.Service<
     SupervisorEventBus,
     SupervisorEventBusFacade
->()('shared/SupervisorEventBus') {}
+>()('shared/SupervisorEventBus') {
+    static readonly live = class SupervisorEventBusImpl implements SupervisorEventBusFacade {
+        private readonly inner = Effect.runSync(PackageEventBus.live)
+
+        // The inner bus's methods live on its prototype, so they are delegated explicitly rather than
+        // copied by a spread: every member must still reach the inner bus.
+        readonly core: SupervisorEventBusShape = {
+            // Called as a method of `inner`, never extracted: the bus holds its channel in
+            // `this`, and an unbound reference loses it.
+            emit: (event: SupervisorEvent) => this.inner.emit(event),
+            events: this.inner.events,
+            of: (filterSpec) => this.inner.of(filterSpec),
+            once: (filterSpec) => this.inner.once(filterSpec),
+        }
+
+        emit(event: SupervisorEvent): void {
+            Effect.runSync(this.core.emit(event))
+        }
+    }
+}

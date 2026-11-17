@@ -13,7 +13,7 @@ import type { NodeConfigRepositoryShape } from '@deployer/node-state'
  * node's own SQLite, and is legal to use before any cluster exists.
  *
  * It is a TAG, not a second repository: the implementation is the package's own
- * `makeNodeConfigRepository` over the local handle, provided by
+ * `new NodeConfigRepository.live` over the local handle, provided by
  * `NodeStateModule`. `NodeConfigRepository` stays agent-first; this is the local
  * view only.
  */

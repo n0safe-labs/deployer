@@ -29,7 +29,6 @@ export {
 } from './errors'
 export {
     NotificationRepository,
-    makeNotificationRepository,
     type NotificationRepositoryShape,
     type NotificationChannelRow,
     type NotificationIncidentRow,

@@ -36,7 +36,7 @@ import {
     SupervisedResourceMissing,
     SupervisedResourceUnavailable,
 } from '../errors'
-import { makeSwarmServiceOps } from '../swarm-service/swarm-service-ops'
+import { SwarmServiceOpsLive } from '../swarm-service/swarm-service-ops'
 
 import { parsePostgresUrl } from './connection'
 import { probeExternalDatabase } from './external-probe'
@@ -78,7 +78,7 @@ export function makeGlobalDbSupervisor({
     config,
     logger,
 }: GlobalDbDeps): GlobalDbSupervisor {
-    const ops = makeSwarmServiceOps(engine)
+    const ops = new SwarmServiceOpsLive(engine)
     const provisioner = makePostgresProvisioner(engine)
 
     const serviceName = () => managedPostgresServiceName(config.prefix())

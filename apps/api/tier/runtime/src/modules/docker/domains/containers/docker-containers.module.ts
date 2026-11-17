@@ -20,7 +20,7 @@ import {
 } from './mesh/docker-node-mesh'
 import {
     LOCAL_NODE_OPERATIONS,
-    makeLocalNodeOperations,
+    LocalNodeOperationsImpl,
 } from './mesh/local-node-operations'
 import {
     ContainersLocalPort,
@@ -84,7 +84,7 @@ export class DockerContainersModule extends createModuleContext({
         {
             provide: LOCAL_NODE_OPERATIONS,
             useFactory: (repository: DockerRepository) =>
-                makeLocalNodeOperations(repository),
+                new LocalNodeOperationsImpl(repository),
             inject: [DockerRepository],
         },
         // The container surface: unary calls live on `DockerContainers` (each yields its

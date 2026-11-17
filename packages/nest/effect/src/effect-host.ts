@@ -44,36 +44,57 @@ export type EffectHostShape = {
     readonly size: () => number
 }
 
-export class EffectHost extends Context.Service<EffectHost, EffectHostShape>()(
-    'effect/Host'
-) {}
-
-/** Build the host over the app runtime; the module provides it once. */
 type AnyFiber = ReturnType<EffectRuntime['runFork']>
 
-export function makeEffectHost(runtime: EffectRuntime): EffectHostShape {
-    const live = new Map<string, AnyFiber>()
+class EffectHostImpl implements EffectHostShape {
+    private readonly live = new Map<string, AnyFiber>()
 
-    const remove = (label: string, fiber: AnyFiber) => () => {
-        live.delete(label)
-        return Effect.runPromise(Fiber.interrupt(fiber)).then(
-            () => undefined,
-            () => undefined
-        )
+    constructor(private readonly runtime: EffectRuntime) {}
+
+    private remove(label: string, fiber: AnyFiber): () => Promise<void> {
+        return () => {
+            this.live.delete(label)
+            return Effect.runPromise(Fiber.interrupt(fiber)).then(
+                () => undefined,
+                () => undefined
+            )
+        }
     }
 
-    return {
-        run: (effect) => runtime.runPromise(effect),
-        context: () => runtime.context(),
-        contextFor: (controller) => runtime.contextFor(controller),
-        runUnwrapped: (effect) => runtime.runPromiseUnwrapped(effect),
-        fork: (label, effect) => {
-            const fiber = runtime.runFork(effect as Effect.Effect<void>)
-            live.set(label, fiber)
-            return remove(label, fiber)
-        },
-        size: () => live.size,
+    run<A, E, R>(effect: Effect.Effect<A, E, R>): Promise<A> {
+        return this.runtime.runPromise(effect)
     }
+
+    context(): Promise<Context.Context<unknown>> {
+        return this.runtime.context()
+    }
+
+    contextFor(controller: unknown): Context.Context<unknown> {
+        return this.runtime.contextFor(controller)
+    }
+
+    runUnwrapped<A, E, R>(effect: Effect.Effect<A, E, R>): Promise<A> {
+        return this.runtime.runPromiseUnwrapped(effect)
+    }
+
+    fork<E, R>(
+        label: string,
+        effect: Effect.Effect<void, E, R>
+    ): () => Promise<void> {
+        const fiber = this.runtime.runFork(effect as Effect.Effect<void>)
+        this.live.set(label, fiber)
+        return this.remove(label, fiber)
+    }
+
+    size(): number {
+        return this.live.size
+    }
+}
+
+export class EffectHost extends Context.Service<EffectHost, EffectHostShape>()(
+    'effect/Host'
+) {
+    static readonly live = EffectHostImpl
 }
 
 /**
@@ -89,7 +110,7 @@ export function makeEffectHost(runtime: EffectRuntime): EffectHostShape {
 export function effectHostProvider(): FactoryProvider {
     return {
         provide: EffectHost,
-        useFactory: makeEffectHost,
+        useFactory: (runtime: EffectRuntime) => new EffectHost.live(runtime),
         inject: [EffectRuntime],
     }
 }

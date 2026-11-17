@@ -29,8 +29,6 @@ import {
     LocalDatabase,
     NodeConfigRepository,
     NodeStateClusterLayer,
-    makeAgentFirstNodeConfigRepository,
-    makeNodeConfigRepository,
     platformSecretRingOf,
     type LocalDatabaseShape,
     type NodeConfigRepositoryShape,
@@ -55,12 +53,13 @@ const repositories = [
     {
         provide: NodeConfigRepository,
         useFactory: (db: LocalDatabaseShape) =>
-            makeAgentFirstNodeConfigRepository(db, agentNodeRecords()),
+            new NodeConfigRepository.live(db, agentNodeRecords()),
         inject: [LocalDatabase],
     },
     {
         provide: LocalNodeConfig,
-        useFactory: (db: LocalDatabaseShape) => makeNodeConfigRepository(db),
+        useFactory: (db: LocalDatabaseShape) =>
+            new NodeConfigRepository.live(db),
         inject: [LocalDatabase],
     },
     // The platform secret is generated here on first use and stored in the same row, so every service of the node signs and

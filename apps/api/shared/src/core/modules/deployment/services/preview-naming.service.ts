@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 
 import { Context, Effect } from 'effect'
 
-import type { PreviewTemplateConfig } from '@deployer/contracts-entities'
 import { domainError } from '@n0safe-labs/effect-core'
+
+import type { PreviewTemplateConfig } from '@deployer/contracts-entities'
 
 import { slugify } from '../../../utils/slug.utils'
 
@@ -114,23 +115,22 @@ function resolveName(
     }
 }
 
-export function makePreviewNaming(): PreviewNamingShape {
-    return {
-        buildPreviewName: (input) =>
-            Effect.map(resolveName(input), (previewName) => ({
+export class PreviewNamingService extends Context.Service<
+    PreviewNamingService,
+    PreviewNamingShape
+>()('shared/PreviewNamingService') {
+    static readonly live = class PreviewNamingServiceImpl implements PreviewNamingShape {
+        buildPreviewName(
+            input: PreviewNamingInput
+        ): ReturnType<PreviewNamingShape['buildPreviewName']> {
+            return Effect.map(resolveName(input), (previewName) => ({
                 previewName,
                 resolvedUrl: resolveUrlPattern(
                     input.urlPattern,
                     tokensOf(input, previewName)
                 ),
                 strategy: input.namingStrategy,
-            })),
+            }))
+        }
     }
-}
-
-export class PreviewNamingService extends Context.Service<
-    PreviewNamingService,
-    PreviewNamingShape
->()('shared/PreviewNamingService') {
-    static readonly live: PreviewNamingShape = makePreviewNaming()
 }

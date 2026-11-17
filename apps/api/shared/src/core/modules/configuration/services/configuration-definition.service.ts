@@ -58,18 +58,25 @@ export type ConfigurationDefinitionServiceShape = {
 }
 
 /** The definitions are constants: the service is pure, so its methods are plain reads. */
-export function makeConfigurationDefinitionService(
-    definitions: RuntimeConfigurationDefinitionMap = runtimeConfigurationDefinitions
-): ConfigurationDefinitionServiceShape {
-    const getDefinition = (scope: ConfigurationScope) => definitions[scope]
-    return {
-        listDefinitions: () =>
-            configurationScopeSchema.options.map(getDefinition),
-        getDefinition,
-    }
-}
-
 export class ConfigurationDefinitionService extends Context.Service<
     ConfigurationDefinitionService,
     ConfigurationDefinitionServiceShape
->()('shared/ConfigurationDefinitionService') {}
+>()('shared/ConfigurationDefinitionService') {
+    static readonly live = class ConfigurationDefinitionServiceImpl implements ConfigurationDefinitionServiceShape {
+        constructor(
+            private readonly definitions: RuntimeConfigurationDefinitionMap = runtimeConfigurationDefinitions
+        ) {}
+
+        listDefinitions(): RuntimeConfigurationDefinition[] {
+            return configurationScopeSchema.options.map((scope) =>
+                this.getDefinition(scope)
+            )
+        }
+
+        getDefinition(
+            scope: ConfigurationScope
+        ): RuntimeConfigurationDefinition {
+            return this.definitions[scope]
+        }
+    }
+}

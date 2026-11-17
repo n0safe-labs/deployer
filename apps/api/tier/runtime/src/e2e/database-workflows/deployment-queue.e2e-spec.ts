@@ -12,7 +12,6 @@ import { runtimeDbOver } from '@/core/database/runtime-db'
 import { getSharedApiRuntimeContext } from '@/e2e/runtime'
 import {
     DeploymentQueueRepository,
-    makeDeploymentQueueRepository,
     type DeploymentQueueRepositoryShape,
 } from '@/modules/deployment/queue/repositories/deployment-queue.repository'
 
@@ -31,7 +30,7 @@ describe('DeploymentQueueRepository e2e', () => {
             }).pipe(
                 Effect.provideService(
                     DeploymentQueueRepository,
-                    makeDeploymentQueueRepository(runtimeDbOver(database))
+                    new DeploymentQueueRepository.live(runtimeDbOver(database))
                 )
             )
         )

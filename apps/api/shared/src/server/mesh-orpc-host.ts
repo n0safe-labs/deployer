@@ -9,7 +9,7 @@ import { Context } from 'effect'
 import { domainErrorInterceptor } from '@deployer/effect-orpc'
 import { configureBoundary, type BoundaryOptions } from '@deployer/nest-effect'
 
-import { makeInternalErrorInsightService } from '../core/middlewares/internal-error/internal-error-insight.service'
+import { InternalErrorInsightService } from '../core/middlewares/internal-error/internal-error-insight.service'
 import {
     logOrpcErrors,
     transformDomainErrorToOrpcError,
@@ -123,7 +123,7 @@ export function createInternalOrpcModule<ExtraD extends ExtraTokens = []>(
 
     return ORPCModule.forRootAsync({
         useFactory: (...deps: ExtraInstances<ExtraD>) => {
-            const insight = makeInternalErrorInsightService()
+            const insight = new InternalErrorInsightService()
 
             const context = async (
                 executionContext: ExecutionContext
@@ -172,7 +172,7 @@ export function createMeshOrpcModule<ExtraD extends ExtraTokens = []>(
             verify: MeshCredentialVerifier,
             ...deps: ExtraInstances<ExtraD>
         ) => {
-            const insight = makeInternalErrorInsightService()
+            const insight = new InternalErrorInsightService()
 
             const context = async (
                 executionContext: ExecutionContext

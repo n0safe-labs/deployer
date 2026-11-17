@@ -1,7 +1,7 @@
 import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
 import { apiEnvSchema } from '@deployer/env'
-import { makeLenientEnvironment } from '@deployer/environment'
+import { Environment } from '@deployer/environment'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 
 /**
@@ -22,7 +22,7 @@ export function testEnvService(
     }
 
     const service: EnvService = runSyncUnwrapped(
-        makeLenientEnvironment(apiEnvSchema)
+        Environment.lenient(apiEnvSchema)
     )
 
     for (const [key, value] of saved) {
@@ -35,4 +35,3 @@ export function testEnvService(
 
     return service
 }
-    

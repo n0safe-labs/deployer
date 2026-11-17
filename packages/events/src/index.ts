@@ -15,10 +15,7 @@ export type {
     EventOutput,
 } from './contracts/event-contract.builder'
 export { EventLogUnavailable } from './errors'
-export {
-    defaultJournalSettings,
-    makeEventJournal,
-} from './journal/event-journal'
+export { defaultJournalSettings, EventJournal } from './journal/event-journal'
 export type {
     EventJournalShape,
     JournalConfig,

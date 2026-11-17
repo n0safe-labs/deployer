@@ -1056,42 +1056,83 @@ export type ConfigurationResolverServiceShape = {
     >
 }
 
-export function makeConfigurationResolverService(
-    definitions: ConfigurationDefinitionServiceShape
-): ConfigurationResolverServiceShape {
-    const resolve: ConfigurationResolverServiceShape['resolve'] = (input) =>
-        Effect.gen(function* () {
-            const parsedInput =
-                runtimeConfigurationResolverInputSchema.safeParse(input)
-            if (!parsedInput.success)
-                return yield* new RuntimeConfigurationInvalid({
-                    stage: 'input',
-                    issues: issuesOf(parsedInput.error),
-                })
-
-            const resolved = resolvedRuntimeConfigurationSchema.safeParse(
-                computeResolution(parsedInput.data)
-            )
-            if (!resolved.success)
-                return yield* new RuntimeConfigurationInvalid({
-                    stage: 'output',
-                    issues: issuesOf(resolved.error),
-                })
-            return resolved.data
-        })
-
-    return {
-        listDefinitions: () => definitions.listDefinitions(),
-        getDefinition: (scope) => definitions.getDefinition(scope),
-        resolve,
-        resolveStrict: resolve,
-        resolveForProject: (input) => resolve({ ...input, scope: 'project' }),
-        resolveForService: (input) => resolve({ ...input, scope: 'service' }),
-        resolveForUser: (input) => resolve({ ...input, scope: 'user' }),
-    }
-}
-
 export class ConfigurationResolverService extends Context.Service<
     ConfigurationResolverService,
     ConfigurationResolverServiceShape
->()('shared/ConfigurationResolverService') {}
+>()('shared/ConfigurationResolverService') {
+    /** The definitions are a constructor argument: they are the constant catalogue this resolver reads. */
+    static readonly live = class ConfigurationResolverServiceImpl implements ConfigurationResolverServiceShape {
+        constructor(
+            private readonly definitions: ConfigurationDefinitionServiceShape
+        ) {}
+
+        listDefinitions(): ReturnType<
+            ConfigurationDefinitionServiceShape['listDefinitions']
+        > {
+            return this.definitions.listDefinitions()
+        }
+
+        getDefinition(
+            scope: ConfigurationScope
+        ): ReturnType<ConfigurationDefinitionServiceShape['getDefinition']> {
+            return this.definitions.getDefinition(scope)
+        }
+
+        resolve(
+            input: RuntimeConfigurationResolverInput
+        ): ReturnType<ConfigurationResolverServiceShape['resolve']> {
+            return Effect.gen(function* () {
+                const parsedInput =
+                    runtimeConfigurationResolverInputSchema.safeParse(input)
+                if (!parsedInput.success)
+                    return yield* new RuntimeConfigurationInvalid({
+                        stage: 'input',
+                        issues: issuesOf(parsedInput.error),
+                    })
+
+                const resolved = resolvedRuntimeConfigurationSchema.safeParse(
+                    computeResolution(parsedInput.data)
+                )
+                if (!resolved.success)
+                    return yield* new RuntimeConfigurationInvalid({
+                        stage: 'output',
+                        issues: issuesOf(resolved.error),
+                    })
+                return resolved.data
+            })
+        }
+
+        resolveStrict(
+            input: RuntimeConfigurationResolverScopedInput
+        ): ReturnType<ConfigurationResolverServiceShape['resolveStrict']> {
+            return this.resolve(input)
+        }
+
+        resolveForProject(
+            input: Omit<
+                RuntimeConfigurationResolverInputByScope<'project'>,
+                'scope'
+            >
+        ): ReturnType<ConfigurationResolverServiceShape['resolveForProject']> {
+            return this.resolve({ ...input, scope: 'project' })
+        }
+
+        resolveForService(
+            input: Omit<
+                RuntimeConfigurationResolverInputByScope<'service'>,
+                'scope'
+            >
+        ): ReturnType<ConfigurationResolverServiceShape['resolveForService']> {
+            return this.resolve({ ...input, scope: 'service' })
+        }
+
+        resolveForUser(
+            input: Omit<
+                RuntimeConfigurationResolverInputByScope<'user'>,
+                'scope'
+            >
+        ): ReturnType<ConfigurationResolverServiceShape['resolveForUser']> {
+            return this.resolve({ ...input, scope: 'user' })
+        }
+    }
+}

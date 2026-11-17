@@ -6,19 +6,18 @@ import {
     type NodeConfigRepositoryShape,
 } from '@deployer/node-state'
 
-import { accessPolicy } from '../../authz/access-policy'
 import { createBetterAuth } from '../../../config/auth/auth'
 import { EnvModule, EnvService } from '../../../config/env/env.module'
+import { accessPolicy } from '../../authz/access-policy'
 import { GLOBAL_DATABASE_CONNECTION } from '../database/database-connection'
 
 import {
     MODULE_OPTIONS_TOKEN,
     type AuthModuleOptions,
 } from './definitions/auth-module-definition'
-import { makeSessionResolver, SessionResolver } from './orpc/session-resolver'
+import { SessionResolver } from './orpc/session-resolver'
 import {
     AuthCoreService,
-    makeAuthCoreService,
     type AuthCoreServiceShape,
 } from './services/auth-core.service'
 
@@ -71,14 +70,14 @@ export class AuthModule extends createGlobalModule(
             {
                 provide: AuthCoreService,
                 useFactory: (options: AuthModuleOptions) =>
-                    makeAuthCoreService(options),
+                    new AuthCoreService.live(options),
                 inject: [MODULE_OPTIONS_TOKEN],
             },
             // Better Auth answers `getSession`; the oRPC auth plugin asks through this Effect service.
             {
                 provide: SessionResolver,
                 useFactory: (core: AuthCoreServiceShape) =>
-                    makeSessionResolver(core.instance),
+                    new SessionResolver.live(core.instance),
                 inject: [AuthCoreService],
             },
             // How access is decided in this process: every access check depends on it, so an app cannot run unprotected by omission.

@@ -28,7 +28,7 @@ import {
 } from '../errors'
 import {
     attachOverlay,
-    makeSwarmServiceOps,
+    SwarmServiceOpsLive,
     PLATFORM_ROLE_LABEL,
 } from '../swarm-service/swarm-service-ops'
 
@@ -79,7 +79,7 @@ export function makeDatabaseInstance(
     config: DatabaseInstanceConfig,
     instanceName: string
 ): DatabaseInstance {
-    const ops = makeSwarmServiceOps(engine)
+    const ops = new SwarmServiceOpsLive(engine)
     const alias = instanceAlias(instanceName)
     const serviceName = `${DATABASE_INSTANCE_PREFIX}-${alias}`
 

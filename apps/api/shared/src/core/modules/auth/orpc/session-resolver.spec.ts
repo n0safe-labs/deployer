@@ -1,21 +1,25 @@
 import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { makeSessionResolver, SessionLookupFailed } from './session-resolver'
+import {
+    SessionResolver,
+    SessionLookupFailed,
+    type SessionResolverShape,
+} from './session-resolver'
 
 import type { Auth } from '../../../../auth'
 
 const session = { session: { id: 's1' }, user: { id: 'u1', role: 'admin' } }
 
 const resolverFor = (getSession: () => Promise<unknown>) =>
-    makeSessionResolver({
+    new SessionResolver.live({
         api: { getSession: vi.fn(getSession) },
     } as unknown as Auth)
 
-const run = (resolver: ReturnType<typeof makeSessionResolver>) =>
+const run = (resolver: SessionResolverShape) =>
     Effect.runPromiseExit(resolver.resolve(new Headers()))
 
-describe('makeSessionResolver', () => {
+describe('SessionResolver', () => {
     it('returns the session Better Auth hands back directly', async () => {
         const result = await run(resolverFor(() => Promise.resolve(session)))
         expect(Exit.isSuccess(result) && result.value).toEqual(session)

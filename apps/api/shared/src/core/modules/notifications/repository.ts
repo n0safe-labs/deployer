@@ -98,13 +98,19 @@ export type NotificationRepositoryShape = {
     >
 }
 
-export function makeNotificationRepository(
-    database: DatabaseShape
-): NotificationRepositoryShape {
-    return {
-        listChannels: (projectId) =>
-            storage(database, () =>
-                database.db
+export class NotificationRepository extends Context.Service<
+    NotificationRepository,
+    NotificationRepositoryShape
+>()('shared/NotificationRepository') {
+    /** The database is a constructor argument: the module builds it over the global `DatabasePort`. */
+    static readonly live = class NotificationRepositoryImpl implements NotificationRepositoryShape {
+        constructor(private readonly database: DatabaseShape) {}
+
+        listChannels(
+            projectId: string | null
+        ): ReturnType<NotificationRepositoryShape['listChannels']> {
+            return storage(this.database, () =>
+                this.database.db
                     .select()
                     .from(notificationChannels)
                     .where(
@@ -116,21 +122,27 @@ export function makeNotificationRepository(
                               )
                     )
                     .orderBy(desc(notificationChannels.createdAt))
-            ),
+            )
+        }
 
-        findChannel: (id) =>
-            storage(database, async () => {
-                const [row] = await database.db
+        findChannel(
+            id: string
+        ): ReturnType<NotificationRepositoryShape['findChannel']> {
+            return storage(this.database, async () => {
+                const [row] = await this.database.db
                     .select()
                     .from(notificationChannels)
                     .where(eq(notificationChannels.id, id))
                     .limit(1)
                 return row ?? null
-            }),
+            })
+        }
 
-        createChannel: (input) =>
-            storage(database, async () => {
-                const [row] = await database.db
+        createChannel(
+            input: NewChannelInput
+        ): ReturnType<NotificationRepositoryShape['createChannel']> {
+            return storage(this.database, async () => {
+                const [row] = await this.database.db
                     .insert(notificationChannels)
                     .values({
                         scope: input.scope,
@@ -152,10 +164,14 @@ export function makeNotificationRepository(
                         'notification channel insert returned no row'
                     )
                 return row
-            }),
+            })
+        }
 
-        updateChannel: (id, patch) =>
-            storage(database, async () => {
+        updateChannel(
+            id: string,
+            patch: ChannelPatch
+        ): ReturnType<NotificationRepositoryShape['updateChannel']> {
+            return storage(this.database, async () => {
                 const values: Record<string, unknown> = {
                     updatedAt: new Date(),
                 }
@@ -173,27 +189,37 @@ export function makeNotificationRepository(
                     values.eventTypes = [...patch.eventTypes]
                 if (patch.enabled !== undefined) values.enabled = patch.enabled
 
-                const [row] = await database.db
+                const [row] = await this.database.db
                     .update(notificationChannels)
                     .set(values)
                     .where(eq(notificationChannels.id, id))
                     .returning()
                 return row ?? null
-            }),
+            })
+        }
 
-        deleteChannel: (id) =>
-            storage(database, async () => {
-                const rows = await database.db
+        deleteChannel(
+            id: string
+        ): ReturnType<NotificationRepositoryShape['deleteChannel']> {
+            return storage(this.database, async () => {
+                const rows = await this.database.db
                     .delete(notificationChannels)
                     .where(eq(notificationChannels.id, id))
                     .returning({ id: notificationChannels.id })
                 return rows.length > 0
-            }),
+            })
+        }
 
-        findChannelsForEvent: ({ projectId, eventType }) =>
-            Effect.map(
-                storage(database, () =>
-                    database.db
+        findChannelsForEvent({
+            projectId,
+            eventType,
+        }: {
+            readonly projectId: string | null
+            readonly eventType: string
+        }): ReturnType<NotificationRepositoryShape['findChannelsForEvent']> {
+            return Effect.map(
+                storage(this.database, () =>
+                    this.database.db
                         .select()
                         .from(notificationChannels)
                         .where(
@@ -222,11 +248,15 @@ export function makeNotificationRepository(
                             row.eventTypes.length === 0 ||
                             row.eventTypes.includes(eventType)
                     )
-            ),
+            )
+        }
 
-        findOpenIncident: (channelId, resourceKey) =>
-            storage(database, async () => {
-                const [row] = await database.db
+        findOpenIncident(
+            channelId: string,
+            resourceKey: string
+        ): ReturnType<NotificationRepositoryShape['findOpenIncident']> {
+            return storage(this.database, async () => {
+                const [row] = await this.database.db
                     .select()
                     .from(notificationIncidents)
                     .where(
@@ -238,11 +268,14 @@ export function makeNotificationRepository(
                     )
                     .limit(1)
                 return row ?? null
-            }),
+            })
+        }
 
-        openIncident: (input) =>
-            storage(database, async () => {
-                const [inserted] = await database.db
+        openIncident(
+            input: Parameters<NotificationRepositoryShape['openIncident']>[0]
+        ): ReturnType<NotificationRepositoryShape['openIncident']> {
+            return storage(this.database, async () => {
+                const [inserted] = await this.database.db
                     .insert(notificationIncidents)
                     .values({
                         channelId: input.channelId,
@@ -255,7 +288,7 @@ export function makeNotificationRepository(
                     .returning()
                 if (inserted !== undefined) return inserted
 
-                const [existing] = await database.db
+                const [existing] = await this.database.db
                     .select()
                     .from(notificationIncidents)
                     .where(
@@ -275,11 +308,14 @@ export function makeNotificationRepository(
                 if (existing === undefined)
                     throw new Error('open incident disappeared')
                 return existing
-            }),
+            })
+        }
 
-        touchIncident: (id) =>
-            storage(database, async () => {
-                await database.db
+        touchIncident(
+            id: string
+        ): ReturnType<NotificationRepositoryShape['touchIncident']> {
+            return storage(this.database, async () => {
+                await this.database.db
                     .update(notificationIncidents)
                     .set({
                         lastNotifiedAt: new Date(),
@@ -289,19 +325,26 @@ export function makeNotificationRepository(
                         updatedAt: new Date(),
                     })
                     .where(eq(notificationIncidents.id, id))
-            }),
+            })
+        }
 
-        resolveIncident: (id) =>
-            storage(database, async () => {
-                await database.db
+        resolveIncident(
+            id: string
+        ): ReturnType<NotificationRepositoryShape['resolveIncident']> {
+            return storage(this.database, async () => {
+                await this.database.db
                     .update(notificationIncidents)
                     .set({ state: 'resolved', updatedAt: new Date() })
                     .where(eq(notificationIncidents.id, id))
-            }),
+            })
+        }
 
-        findDelivery: (eventId, channelId) =>
-            storage(database, async () => {
-                const [row] = await database.db
+        findDelivery(
+            eventId: string,
+            channelId: string
+        ): ReturnType<NotificationRepositoryShape['findDelivery']> {
+            return storage(this.database, async () => {
+                const [row] = await this.database.db
                     .select({ status: notificationDeliveries.status })
                     .from(notificationDeliveries)
                     .where(
@@ -312,11 +355,14 @@ export function makeNotificationRepository(
                     )
                     .limit(1)
                 return row ?? null
-            }),
+            })
+        }
 
-        recordDelivery: (record) =>
-            storage(database, async () => {
-                await database.db
+        recordDelivery(
+            record: DeliveryRecord
+        ): ReturnType<NotificationRepositoryShape['recordDelivery']> {
+            return storage(this.database, async () => {
+                await this.database.db
                     .insert(notificationDeliveries)
                     .values({
                         eventId: record.eventId,
@@ -338,26 +384,19 @@ export function makeNotificationRepository(
                             incidentId: record.incidentId,
                         },
                     })
-            }),
+            })
+        }
 
-        recentDeliveries: (limit) =>
-            storage(database, () =>
-                database.db
+        recentDeliveries(
+            limit: number
+        ): ReturnType<NotificationRepositoryShape['recentDeliveries']> {
+            return storage(this.database, () =>
+                this.database.db
                     .select()
                     .from(notificationDeliveries)
                     .orderBy(desc(notificationDeliveries.createdAt))
                     .limit(limit)
-            ),
+            )
+        }
     }
 }
-
-/**
- * The repository token the module provides and the dispatcher consumes.
- *
- * A class rather than a bare symbol so the constructor's `inject` is typed; the live
- * implementation is the factory above, built over the global `DatabasePort`.
- */
-export class NotificationRepository extends Context.Service<
-    NotificationRepository,
-    NotificationRepositoryShape
->()('shared/NotificationRepository') {}

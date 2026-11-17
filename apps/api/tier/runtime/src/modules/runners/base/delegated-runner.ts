@@ -11,20 +11,27 @@ import type {
  * fills in the defaults its builder implies, and hands the result to the docker runner.
  *
  * `prepare` throws `RuntimeInvalid` for options that do not hold; that becomes the effect's failure.
+ *
+ * The delegate and the preparation are constructor arguments: the registry builds one runner per
+ * builder kind, and a spec builds its own.
  */
-export function makeDelegatedRunner<R>(
-    runnerType: DeploymentRuntimeRunnerType,
-    docker: DeploymentRuntimeRunner<R>,
-    prepare: (input: RuntimeExecutionInput) => RuntimeExecutionInput
-): DeploymentRuntimeRunner<R> {
-    return {
-        runnerType,
-        executeRuntime: (input) =>
-            Effect.try({
-                try: () => prepare(input),
-                catch: (cause) => cause,
-            }).pipe(
-                Effect.flatMap((prepared) => docker.executeRuntime(prepared))
-            ),
+export class DelegatedRunner<R> implements DeploymentRuntimeRunner<R> {
+    constructor(
+        readonly runnerType: DeploymentRuntimeRunnerType,
+        private readonly docker: DeploymentRuntimeRunner<R>,
+        private readonly prepare: (
+            input: RuntimeExecutionInput
+        ) => RuntimeExecutionInput
+    ) {}
+
+    executeRuntime(
+        input: RuntimeExecutionInput
+    ): ReturnType<DeploymentRuntimeRunner<R>['executeRuntime']> {
+        return Effect.try({
+            try: () => this.prepare(input),
+            catch: (cause) => cause,
+        }).pipe(
+            Effect.flatMap((prepared) => this.docker.executeRuntime(prepared))
+        )
     }
 }

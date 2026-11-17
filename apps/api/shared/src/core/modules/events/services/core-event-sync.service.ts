@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { Context, Effect, Option, Stream } from 'effect'
+import { Context, Effect, Stream } from 'effect'
 
 import type {
     CoreEventStreamDefinition,
@@ -203,11 +203,9 @@ export class CoreEventServiceQueryBuilder<TRow extends CoreEventQueryRow> {
         ).pipe(
             Stream.map(([row, right]): JoinedRow | null => {
                 if (right === null) {
-                    return { ...row, [alias]: null } as JoinedRow
+                    return { ...row, [alias]: null }
                 }
-                return input.on(row, right)
-                    ? ({ ...row, [alias]: right } as JoinedRow)
-                    : null
+                return input.on(row, right) ? { ...row, [alias]: right } : null
             }),
             Stream.filter((joined): joined is JoinedRow => joined !== null)
         )
@@ -246,7 +244,11 @@ export class CoreEventServiceQueryBuilder<TRow extends CoreEventQueryRow> {
 
     tapRow(effect: (row: TRow) => void): this {
         this.stream$ = this.stream$.pipe(
-            Stream.tap((row) => Effect.sync(() => effect(row)))
+            Stream.tap((row) =>
+                Effect.sync(() => {
+                    effect(row)
+                })
+            )
         )
         return this
     }
@@ -696,11 +698,6 @@ export type CoreEventSyncServiceShape = {
     >
 }
 
-type Ports = {
-    readonly repository: CoreEventStreamRepositoryShape
-    readonly streamPool: CoreEventStreamPoolServiceShape
-}
-
 const STREAM_DOMAIN = 'core-events-sync'
 
 const toVirtualDefinition = (
@@ -742,39 +739,52 @@ const withEnvelope = (
         })
     )
 
-export function makeCoreEventSyncService({
-    repository,
-    streamPool,
-}: Ports): CoreEventSyncServiceShape {
-    const namespaceAdapters = new Map<string, CoreEventNamespaceAdapter>()
+export class CoreEventSyncService extends Context.Service<
+    CoreEventSyncService,
+    CoreEventSyncServiceShape
+>()('shared/CoreEventSyncService') {
+    static readonly live = class CoreEventSyncServiceImpl implements CoreEventSyncServiceShape {
+        private readonly namespaceAdapters = new Map<
+            string,
+            CoreEventNamespaceAdapter
+        >()
 
-    const registerNamespaceAdapter: CoreEventSyncServiceShape['registerNamespaceAdapter'] =
-        (namespace, adapter) => {
-            namespaceAdapters.set(namespace, adapter)
+        /** Both are constructor arguments: `streamSync` returns a Stream, whose channel cannot name them. */
+        constructor(
+            private readonly repository: CoreEventStreamRepositoryShape,
+            private readonly streamPool: CoreEventStreamPoolServiceShape
+        ) {}
+
+        registerNamespaceAdapter(
+            namespace: string,
+            adapter: CoreEventNamespaceAdapter
+        ): void {
+            this.namespaceAdapters.set(namespace, adapter)
         }
 
-    const getStreamById: CoreEventSyncServiceShape['getStreamById'] = (id) =>
-        repository
-            .findById(id)
-            .pipe(
-                Effect.flatMap((definition) =>
-                    definition === null
-                        ? Effect.fail(new CoreEventStreamNotFound({ id }))
-                        : Effect.succeed(definition)
+        getStreamById(
+            id: string
+        ): ReturnType<CoreEventSyncServiceShape['getStreamById']> {
+            return this.repository
+                .findById(id)
+                .pipe(
+                    Effect.flatMap((definition) =>
+                        definition === null
+                            ? Effect.fail(new CoreEventStreamNotFound({ id }))
+                            : Effect.succeed(definition)
+                    )
                 )
-            )
+        }
 
-    const service: CoreEventSyncServiceShape = {
-        registerNamespaceAdapter,
+        namespace(namespace: string): CoreEventNamespaceBuilder {
+            return new CoreEventNamespaceBuilder(this, namespace)
+        }
 
-        namespace: (namespace) =>
-            new CoreEventNamespaceBuilder(service, namespace),
-
-        registerNamespaceEventService: <TService extends BaseEventService>(
+        registerNamespaceEventService<TService extends BaseEventService>(
             namespace: string,
             eventService: TService,
             options?: RegisterNamespaceEventServiceOptions<TService>
-        ) => {
+        ): void {
             const adapter: CoreEventNamespaceAdapter = ({ definition }) => {
                 const subscriptions =
                     options?.resolveSubscriptions?.(definition) ??
@@ -822,12 +832,25 @@ export function makeCoreEventSyncService({
                 return Stream.mergeAll(streams, { concurrency: 'unbounded' })
             }
 
-            namespaceAdapters.set(namespace, adapter)
-        },
+            this.namespaceAdapters.set(namespace, adapter)
+        }
 
-        query: (from) => new CoreEventSyncQueryBuilder(service, from),
+        query(from: CoreEventQueryNamespaceInput): CoreEventSyncQueryBuilder {
+            return new CoreEventSyncQueryBuilder(this, from)
+        }
 
-        select: (input) => {
+        select<
+            TService extends BaseEventService,
+            K extends EventNamesOf<TService>,
+            TAlias extends string | undefined = undefined,
+        >(
+            input: ServiceQuerySelectInput<TService, K, TAlias>
+        ): CoreEventServiceQueryBuilder<
+            Record<
+                AliasForService<TService, TAlias>,
+                SelectedServiceEnvelope<TService, K>
+            >
+        > {
             const alias = (input.alias ??
                 input.service.namespace) as AliasForService<
                 typeof input.service,
@@ -843,9 +866,23 @@ export function makeCoreEventSyncService({
                     input.mapPayload
                 ),
             }) as never
-        },
+        }
 
-        selectMany: (input) => {
+        selectMany<
+            TService extends BaseEventService,
+            TSelections extends readonly AnyServiceSelection<TService>[],
+            TAlias extends string | undefined = undefined,
+        >(
+            input: ServiceQuerySelectManyInput<TService, TSelections, TAlias>
+        ): CoreEventServiceQueryBuilder<
+            Record<
+                AliasForService<TService, TAlias>,
+                SelectedServiceEnvelope<
+                    TService,
+                    TSelections[number]['eventName']
+                >
+            >
+        > {
             const alias = input.alias ?? input.service.namespace
             const sources = input.selections.map((selection) =>
                 selectedServiceObservable(
@@ -861,9 +898,26 @@ export function makeCoreEventSyncService({
                 alias,
                 stream$: Stream.mergeAll(sources, { concurrency: 'unbounded' }),
             }) as never
-        },
+        }
 
-        queryFromService: (input) => {
+        queryFromService<
+            TService extends BaseEventService,
+            TAlias extends string,
+        >(input: {
+            namespace: string
+            service: TService
+            alias: TAlias
+            name?: string
+            description?: string | null
+            scope?: CoreEventStreamDefinition['scope']
+            scopeId?: string | null
+            filters?: Record<string, unknown> | null
+            isActive?: boolean
+            replayDefault?: boolean
+            replayLimitDefault?: number
+        }): CoreEventSyncQueryBuilder<
+            Record<TAlias, ServiceEventEnvelope<TService>>
+        > {
             const source: CoreEventQueryNamespaceInput = {
                 namespace: input.namespace,
                 alias: input.alias,
@@ -876,77 +930,86 @@ export function makeCoreEventSyncService({
                 replayDefault: input.replayDefault,
                 replayLimitDefault: input.replayLimitDefault,
             }
-            return new CoreEventSyncQueryBuilder(service, source) as never
-        },
+            return new CoreEventSyncQueryBuilder(this, source) as never
+        }
 
-        listStreams: (input) => repository.findMany(input),
+        listStreams(
+            input: CoreEventStreamListInput | undefined
+        ): ReturnType<CoreEventSyncServiceShape['listStreams']> {
+            return this.repository.findMany(input)
+        }
 
-        getStreamById,
-
-        streamSync: (input) =>
-            Stream.fromEffect(getStreamById(input.id)).pipe(
-                Stream.flatMap(
-                    (
-                        definition
-                    ): Stream.Stream<
-                        CoreSyncedEventEnvelope,
-                        | CoreEventStreamInactive
-                        | CoreEventNamespaceUnregistered
-                        | CoreEventCollectionFailed
-                    > => {
-                        if (!definition.isActive)
-                            return Stream.fail(
-                                new CoreEventStreamInactive({
-                                    id: definition.id,
-                                })
-                            )
-
-                        const adapter = namespaceAdapters.get(
-                            definition.namespace
-                        )
-                        if (!adapter)
-                            return Stream.fail(
-                                new CoreEventNamespaceUnregistered({
-                                    namespace: definition.namespace,
-                                })
-                            )
-
-                        const replayLimit = input.replayLimit ?? 1
-                        const streamFactory = () =>
-                            withEnvelope(
-                                definition,
-                                adapter({
-                                    definition,
-                                    replay: input.replay,
-                                    replayLimit,
-                                })
-                            )
-
-                        if (input.replay) return streamFactory()
-
-                        // The pool takes the widest channel because it cannot know the producer's; here the
-                        // producer is `withEnvelope`, whose only failures are the domain ones declared above.
-                        return streamPool.observePooledStream(
-                            `${STREAM_DOMAIN}:core-event-sync-live:${definition.id}`,
-                            streamFactory,
-                            {
-                                onError: (error) =>
-                                    error instanceof Error
-                                        ? error.message
-                                        : String(error),
-                            }
-                        ) as Stream.Stream<CoreSyncedEventEnvelope>
-                    }
+        /** The stream a stored definition describes: the live pooled one, or the replay. */
+        private streamFor(
+            definition: CoreEventStreamDefinition,
+            input: { replay: boolean; replayLimit?: number }
+        ): Stream.Stream<
+            CoreSyncedEventEnvelope,
+            | CoreEventStreamInactive
+            | CoreEventNamespaceUnregistered
+            | CoreEventCollectionFailed
+        > {
+            if (!definition.isActive)
+                return Stream.fail(
+                    new CoreEventStreamInactive({ id: definition.id })
                 )
-            ),
 
-        collectNamespaceEvents: (source, replay, replayLimit) =>
-            Effect.suspend(
+            const adapter = this.namespaceAdapters.get(definition.namespace)
+            if (!adapter)
+                return Stream.fail(
+                    new CoreEventNamespaceUnregistered({
+                        namespace: definition.namespace,
+                    })
+                )
+
+            const replayLimit = input.replayLimit ?? 1
+            const streamFactory = () =>
+                withEnvelope(
+                    definition,
+                    adapter({
+                        definition,
+                        replay: input.replay,
+                        replayLimit,
+                    })
+                )
+
+            if (input.replay) return streamFactory()
+
+            // The pool takes the widest channel because it cannot know the producer's; here the
+            // producer is `withEnvelope`, whose only failures are the domain ones declared above.
+            return this.streamPool.observePooledStream(
+                `${STREAM_DOMAIN}:core-event-sync-live:${definition.id}`,
+                streamFactory,
+                {
+                    onError: (error) =>
+                        error instanceof Error ? error.message : String(error),
+                }
+            )
+        }
+
+        streamSync(input: {
+            id: string
+            replay: boolean
+            replayLimit?: number
+        }): ReturnType<CoreEventSyncServiceShape['streamSync']> {
+            return Stream.fromEffect(this.getStreamById(input.id)).pipe(
+                Stream.flatMap((definition) =>
+                    this.streamFor(definition, input)
+                )
+            )
+        }
+
+        collectNamespaceEvents(
+            source: CoreEventQueryNamespaceInput,
+            replay: boolean,
+            replayLimit?: number
+        ): ReturnType<CoreEventSyncServiceShape['collectNamespaceEvents']> {
+            return Effect.suspend(
                 (): Effect.Effect<
                     CoreSyncedEventEnvelope[],
                     CoreEventNamespaceUnregistered | CoreEventCollectionFailed
                 > => {
-                    const adapter = namespaceAdapters.get(source.namespace)
+                    const adapter = this.namespaceAdapters.get(source.namespace)
                     if (!adapter)
                         return Effect.fail(
                             new CoreEventNamespaceUnregistered({
@@ -971,16 +1034,10 @@ export function makeCoreEventSyncService({
                         Effect.map((chunk) => [...chunk])
                     )
                 }
-            ),
+            )
+        }
     }
-
-    return service
 }
-
-export class CoreEventSyncService extends Context.Service<
-    CoreEventSyncService,
-    CoreEventSyncServiceShape
->()('shared/CoreEventSyncService') {}
 
 function selectedServiceObservable<
     TService extends BaseEventService,

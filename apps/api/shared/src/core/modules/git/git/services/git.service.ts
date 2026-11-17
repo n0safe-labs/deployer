@@ -121,32 +121,42 @@ function toExtractionError(
     }
 }
 
-export function makeGitService(options: {
-    readonly workspaceDir: string
-}): GitServiceShape {
-    const { workspaceDir } = options
-    const workspaceOf = (deploymentId: string): string =>
-        path.join(workspaceDir, `deployment-${deploymentId}`)
+export class GitService extends Context.Service<GitService, GitServiceShape>()(
+    'shared/GitService'
+) {
+    /** The workspace root is a constructor argument: it is this process's filesystem choice, not a tag. */
+    static readonly live = class GitServiceImpl implements GitServiceShape {
+        constructor(private readonly workspaceDir: string) {}
 
-    const git = (operation: string, run: () => Promise<unknown>) =>
-        Effect.tryPromise({
-            try: run,
-            catch: (cause) => new GitCommandFailure({ operation, cause }),
-        })
+        private workspaceOf(deploymentId: string): string {
+            return path.join(this.workspaceDir, `deployment-${deploymentId}`)
+        }
 
-    return {
-        onModuleInit: () =>
-            Effect.sync(() => {
-                fs.mkdirSync(workspaceDir, { recursive: true })
-            }),
+        private git(
+            operation: string,
+            run: () => Promise<unknown>
+        ): Effect.Effect<void, GitCommandFailure> {
+            return Effect.tryPromise({
+                try: run,
+                catch: (cause) => new GitCommandFailure({ operation, cause }),
+            }).pipe(Effect.asVoid)
+        }
 
-        cloneRepository: ({
+        onModuleInit(): Effect.Effect<void> {
+            return Effect.sync(() => {
+                fs.mkdirSync(this.workspaceDir, { recursive: true })
+            })
+        }
+
+        cloneRepository({
             url: rawUrl,
             branch: rawBranch,
             commit,
             deploymentId,
-        }) =>
-            Effect.gen(function* () {
+        }: Parameters<GitServiceShape['cloneRepository']>[0]): ReturnType<
+            GitServiceShape['cloneRepository']
+        > {
+            return Effect.gen({ self: this }, function* () {
                 // Every value below reaches a `git` argv; validate before any filesystem work.
                 const urlProblem = repositoryUrlProblem(rawUrl)
                 if (urlProblem !== undefined) {
@@ -160,16 +170,16 @@ export function makeGitService(options: {
                     commit === undefined
                         ? undefined
                         : yield* checked(commit, 'commit')
-                const repoPath = workspaceOf(deploymentId)
+                const repoPath = this.workspaceOf(deploymentId)
 
                 yield* Effect.logInfo(
                     `Cloning repository ${rawUrl} to ${repoPath}`
                 )
                 yield* removeDir(repoPath)
 
-                yield* Effect.gen(function* () {
+                yield* Effect.gen({ self: this }, function* () {
                     // `--` ends option parsing, so a hostile URL can never become a git flag.
-                    yield* git('clone', () =>
+                    yield* this.git('clone', () =>
                         simpleGit().raw([
                             'clone',
                             '--depth',
@@ -182,7 +192,7 @@ export function makeGitService(options: {
                         ])
                     )
                     if (commitRef !== undefined) {
-                        yield* git('checkout', () =>
+                        yield* this.git('checkout', () =>
                             simpleGit(repoPath).raw([
                                 'checkout',
                                 '--detach',
@@ -204,11 +214,17 @@ export function makeGitService(options: {
                     `Repository cloned successfully to ${repoPath}`
                 )
                 return repoPath
-            }),
+            })
+        }
 
-        extractUploadedFile: ({ filePath, deploymentId }) =>
-            Effect.gen(function* () {
-                const extractPath = workspaceOf(deploymentId)
+        extractUploadedFile({
+            filePath,
+            deploymentId,
+        }: Parameters<GitServiceShape['extractUploadedFile']>[0]): ReturnType<
+            GitServiceShape['extractUploadedFile']
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const extractPath = this.workspaceOf(deploymentId)
                 yield* Effect.logInfo(
                     `Extracting uploaded file ${filePath} to ${extractPath}`
                 )
@@ -247,10 +263,13 @@ export function makeGitService(options: {
                     `File extracted successfully to ${extractPath}`
                 )
                 return extractPath
-            }),
+            })
+        }
 
-        getCommitInfo: (repoPath) =>
-            Effect.gen(function* () {
+        getCommitInfo(
+            repoPath: string
+        ): ReturnType<GitServiceShape['getCommitInfo']> {
+            return Effect.gen(function* () {
                 const log = yield* Effect.tryPromise({
                     try: () => simpleGit(repoPath).log({ maxCount: 1 }),
                     catch: (cause) =>
@@ -270,20 +289,22 @@ export function makeGitService(options: {
                         `Failed to get commit info from ${repoPath}: ${error.message}`
                     )
                 )
-            ),
+            )
+        }
 
-        cleanupDeployment: (deploymentId) =>
-            Effect.suspend(() => {
-                const repoPath = workspaceOf(deploymentId)
+        cleanupDeployment(deploymentId: string): Effect.Effect<void> {
+            return Effect.suspend(() => {
+                const repoPath = this.workspaceOf(deploymentId)
                 return fs.existsSync(repoPath)
                     ? Effect.logInfo(
                           `Cleaning up deployment workspace: ${repoPath}`
                       ).pipe(Effect.andThen(removeDir(repoPath)))
                     : Effect.void
-            }),
+            })
+        }
 
-        validateRepository: (url) =>
-            Effect.gen(function* () {
+        validateRepository(url: string): Effect.Effect<boolean> {
+            return Effect.gen({ self: this }, function* () {
                 const problem = repositoryUrlProblem(url)
                 if (problem !== undefined) {
                     // Callers turn `false` into "repository not reachable"; the reason is the log line.
@@ -292,7 +313,7 @@ export function makeGitService(options: {
                     )
                     return false
                 }
-                return yield* git('ls-remote', () =>
+                return yield* this.git('ls-remote', () =>
                     simpleGit().raw(['ls-remote', '--', url])
                 ).pipe(
                     Effect.as(true),
@@ -302,10 +323,7 @@ export function makeGitService(options: {
                         ).pipe(Effect.as(false))
                     )
                 )
-            }),
+            })
+        }
     }
 }
-
-export class GitService extends Context.Service<GitService, GitServiceShape>()(
-    'shared/GitService'
-) {}

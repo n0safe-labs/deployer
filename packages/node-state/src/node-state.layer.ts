@@ -41,7 +41,7 @@ const ClusterRepositoriesLive = Layer.mergeAll(
  * The two cluster repositories, for a host whose `NodeConfigRepository` is app-decorated.
  *
  * ── WHY A SECOND DEFINITION ─────────────────────────────────────────────────
- * The API wraps the config repository in `makeAgentFirstNodeConfigRepository` (the node agent owns
+ * The API wraps the config repository in `new NodeConfigRepository.live(db, records)` (the node agent owns
  * that record), an app decision. Registering the full `NodeStateLayer` there would build a second
  * provider for the same token; this one provides exactly what the app does not override.
  */

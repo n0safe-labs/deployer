@@ -30,9 +30,12 @@ const failure = (
  * `rm -r`, `mkdtemp` or `chmod`, so exactly those go through `node:fs/promises` (implemented
  * natively by Bun). Every failure is a typed `FsError` whose `kind` is the errno, never a throw.
  */
-export const makeLiveFileSystem = (): FileSystemShape => ({
-    readFile: (path, options) =>
-        Effect.gen(function* () {
+export class LiveFileSystem implements FileSystemShape {
+    readFile(
+        path: string,
+        options?: { readonly maxBytes?: number }
+    ): ReturnType<FileSystemShape['readFile']> {
+        return Effect.gen(function* () {
             const file = Bun.file(path)
             if (
                 !(yield* fromAbortable(
@@ -66,33 +69,41 @@ export const makeLiveFileSystem = (): FileSystemShape => ({
                 () => file.bytes(),
                 fsError('readFile', path)
             )
-        }),
+        })
+    }
 
-    kindOf: (path) =>
-        fromAbortable(() => lstat(path), fsError('kindOf', path)).pipe(
+    kindOf(path: string): ReturnType<FileSystemShape['kindOf']> {
+        return fromAbortable(() => lstat(path), fsError('kindOf', path)).pipe(
             Effect.map(kindFromStats),
             Effect.catch((error) =>
                 error.kind === 'NotFound'
                     ? Effect.succeed(undefined)
                     : Effect.fail(error)
             )
-        ),
+        )
+    }
 
-    size: (path) =>
-        fromAbortable(
+    size(path: string): ReturnType<FileSystemShape['size']> {
+        return fromAbortable(
             async () => (await lstat(path)).size,
             fsError('size', path)
-        ),
+        )
+    }
 
-    mkdirp: (path) =>
-        fromAbortable(
+    mkdirp(path: string): ReturnType<FileSystemShape['mkdirp']> {
+        return fromAbortable(
             () => mkdir(path, { recursive: true }),
             fsError('mkdirp', path)
-        ).pipe(Effect.asVoid),
+        ).pipe(Effect.asVoid)
+    }
 
     // `wx` = O_CREAT|O_EXCL: fails on any existing entry, including a dangling symlink.
-    writeFileExclusive: (path, bytes, options) =>
-        Effect.acquireUseRelease(
+    writeFileExclusive(
+        path: string,
+        bytes: Uint8Array,
+        options?: { readonly mode?: number }
+    ): ReturnType<FileSystemShape['writeFileExclusive']> {
+        return Effect.acquireUseRelease(
             fromAbortable(
                 () => open(path, 'wx', options?.mode ?? 0o644),
                 fsError('writeFileExclusive', path)
@@ -108,31 +119,41 @@ export const makeLiveFileSystem = (): FileSystemShape => ({
                     fsError('writeFileExclusive', path)
                 ),
             (handle) => Effect.promise(() => handle.close())
-        ),
+        )
+    }
 
-    realpath: (path) =>
-        fromAbortable(() => realpath(path), fsError('realpath', path)),
+    realpath(path: string): ReturnType<FileSystemShape['realpath']> {
+        return fromAbortable(() => realpath(path), fsError('realpath', path))
+    }
 
-    readdir: (path) =>
-        fromAbortable(() => readdir(path), fsError('readdir', path)),
+    readdir(path: string): ReturnType<FileSystemShape['readdir']> {
+        return fromAbortable(() => readdir(path), fsError('readdir', path))
+    }
 
-    remove: (path, options) =>
-        fromAbortable(
+    remove(
+        path: string,
+        options?: { readonly recursive?: boolean }
+    ): ReturnType<FileSystemShape['remove']> {
+        return fromAbortable(
             () =>
                 rm(path, {
                     recursive: options?.recursive === true,
                     force: false,
                 }),
             fsError('remove', path)
-        ),
+        )
+    }
 
-    makeTempDirectory: (prefix) =>
-        Effect.acquireRelease(
+    makeTempDirectory(
+        prefix: string
+    ): ReturnType<FileSystemShape['makeTempDirectory']> {
+        return Effect.acquireRelease(
             fromAbortable(
                 () => mkdtemp(`${Bun.env.TMPDIR ?? '/tmp'}/${prefix}`),
                 fsError('makeTempDirectory', prefix)
             ),
             (dir) =>
                 Effect.promise(() => rm(dir, { recursive: true, force: true }))
-        ),
-})
+        )
+    }
+}

@@ -2,11 +2,7 @@ import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it } from 'vitest'
 import z from 'zod/v4'
 
-import {
-    makeEnvironment,
-    makeLenientEnvironment,
-    type EnvironmentSource,
-} from './environment'
+import { Environment, type EnvironmentSource } from './environment'
 import { EnvironmentInvalid } from './errors'
 
 const source = (values: Record<string, unknown>): EnvironmentSource => ({
@@ -28,10 +24,10 @@ const setupLike = z.object({
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect)
 
-describe('makeEnvironment', () => {
+describe('Environment.validate', () => {
     it('reads through the schema the caller supplied, with coercions and defaults', async () => {
         const env = await run(
-            makeEnvironment(apiLike, source({ API_PORT: '4000' }))
+            Environment.validate(apiLike, source({ API_PORT: '4000' }))
         )
         expect(env.get('API_PORT')).toBe(4000)
         expect(env.get('NODE_ENV')).toBe('development')
@@ -40,7 +36,7 @@ describe('makeEnvironment', () => {
 
     it("does not expose another app's variables", async () => {
         const env = await run(
-            makeEnvironment(
+            Environment.validate(
                 setupLike,
                 source({ API_PORT: '1', SETUP_MODE: 'prod' })
             )
@@ -52,7 +48,7 @@ describe('makeEnvironment', () => {
     it('fails with EnvironmentInvalid naming every bad variable', async () => {
         const strict = z.object({ A: z.string().min(1), B: z.coerce.number() })
         const exit = await Effect.runPromiseExit(
-            makeEnvironment(strict, source({ B: 'x' }))
+            Environment.validate(strict, source({ B: 'x' }))
         )
         expect(Exit.isFailure(exit)).toBe(true)
         const failure = Exit.isFailure(exit) ? Cause.squash(exit.cause) : null
@@ -66,7 +62,7 @@ describe('makeEnvironment', () => {
 
     it('use() validates the same source under another contract', async () => {
         const base = await run(
-            makeEnvironment(apiLike, source({ SETUP_MODE: 'prod' }))
+            Environment.validate(apiLike, source({ SETUP_MODE: 'prod' }))
         )
         const narrow = await run(base.use(setupLike))
         expect(narrow.get('SETUP_MODE')).toBe('prod')
@@ -77,7 +73,7 @@ describe('makeEnvironment', () => {
 
     it('reports the mode from NODE_ENV', async () => {
         const env = await run(
-            makeEnvironment(apiLike, source({ NODE_ENV: 'production' }))
+            Environment.validate(apiLike, source({ NODE_ENV: 'production' }))
         )
         expect([env.isProduction(), env.isDevelopment(), env.isTest()]).toEqual(
             [true, false, false]
@@ -85,11 +81,11 @@ describe('makeEnvironment', () => {
     })
 })
 
-describe('makeLenientEnvironment', () => {
+describe('Environment.lenient', () => {
     it('degrades to the raw values instead of failing', async () => {
         const strict = z.object({ REQUIRED_THING: z.string().min(1) })
         const env = await run(
-            makeLenientEnvironment(strict, source({ PATH: '/bin' }))
+            Environment.lenient(strict, source({ PATH: '/bin' }))
         )
         expect((env as { get: (key: string) => unknown }).get('PATH')).toBe(
             '/bin'

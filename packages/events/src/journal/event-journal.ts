@@ -118,93 +118,104 @@ const describeFailure = (cause: unknown): string =>
 const driverError = (failure: { readonly cause?: unknown }): unknown =>
     failure.cause ?? failure
 
-export function makeEventJournal(config: JournalConfig): EventJournalShape {
-    const { namespace, logger } = config
-    const settings = () => config.settings?.() ?? defaultJournalSettings
+export class EventJournal implements EventJournalShape {
+    private readonly namespace: string
+    private readonly logger: JournalLogger
+    private readonly config: JournalConfig
 
-    const byKey = new Map<string, BufferedEventRecord[]>()
-    const byName = new Map<string, BufferedEventRecord[]>()
-    const sequences = new Map<string, number>()
-    const pending: PersistedEventLog[] = []
+    private readonly byKey = new Map<string, BufferedEventRecord[]>()
+    private readonly byName = new Map<string, BufferedEventRecord[]>()
+    private readonly sequences = new Map<string, number>()
+    private readonly pending: PersistedEventLog[] = []
 
-    let flushing = false
-    let retryFiber: Fiber.Fiber<unknown> | null = null
-    let tickerFiber: Fiber.Fiber<unknown> | null = null
-    let retryAttempt = 0
-    let overflowWarned = false
+    private flushing = false
+    private retryFiber: Fiber.Fiber<unknown> | null = null
+    private tickerFiber: Fiber.Fiber<unknown> | null = null
+    private retryAttempt = 0
+    private overflowWarned = false
     /** True while persistence is failing, so an outage is warned about once and then logged quietly. */
-    let outageActive = false
+    private outageActive = false
 
-    const append = (
+    constructor(config: JournalConfig) {
+        this.config = config
+        this.namespace = config.namespace
+        this.logger = config.logger
+    }
+
+    private settings(): JournalSettings {
+        return this.config.settings?.() ?? defaultJournalSettings
+    }
+
+    private append(
         target: Map<string, BufferedEventRecord[]>,
         key: string,
         record: BufferedEventRecord
-    ): void => {
+    ): void {
         const appended = [...(target.get(key) ?? []), record]
-        const overflow = appended.length - settings().replayLimit
+        const overflow = appended.length - this.settings().replayLimit
         target.set(key, overflow > 0 ? appended.slice(overflow) : appended)
     }
 
-    const trimPending = (): void => {
-        const max = settings().maxPending
-        if (pending.length <= max) return
+    private trimPending(): void {
+        const max = this.settings().maxPending
+        if (this.pending.length <= max) return
         // Persistence has been down a long time: drop the OLDEST audit events.
-        pending.splice(0, pending.length - max)
-        if (!overflowWarned) {
-            overflowWarned = true
-            logger.warn(
+        this.pending.splice(0, this.pending.length - max)
+        if (!this.overflowWarned) {
+            this.overflowWarned = true
+            this.logger.warn(
                 `Event persistence buffer exceeded ${String(max)} — dropping oldest audit events until persistence recovers`
             )
         }
     }
 
-    const reportReplaySkipped = (
+    private reportReplaySkipped(
         what: string,
         eventName: string,
         error: unknown
-    ): void => {
+    ): void {
         const message = describeFailure(error)
         if (isTransientDatabaseError(error)) {
             // First boot or a recreated database: every topic's replay fails the same way, so say it once.
-            if (outageActive) {
-                logger.debug(
+            if (this.outageActive) {
+                this.logger.debug(
                     `Skipping persisted ${what} for '${eventName}': ${message}`
                 )
             } else {
-                outageActive = true
-                logger.warn(
+                this.outageActive = true
+                this.logger.warn(
                     `Skipping persisted ${what} for '${eventName}' (db not ready yet): ${message}`
                 )
             }
         } else {
-            logger.warn(
+            this.logger.warn(
                 `Skipping persisted ${what} for '${eventName}': ${message}`
             )
         }
     }
 
-    const flush: Effect.Effect<void> = Effect.suspend(
-        (): Effect.Effect<void> => {
-            const store = config.store()
-            if (flushing || pending.length === 0 || store === null)
+    get flush(): Effect.Effect<void> {
+        return Effect.suspend((): Effect.Effect<void> => {
+            const store = this.config.store()
+            if (this.flushing || this.pending.length === 0 || store === null)
                 return Effect.void
-            flushing = true
-            const batch = pending.slice(0, settings().flushBatchSize)
+            this.flushing = true
+            const batch = this.pending.slice(0, this.settings().flushBatchSize)
             return store.insertMany(batch).pipe(
                 Effect.matchEffect({
                     onSuccess: () =>
                         Effect.sync(() => {
                             // Remove exactly what was persisted, from the front.
-                            pending.splice(0, batch.length)
-                            retryAttempt = 0
-                            if (outageActive) {
-                                outageActive = false
-                                logger.log(
-                                    `Event log persistence recovered (${String(pending.length)} still queued)`
+                            this.pending.splice(0, batch.length)
+                            this.retryAttempt = 0
+                            if (this.outageActive) {
+                                this.outageActive = false
+                                this.logger.log(
+                                    `Event log persistence recovered (${String(this.pending.length)} still queued)`
                                 )
                             }
                             // Drain a backlog promptly instead of waiting for the periodic flush.
-                            if (pending.length > 0) scheduleRetry()
+                            if (this.pending.length > 0) this.scheduleRetry()
                         }),
                     onFailure: (failure) =>
                         Effect.sync(() => {
@@ -213,194 +224,233 @@ export function makeEventJournal(config: JournalConfig): EventJournalShape {
                             const message = describeFailure(
                                 driverError(failure)
                             ).slice(0, 200)
-                            if (outageActive) {
-                                logger.debug(
-                                    `Event log persistence still unavailable (${String(pending.length)} queued): ${message}`
+                            if (this.outageActive) {
+                                this.logger.debug(
+                                    `Event log persistence still unavailable (${String(this.pending.length)} queued): ${message}`
                                 )
                             } else {
-                                outageActive = true
-                                logger.warn(
-                                    `Event log persistence failed (${String(pending.length)} queued) — will retry with backoff: ${message}`
+                                this.outageActive = true
+                                this.logger.warn(
+                                    `Event log persistence failed (${String(this.pending.length)} queued) — will retry with backoff: ${message}`
                                 )
                             }
-                            scheduleRetry()
+                            this.scheduleRetry()
                         }),
                 }),
                 Effect.ensuring(
                     Effect.sync(() => {
-                        flushing = false
+                        this.flushing = false
                     })
                 )
             )
-        }
-    )
+        })
+    }
 
-    function scheduleRetry(): void {
-        if (retryFiber !== null) return
-        const { retryBaseMs, retryMaxMs } = settings()
-        const delay = Math.min(retryBaseMs * 2 ** retryAttempt, retryMaxMs)
-        retryAttempt = Math.min(retryAttempt + 1, 16)
-        retryFiber = Effect.runFork(
+    private scheduleRetry(): void {
+        if (this.retryFiber !== null) return
+        const { retryBaseMs, retryMaxMs } = this.settings()
+        const delay = Math.min(retryBaseMs * 2 ** this.retryAttempt, retryMaxMs)
+        this.retryAttempt = Math.min(this.retryAttempt + 1, 16)
+        this.retryFiber = Effect.runFork(
             sleepUnref(delay).pipe(
                 Effect.andThen(
                     Effect.sync(() => {
-                        retryFiber = null
+                        this.retryFiber = null
                     })
                 ),
-                Effect.andThen(flush)
+                Effect.andThen(this.flush)
             )
         )
     }
 
-    const ticker = Effect.suspend(() =>
-        sleepUnref(settings().flushIntervalMs)
-    ).pipe(Effect.andThen(flush), Effect.forever)
+    private get ticker(): Effect.Effect<never> {
+        return Effect.suspend(() =>
+            sleepUnref(this.settings().flushIntervalMs)
+        ).pipe(Effect.andThen(this.flush), Effect.forever)
+    }
 
-    return {
-        record: (entry) => {
-            const sequence = (sequences.get(entry.eventKey) ?? 0) + 1
-            sequences.set(entry.eventKey, sequence)
-            const record: BufferedEventRecord = {
-                ...entry,
-                sequence,
-                emittedAt: new Date().toISOString(),
+    record(entry: {
+        readonly eventName: string
+        readonly eventKey: string
+        readonly input: Record<string, unknown>
+        readonly output: Record<string, unknown>
+    }): BufferedEventRecord {
+        const sequence = (this.sequences.get(entry.eventKey) ?? 0) + 1
+        this.sequences.set(entry.eventKey, sequence)
+        const record: BufferedEventRecord = {
+            ...entry,
+            sequence,
+            emittedAt: new Date().toISOString(),
+        }
+        this.append(this.byKey, entry.eventKey, record)
+        this.append(this.byName, entry.eventName, record)
+        this.pending.push({
+            namespace: this.namespace,
+            eventName: entry.eventName,
+            eventKey: entry.eventKey,
+            sequence,
+            input: record.input,
+            output: record.output,
+            emittedAt: new Date(record.emittedAt),
+        })
+        this.trimPending()
+        // While persistence is failing the backoff timer owns the retries. Flushing on every emit here
+        // fired one failing INSERT per event (115 database errors in 4 s while migrations ran).
+        if (
+            this.pending.length >= this.settings().flushBatchSize &&
+            !this.outageActive
+        )
+            Effect.runFork(this.flush)
+        return record
+    }
+
+    lastSequence(eventKey: string): number {
+        return this.sequences.get(eventKey) ?? 0
+    }
+
+    replayByKey(
+        eventName: string,
+        eventKey: string,
+        query: ReplayQuery
+    ): Effect.Effect<
+        readonly {
+            readonly sequence: number
+            readonly output: Record<string, unknown>
+        }[]
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const replayed: {
+                sequence: number
+                output: Record<string, unknown>
+            }[] = []
+            const store = this.config.store()
+            if ((query.includePersisted ?? true) && store !== null) {
+                const persisted = yield* store
+                    .findRecentByEventKey({
+                        namespace: this.namespace,
+                        eventName,
+                        eventKey,
+                        limit: query.limit,
+                    })
+                    .pipe(
+                        Effect.catch((failure) =>
+                            Effect.sync(() => {
+                                this.reportReplaySkipped(
+                                    'replay',
+                                    eventName,
+                                    driverError(failure)
+                                )
+                                return [] as readonly PersistedEventLog[]
+                            })
+                        )
+                    )
+                for (const item of persisted) {
+                    if (
+                        query.afterSequence != null &&
+                        item.sequence <= query.afterSequence
+                    )
+                        continue
+                    replayed.push({
+                        sequence: item.sequence,
+                        output: item.output,
+                    })
+                }
             }
-            append(byKey, entry.eventKey, record)
-            append(byName, entry.eventName, record)
-            pending.push({
-                namespace,
-                eventName: entry.eventName,
-                eventKey: entry.eventKey,
-                sequence,
-                input: record.input,
-                output: record.output,
-                emittedAt: new Date(record.emittedAt),
-            })
-            trimPending()
-            // While persistence is failing the backoff timer owns the retries. Flushing on every emit here
-            // fired one failing INSERT per event (115 database errors in 4 s while migrations ran).
-            if (pending.length >= settings().flushBatchSize && !outageActive)
-                Effect.runFork(flush)
-            return record
-        },
-        lastSequence: (eventKey) => sequences.get(eventKey) ?? 0,
-        replayByKey: (eventName, eventKey, query) =>
-            Effect.gen(function* () {
-                const replayed: {
-                    sequence: number
-                    output: Record<string, unknown>
-                }[] = []
-                const store = config.store()
-                if ((query.includePersisted ?? true) && store !== null) {
-                    const persisted = yield* store
-                        .findRecentByEventKey({
-                            namespace,
-                            eventName,
-                            eventKey,
-                            limit: query.limit,
-                        })
-                        .pipe(
-                            Effect.catch((failure) =>
-                                Effect.sync(() => {
-                                    reportReplaySkipped(
-                                        'replay',
-                                        eventName,
-                                        driverError(failure)
-                                    )
-                                    return [] as readonly PersistedEventLog[]
-                                })
-                            )
+            const buffered = this.byKey.get(eventKey)
+            if (buffered?.length) {
+                const window =
+                    query.afterSequence != null
+                        ? buffered.filter(
+                              (record) =>
+                                  record.sequence > (query.afterSequence ?? 0)
+                          )
+                        : query.limit > 0
+                          ? buffered.slice(-query.limit)
+                          : []
+                for (const item of window)
+                    replayed.push({
+                        sequence: item.sequence,
+                        output: item.output,
+                    })
+            }
+            return replayed
+        })
+    }
+
+    replayByName(
+        eventName: string,
+        query: Pick<ReplayQuery, 'limit' | 'includePersisted'>
+    ): Effect.Effect<
+        readonly {
+            readonly input: Record<string, unknown>
+            readonly output: Record<string, unknown>
+        }[]
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const replayed: {
+                input: Record<string, unknown>
+                output: Record<string, unknown>
+            }[] = []
+            const store = this.config.store()
+            if ((query.includePersisted ?? true) && store !== null) {
+                const persisted = yield* store
+                    .findRecentByEventName({
+                        namespace: this.namespace,
+                        eventName,
+                        limit: query.limit,
+                    })
+                    .pipe(
+                        Effect.catch((failure) =>
+                            Effect.sync(() => {
+                                this.reportReplaySkipped(
+                                    'query replay',
+                                    eventName,
+                                    driverError(failure)
+                                )
+                                return [] as readonly PersistedEventLog[]
+                            })
                         )
-                    for (const item of persisted) {
-                        if (
-                            query.afterSequence != null &&
-                            item.sequence <= query.afterSequence
-                        )
-                            continue
-                        replayed.push({
-                            sequence: item.sequence,
-                            output: item.output,
-                        })
-                    }
-                }
-                const buffered = byKey.get(eventKey)
-                if (buffered?.length) {
-                    const window =
-                        query.afterSequence != null
-                            ? buffered.filter(
-                                  (record) =>
-                                      record.sequence >
-                                      (query.afterSequence ?? 0)
-                              )
-                            : query.limit > 0
-                              ? buffered.slice(-query.limit)
-                              : []
-                    for (const item of window)
-                        replayed.push({
-                            sequence: item.sequence,
-                            output: item.output,
-                        })
-                }
-                return replayed
-            }),
-        replayByName: (eventName, query) =>
-            Effect.gen(function* () {
-                const replayed: {
-                    input: Record<string, unknown>
-                    output: Record<string, unknown>
-                }[] = []
-                const store = config.store()
-                if ((query.includePersisted ?? true) && store !== null) {
-                    const persisted = yield* store
-                        .findRecentByEventName({
-                            namespace,
-                            eventName,
-                            limit: query.limit,
-                        })
-                        .pipe(
-                            Effect.catch((failure) =>
-                                Effect.sync(() => {
-                                    reportReplaySkipped(
-                                        'query replay',
-                                        eventName,
-                                        driverError(failure)
-                                    )
-                                    return [] as readonly PersistedEventLog[]
-                                })
-                            )
-                        )
-                    for (const item of persisted)
-                        replayed.push({
-                            input: item.input,
-                            output: item.output,
-                        })
-                }
-                for (const item of (byName.get(eventName) ?? []).slice(
-                    -query.limit
-                )) {
-                    replayed.push({ input: item.input, output: item.output })
-                }
-                return replayed
-            }),
-        flush,
-        start: Effect.sync(() => {
-            tickerFiber ??= Effect.runFork(ticker)
-        }),
-        close: Effect.suspend(() => {
-            const fibers = [tickerFiber, retryFiber].filter(
+                    )
+                for (const item of persisted)
+                    replayed.push({
+                        input: item.input,
+                        output: item.output,
+                    })
+            }
+            for (const item of (this.byName.get(eventName) ?? []).slice(
+                -query.limit
+            )) {
+                replayed.push({ input: item.input, output: item.output })
+            }
+            return replayed
+        })
+    }
+
+    get start(): Effect.Effect<void> {
+        return Effect.sync(() => {
+            this.tickerFiber ??= Effect.runFork(this.ticker)
+        })
+    }
+
+    get close(): Effect.Effect<void> {
+        return Effect.suspend(() => {
+            const fibers = [this.tickerFiber, this.retryFiber].filter(
                 (fiber): fiber is Fiber.Fiber<unknown> => fiber !== null
             )
-            tickerFiber = null
-            retryFiber = null
+            this.tickerFiber = null
+            this.retryFiber = null
             return Effect.forEach(fibers, (fiber) => Fiber.interrupt(fiber), {
                 discard: true,
             })
-        }),
-        clear: Effect.sync(() => {
-            byKey.clear()
-            byName.clear()
-            sequences.clear()
-            pending.length = 0
-        }),
+        })
+    }
+
+    get clear(): Effect.Effect<void> {
+        return Effect.sync(() => {
+            this.byKey.clear()
+            this.byName.clear()
+            this.sequences.clear()
+            this.pending.length = 0
+        })
     }
 }

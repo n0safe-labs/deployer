@@ -6,8 +6,8 @@ import { Context, Effect } from 'effect'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 
 import {
+    DatabasePort,
     storage,
-    type DatabasePort,
     type StorageFailure,
 } from '../../database/storage'
 
@@ -92,30 +92,27 @@ export type LocalEventOutboxRepositoryShape = {
  * The single data-access layer for the transactional outbox table. Extracted from the dispatcher and the deployment
  * read-model projector, which were reaching into the DB directly (violating the service → repository layering).
  */
-export function makeLocalEventOutboxRepository(
-    database: Context.Service.Shape<typeof DatabasePort>
-): LocalEventOutboxRepositoryShape {
-    const markDeadLetter: LocalEventOutboxRepositoryShape['markDeadLetter'] = (
-        id,
-        retryCount
-    ) =>
-        storage(database, (db) =>
-            db
-                .update(localEventOutbox)
-                .set({
-                    state: 'dead_letter',
-                    retryCount,
-                    lockedUntil: null,
-                    updatedAt: new Date(),
-                })
-                .where(eq(localEventOutbox.id, id))
-        ).pipe(Effect.asVoid)
+export class LocalEventOutboxRepository extends Context.Service<
+    LocalEventOutboxRepository,
+    LocalEventOutboxRepositoryShape
+>()('shared/LocalEventOutboxRepository') {
+    /**
+     * The database is a constructor argument: the dispatcher's `run` is a lifecycle member, so its
+     * shape cannot name `DatabasePort` and the outbox cannot be yielded from it.
+     */
+    static readonly live = class LocalEventOutboxRepositoryImpl implements LocalEventOutboxRepositoryShape {
+        constructor(
+            private readonly database: Context.Service.Shape<
+                typeof DatabasePort
+            >
+        ) {}
 
-    return {
-        enqueue: (input) =>
-            Effect.suspend(() => {
+        enqueue(
+            input: Parameters<LocalEventOutboxRepositoryShape['enqueue']>[0]
+        ): ReturnType<LocalEventOutboxRepositoryShape['enqueue']> {
+            return Effect.suspend(() => {
                 const now = new Date()
-                return storage(database, (db) =>
+                return storage(this.database, (db) =>
                     db.insert(localEventOutbox).values({
                         id: randomUUID(),
                         nodeId: input.nodeId,
@@ -129,10 +126,14 @@ export function makeLocalEventOutboxRepository(
                         updatedAt: now,
                     })
                 ).pipe(Effect.asVoid)
-            }),
+            })
+        }
 
-        claimDue: (limit, nodeId) =>
-            storage(database, async (db) => {
+        claimDue(
+            limit: number,
+            nodeId: string
+        ): ReturnType<LocalEventOutboxRepositoryShape['claimDue']> {
+            return storage(this.database, async (db) => {
                 const claim = sql`
                     UPDATE ${localEventOutbox}
                        SET state = 'dispatching',
@@ -154,10 +155,13 @@ export function makeLocalEventOutboxRepository(
                 `
                 const result = await db.execute(claim)
                 return result.rows as OutboxRow[]
-            }),
+            })
+        }
 
-        reclaimExpired: (nodeId) =>
-            storage(database, (db) =>
+        reclaimExpired(
+            nodeId: string
+        ): ReturnType<LocalEventOutboxRepositoryShape['reclaimExpired']> {
+            return storage(this.database, (db) =>
                 db
                     .update(localEventOutbox)
                     .set({
@@ -173,19 +177,28 @@ export function makeLocalEventOutboxRepository(
                         )
                     )
                     .returning({ id: localEventOutbox.id })
-            ).pipe(Effect.map((rows) => rows.length)),
+            ).pipe(Effect.map((rows) => rows.length))
+        }
 
-        findById: (id) =>
-            storage(database, (db) =>
+        findById(
+            id: string
+        ): ReturnType<LocalEventOutboxRepositoryShape['findById']> {
+            return storage(this.database, (db) =>
                 db
                     .select()
                     .from(localEventOutbox)
                     .where(eq(localEventOutbox.id, id))
                     .limit(1)
-            ).pipe(Effect.map(([row]) => row ?? null)),
+            ).pipe(Effect.map(([row]) => row ?? null))
+        }
 
-        findByTopic: (topic, options) =>
-            storage(database, (db) => {
+        findByTopic(
+            topic: string,
+            options: Parameters<
+                LocalEventOutboxRepositoryShape['findByTopic']
+            >[1]
+        ): ReturnType<LocalEventOutboxRepositoryShape['findByTopic']> {
+            return storage(this.database, (db) => {
                 const conditions = [eq(localEventOutbox.topic, topic)]
                 if (options.states && options.states.length > 0) {
                     conditions.push(
@@ -206,10 +219,16 @@ export function makeLocalEventOutboxRepository(
                         asc(localEventOutbox.id)
                     )
                     .limit(options.limit)
-            }),
+            })
+        }
 
-        hasSentDuplicateEventId: (currentId, eventId) =>
-            storage(database, (db) =>
+        hasSentDuplicateEventId(
+            currentId: string,
+            eventId: string
+        ): ReturnType<
+            LocalEventOutboxRepositoryShape['hasSentDuplicateEventId']
+        > {
+            return storage(this.database, (db) =>
                 db
                     .select({ id: localEventOutbox.id })
                     .from(localEventOutbox)
@@ -221,10 +240,13 @@ export function makeLocalEventOutboxRepository(
                         )
                     )
                     .limit(1)
-            ).pipe(Effect.map((rows) => rows.length > 0)),
+            ).pipe(Effect.map((rows) => rows.length > 0))
+        }
 
-        markSent: (id) =>
-            storage(database, (db) =>
+        markSent(
+            id: string
+        ): ReturnType<LocalEventOutboxRepositoryShape['markSent']> {
+            return storage(this.database, (db) =>
                 db
                     .update(localEventOutbox)
                     .set({
@@ -233,13 +255,35 @@ export function makeLocalEventOutboxRepository(
                         updatedAt: new Date(),
                     })
                     .where(eq(localEventOutbox.id, id))
-            ).pipe(Effect.asVoid),
+            ).pipe(Effect.asVoid)
+        }
 
-        scheduleRetry: (id, retryCount, maxRetries) =>
-            Effect.gen(function* () {
+        markDeadLetter(
+            id: string,
+            retryCount: number
+        ): ReturnType<LocalEventOutboxRepositoryShape['markDeadLetter']> {
+            return storage(this.database, (db) =>
+                db
+                    .update(localEventOutbox)
+                    .set({
+                        state: 'dead_letter',
+                        retryCount,
+                        lockedUntil: null,
+                        updatedAt: new Date(),
+                    })
+                    .where(eq(localEventOutbox.id, id))
+            ).pipe(Effect.asVoid)
+        }
+
+        scheduleRetry(
+            id: string,
+            retryCount: number,
+            maxRetries: number
+        ): ReturnType<LocalEventOutboxRepositoryShape['scheduleRetry']> {
+            return Effect.gen({ self: this }, function* () {
                 const nextRetryCount = retryCount + 1
                 if (nextRetryCount >= maxRetries) {
-                    yield* markDeadLetter(id, nextRetryCount)
+                    yield* this.markDeadLetter(id, nextRetryCount)
                     return 'dead_letter' as const
                 }
                 const delayMs = Math.min(
@@ -247,7 +291,7 @@ export function makeLocalEventOutboxRepository(
                     1_000 * 2 ** Math.max(0, nextRetryCount - 1)
                 )
                 const nextRetryAt = new Date(Date.now() + delayMs)
-                yield* storage(database, (db) =>
+                yield* storage(this.database, (db) =>
                     db
                         .update(localEventOutbox)
                         .set({
@@ -260,13 +304,7 @@ export function makeLocalEventOutboxRepository(
                         .where(eq(localEventOutbox.id, id))
                 )
                 return 'retry' as const
-            }),
-
-        markDeadLetter,
+            })
+        }
     }
 }
-
-export class LocalEventOutboxRepository extends Context.Service<
-    LocalEventOutboxRepository,
-    LocalEventOutboxRepositoryShape
->()('shared/LocalEventOutboxRepository') {}

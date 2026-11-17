@@ -4,10 +4,7 @@ import z from 'zod/v4'
 
 import type { NodeDoorClient, NodeDoorSetting } from '@deployer/mesh-client'
 
-import {
-    ClusterSettingsUnavailable,
-    makeClusterSettings,
-} from './cluster-settings'
+import { ClusterSettingsUnavailable, ClusterSettings } from './cluster-settings'
 
 /**
  * The real door JSON-encodes on write and hands back the stored strings; the fake does the same so the
@@ -53,7 +50,7 @@ describe('ClusterSettings', () => {
             setting('node.doors', { entryPort: 80 }),
         ])
         expect(
-            await Effect.runPromise(makeClusterSettings(door).readAll())
+            await Effect.runPromise(new ClusterSettings.live(door).readAll())
         ).toEqual({
             'ingress.lanes': { entryPort: 80 },
             'node.doors': { entryPort: 80 },
@@ -66,13 +63,13 @@ describe('ClusterSettings', () => {
             setting('ok', { port: 80 }),
         ])
         expect(
-            await Effect.runPromise(makeClusterSettings(door).readAll())
+            await Effect.runPromise(new ClusterSettings.live(door).readAll())
         ).toEqual({ ok: { port: 80 } })
     })
 
     it("answers the caller's default when there is no agent, so no plane fails", async () => {
         const { door } = fakeDoor(null)
-        const settings = makeClusterSettings(door)
+        const settings = new ClusterSettings.live(door)
         expect(
             await Effect.runPromise(settings.read('k', portSchema, { port: 1 }))
         ).toEqual({ port: 1 })
@@ -83,11 +80,11 @@ describe('ClusterSettings', () => {
         const { door } = fakeDoor([])
         expect(
             await Effect.runPromise(
-                makeClusterSettings(door).read('k', portSchema, null)
+                new ClusterSettings.live(door).read('k', portSchema, null)
             )
         ).toBeNull()
         expect(
-            await Effect.runPromise(makeClusterSettings(door).available())
+            await Effect.runPromise(new ClusterSettings.live(door).available())
         ).toBe(true)
     })
 
@@ -95,7 +92,9 @@ describe('ClusterSettings', () => {
         const { door } = fakeDoor([setting('k', { port: 'eighty' })])
         expect(
             await Effect.runPromise(
-                makeClusterSettings(door).read('k', portSchema, { port: 1 })
+                new ClusterSettings.live(door).read('k', portSchema, {
+                    port: 1,
+                })
             )
         ).toEqual({ port: 1 })
     })
@@ -104,7 +103,7 @@ describe('ClusterSettings', () => {
         const { door } = fakeDoor([setting('k', { port: 'eighty' })])
         expect(
             await Effect.runPromise(
-                makeClusterSettings(door).read('k', null, null)
+                new ClusterSettings.live(door).read('k', null, null)
             )
         ).toEqual({ port: 'eighty' })
     })
@@ -112,7 +111,7 @@ describe('ClusterSettings', () => {
     it('writes the value as JSON through the door', async () => {
         const { door, writes } = fakeDoor([])
         await Effect.runPromise(
-            makeClusterSettings(door).write('node.doors', {
+            new ClusterSettings.live(door).write('node.doors', {
                 namePrefix: 'deployer',
             })
         )
@@ -131,7 +130,9 @@ describe('ClusterSettings', () => {
             writeSetting: () => Promise.resolve(null),
         }
         const failure = await Effect.runPromise(
-            Effect.flip(makeClusterSettings(door).write('ingress.lanes', {}))
+            Effect.flip(
+                new ClusterSettings.live(door).write('ingress.lanes', {})
+            )
         )
         expect(failure).toBeInstanceOf(ClusterSettingsUnavailable)
         expect(failure.operation).toMatch(/not written/)

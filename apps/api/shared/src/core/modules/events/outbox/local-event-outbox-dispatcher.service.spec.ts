@@ -1,7 +1,10 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { AppLifecyclePhase, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
+import {
+    AppLifecyclePhase,
+    type AppLifecycleShape,
+} from '@n0safe-labs/lifecycle'
 
 import { EventConsumerFailed } from '../consumers/event-consumer-registry'
 

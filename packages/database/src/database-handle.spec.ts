@@ -1,7 +1,7 @@
 import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { makeDatabaseHandle } from './database-handle'
+import { DatabaseHandle } from './database-handle'
 import { DatabaseNotInitialized, DatabaseUnhealthy } from './errors'
 
 import type { SQLiteBunDatabase } from 'drizzle-orm/bun-sqlite'
@@ -13,7 +13,7 @@ const failureOf = async (effect: Effect.Effect<unknown, unknown>) => {
 
 describe('DatabaseHandle', () => {
     it('fails with DatabaseNotInitialized naming its owner before a connection exists', async () => {
-        const handle = makeDatabaseHandle('GlobalDatabase')
+        const handle = new DatabaseHandle('GlobalDatabase')
         expect(await Effect.runPromise(handle.isInitialized)).toBe(false)
         const failure = await failureOf(handle.db)
         expect(failure).toBeInstanceOf(DatabaseNotInitialized)
@@ -23,7 +23,7 @@ describe('DatabaseHandle', () => {
     })
 
     it('hands back the connection once set', async () => {
-        const handle = makeDatabaseHandle('X')
+        const handle = new DatabaseHandle('X')
         const connection = { run: vi.fn() } as unknown as SQLiteBunDatabase
         await Effect.runPromise(handle.init(connection))
         expect(await Effect.runPromise(handle.db)).toBe(connection)
@@ -32,13 +32,13 @@ describe('DatabaseHandle', () => {
 
     it('probes a bun:sqlite style handle with `run`', async () => {
         const run = vi.fn()
-        const handle = makeDatabaseHandle('L', { run } as never)
+        const handle = new DatabaseHandle('L', { run } as never)
         expect(await Effect.runPromise(handle.healthy)).toBe(true)
         expect(run).toHaveBeenCalledWith('SELECT 1')
     })
 
     it('AWAITS a Postgres style `execute`, so an asynchronous failure is unhealthy', async () => {
-        const handle = makeDatabaseHandle('G', {
+        const handle = new DatabaseHandle('G', {
             execute: () => Promise.reject(new Error('connection refused')),
         } as never)
         expect(await Effect.runPromise(handle.healthy)).toBe(false)
@@ -52,10 +52,10 @@ describe('DatabaseHandle', () => {
     it('reports unhealthy for an unsupported handle and for no handle', async () => {
         expect(
             await Effect.runPromise(
-                makeDatabaseHandle('A', {} as never).healthy
+                new DatabaseHandle('A', {} as never).healthy
             )
         ).toBe(false)
-        expect(await Effect.runPromise(makeDatabaseHandle('B').healthy)).toBe(
+        expect(await Effect.runPromise(new DatabaseHandle('B').healthy)).toBe(
             false
         )
     })

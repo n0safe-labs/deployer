@@ -1,4 +1,4 @@
-import { Effect, Fiber, Stream } from 'effect'
+import { Effect, Stream } from 'effect'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import z from 'zod/v4'
 
@@ -7,7 +7,7 @@ import { contractBuilder } from '@deployer/events'
 import { BaseEventService } from '../base/index'
 
 import {
-    makeCoreEventSyncService,
+    CoreEventSyncService,
     type CoreEventSyncServiceShape,
 } from './core-event-sync.service'
 
@@ -103,10 +103,10 @@ describe('CoreEventSyncService', () => {
             ),
         }
 
-        service = makeCoreEventSyncService({
-            repository: repository as never,
-            streamPool: streamPool as never,
-        })
+        service = new CoreEventSyncService.live(
+            repository as never,
+            streamPool as never
+        )
     })
 
     it('should list streams via repository', async () => {
@@ -854,7 +854,10 @@ describe('CoreEventSyncService', () => {
                     service: typedService,
                     eventName: 'statusChanged',
                 })
-                .where((row) => row.deployment.eventName === 'statusChanged')
+                .where(
+                    (row) =>
+                        (row.deployment.eventName as string) === 'statusChanged'
+                )
                 .execute()
         )
 

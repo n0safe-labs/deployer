@@ -34,23 +34,33 @@ export type CoreEventStreamPoolServiceShape = {
 const defaultErrorMessage = (error: unknown): string =>
     error instanceof Error ? error.message : String(error)
 
-export function makeCoreEventStreamPoolService(
-    log: { readonly warn: (message: string) => void } = {
-        warn: (message) => {
-            console.warn(message)
-        },
-    }
-): CoreEventStreamPoolServiceShape {
-    /** The shared stream per key: subscribing twice to ONE `Stream` value gives two consumers of one upstream. */
-    const pooled = new Map<string, Stream.Stream<unknown, unknown, unknown>>()
+export class CoreEventStreamPoolService extends Context.Service<
+    CoreEventStreamPoolService,
+    CoreEventStreamPoolServiceShape
+>()('shared/CoreEventStreamPoolService') {
+    static readonly live = class CoreEventStreamPoolServiceImpl implements CoreEventStreamPoolServiceShape {
+        /** The shared stream per key: subscribing twice to ONE `Stream` value gives two consumers of one upstream. */
+        private readonly pooled = new Map<
+            string,
+            Stream.Stream<unknown, unknown, unknown>
+        >()
 
-    return {
-        observePooledStream: <T, E, R>(
+        constructor(
+            private readonly log: {
+                readonly warn: (message: string) => void
+            } = {
+                warn: (message) => {
+                    console.warn(message)
+                },
+            }
+        ) {}
+
+        observePooledStream<T, E, R>(
             streamKey: string,
             streamFactory: () => Stream.Stream<T, E, R>,
             options: ObservePooledStreamOptions = {}
-        ): Stream.Stream<T, E, R> => {
-            const existing = pooled.get(streamKey)
+        ): Stream.Stream<T, E, R> {
+            const existing = this.pooled.get(streamKey)
             if (existing !== undefined) {
                 return existing as Stream.Stream<T, E, R>
             }
@@ -66,7 +76,7 @@ export function makeCoreEventStreamPoolService(
                                 const message = options.onError
                                     ? options.onError(error)
                                     : defaultErrorMessage(error)
-                                log.warn(
+                                this.log.warn(
                                     `Pooled stream '${streamKey}' failed: ${message}`
                                 )
                             })
@@ -81,13 +91,8 @@ export function makeCoreEventStreamPoolService(
                 )
             ) as Stream.Stream<unknown, unknown, unknown>
 
-            pooled.set(streamKey, shared)
+            this.pooled.set(streamKey, shared)
             return shared as Stream.Stream<T, E, R>
-        },
+        }
     }
 }
-
-export class CoreEventStreamPoolService extends Context.Service<
-    CoreEventStreamPoolService,
-    CoreEventStreamPoolServiceShape
->()('shared/CoreEventStreamPoolService') {}

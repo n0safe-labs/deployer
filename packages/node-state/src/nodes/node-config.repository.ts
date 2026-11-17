@@ -2,9 +2,8 @@ import { randomBytes } from 'node:crypto'
 
 import { Context, Effect, Layer } from 'effect'
 
-import { mergePlatformSecretRing } from '@deployer/node-agent-contracts'
-
 import { nodeConfig } from '@deployer/nest-schema/local'
+import { mergePlatformSecretRing } from '@deployer/node-agent-contracts'
 
 import {
     isMissingTable,
@@ -103,28 +102,23 @@ export type NodeConfigRepositoryShape = {
     >
 }
 
-/** The node's own config: the cluster decision the setup app records before the global Postgres exists. */
-export class NodeConfigRepository extends Context.Service<
-    NodeConfigRepository,
-    NodeConfigRepositoryShape
->()('node-state/NodeConfigRepository') {
-    static readonly layer: Layer.Layer<
-        NodeConfigRepository,
-        never,
-        LocalDatabase
-    > = Layer.effect(
-        NodeConfigRepository,
-        Effect.gen(function* () {
-            return makeNodeConfigRepository(yield* LocalDatabase)
-        })
-    )
-}
+/**
+ * The node's own config: the cluster decision the setup app records before the global Postgres exists.
+ *
+ * With a `records` store it is AGENT FIRST: the node's agent owns the record, so an answer it gives IS the row and the local
+ * copy is neither read nor written. A silent agent leaves the file as the source, unchanged.
+ */
+class NodeConfigRepositoryImpl implements NodeConfigRepositoryShape {
+    constructor(
+        private readonly database: LocalDatabaseShape,
+        private readonly records: NodeConfigRecordStore | null = null
+    ) {}
 
-export function makeNodeConfigRepository(
-    database: LocalDatabaseShape
-): NodeConfigRepositoryShape {
-    const find: NodeConfigRepositoryShape['find'] = () =>
-        database
+    private findLocal(): Effect.Effect<
+        NodeConfigRow | null,
+        LocalDatabaseError
+    > {
+        return this.database
             .use(
                 'read node_config',
                 (db) => db.select().from(nodeConfig).limit(1).all()[0] ?? null
@@ -136,11 +130,27 @@ export function makeNodeConfigRepository(
                         : Effect.fail(error)
                 )
             )
+    }
 
-    const upsert: NodeConfigRepositoryShape['upsert'] = (data) =>
-        Effect.gen(function* () {
+    find(): ReturnType<NodeConfigRepositoryShape['find']> {
+        const local = this.findLocal()
+        return this.records === null
+            ? local
+            : this.records
+                  .read()
+                  .pipe(
+                      Effect.flatMap((row) =>
+                          row === null ? local : Effect.succeed(row)
+                      )
+                  )
+    }
+
+    private upsertLocal(
+        data: Omit<typeof nodeConfig.$inferInsert, 'id'>
+    ): Effect.Effect<NodeConfigRow, LocalDatabaseError | NodeStateConflict> {
+        return Effect.gen({ self: this }, function* () {
             const now = new Date().toISOString()
-            yield* database.use('write node_config', (db) => {
+            yield* this.database.use('write node_config', (db) => {
                 db.insert(nodeConfig)
                     .values({ id: 1, ...data, updatedAt: now })
                     .onConflictDoUpdate({
@@ -149,7 +159,7 @@ export function makeNodeConfigRepository(
                     })
                     .run()
             })
-            const row = yield* find()
+            const row = yield* this.findLocal()
             if (row === null)
                 return yield* Effect.fail(
                     new NodeStateConflict({
@@ -158,139 +168,161 @@ export function makeNodeConfigRepository(
                 )
             return row
         })
-
-    return nodeConfigOperations({ find, upsert })
-}
-
-/**
- * Agent first, local file second: the node's agent owns the record, so an answer it gives IS the row and
- * the local copy is neither read nor written. A silent agent leaves the file as the source, unchanged.
- */
-export function makeAgentFirstNodeConfigRepository(
-    database: LocalDatabaseShape,
-    records: NodeConfigRecordStore
-): NodeConfigRepositoryShape {
-    const local = makeNodeConfigRepository(database)
-
-    return nodeConfigOperations({
-        find: () =>
-            records
-                .read()
-                .pipe(
-                    Effect.flatMap((row) =>
-                        row === null ? local.find() : Effect.succeed(row)
-                    )
-                ),
-        upsert: (data) =>
-            records
-                .write(data)
-                .pipe(
-                    Effect.flatMap((row) =>
-                        row === null ? local.upsert(data) : Effect.succeed(row)
-                    )
-                ),
-    })
-}
-
-/** The members both homes share: the ones derived from `find`/`upsert`, so they follow the same source. */
-function nodeConfigOperations(
-    ops: Pick<NodeConfigRepositoryShape, 'find' | 'upsert'>
-): NodeConfigRepositoryShape {
-    return {
-        ...ops,
-        getPlatformSecret: () =>
-            ops.find().pipe(Effect.map((row) => row?.platformSecret ?? null)),
-        ensurePlatformSecret: (seed) =>
-            Effect.gen(function* () {
-                const row = yield* ops.find()
-                if (row === null) return null
-                if (row.platformSecret !== null && row.platformSecret !== '')
-                    return row.platformSecret
-                const { id: _id, ...rest } = row
-                const now = new Date().toISOString()
-                const stored = yield* ops.upsert({
-                    ...rest,
-                    platformSecret:
-                        seed !== undefined && seed !== null && seed !== ''
-                            ? seed
-                            : randomBytes(32).toString('hex'),
-                    platformSecretUpdatedAt: now,
-                })
-                return stored.platformSecret
-            }),
-        platformSecretRing: () =>
-            ops.find().pipe(Effect.map(platformSecretRingOf)),
-        rotatePlatformSecret: () =>
-            Effect.gen(function* () {
-                const row = yield* ops.find()
-                const ring = platformSecretRingOf(row)
-                if (row === null || ring === null) return null
-                const { id: _id, ...rest } = row
-                const stored = yield* ops.upsert({
-                    ...rest,
-                    platformSecret: randomBytes(32).toString('hex'),
-                    platformSecretUpdatedAt: new Date().toISOString(),
-                    platformSecretGeneration: ring.generation + 1,
-                    platformSecretPrevious: [
-                        { generation: ring.generation, value: ring.value },
-                        ...ring.previous,
-                    ],
-                })
-                return platformSecretRingOf(stored)
-            }),
-        retirePlatformSecret: (generation) =>
-            Effect.gen(function* () {
-                const row = yield* ops.find()
-                const ring = platformSecretRingOf(row)
-                if (row === null || ring === null) return null
-                if (generation >= ring.generation) return ring
-                const { id: _id, ...rest } = row
-                const stored = yield* ops.upsert({
-                    ...rest,
-                    platformSecretPrevious: ring.previous.filter(
-                        (entry) => entry.generation !== generation
-                    ),
-                })
-                return platformSecretRingOf(stored)
-            }),
-        adoptPlatformSecretRing: (incoming) =>
-            Effect.gen(function* () {
-                const row = yield* ops.find()
-                if (row === null) return false
-                const merged = mergePlatformSecretRing(
-                    platformSecretRingOf(row),
-                    incoming
-                )
-                if (merged === null) return false
-                const { id: _id, ...rest } = row
-                yield* ops.upsert({
-                    ...rest,
-                    platformSecret: merged.value,
-                    platformSecretUpdatedAt: new Date().toISOString(),
-                    platformSecretGeneration: merged.generation,
-                    platformSecretPrevious: merged.previous.map((entry) => ({
-                        ...entry,
-                    })),
-                })
-                return true
-            }),
-        updateMeshPeers: (peerUrls) =>
-            Effect.gen(function* () {
-                const existing = yield* ops.find()
-                if (existing === null) return null
-                const merged = [
-                    ...new Set([
-                        ...(existing.meshUrlsSnapshot ?? []),
-                        ...peerUrls,
-                    ]),
-                ]
-                return yield* ops.upsert({
-                    ...existing,
-                    meshUrlsSnapshot: merged,
-                    updatedAt: new Date().toISOString(),
-                })
-            }),
     }
+
+    upsert(
+        data: Omit<typeof nodeConfig.$inferInsert, 'id'>
+    ): ReturnType<NodeConfigRepositoryShape['upsert']> {
+        return this.records === null
+            ? this.upsertLocal(data)
+            : this.records
+                  .write(data)
+                  .pipe(
+                      Effect.flatMap((row) =>
+                          row === null
+                              ? this.upsertLocal(data)
+                              : Effect.succeed(row)
+                      )
+                  )
+    }
+
+    getPlatformSecret(): ReturnType<
+        NodeConfigRepositoryShape['getPlatformSecret']
+    > {
+        return this.find().pipe(
+            Effect.map((row) => row?.platformSecret ?? null)
+        )
+    }
+
+    ensurePlatformSecret(
+        seed?: string | null
+    ): ReturnType<NodeConfigRepositoryShape['ensurePlatformSecret']> {
+        return Effect.gen({ self: this }, function* () {
+            const row = yield* this.find()
+            if (row === null) return null
+            if (row.platformSecret !== null && row.platformSecret !== '')
+                return row.platformSecret
+            const { id: _id, ...rest } = row
+            const now = new Date().toISOString()
+            const stored = yield* this.upsert({
+                ...rest,
+                platformSecret:
+                    seed !== undefined && seed !== null && seed !== ''
+                        ? seed
+                        : randomBytes(32).toString('hex'),
+                platformSecretUpdatedAt: now,
+            })
+            return stored.platformSecret
+        })
+    }
+
+    platformSecretRing(): ReturnType<
+        NodeConfigRepositoryShape['platformSecretRing']
+    > {
+        return this.find().pipe(Effect.map((row) => platformSecretRingOf(row)))
+    }
+
+    rotatePlatformSecret(): ReturnType<
+        NodeConfigRepositoryShape['rotatePlatformSecret']
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const row = yield* this.find()
+            const ring = platformSecretRingOf(row)
+            if (row === null || ring === null) return null
+            const { id: _id, ...rest } = row
+            const stored = yield* this.upsert({
+                ...rest,
+                platformSecret: randomBytes(32).toString('hex'),
+                platformSecretUpdatedAt: new Date().toISOString(),
+                platformSecretGeneration: ring.generation + 1,
+                platformSecretPrevious: [
+                    { generation: ring.generation, value: ring.value },
+                    ...ring.previous,
+                ],
+            })
+            return platformSecretRingOf(stored)
+        })
+    }
+
+    retirePlatformSecret(
+        generation: number
+    ): ReturnType<NodeConfigRepositoryShape['retirePlatformSecret']> {
+        return Effect.gen({ self: this }, function* () {
+            const row = yield* this.find()
+            const ring = platformSecretRingOf(row)
+            if (row === null || ring === null) return null
+            if (generation >= ring.generation) return ring
+            const { id: _id, ...rest } = row
+            const stored = yield* this.upsert({
+                ...rest,
+                platformSecretPrevious: ring.previous.filter(
+                    (entry) => entry.generation !== generation
+                ),
+            })
+            return platformSecretRingOf(stored)
+        })
+    }
+
+    adoptPlatformSecretRing(
+        incoming: PlatformSecretRing
+    ): ReturnType<NodeConfigRepositoryShape['adoptPlatformSecretRing']> {
+        return Effect.gen({ self: this }, function* () {
+            const row = yield* this.find()
+            if (row === null) return false
+            const merged = mergePlatformSecretRing(
+                platformSecretRingOf(row),
+                incoming
+            )
+            if (merged === null) return false
+            const { id: _id, ...rest } = row
+            yield* this.upsert({
+                ...rest,
+                platformSecret: merged.value,
+                platformSecretUpdatedAt: new Date().toISOString(),
+                platformSecretGeneration: merged.generation,
+                platformSecretPrevious: merged.previous.map((entry) => ({
+                    ...entry,
+                })),
+            })
+            return true
+        })
+    }
+
+    updateMeshPeers(
+        peerUrls: string[]
+    ): ReturnType<NodeConfigRepositoryShape['updateMeshPeers']> {
+        return Effect.gen({ self: this }, function* () {
+            const existing = yield* this.find()
+            if (existing === null) return null
+            const merged = [
+                ...new Set([...(existing.meshUrlsSnapshot ?? []), ...peerUrls]),
+            ]
+            return yield* this.upsert({
+                ...existing,
+                meshUrlsSnapshot: merged,
+                updatedAt: new Date().toISOString(),
+            })
+        })
+    }
+}
+
+export class NodeConfigRepository extends Context.Service<
+    NodeConfigRepository,
+    NodeConfigRepositoryShape
+>()('node-state/NodeConfigRepository') {
+    static readonly live = NodeConfigRepositoryImpl
+
+    static readonly layer: Layer.Layer<
+        NodeConfigRepository,
+        never,
+        LocalDatabase
+    > = Layer.effect(
+        NodeConfigRepository,
+        Effect.map(
+            LocalDatabase,
+            (database) => new NodeConfigRepository.live(database)
+        )
+    )
 }
 
 /** The ring a row holds, or null when it holds no secret. */

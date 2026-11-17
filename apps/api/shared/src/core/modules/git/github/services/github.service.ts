@@ -336,88 +336,86 @@ const toRepository = (data: {
  * App instances are cached here in memory and re-registered by callers after a restart. The cache is the service's state,
  * so it is built once.
  */
-export function makeGitHubService(): GitHubServiceShape {
-    const apps = new Map<string, App>() // cached by organization login
-    const publicOctokit = new Octokit()
+export class GitHubService extends Context.Service<
+    GitHubService,
+    GitHubServiceShape
+>()('shared/GitHubService') {
+    /**
+     * The App cache and the public client are the service's state, so they live in the instance: the module
+     * provides it with `useClass`.
+     */
+    static readonly live = class GitHubServiceImpl implements GitHubServiceShape {
+        /** Cached by organization login. */
+        private readonly apps = new Map<string, App>()
+        private readonly publicOctokit = new Octokit()
 
-    /** One GitHub call: any rejection is a `GitHubApiFailure` for `operation`. */
-    const github = <A>(operation: string, run: () => Promise<A>) =>
-        Effect.tryPromise({
-            try: run,
-            catch: (cause) => new GitHubApiFailure({ operation, cause }),
-        })
+        /** One GitHub call: any rejection is a `GitHubApiFailure` for `operation`. */
+        private github<A>(
+            operation: string,
+            run: () => Promise<A>
+        ): Effect.Effect<A, GitHubApiFailure> {
+            return Effect.tryPromise({
+                try: run,
+                catch: (cause) => new GitHubApiFailure({ operation, cause }),
+            })
+        }
 
-    const getAppForOrganization: GitHubServiceShape['getAppForOrganization'] = (
-        organizationLogin
-    ) => {
-        const app = apps.get(organizationLogin)
-        return app
-            ? Effect.succeed(app)
-            : Effect.fail(new GitHubAppNotRegistered({ organizationLogin }))
-    }
+        getAppForOrganization(
+            organizationLogin: string
+        ): ReturnType<GitHubServiceShape['getAppForOrganization']> {
+            const app = this.apps.get(organizationLogin)
+            return app
+                ? Effect.succeed(app)
+                : Effect.fail(new GitHubAppNotRegistered({ organizationLogin }))
+        }
 
-    const getInstallationOctokit: GitHubServiceShape['getInstallationOctokit'] =
-        (organizationLogin, installationId) =>
-            getAppForOrganization(organizationLogin).pipe(
+        getInstallationOctokit(
+            organizationLogin: string,
+            installationId: number
+        ): ReturnType<GitHubServiceShape['getInstallationOctokit']> {
+            return this.getAppForOrganization(organizationLogin).pipe(
                 Effect.flatMap((app) =>
-                    github('installation authentication', () =>
+                    this.github('installation authentication', () =>
                         app.getInstallationOctokit(installationId)
                     )
                 )
             )
+        }
 
-    /** The octokit to read with: the installation's when both ids are known, else the public one. */
-    const octokitFor = (
-        organizationLogin?: string,
-        installationId?: number
-    ): Ported<Octokit | InstallationOctokit> =>
-        installationId && organizationLogin
-            ? getInstallationOctokit(organizationLogin, installationId)
-            : Effect.succeed(publicOctokit)
+        /** The octokit to read with: the installation's when both ids are known, else the public one. */
+        private octokitFor(
+            organizationLogin?: string,
+            installationId?: number
+        ): Ported<Octokit | InstallationOctokit> {
+            return installationId && organizationLogin
+                ? this.getInstallationOctokit(organizationLogin, installationId)
+                : Effect.succeed(this.publicOctokit)
+        }
 
-    const listRepositoryRoot: GitHubServiceShape['listRepositoryRoot'] = (
-        organizationLogin,
-        installationId,
-        owner,
-        repo
-    ) =>
-        Effect.gen(function* () {
-            const octokit = yield* getInstallationOctokit(
-                organizationLogin,
-                installationId
-            )
-            const { data } = yield* github('repository root listing', () =>
-                octokit.request('GET /repos/{owner}/{repo}/contents/{path}', {
-                    owner,
-                    repo,
-                    path: '',
-                })
-            )
-            const files = Array.isArray(data) ? data : [data]
-            // Shape validation through Zod: never cast-based field access.
-            const parsed = z.array(githubContentEntrySchema).safeParse(files)
-            return parsed.success ? parsed.data.map((f) => f.name ?? '') : []
-        })
+        /** Page through a listing 100 at a time until a short page. */
+        private paged<A>(
+            operation: string,
+            fetchPage: (page: number) => Promise<A[]>
+        ): Effect.Effect<A[], GitHubApiFailure> {
+            return Effect.gen({ self: this }, function* () {
+                const all: A[] = []
+                for (let page = 1; ; page++) {
+                    const items = yield* this.github(operation, () =>
+                        fetchPage(page)
+                    )
+                    all.push(...items)
+                    if (items.length < 100) return all
+                }
+            })
+        }
 
-    /** Page through a listing 100 at a time until a short page. */
-    const paged = <A>(
-        operation: string,
-        fetchPage: (page: number) => Promise<A[]>
-    ): Effect.Effect<A[], GitHubApiFailure> =>
-        Effect.gen(function* () {
-            const all: A[] = []
-            for (let page = 1; ; page++) {
-                const items = yield* github(operation, () => fetchPage(page))
-                all.push(...items)
-                if (items.length < 100) return all
-            }
-        })
-
-    return {
-        registerInstallation: (organizationLogin, config) =>
-            Effect.try({
+        registerInstallation(
+            organizationLogin: string,
+            config: GitHubAppConfig
+        ): ReturnType<GitHubServiceShape['registerInstallation']> {
+            return Effect.try({
                 try: () => {
-                    apps.set(organizationLogin, createApp(config))
+                    this.apps.set(organizationLogin, createApp(config))
                 },
                 catch: (cause) =>
                     new GitHubAppConfigInvalid({ organizationLogin, cause }),
@@ -427,17 +425,27 @@ export function makeGitHubService(): GitHubServiceShape {
                         `Registered GitHub App for organization: ${organizationLogin}`
                     )
                 )
-            ),
-        getAppForOrganization,
-        hasAppForOrganization: (organizationLogin) =>
-            apps.has(organizationLogin),
-        unregisterInstallation: (organizationLogin) => {
-            apps.delete(organizationLogin)
-        },
-        getRegisteredOrganizations: () => Array.from(apps.keys()),
+            )
+        }
 
-        verifyWebhookSignature: (payload, signature, webhookSecret) =>
-            Effect.tryPromise({
+        hasAppForOrganization(organizationLogin: string): boolean {
+            return this.apps.has(organizationLogin)
+        }
+
+        unregisterInstallation(organizationLogin: string): void {
+            this.apps.delete(organizationLogin)
+        }
+
+        getRegisteredOrganizations(): string[] {
+            return Array.from(this.apps.keys())
+        }
+
+        verifyWebhookSignature(
+            payload: string,
+            signature: string,
+            webhookSecret: string
+        ): Effect.Effect<boolean> {
+            return Effect.tryPromise({
                 try: () =>
                     new Webhooks({ secret: webhookSecret }).verify(
                         payload,
@@ -450,17 +458,28 @@ export function makeGitHubService(): GitHubServiceShape {
                         `Webhook signature verification failed: ${String(cause)}`
                     ).pipe(Effect.as(false))
                 )
-            ),
-        getInstallationOctokit,
-        getOctokitWithToken: (token) => new Octokit({ auth: token }),
-        getPublicOctokit: () => publicOctokit,
-        createWebhooks: (webhookSecret) =>
-            new Webhooks({ secret: webhookSecret }),
+            )
+        }
 
-        exchangeCodeForToken: (organizationLogin, code) =>
-            Effect.gen(function* () {
-                const app = yield* getAppForOrganization(organizationLogin)
-                const { authentication } = yield* github(
+        getOctokitWithToken(token: string): Octokit {
+            return new Octokit({ auth: token })
+        }
+
+        getPublicOctokit(): Octokit {
+            return this.publicOctokit
+        }
+
+        createWebhooks(webhookSecret: string): Webhooks {
+            return new Webhooks({ secret: webhookSecret })
+        }
+
+        exchangeCodeForToken(
+            organizationLogin: string,
+            code: string
+        ): ReturnType<GitHubServiceShape['exchangeCodeForToken']> {
+            return Effect.gen({ self: this }, function* () {
+                const app = yield* this.getAppForOrganization(organizationLogin)
+                const { authentication } = yield* this.github(
                     'OAuth code exchange',
                     () => app.oauth.createToken({ code })
                 )
@@ -474,24 +493,31 @@ export function makeGitHubService(): GitHubServiceShape {
                     token_type: authData.tokenType,
                     scope: authData.scopes?.join(',') ?? '',
                 }
-            }),
+            })
+        }
 
-        createFromManifestCode: (code) =>
-            github('app manifest conversion', async () => {
+        createFromManifestCode(
+            code: string
+        ): ReturnType<GitHubServiceShape['createFromManifestCode']> {
+            return this.github('app manifest conversion', async () => {
                 // Unauthenticated: the manifest code API is public.
                 const { data } =
                     await new Octokit().rest.apps.createFromManifest({ code })
                 // GitHub's response crosses a trust boundary: Zod makes the nullability explicit.
                 return githubManifestResponseSchema.parse(data)
-            }),
+            })
+        }
 
-        getInstallationAccessToken: (organizationLogin, installationId) =>
-            Effect.gen(function* () {
-                const octokit = yield* getInstallationOctokit(
+        getInstallationAccessToken(
+            organizationLogin: string,
+            installationId: number
+        ): ReturnType<GitHubServiceShape['getInstallationAccessToken']> {
+            return Effect.gen({ self: this }, function* () {
+                const octokit = yield* this.getInstallationOctokit(
                     organizationLogin,
                     installationId
                 )
-                const { data } = yield* github(
+                const { data } = yield* this.github(
                     'installation access token',
                     () =>
                         octokit.request(
@@ -500,17 +526,20 @@ export function makeGitHubService(): GitHubServiceShape {
                         )
                 )
                 return data.token
-            }),
+            })
+        }
 
-        listInstallations: (organizationLogin) =>
-            Effect.gen(function* () {
-                const app = yield* getAppForOrganization(organizationLogin)
+        listInstallations(
+            organizationLogin: string
+        ): ReturnType<GitHubServiceShape['listInstallations']> {
+            return Effect.gen({ self: this }, function* () {
+                const app = yield* this.getAppForOrganization(organizationLogin)
                 const result: {
                     id: number
                     accountLogin: string
                     accountType: string
                 }[] = []
-                yield* github('installation listing', () =>
+                yield* this.github('installation listing', () =>
                     app.eachInstallation(({ installation }) => {
                         const account = (
                             installation as {
@@ -525,15 +554,19 @@ export function makeGitHubService(): GitHubServiceShape {
                     })
                 )
                 return result
-            }),
+            })
+        }
 
-        listInstallationRepositories: (organizationLogin, installationId) =>
-            Effect.gen(function* () {
-                const octokit = yield* getInstallationOctokit(
+        listInstallationRepositories(
+            organizationLogin: string,
+            installationId: number
+        ): ReturnType<GitHubServiceShape['listInstallationRepositories']> {
+            return Effect.gen({ self: this }, function* () {
+                const octokit = yield* this.getInstallationOctokit(
                     organizationLogin,
                     installationId
                 )
-                return yield* paged(
+                return yield* this.paged(
                     'installation repository listing',
                     async (page) => {
                         const { data } = await octokit.request(
@@ -543,20 +576,21 @@ export function makeGitHubService(): GitHubServiceShape {
                         return data.repositories.map(toRepository)
                     }
                 )
-            }),
+            })
+        }
 
-        listRepositoryBranches: (
-            organizationLogin,
-            installationId,
-            owner,
-            repo
-        ) =>
-            Effect.gen(function* () {
-                const octokit = yield* getInstallationOctokit(
+        listRepositoryBranches(
+            organizationLogin: string,
+            installationId: number,
+            owner: string,
+            repo: string
+        ): ReturnType<GitHubServiceShape['listRepositoryBranches']> {
+            return Effect.gen({ self: this }, function* () {
+                const octokit = yield* this.getInstallationOctokit(
                     organizationLogin,
                     installationId
                 )
-                return yield* paged('branch listing', async (page) => {
+                return yield* this.paged('branch listing', async (page) => {
                     const { data } = await octokit.request(
                         'GET /repos/{owner}/{repo}/branches',
                         { owner, repo, per_page: 100, page }
@@ -567,30 +601,40 @@ export function makeGitHubService(): GitHubServiceShape {
                         protected: b.protected,
                     }))
                 })
-            }),
+            })
+        }
 
-        getRepository: (owner, repo, organizationLogin, installationId) =>
-            Effect.gen(function* () {
-                const octokit = yield* octokitFor(
+        getRepository(
+            owner: string,
+            repo: string,
+            organizationLogin?: string,
+            installationId?: number
+        ): ReturnType<GitHubServiceShape['getRepository']> {
+            return Effect.gen({ self: this }, function* () {
+                const octokit = yield* this.octokitFor(
                     organizationLogin,
                     installationId
                 )
-                const { data } = yield* github('repository lookup', () =>
+                const { data } = yield* this.github('repository lookup', () =>
                     octokit.request('GET /repos/{owner}/{repo}', {
                         owner,
                         repo,
                     })
                 )
                 return toRepository(data)
-            }),
+            })
+        }
 
-        getInstallation: (organizationLogin, installationId) =>
-            Effect.gen(function* () {
-                const octokit = yield* getInstallationOctokit(
+        getInstallation(
+            organizationLogin: string,
+            installationId: number
+        ): ReturnType<GitHubServiceShape['getInstallation']> {
+            return Effect.gen({ self: this }, function* () {
+                const octokit = yield* this.getInstallationOctokit(
                     organizationLogin,
                     installationId
                 )
-                const { data } = yield* github('installation lookup', () =>
+                const { data } = yield* this.github('installation lookup', () =>
                     octokit.request(
                         'GET /app/installations/{installation_id}',
                         { installation_id: installationId }
@@ -619,15 +663,22 @@ export function makeGitHubService(): GitHubServiceShape {
                     created_at: data.created_at,
                     updated_at: data.updated_at,
                 }
-            }),
+            })
+        }
 
-        getCommit: (owner, repo, sha, organizationLogin, installationId) =>
-            Effect.gen(function* () {
-                const octokit = yield* octokitFor(
+        getCommit(
+            owner: string,
+            repo: string,
+            sha: string,
+            organizationLogin?: string,
+            installationId?: number
+        ): ReturnType<GitHubServiceShape['getCommit']> {
+            return Effect.gen({ self: this }, function* () {
+                const octokit = yield* this.octokitFor(
                     organizationLogin,
                     installationId
                 )
-                const { data } = yield* github('commit lookup', () =>
+                const { data } = yield* this.github('commit lookup', () =>
                     octokit.request('GET /repos/{owner}/{repo}/commits/{ref}', {
                         owner,
                         repo,
@@ -646,23 +697,56 @@ export function makeGitHubService(): GitHubServiceShape {
                     },
                     url: data.html_url,
                 }
-            }),
+            })
+        }
 
-        listRepositoryRoot,
-
-        listRepositoryFiles: (
-            organizationLogin,
-            installationId,
-            owner,
-            repo,
-            branch = 'HEAD'
-        ) =>
-            Effect.gen(function* () {
-                const octokit = yield* getInstallationOctokit(
+        listRepositoryRoot(
+            organizationLogin: string,
+            installationId: number,
+            owner: string,
+            repo: string
+        ): ReturnType<GitHubServiceShape['listRepositoryRoot']> {
+            return Effect.gen({ self: this }, function* () {
+                const octokit = yield* this.getInstallationOctokit(
                     organizationLogin,
                     installationId
                 )
-                return yield* github('repository tree', async () => {
+                const { data } = yield* this.github(
+                    'repository root listing',
+                    () =>
+                        octokit.request(
+                            'GET /repos/{owner}/{repo}/contents/{path}',
+                            {
+                                owner,
+                                repo,
+                                path: '',
+                            }
+                        )
+                )
+                const files = Array.isArray(data) ? data : [data]
+                // Shape validation through Zod: never cast-based field access.
+                const parsed = z
+                    .array(githubContentEntrySchema)
+                    .safeParse(files)
+                return parsed.success
+                    ? parsed.data.map((f) => f.name ?? '')
+                    : []
+            })
+        }
+
+        listRepositoryFiles(
+            organizationLogin: string,
+            installationId: number,
+            owner: string,
+            repo: string,
+            branch = 'HEAD'
+        ): ReturnType<GitHubServiceShape['listRepositoryFiles']> {
+            return Effect.gen({ self: this }, function* () {
+                const octokit = yield* this.getInstallationOctokit(
+                    organizationLogin,
+                    installationId
+                )
+                return yield* this.github('repository tree', async () => {
                     const { data } = await octokit.request(
                         'GET /repos/{owner}/{repo}/git/trees/{tree_sha}',
                         {
@@ -684,7 +768,7 @@ export function makeGitHubService(): GitHubServiceShape {
                 }).pipe(
                     // Without the tree API (an empty repository) only the root can be listed.
                     Effect.catch(() =>
-                        listRepositoryRoot(
+                        this.listRepositoryRoot(
                             organizationLogin,
                             installationId,
                             owner,
@@ -692,21 +776,22 @@ export function makeGitHubService(): GitHubServiceShape {
                         )
                     )
                 )
-            }),
+            })
+        }
 
-        getRepositoryFileContent: (
-            organizationLogin,
-            installationId,
-            owner,
-            repo,
-            path
-        ) =>
-            Effect.gen(function* () {
-                const octokit = yield* getInstallationOctokit(
+        getRepositoryFileContent(
+            organizationLogin: string,
+            installationId: number,
+            owner: string,
+            repo: string,
+            path: string
+        ): ReturnType<GitHubServiceShape['getRepositoryFileContent']> {
+            return Effect.gen({ self: this }, function* () {
+                const octokit = yield* this.getInstallationOctokit(
                     organizationLogin,
                     installationId
                 )
-                return yield* github('file content', async () => {
+                return yield* this.github('file content', async () => {
                     const { data } = await octokit.request(
                         'GET /repos/{owner}/{repo}/contents/{path}',
                         { owner, repo, path }
@@ -718,23 +803,27 @@ export function makeGitHubService(): GitHubServiceShape {
                         ? Buffer.from(content, 'base64').toString('utf-8')
                         : null
                 }).pipe(Effect.catch(() => Effect.succeed(null))) // missing file: nothing to inspect
-            }),
+            })
+        }
 
-        createDeploymentStatus: (
-            owner,
-            repo,
-            deploymentId,
-            state,
-            organizationLogin,
-            installationId,
-            options
-        ) =>
-            Effect.gen(function* () {
-                const octokit = yield* getInstallationOctokit(
+        createDeploymentStatus(
+            ...args: Parameters<GitHubServiceShape['createDeploymentStatus']>
+        ): ReturnType<GitHubServiceShape['createDeploymentStatus']> {
+            const [
+                owner,
+                repo,
+                deploymentId,
+                state,
+                organizationLogin,
+                installationId,
+                options,
+            ] = args
+            return Effect.gen({ self: this }, function* () {
+                const octokit = yield* this.getInstallationOctokit(
                     organizationLogin,
                     installationId
                 )
-                yield* github('deployment status', () =>
+                yield* this.github('deployment status', () =>
                     octokit.request(
                         'POST /repos/{owner}/{repo}/deployments/{deployment_id}/statuses',
                         {
@@ -748,11 +837,7 @@ export function makeGitHubService(): GitHubServiceShape {
                         }
                     )
                 )
-            }),
+            })
+        }
     }
 }
-
-export class GitHubService extends Context.Service<
-    GitHubService,
-    GitHubServiceShape
->()('shared/GitHubService') {}

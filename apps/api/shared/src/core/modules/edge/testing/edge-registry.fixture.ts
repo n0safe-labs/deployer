@@ -12,7 +12,7 @@ import type {
 } from '@deployer/contracts-entities/entities/ingress/index'
 
 import {
-    makeEdgeProviderRegistry,
+    EdgeProviderRegistry,
     type EdgeProviderRegistryShape,
 } from '../edge-provider.registry'
 import { DirectEdgeProvider } from '../providers/direct.edge-provider'
@@ -113,8 +113,8 @@ export function testEdgeRegistry(): {
     registry: EdgeProviderRegistryShape
     tunnel: TestTunnelEdgeProvider
 } {
-    const registry = makeEdgeProviderRegistry()
-    Effect.runSync(registry.register(DirectEdgeProvider.live))
+    const registry = new EdgeProviderRegistry.live()
+    Effect.runSync(registry.register(new DirectEdgeProvider.live()))
     const tunnel = new TestTunnelEdgeProvider()
     Effect.runSync(registry.register(tunnel))
     return { registry, tunnel }

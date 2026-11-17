@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
     DbError,
     lazyPgDb,
-    makePgDb,
+    PgDb,
     type PgClientLike,
     type PgPoolLike,
 } from './pg-db'
@@ -46,7 +46,7 @@ function fakePool(options: { failOn?: string } = {}) {
 
 type Db = { readonly tag: string; readonly client: PgClientLike }
 const make = (pool: PgPoolLike) =>
-    makePgDb<Db>({
+    new PgDb<Db>({
         name: 'test',
         pool,
         makeDb: (client) => ({ tag: 'db', client }),
@@ -237,7 +237,7 @@ describe('lazyPgDb', () => {
         })
 
         const program = db
-            .transaction(db.use(async (handle) => handle))
+            .transaction(db.use((handle) => Promise.resolve(handle)))
             .pipe(Effect.provideService(Source, { pool }))
         await expect(Effect.runPromise(program)).resolves.toBe('db')
         expect(queries[0]).toMatch(/begin/i)

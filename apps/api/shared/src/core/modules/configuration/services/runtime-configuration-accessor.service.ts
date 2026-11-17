@@ -305,15 +305,35 @@ export type RuntimeConfigurationAccessorServiceShape = {
     ) => ServiceRuntimeConfig
 }
 
-export function makeRuntimeConfigurationAccessorService(
-    resolver: ConfigurationResolverServiceShape
-): RuntimeConfigurationAccessorServiceShape {
-    return {
-        resolve: (input) => resolver.resolveStrict(input),
-        resolveStrict: (input) => resolver.resolveStrict(input),
+export class RuntimeConfigurationAccessorService extends Context.Service<
+    RuntimeConfigurationAccessorService,
+    RuntimeConfigurationAccessorServiceShape
+>()('shared/RuntimeConfigurationAccessorService') {
+    /** The resolver is a constructor argument: the record → config mappers are pure, the resolution is its job. */
+    static readonly live = class RuntimeConfigurationAccessorServiceImpl implements RuntimeConfigurationAccessorServiceShape {
+        constructor(
+            private readonly resolver: ConfigurationResolverServiceShape
+        ) {}
 
-        resolveForDeployment: (input) =>
-            resolver.resolveStrict({
+        resolve(input: RuntimeConfigurationResolverScopedInput): Resolution {
+            return this.resolver.resolveStrict(input)
+        }
+
+        resolveStrict<TScope extends ConfigurationScope>(
+            input: RuntimeConfigurationResolverInputByScope<TScope>
+        ): Resolution {
+            return this.resolver.resolveStrict(input)
+        }
+
+        resolveForDeployment(input: {
+            serviceId: string
+            projectId: string
+            environment: RequestedEnvironment
+            sourceType: string
+            projectSettings?: Record<string, unknown> | null
+            serviceRecord?: ServiceRecordInput
+        }): Resolution {
+            return this.resolver.resolveStrict({
                 scope: 'service',
                 context: {
                     serviceId: input.serviceId,
@@ -338,14 +358,19 @@ export function makeRuntimeConfigurationAccessorService(
                 },
                 project: toProjectRuntimeConfig(input.projectSettings),
                 service: toServiceRuntimeConfig(input.serviceRecord ?? {}),
-            }),
+            })
+        }
 
-        projectConfigFromSettings: toProjectRuntimeConfig,
-        serviceConfigFromRecord: toServiceRuntimeConfig,
+        projectConfigFromSettings(
+            settings: Record<string, unknown> | null | undefined
+        ): ProjectRuntimeConfig {
+            return toProjectRuntimeConfig(settings)
+        }
+
+        serviceConfigFromRecord(
+            input: ServiceRecordInput
+        ): ServiceRuntimeConfig {
+            return toServiceRuntimeConfig(input)
+        }
     }
 }
-
-export class RuntimeConfigurationAccessorService extends Context.Service<
-    RuntimeConfigurationAccessorService,
-    RuntimeConfigurationAccessorServiceShape
->()('shared/RuntimeConfigurationAccessorService') {}

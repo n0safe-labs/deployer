@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 import z from 'zod/v4'
 
-import { edgeStateKey, makeEdgeStateStore } from './edge-state.store'
+import { edgeStateKey, EdgeStateStore } from './edge-state.store'
 import { EdgeStateFailure } from './edge.errors'
 
 const schema = z.object({ tunnelId: z.string() })
@@ -15,7 +15,7 @@ function store(overrides: Record<string, unknown> = {}) {
         write: vi.fn((_key: string, _value: unknown) => Effect.void),
         ...overrides,
     }
-    return { settings, store: makeEdgeStateStore(settings as never) }
+    return { settings, store: new EdgeStateStore.live(settings as never) }
 }
 
 describe('EdgeStateStore', () => {

@@ -4,8 +4,8 @@ import { Context, Effect } from 'effect'
 import { coreEventLogs } from '@deployer/nest-schema/global/platform/events'
 
 import {
+    DatabasePort,
     storage,
-    type DatabasePort,
     type StorageFailure,
 } from '../../database/storage'
 
@@ -57,13 +57,15 @@ export type CoreEventLogRecord = {
  */
 export function sanitizeForPostgres<T>(value: T): T {
     if (typeof value === 'string') {
-        // eslint-disable-next-line no-control-regex -- matching U+0000 is the point
         return (
-            value.includes('\u0000') ? value.replace(/\u0000/g, '') : value
+            value.includes('\u0000')
+                ? // eslint-disable-next-line no-control-regex -- matching U+0000 is the point
+                  value.replace(/\u0000/g, '')
+                : value
         ) as T
     }
     if (Array.isArray(value)) {
-        return value.map((entry) => sanitizeForPostgres(entry)) as T
+        return value.map((entry): unknown => sanitizeForPostgres(entry)) as T
     }
     // Plain objects only: a Date / Buffer / class instance must pass through
     // untouched, or the driver loses its type.
@@ -113,30 +115,48 @@ const toRecord = (
     emittedAt: row.emittedAt,
 })
 
-export function makeCoreEventLogRepository(
-    database: Context.Service.Shape<typeof DatabasePort>
-): CoreEventLogRepositoryShape {
-    return {
-        insertMany: (logs) =>
-            logs.length === 0
-                ? Effect.void
-                : storage(database, (db) =>
-                      db.insert(coreEventLogs).values(
-                          logs.map((log) => ({
-                              namespace: sanitizeForPostgres(log.namespace),
-                              eventName: sanitizeForPostgres(log.eventName),
-                              eventKey: sanitizeForPostgres(log.eventKey),
-                              sequence: log.sequence,
-                              input: sanitizeForPostgres(log.input),
-                              output: sanitizeForPostgres(log.output),
-                              emittedAt: log.emittedAt,
-                              createdAt: new Date(),
-                          }))
-                      )
-                  ).pipe(Effect.asVoid),
+export class CoreEventLogRepository extends Context.Service<
+    CoreEventLogRepository,
+    CoreEventLogRepositoryShape
+>()('shared/CoreEventLogRepository') {
+    /**
+     * The database is a constructor argument: the dispatcher and the journal's store run outside an
+     * Effect method that could yield it (the dispatcher's `run` is a lifecycle member).
+     */
+    static readonly live = class CoreEventLogRepositoryImpl implements CoreEventLogRepositoryShape {
+        constructor(
+            private readonly database: Context.Service.Shape<
+                typeof DatabasePort
+            >
+        ) {}
 
-        findRecentByEventKey: (input) =>
-            storage(database, (db) =>
+        insertMany(
+            logs: CoreEventLogPersistInput[]
+        ): ReturnType<CoreEventLogRepositoryShape['insertMany']> {
+            if (logs.length === 0) return Effect.void
+            return storage(this.database, (db) =>
+                db.insert(coreEventLogs).values(
+                    logs.map((log) => ({
+                        namespace: sanitizeForPostgres(log.namespace),
+                        eventName: sanitizeForPostgres(log.eventName),
+                        eventKey: sanitizeForPostgres(log.eventKey),
+                        sequence: log.sequence,
+                        input: sanitizeForPostgres(log.input),
+                        output: sanitizeForPostgres(log.output),
+                        emittedAt: log.emittedAt,
+                        createdAt: new Date(),
+                    }))
+                )
+            ).pipe(Effect.asVoid)
+        }
+
+        findRecentByEventKey(input: {
+            namespace: string
+            eventName: string
+            eventKey: string
+            limit: number
+        }): ReturnType<CoreEventLogRepositoryShape['findRecentByEventKey']> {
+            return storage(this.database, (db) =>
                 db
                     .select()
                     .from(coreEventLogs)
@@ -152,10 +172,15 @@ export function makeCoreEventLogRepository(
                         desc(coreEventLogs.sequence)
                     )
                     .limit(input.limit)
-            ).pipe(Effect.map((rows) => rows.map(toRecord).reverse())),
+            ).pipe(Effect.map((rows) => rows.map(toRecord).reverse()))
+        }
 
-        findRecentByEventName: (input) =>
-            storage(database, (db) =>
+        findRecentByEventName(input: {
+            namespace: string
+            eventName: string
+            limit: number
+        }): ReturnType<CoreEventLogRepositoryShape['findRecentByEventName']> {
+            return storage(this.database, (db) =>
                 db
                     .select()
                     .from(coreEventLogs)
@@ -170,11 +195,7 @@ export function makeCoreEventLogRepository(
                         desc(coreEventLogs.sequence)
                     )
                     .limit(input.limit)
-            ).pipe(Effect.map((rows) => rows.map(toRecord).reverse())),
+            ).pipe(Effect.map((rows) => rows.map(toRecord).reverse()))
+        }
     }
 }
-
-export class CoreEventLogRepository extends Context.Service<
-    CoreEventLogRepository,
-    CoreEventLogRepositoryShape
->()('shared/CoreEventLogRepository') {}

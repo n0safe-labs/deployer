@@ -11,6 +11,8 @@ import { GitInputInvalid } from '../errors'
 
 import { assertGitRef, assertRepositoryUrl } from './git-input'
 
+import type { GitServiceShape } from './git.service'
+
 const { raw, simpleGit } = vi.hoisted(() => {
     const raw = vi.fn(() => Promise.resolve(''))
     return { raw, simpleGit: vi.fn(() => ({ raw })) }
@@ -18,7 +20,7 @@ const { raw, simpleGit } = vi.hoisted(() => {
 
 vi.mock('simple-git', () => ({ simpleGit }))
 
-const { makeGitService } = await import('./git.service')
+const { GitService } = await import('./git.service')
 
 /**
  * DEPLOY-030: branch/commit and repository URL reach a `git` argv. A value starting with `-`
@@ -27,12 +29,12 @@ const { makeGitService } = await import('./git.service')
  */
 describe('git input validation', () => {
     let root: string
-    let service: ReturnType<typeof makeGitService>
+    let service: GitServiceShape
 
     beforeEach(() => {
         vi.clearAllMocks()
         root = mkdtempSync(join(tmpdir(), 'git-input-'))
-        service = makeGitService({ workspaceDir: join(root, 'workspace') })
+        service = new GitService.live(join(root, 'workspace'))
     })
 
     afterEach(() => {

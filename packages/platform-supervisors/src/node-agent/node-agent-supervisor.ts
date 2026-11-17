@@ -32,7 +32,7 @@ import {
     SupervisedResourceMissing,
     SupervisedResourceUnavailable,
 } from '../errors'
-import { makeSwarmServiceOps } from '../swarm-service/swarm-service-ops'
+import { SwarmServiceOpsLive } from '../swarm-service/swarm-service-ops'
 
 import { nodeAgentSwarmSpec } from './node-agent-swarm-spec'
 import {
@@ -76,7 +76,7 @@ export function makeNodeAgentSwarmSupervisor({
     config,
     logger,
 }: NodeAgentSwarmDeps): NodeAgentSwarmSupervisor {
-    const ops = makeSwarmServiceOps(engine)
+    const ops = new SwarmServiceOpsLive(engine)
     const desiredSpec = (): SwarmServiceSpecInput =>
         nodeAgentSwarmSpec({
             name: config.serviceName(),
@@ -104,7 +104,7 @@ export function makeNodeAgentSwarmSupervisor({
     const releaseHostContainer: Effect.Effect<void> = Effect.suspend(() =>
         engine.containers.inspect(NODE_AGENT_CONTAINER_NAME).pipe(
             Effect.flatMap((container) =>
-                container.Config.Labels?.[NODE_AGENT_ROLE_LABEL] ===
+                container.Config.Labels[NODE_AGENT_ROLE_LABEL] ===
                 NODE_AGENT_ROLE
                     ? engine.containers
                           .removeIfExists(NODE_AGENT_CONTAINER_NAME)

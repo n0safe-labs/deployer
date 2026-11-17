@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import {
     GitHubAppConfigInvalid,
     GitHubAppNotRegistered,
-    makeGitHubService,
+    GitHubService,
 } from './github.service'
 
 const privateKey = generateKeyPairSync('rsa', {
@@ -17,7 +17,7 @@ const privateKey = generateKeyPairSync('rsa', {
 
 describe('GitHubService registry', () => {
     it('registers an App per organization and forgets it on unregister', async () => {
-        const github = makeGitHubService()
+        const github = new GitHubService.live()
         expect(github.hasAppForOrganization('acme')).toBe(false)
         await Effect.runPromise(
             github.registerInstallation('acme', { appId: '1', privateKey })
@@ -29,7 +29,7 @@ describe('GitHubService registry', () => {
     })
 
     it('fails with GitHubAppNotRegistered for an unknown organization, on every installation call', async () => {
-        const github = makeGitHubService()
+        const github = new GitHubService.live()
         for (const call of [
             github.getAppForOrganization('ghost'),
             github.listInstallations('ghost'),
@@ -53,7 +53,7 @@ describe('GitHubService registry', () => {
     it('refuses credentials that cannot build an App', async () => {
         const error = await Effect.runPromise(
             Effect.flip(
-                makeGitHubService().registerInstallation('acme', {
+                new GitHubService.live().registerInstallation('acme', {
                     appId: '',
                     privateKey: '',
                 })
@@ -65,7 +65,7 @@ describe('GitHubService registry', () => {
     it('answers a bad webhook signature as false, never an error', async () => {
         expect(
             await Effect.runPromise(
-                makeGitHubService().verifyWebhookSignature(
+                new GitHubService.live().verifyWebhookSignature(
                     '{}',
                     'sha256=bad',
                     'secret'

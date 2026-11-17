@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import {
-    makePlatformRoutesSource,
+    PlatformRoutesSource,
     dedupeRoutes,
     dnsLabel,
     hostnameOf,
@@ -51,7 +51,7 @@ describe('PlatformRoutesSource', () => {
             [],
             [],
         ])
-        const source = makePlatformRoutesSource({ db })
+        const source = new PlatformRoutesSource.live({ db })
 
         const routes = await Effect.runPromise(source.listSupervisedRoutes())
 
@@ -77,7 +77,7 @@ describe('PlatformRoutesSource', () => {
             [],
             [],
         ])
-        const source = makePlatformRoutesSource({ db })
+        const source = new PlatformRoutesSource.live({ db })
 
         const routes = await Effect.runPromise(source.listSupervisedRoutes())
 
@@ -111,7 +111,7 @@ describe('PlatformRoutesSource', () => {
             ],
             [],
         ])
-        const source = makePlatformRoutesSource({ db })
+        const source = new PlatformRoutesSource.live({ db })
 
         const routes = await Effect.runPromise(source.listSupervisedRoutes())
 
@@ -143,7 +143,7 @@ describe('PlatformRoutesSource', () => {
             [],
         ])
         const routes = await Effect.runPromise(
-            makePlatformRoutesSource({ db }).listSupervisedRoutes()
+            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
         )
         expect(routes[0]).toMatchObject({
             label: 'api-shop',
@@ -164,7 +164,7 @@ describe('PlatformRoutesSource', () => {
                 },
             ],
         ])
-        const source = makePlatformRoutesSource({ db })
+        const source = new PlatformRoutesSource.live({ db })
 
         const routes = await Effect.runPromise(source.listSupervisedRoutes())
 
@@ -200,7 +200,7 @@ describe('PlatformRoutesSource', () => {
             ],
             [],
         ])
-        const source = makePlatformRoutesSource({ db })
+        const source = new PlatformRoutesSource.live({ db })
 
         const routes = await Effect.runPromise(source.listSupervisedRoutes())
         expect(routes).toEqual([])
