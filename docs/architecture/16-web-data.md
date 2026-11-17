@@ -162,6 +162,20 @@ Consequence: no global loading screen. `app/loading.tsx` returns `null` (the
 boundary is load-bearing, the spinner was not), and `(app)/layout.tsx` renders
 `children` directly instead of behind a `Loader`.
 
+Two URL reads used to defeat that and were removed:
+
+- **The client page wrapper** (`page-wrappers/client.tsx`) read `useParams()` and
+  the nuqs-backed search state on EVERY page, including routes whose schemas
+  declare nothing. Both are URL data; Next reported
+  `instant-shell-url-data` on navigation and the nuqs adapter had to be mounted
+  in the root layout. The wrapper now renders a URL-free body unless the route
+  declares params or search keys.
+- **The loader** started its prefetches even when the request carried no cookie
+  at all, so every query answered 401 and the failures were dehydrated as
+  *pending* promises — the browser logged "a query that was dehydrated as
+  pending ended up rejecting". An empty jar now skips the loader; the page's own
+  request (after the middleware gate) or the client fetches the data.
+
 A shell that is only `animate-pulse` divs is a regression, not a feature: the test is
 the visible text in `.next/server/app/<route>.html`, not the `◐` marker.
 

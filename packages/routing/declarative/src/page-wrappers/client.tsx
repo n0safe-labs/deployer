@@ -146,6 +146,29 @@ function fallbackBuildUrl(
  * (via `router.push`/`router.replace`ad) or the search/query string
  * (via the nuqs-backed setter).
  */
+/** Does this schema declare any field at all? (`{}` is then its only value.) */
+function schemaHasKeys(schema: z.ZodType): boolean {
+    const shape = (schema as { shape?: Record<string, unknown> }).shape
+    return shape !== undefined && Object.keys(shape).length > 0
+}
+
+type ClientRouteHelpers<
+    Params extends z.ZodType,
+    Search extends z.ZodType,
+> = {
+    params: z.output<Params>
+    search: z.output<Search>
+    route: PageRouteHelpers<Params, Search>
+}
+
+/**
+ * Live route helpers: reads the URL (`useParams` + nuqs-backed search state).
+ *
+ * Only for routes that DECLARE params or search keys. Both are URL data, and on a
+ * route whose schemas are empty they were still read on every page — which kept a
+ * navigation from painting its shell (Next's `instant-shell-url-data`) and made
+ * the nuqs adapter mandatory in the root layout.
+ */
 function useClientRouteHelpers<
     Params extends z.ZodType,
     Search extends z.ZodType,
@@ -153,11 +176,7 @@ function useClientRouteHelpers<
     schemas: SchemasConfig<Params, Search>,
     runtime: RouteRuntimeConfig<Params, Search> | undefined,
     router: ReturnType<typeof useRouter>
-): {
-    params: z.output<Params>
-    search: z.output<Search>
-    route: PageRouteHelpers<Params, Search>
-} {
+): ClientRouteHelpers<Params, Search> {
     // Live URL path parameters (Next.js).
     const rawNextParams = useNextParams()
     const parsedParams = schemas.params.safeParse(rawNextParams)
@@ -183,6 +202,47 @@ function useClientRouteHelpers<
         return [fallback, () => undefined]
     })()
 
+    return useRouteHelpers(
+        schemas,
+        runtime,
+        router,
+        params,
+        search,
+        setSearchParamsRaw
+    )
+}
+
+/** Route helpers for a route that declares neither params nor search keys. */
+function useStaticRouteHelpers<
+    Params extends z.ZodType,
+    Search extends z.ZodType,
+>(
+    schemas: SchemasConfig<Params, Search>,
+    runtime: RouteRuntimeConfig<Params, Search> | undefined,
+    router: ReturnType<typeof useRouter>
+): ClientRouteHelpers<Params, Search> {
+    return useRouteHelpers(
+        schemas,
+        runtime,
+        router,
+        schemas.params.parse({}),
+        schemas.search.parse({}),
+        () => undefined
+    )
+}
+
+/** The setters, shared by the live and the URL-free variants. */
+function useRouteHelpers<
+    Params extends z.ZodType,
+    Search extends z.ZodType,
+>(
+    schemas: SchemasConfig<Params, Search>,
+    runtime: RouteRuntimeConfig<Params, Search> | undefined,
+    router: ReturnType<typeof useRouter>,
+    params: z.output<Params>,
+    search: z.output<Search>,
+    setSearchParamsRaw: (value: z.input<Search> | null) => void
+): ClientRouteHelpers<Params, Search> {
     const buildUrl = React.useCallback(
         (nextParams?: z.input<Params>, nextSearch?: z.input<Search>) => {
             if (runtime?.buildUrl) {
@@ -353,24 +413,52 @@ export function createPage<
         BasePageProps &
         AdditionalProps
 
-    function InnerComponent(props: WrapperProps): React.ReactNode {
-        const router = useRouter()
-        const { params, search, route } = useClientRouteHelpers<Params, Search>(
-            schemas,
-            runtime,
-            router
-        )
+    function PageBody({
+        helpers,
+        props,
+    }: {
+        helpers: ClientRouteHelpers<Params, Search>
+        props: WrapperProps
+    }): React.ReactNode {
         const additionalProps = extractAdditionalProps(props)
 
         const componentProps: UnwrappedPageProps<Params, Search> &
             AdditionalProps = {
             ...(additionalProps as AdditionalProps),
-            params,
-            searchParams: search,
-            route,
+            params: helpers.params,
+            searchParams: helpers.search,
+            route: helpers.route,
         }
 
         return <Component {...componentProps} />
+    }
+
+    /** Route declares params or search keys: read them from the URL. */
+    function LivePage(props: WrapperProps): React.ReactNode {
+        const router = useRouter()
+        const helpers = useClientRouteHelpers<Params, Search>(
+            schemas,
+            runtime,
+            router
+        )
+        return <PageBody helpers={helpers} props={props} />
+    }
+
+    /** Route declares neither: no URL read at all. */
+    function StaticPage(props: WrapperProps): React.ReactNode {
+        const router = useRouter()
+        const helpers = useStaticRouteHelpers<Params, Search>(
+            schemas,
+            runtime,
+            router
+        )
+        return <PageBody helpers={helpers} props={props} />
+    }
+
+    function InnerComponent(props: WrapperProps): React.ReactNode {
+        const live =
+            schemaHasKeys(schemas.params) || schemaHasKeys(schemas.search)
+        return live ? <LivePage {...props} /> : <StaticPage {...props} />
     }
 
     function WrappedComponent(props: WrapperProps): React.ReactNode {
@@ -446,22 +534,24 @@ export function createSessionPage<
         BasePageProps &
         Omit<AdditionalProps, keyof ClientSessionProps<S>>
 
-    function InnerComponent(props: WrapperProps): React.ReactNode {
-        const authAdapter = getClientAuthAdapter()
-        const sessionHook = authAdapter.useSession()
-        const router = useRouter()
-        const { params, search, route } = useClientRouteHelpers<Params, Search>(
-            schemas,
-            runtime,
-            router
-        )
+    function SessionBody({
+        helpers,
+        props,
+        sessionHook,
+    }: {
+        helpers: ClientRouteHelpers<Params, Search>
+        props: WrapperProps
+        sessionHook: ReturnType<
+            ReturnType<typeof getClientAuthAdapter>['useSession']
+        >
+    }): React.ReactNode {
         const additionalProps = extractAdditionalProps(props)
 
         const componentProps = {
             ...(additionalProps as AdditionalProps),
-            params,
-            searchParams: search,
-            route,
+            params: helpers.params,
+            searchParams: helpers.search,
+            route: helpers.route,
             session: sessionHook.data ?? null,
             isLoading: sessionHook.isPending === true,
             refetch: () => {
@@ -472,6 +562,48 @@ export function createSessionPage<
             ClientSessionProps<S>
 
         return <Component {...componentProps} />
+    }
+
+    function LivePage(props: WrapperProps): React.ReactNode {
+        const authAdapter = getClientAuthAdapter()
+        const sessionHook = authAdapter.useSession()
+        const router = useRouter()
+        const helpers = useClientRouteHelpers<Params, Search>(
+            schemas,
+            runtime,
+            router
+        )
+        return (
+            <SessionBody
+                helpers={helpers}
+                props={props}
+                sessionHook={sessionHook}
+            />
+        )
+    }
+
+    function StaticPage(props: WrapperProps): React.ReactNode {
+        const authAdapter = getClientAuthAdapter()
+        const sessionHook = authAdapter.useSession()
+        const router = useRouter()
+        const helpers = useStaticRouteHelpers<Params, Search>(
+            schemas,
+            runtime,
+            router
+        )
+        return (
+            <SessionBody
+                helpers={helpers}
+                props={props}
+                sessionHook={sessionHook}
+            />
+        )
+    }
+
+    function InnerComponent(props: WrapperProps): React.ReactNode {
+        const live =
+            schemaHasKeys(schemas.params) || schemaHasKeys(schemas.search)
+        return live ? <LivePage {...props} /> : <StaticPage {...props} />
     }
 
     function WrappedComponent(props: WrapperProps): React.ReactNode {
