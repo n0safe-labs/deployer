@@ -288,6 +288,12 @@ function createServerRouteHelpers<
  * )
  * ```
  */
+/** Does this schema declare any field at all? (`{}` is then its only value.) */
+function schemaHasKeys(schema: z.ZodType): boolean {
+    const shape = (schema as { shape?: Record<string, unknown> }).shape
+    return shape !== undefined && Object.keys(shape).length > 0
+}
+
 export function createPage<
     Params extends z.ZodType,
     Search extends z.ZodType,
@@ -308,8 +314,17 @@ export function createPage<
     async function WrappedComponent(
         props: WrapperProps
     ): Promise<React.ReactNode> {
-        const rawParams = await props.params
-        const rawSearchParams = await props.searchParams
+        // ── EMPTY SCHEMAS MUST NOT READ URL DATA ────────────────────────────
+        // `await props.searchParams` is a dynamic API. Awaiting it for a page
+        // whose route declares no search schema turned every such page into a
+        // dynamic hole: its static content (a hero, a form) vanished from the
+        // prerendered shell and the route became `◐` with an empty fallback.
+        // A schema with no keys has exactly one valid value, so skip the read.
+        const hasParams = schemaHasKeys(schemas.params)
+        const hasSearch = schemaHasKeys(schemas.search)
+
+        const rawParams = hasParams ? await props.params : {}
+        const rawSearchParams = hasSearch ? await props.searchParams : {}
         const params = schemas.params.parse(rawParams)
         const searchParams = schemas.search.parse(rawSearchParams)
         const route = createServerRouteHelpers(params, searchParams, runtime)

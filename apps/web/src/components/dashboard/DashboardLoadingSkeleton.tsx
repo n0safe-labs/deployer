@@ -14,6 +14,8 @@
 
 import { cn } from '@n0safe-labs/ui/lib/utils'
 
+import { NAV_GROUPS } from './navigation'
+
 // Skeleton primitive - animated pulse effect
 function Skeleton({
     className,
@@ -31,10 +33,13 @@ function Skeleton({
 function SidebarSkeleton() {
     return (
         <div className="bg-sidebar flex h-screen w-64 flex-col border-r">
-            {/* Header with logo */}
+            {/* Header with logo — the BRAND is static, so the prerendered shell
+                says what this is instead of showing a grey bar. */}
             <div className="flex h-14 items-center gap-3 border-b px-4">
                 <Skeleton className="h-8 w-8 rounded-lg" />
-                <Skeleton className="h-5 w-28" />
+                <span className="text-base font-semibold tracking-tight">
+                    Deployer
+                </span>
             </div>
 
             {/* User section */}
@@ -46,32 +51,38 @@ function SidebarSkeleton() {
                 </div>
             </div>
 
-            {/* Navigation items */}
-            <div className="flex-1 space-y-1 p-3">
-                {/* Main section */}
-                <Skeleton className="mb-3 h-3 w-16" />
-                {Array.from({ length: 4 }, (_, i) => (
-                    <div
-                        key={i}
-                        className="flex items-center gap-3 rounded-lg px-3 py-2"
-                    >
-                        <Skeleton className="h-5 w-5" />
-                        <Skeleton className="h-4 w-20" />
-                    </div>
-                ))}
-
-                {/* Second section */}
-                <Skeleton className="mt-6 mb-3 h-3 w-20" />
-                {Array.from({ length: 3 }, (_, i) => (
-                    <div
-                        key={i}
-                        className="flex items-center gap-3 rounded-lg px-3 py-2"
-                    >
-                        <Skeleton className="h-5 w-5" />
-                        <Skeleton className="h-4 w-24" />
-                    </div>
-                ))}
-            </div>
+            {/* Navigation items — the LABELS are static (they come from the same
+                NAV_GROUPS the rail renders), so the shell is a usable map of the
+                app immediately; only the active state is dynamic. Dimmed because
+                the links are not interactive until the rail streams in. */}
+            <nav
+                aria-label="Dashboard"
+                className="flex-1 space-y-1 overflow-hidden p-3"
+            >
+                {NAV_GROUPS.filter((group) => group.adminOnly !== true).map(
+                    (group) => (
+                        <div key={group.id}>
+                            <p className="text-muted-foreground/70 mt-4 mb-1 px-3 text-xs font-medium tracking-wide uppercase first:mt-0">
+                                {group.label}
+                            </p>
+                            {group.items
+                                .filter((item) => item.adminOnly !== true)
+                                .slice(0, 4)
+                                .map((item) => (
+                                    <div
+                                        key={item.title}
+                                        className="text-muted-foreground/80 flex items-center gap-3 rounded-lg px-3 py-2 text-sm"
+                                    >
+                                        <item.icon className="h-4 w-4 shrink-0" />
+                                        <span className="truncate">
+                                            {item.title}
+                                        </span>
+                                    </div>
+                                ))}
+                        </div>
+                    )
+                )}
+            </nav>
 
             {/* Footer */}
             <div className="border-t p-3">
@@ -102,6 +113,12 @@ function HeaderSkeleton() {
                 <Skeleton className="h-4 w-20" />
                 <span className="text-muted-foreground">/</span>
                 <Skeleton className="h-4 w-16" />
+            </div>
+
+            {/* Search — static label, same as the live trigger */}
+            <div className="text-muted-foreground ml-auto flex items-center gap-2 text-sm">
+                <span className="bg-muted animate-pulse h-4 w-4 rounded" />
+                Search
             </div>
         </header>
     )

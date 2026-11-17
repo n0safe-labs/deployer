@@ -120,6 +120,30 @@ for, and the client's first render matches without a second request.
 (column density, a collapsed panel): persisting those in the URL makes every
 toggle a navigation.
 
+## 16.2.4 What the shell actually contains
+
+PPR is only worth having if the prerendered shell is useful. Measured on a
+production build:
+
+| Route | Shell |
+|---|---|
+| `/` | 161 words — hero, feature copy, "Sign in" (the whole landing page) |
+| `/dashboard/nodes` | 37 words — brand, group labels and every nav entry, "Search" |
+
+Two rules produced that:
+
+1. **A page with no params and no search must not read URL data.** `createPage`
+   skips `await props.params` / `await props.searchParams` when the schema has no
+   keys. Awaiting them is a dynamic API, and it turned the landing page's hero into
+   a dynamic hole (shell: the words "Loading…").
+2. **The chrome skeleton carries the real labels.** `DashboardLoadingSkeleton`
+   renders `NAV_GROUPS` (brand, groups, items) instead of grey bars, so the first
+   paint is a usable map of the app; only the active state and the user block are
+   dynamic.
+
+A shell that is only `animate-pulse` divs is a regression, not a feature: the test is
+the visible text in `.next/server/app/<route>.html`, not the `◐` marker.
+
 ## 16.3 Cache control (`cacheComponents: true`)
 
 This app enables `cacheComponents`, which changes three things:
