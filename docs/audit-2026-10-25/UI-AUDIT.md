@@ -5,7 +5,10 @@
 Whole-surface review of the operator console (`apps/web`), split into 15 parallel
 read-only audits and consolidated in [`SUMMARY.md`](./SUMMARY.md).
 
-**Totals: 259 findings — 23 S1, 142 S2, 88 S3, 6 S4.** Twelve S1s are surfaces
+**Wave 1 totals: 259 findings — 23 S1, 142 S2, 88 S3, 6 S4.** Wave 2 (30
+target-design proposals) is consolidated in [REDESIGN.md](./REDESIGN.md),
+[DELETE-LIST.md](./DELETE-LIST.md), [NEW-FEATURES.md](./NEW-FEATURES.md) and
+[IMPLEMENTATION.md](./IMPLEMENTATION.md). Twelve S1s are surfaces
 that report success they did not perform; see the S1 register in the summary.
 
 - **Scope:** `apps/web` at `e4bcbfb6a` — 65 dashboard pages, 7 auth pages, the

@@ -1,6 +1,6 @@
 # Production-readiness audit — 2026-10-25
 
-**UI audit:** [UI-AUDIT.md](UI-AUDIT.md) — 15 parallel UI/UX audits of `apps/web`, 259 findings (23 S1), consolidated plan in [SUMMARY.md](SUMMARY.md).
+**UI audit:** [UI-AUDIT.md](UI-AUDIT.md) — 15 UI/UX audits (259 findings, 23 S1) in [SUMMARY.md](SUMMARY.md), plus **wave 2**: 30 target-design proposals consolidated in [REDESIGN.md](REDESIGN.md), [DELETE-LIST.md](DELETE-LIST.md), [NEW-FEATURES.md](NEW-FEATURES.md) and [IMPLEMENTATION.md](IMPLEMENTATION.md).
 
 Eleven parallel audits, each reading the source directly (no scripts, docs treated as claims, code as truth). Per-area detail with `path:line` evidence is in the sibling files:
 
