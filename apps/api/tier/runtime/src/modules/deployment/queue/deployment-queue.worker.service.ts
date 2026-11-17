@@ -522,15 +522,14 @@ function executeJob(
 > {
     return Effect.gen(function* () {
         const deploymentId = job.payload.deploymentId ?? ''
-        // DEPLOY-075: there is no rollback executor in this tier. Refuse the job
-        // loudly instead of letting the deploy path run and stamp the row `success`
-        // with nothing reverted. `BadRequestError` is permanent: no retry burn.
+        // DEPLOY-074: a rollback builds nothing — it redeploys the target's recorded image. Its runtime execution
+        // happens in `completeQueueJob`, which runs after this job's (empty) worker result is recorded.
         if (job.type === 'rollback') {
-            return yield* Effect.fail(
-                new BadRequestError(
-                    'Rollback is not supported yet: this runtime cannot redeploy a previous artifact. Use "Redeploy latest" (retry) until rollback lands.'
-                )
-            )
+            return {
+                queueSource: QUEUE_SOURCE,
+                jobType: job.type,
+                rollback: true,
+            }
         }
         const storageBinding = extractStorageBindingFromPayload(job.payload)
         const executionPlan = extractExecutionPlanFromPayload(job.payload)

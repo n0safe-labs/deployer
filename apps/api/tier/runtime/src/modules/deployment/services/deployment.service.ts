@@ -93,6 +93,7 @@ import type { DeploymentExecutionWorkflowShape } from './deployment-execution-wo
 import {
     buildReleaseManifest,
     copyReleaseManifestForRetry,
+    copyReleaseManifestForRollback,
     resolveDeploymentRequest,
 } from './deployment-request-resolution'
 import type { CodeProviderRegistryShape } from '../../providers/code/shared/code-provider-registry.service'
@@ -101,7 +102,6 @@ import { DEFAULT_UPLOADS_DIR } from '../../providers/code/upload/services/upload
 import type { DeploymentRepositoryPort } from '../deployment.ports'
 import type { DeploymentEventService } from '../events/deployment-event.service'
 import type { DeploymentQueueLifecycleShape } from '../queue/deployment-queue-lifecycle.service'
-import type { DeploymentRow } from '../repositories/deployment.repository'
 import type { StoragePolicyResolverRegistryShape } from '../storage/policy/storage-policy-resolver-registry.service'
 import type { StorageProviderRegistryShape } from '../storage/storage-provider-registry.service'
 
@@ -111,6 +111,21 @@ const CANCELLABLE_STATUSES = [
     'building',
     'deploying',
 ] as const
+
+/** The env snapshot a deploy job carries inside `runtimeConfiguration`; a rollback copies it verbatim. */
+function extractRuntimeEnvironment(
+    context: unknown
+): Record<string, string> | null {
+    if (!isRecord(context) || !isRecord(context.runtimeConfiguration)) {
+        return null
+    }
+    const environment = context.runtimeConfiguration.environment
+    if (!isRecord(environment)) return null
+    const entries = Object.entries(environment).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string'
+    )
+    return entries.length > 0 ? Object.fromEntries(entries) : null
+}
 
 type StreamReplayInput = {
     replay: boolean
@@ -1154,7 +1169,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         userId: string,
         reason?: string,
         actorPlatformRole: PlatformRole | null = null
-    ): Promise<DeploymentRow> {
+    ) {
         const [fromDeployment, targetDeployment] = await Promise.all([
             getDeploymentById(fromDeploymentId),
             getDeploymentById(targetDeploymentId),
@@ -1178,16 +1193,192 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             })
         }
 
-        // DEPLOY-075: the runtime tier has no rollback executor. It used to create a
-        // rollback row, run the deploy path with no artifact and persist `success` —
-        // green with nothing reverted. Until a real revert exists (DEPLOY-074), fail
-        // with a typed error instead of lying.
-        throw new RuntimeInvalid({
-            reason:
-                `Rollback is not supported yet${reason ? ` (requested: ${reason})` : ''}: ` +
-                'this runtime cannot redeploy a previous artifact. ' +
-                'Use "Redeploy latest" (retry) until rollback lands.',
+        // DEPLOY-074: a revert is manifest-driven. Without the sealed plan or the recorded image there is
+        // nothing deterministic to restore, and creating a row that cannot succeed is how rollback used to lie.
+        const targetManifest = isRecord(targetDeployment.releaseManifest)
+            ? targetDeployment.releaseManifest
+            : null
+        if (!targetManifest) {
+            throw new RuntimeInvalid({
+                reason: `Deployment '${targetDeploymentId}' has no sealed release manifest; it predates the manifest and cannot be rolled back to`,
+            })
+        }
+        if (!targetDeployment.containerImage?.trim()) {
+            throw new RuntimeInvalid({
+                reason: `Deployment '${targetDeploymentId}' has no recorded container image (it may have been pruned); rollback cannot rebuild it`,
+            })
+        }
+
+        const runtimeConfigurationSeed =
+            await deploymentRepository.getRuntimeConfigurationSeed(
+                fromDeployment.serviceId
+            )
+        if (!runtimeConfigurationSeed) {
+            throw new RuntimeNotFound({
+                reason: `Service '${fromDeployment.serviceId}' not found`,
+            })
+        }
+        const resolvedRuntimeConfiguration = await host.runUnwrapped(
+            runtimeConfigurationAccessor.resolveForDeployment({
+                serviceId: fromDeployment.serviceId,
+                projectId: runtimeConfigurationSeed.projectId,
+                environment: fromDeployment.environment,
+                sourceType: targetDeployment.sourceType,
+                projectSettings: runtimeConfigurationSeed.projectSettings,
+                serviceRecord: runtimeConfigurationSeed.service,
+            })
+        )
+        const rollbackTransition =
+            deploymentStateMachineService.evaluateRollbackTransition(
+                {
+                    sourceStatus: fromDeployment.status,
+                    targetStatus: targetDeployment.status,
+                    sourceEnvironment: fromDeployment.environment,
+                    targetEnvironment: targetDeployment.environment,
+                },
+                buildStateMachineScopeConfig(resolvedRuntimeConfiguration)
+            )
+        if (!rollbackTransition.canProceed) {
+            throw new RuntimeInvalid({
+                reason: rollbackTransition.violations
+                    .map((violation) => violation.message)
+                    .join(' '),
+            })
+        }
+
+        const rollbackDeploymentId = randomUUID()
+        const rollback = await deploymentRepository.create({
+            id: rollbackDeploymentId,
+            serviceId: fromDeployment.serviceId,
+            triggeredBy: userId,
+            environment: fromDeployment.environment,
+            environmentId: fromDeployment.environmentId,
+            sourceType: targetDeployment.sourceType,
+            sourceConfig: targetDeployment.sourceConfig ?? undefined,
+            releaseManifest: copyReleaseManifestForRollback({
+                manifest: targetManifest,
+                deploymentId: rollbackDeploymentId,
+                parentDeploymentId: fromDeploymentId,
+            }),
+            metadata: {
+                rollbackFrom: fromDeploymentId,
+                targetDeploymentId,
+                ...(reason ? { rollbackReason: reason } : {}),
+            },
         })
+        const rollbackRecord = await deploymentRepository.createRollback({
+            fromDeploymentId,
+            toDeploymentId: rollback.id,
+            triggeredBy: userId,
+            reason: reason ?? null,
+            metadata: { targetDeploymentId },
+        })
+
+        const projectId = await deploymentRepository.getServiceProjectId(
+            rollback.serviceId
+        )
+
+        await emitLifecycleQueued(
+            rollback,
+            fromDeployment.status,
+            'Rollback deployment queued'
+        )
+
+        // The target's persisted job carries the env snapshot the failed run used. It is copied so the revert
+        // restores the configuration the artifact was built and deployed with, not whatever the service says now.
+        const targetJob = (
+            await host.runUnwrapped(
+                queue.listQueueJobs({
+                    deploymentId: targetDeploymentId,
+                    limit: 1,
+                    offset: 0,
+                })
+            )
+        ).items[0]
+        const runtimeEnvironmentVariables = extractRuntimeEnvironment(
+            targetJob?.payload.context
+        )
+        const targetContext = targetJob?.payload.context
+        const storageBinding =
+            isRecord(targetContext) && isRecord(targetContext.storageBinding)
+                ? targetContext.storageBinding
+                : null
+
+        await enqueueQueueJob({
+            type: 'rollback',
+            idempotencyKey: `rollback:${rollbackRecord.id}`,
+            payload: {
+                deploymentId: rollback.id,
+                serviceId: rollback.serviceId,
+                projectId:
+                    targetJob?.payload.projectId ?? projectId ?? undefined,
+                environment: rollback.environment,
+                observability: {
+                    correlationId: randomUUID(),
+                    source: 'deployment.rollback',
+                },
+                context: {
+                    rollbackId: rollbackRecord.id,
+                    fromDeploymentId,
+                    targetDeploymentId,
+                    planHash: targetManifest.planHash ?? null,
+                    ...(runtimeEnvironmentVariables
+                        ? { runtimeEnvironmentVariables }
+                        : {}),
+                    ...(storageBinding ? { storageBinding } : {}),
+                },
+            },
+            maxAttempts: 5,
+            metadata: {
+                reason: 'deployment_rollback',
+                source: 'deployment.rollback',
+            },
+        })
+
+        await deploymentRepository.insertLog(rollback.id, {
+            level: 'info',
+            message: 'Rollback deployment queued',
+            phase: 'queued',
+            stage: 'rollback',
+            metadata: {
+                rollbackId: rollbackRecord.id,
+                rollbackFrom: fromDeploymentId,
+                targetDeploymentId,
+                ...(reason ? { reason } : {}),
+            },
+        })
+        const now = new Date().toISOString()
+        deploymentEventService.emit(
+            'deploymentTriggered',
+            { serviceId: rollback.serviceId },
+            {
+                serviceId: rollback.serviceId,
+                deployment: rollback,
+                timestamp: now,
+            }
+        )
+        deploymentEventService.emit(
+            'rollbackStarted',
+            { serviceId: fromDeployment.serviceId },
+            {
+                serviceId: fromDeployment.serviceId,
+                fromDeploymentId,
+                toDeploymentId: rollback.id,
+                timestamp: now,
+            }
+        )
+        deploymentEventService.emit(
+            'serviceStatusChanged',
+            { serviceId: rollback.serviceId },
+            {
+                serviceId: rollback.serviceId,
+                deploymentId: rollback.id,
+                status: rollback.status,
+                timestamp: now,
+            }
+        )
+
+        return rollback
     }
 
     async function getDeploymentLogs(
@@ -1964,6 +2155,25 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         }
 
         if (existing.type === 'rollback' && existing.payload.deploymentId) {
+            const targetDeploymentId = getResultString(
+                existing.payload.context,
+                'targetDeploymentId'
+            )
+            if (!targetDeploymentId) {
+                throw new RuntimeInvalid({
+                    reason: `Rollback job '${existing.id}' has no targetDeploymentId in its context — cannot determine what to roll back to`,
+                })
+            }
+            // DEPLOY-074: execute the revert BEFORE recording it. A failed execution throws here, so the job fails
+            // and the rollback row is marked failed — it can never be reported as a success that did not happen.
+            await host.runUnwrapped(
+                workflow.executeRollbackDeployment({
+                    rollbackDeploymentId: existing.payload.deploymentId,
+                    targetDeploymentId,
+                    context: existing.payload.context,
+                    observability: existing.payload.observability ?? null,
+                })
+            )
             await host.runUnwrapped(
                 workflow.persistRollbackExecutionResult(
                     existing.payload.deploymentId,

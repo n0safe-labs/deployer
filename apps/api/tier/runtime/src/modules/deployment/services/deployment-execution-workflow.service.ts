@@ -236,6 +236,137 @@ export function makeDeploymentExecutionWorkflow(
         })
     }
 
+    /**
+     * DEPLOY-074: actually revert a service by redeploying the target deployment's artifact.
+     *
+     * The target's SEALED release manifest is the source of truth for the plan (runner + runtime options); its
+     * recorded `containerImage` is the artifact. Nothing is built: the target already built successfully, and a
+     * rebuild could fail for reasons unrelated to the rollback. When either the manifest or the image is gone
+     * (pruned, external, a row from before manifests existed) this FAILS LOUDLY — a rollback that reports success
+     * without touching the running system is the bug this replaces.
+     */
+    async function executeRollbackDeployment(input: {
+        rollbackDeploymentId: string
+        targetDeploymentId: string
+        /** The rollback job's context: carries the target's recorded env snapshot and storage binding. */
+        context?: Record<string, unknown> | undefined
+        observability?: DeploymentObservabilityContext | null
+    }): Promise<{ containerImage: string }> {
+        const [rollbackDeployment, targetDeployment] = await Promise.all([
+            getDeploymentById(input.rollbackDeploymentId),
+            getDeploymentById(input.targetDeploymentId),
+        ])
+
+        const manifest = isRecord(targetDeployment.releaseManifest)
+            ? targetDeployment.releaseManifest
+            : null
+        if (!manifest) {
+            throw new RuntimeInvalid({
+                reason:
+                    `Deployment '${input.targetDeploymentId}' has no sealed release manifest, so this runtime ` +
+                    'cannot reconstruct what to roll back to. Deploy the service once with the current runtime.',
+            })
+        }
+        if (
+            typeof manifest.serviceId === 'string' &&
+            manifest.serviceId !== rollbackDeployment.serviceId
+        ) {
+            throw new RuntimeInvalid({
+                reason: `Release manifest of '${input.targetDeploymentId}' belongs to service '${manifest.serviceId}', not '${rollbackDeployment.serviceId}'`,
+            })
+        }
+
+        const image = targetDeployment.containerImage?.trim()
+        if (!image) {
+            throw new RuntimeInvalid({
+                reason:
+                    `Deployment '${input.targetDeploymentId}' has no container image recorded, so there is nothing ` +
+                    'to roll back to. Its image may have been pruned; rollback cannot rebuild it.',
+            })
+        }
+
+        const plan = isRecord(manifest.plan) ? manifest.plan : null
+        const runtimeRunner =
+            typeof plan?.runner === 'string' && plan.runner.trim().length > 0
+                ? plan.runner
+                : 'docker'
+        const runtimeRunnerOptions = runtimeRunnerOptionsSchema.safeParse(
+            plan?.runtimeRunnerOptions
+        )
+
+        const startedAt = new Date()
+        const metadata = mergeMetadata(rollbackDeployment.metadata, {
+            rollbackExecution: {
+                status: 'in_progress',
+                targetDeploymentId: input.targetDeploymentId,
+                containerImage: image,
+                startedAt: startedAt.toISOString(),
+            },
+            stage: 'rollback',
+        })
+
+        // The runtime execution below reads the image and container name from the row.
+        await deploymentRepository.persistBuildArtifacts(
+            input.rollbackDeploymentId,
+            {
+                deployStartedAt: startedAt,
+                containerImage: image,
+                containerName: targetDeployment.containerName,
+                status: 'deploying',
+                phase: 'copying_files',
+                phaseProgress: 65,
+                metadata,
+            }
+        )
+
+        await deploymentRepository.insertLog(input.rollbackDeploymentId, {
+            level: 'info',
+            message: `Reverting to deployment ${input.targetDeploymentId} (image ${image}) — no build`,
+            phase: 'deploying',
+            stage: 'rollback',
+            step: 'rollback_redeploy',
+            correlationId:
+                input.observability?.correlationId ??
+                input.rollbackDeploymentId,
+            metadata: {
+                rollbackId: input.context?.rollbackId ?? null,
+                fromDeploymentId: input.context?.fromDeploymentId ?? null,
+                targetDeploymentId: input.targetDeploymentId,
+                image,
+                planHash: manifest.planHash ?? null,
+                structured: true,
+            },
+        })
+
+        const runtimeEnvironmentVariables =
+            resolveRuntimeEnvironmentVariables(input.context)
+        const storageBinding = resolveStorageBinding(input.context)
+
+        await applyContainerLifecycle(
+            input.rollbackDeploymentId,
+            {
+                containerImage: image,
+                containerName: targetDeployment.containerName,
+                artifactDigest: null,
+                artifactSizeBytes: null,
+                buildLogsUrl: null,
+            },
+            {
+                runtimeRunner,
+                ...(runtimeRunnerOptions.success
+                    ? { runtimeRunnerOptions: runtimeRunnerOptions.data }
+                    : {}),
+                ...(runtimeEnvironmentVariables
+                    ? { runtimeEnvironmentVariables }
+                    : {}),
+                ...(storageBinding ? { storageBinding } : {}),
+            },
+            input.observability
+        )
+
+        return { containerImage: image }
+    }
+
     async function persistRollbackExecutionResult(
         rollbackDeploymentId: string,
         rollbackId: string | null,
@@ -255,13 +386,24 @@ export function makeDeploymentExecutionWorkflow(
             stage: 'active',
         })
 
-        await deploymentRepository.persistBuildArtifacts(rollbackDeploymentId, {
-            deployCompletedAt: completedAt,
-            status: 'success',
-            phase: 'active',
-            phaseProgress: 100,
-            metadata,
-        })
+        const persisted = await deploymentRepository.persistBuildArtifacts(
+            rollbackDeploymentId,
+            {
+                deployCompletedAt: completedAt,
+                status: 'success',
+                phase: 'active',
+                phaseProgress: 100,
+                metadata,
+            }
+        )
+        // The executor already persisted `success`; the terminal guard refuses a second status write, so only
+        // the completed-rollback metadata is left to record.
+        if (persisted === null) {
+            await deploymentRepository.updateMetadata(
+                rollbackDeploymentId,
+                metadata
+            )
+        }
 
         if (rollbackId) {
             await deploymentRepository.updateRollbackStatus(
@@ -1258,6 +1400,7 @@ export function makeDeploymentExecutionWorkflow(
         markBuildExecutionStarted,
         persistBuildExecutionResult,
         markRollbackExecutionStarted,
+        executeRollbackDeployment,
         persistRollbackExecutionResult,
         persistRollbackExecutionFailure,
         persistDeploymentExecutionFailure,

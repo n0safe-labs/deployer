@@ -771,6 +771,23 @@ export class DeploymentRepository {
         return row ? toDto(row) : null
     }
 
+    /**
+     * Replace the deployment's metadata without touching its status.
+     *
+     * DEPLOY-074: a rollback's row is already `success` when the completed rollback metadata is merged (the
+     * container lifecycle wrote it), and `deploymentNotTerminal()` correctly refuses a second status write.
+     * The metadata is what records that the revert completed, so it is written on its own.
+     */
+    async updateMetadata(
+        id: string,
+        metadata: DeploymentRow['metadata']
+    ): Promise<void> {
+        await this.databaseService.db
+            .update(deployments)
+            .set({ metadata, updatedAt: new Date() })
+            .where(eq(deployments.id, id))
+    }
+
     async delete(id: string) {
         await this.inTransaction(async (tx: GlobalDatabase) => {
             const [existing] = await tx

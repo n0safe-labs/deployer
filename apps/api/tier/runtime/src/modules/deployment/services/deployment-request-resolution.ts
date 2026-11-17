@@ -522,6 +522,25 @@ export function hashReleasePlan(input: {
  * DEPLOY-004/DEPLOY-003: a retry keeps the persisted plan. Only the attempts identity
  * changes; `planHash` stays the same because the plan did not change.
  */
+/**
+ * DEPLOY-074: a rollback row carries the target's sealed plan verbatim. Only the identity fields change, so the
+ * executor can read the plan from the row being reverted — `planHash` stays identical because the plan is the
+ * same one that built the image.
+ */
+export function copyReleaseManifestForRollback(input: {
+    manifest: Record<string, unknown>
+    deploymentId: string
+    parentDeploymentId: string
+    now?: Date
+}): Record<string, unknown> {
+    return {
+        ...input.manifest,
+        deploymentId: input.deploymentId,
+        parentDeploymentId: input.parentDeploymentId,
+        createdAt: (input.now ?? new Date()).toISOString(),
+    }
+}
+
 export function copyReleaseManifestForRetry(input: {
     manifest: Record<string, unknown>
     deploymentId: string

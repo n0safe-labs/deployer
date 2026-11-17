@@ -173,10 +173,37 @@ describe('DeploymentService', () => {
         updatedAt: now,
     }
 
+    const mockSealedManifest = {
+        schema: 1,
+        deploymentId: 'deploy-2',
+        serviceId: 'service-1',
+        environment: 'production',
+        environmentId: null,
+        createdAt: now,
+        actor: { userId: 'user-1' },
+        parentDeploymentId: null,
+        source: {
+            sourceType: 'github',
+            repositoryUrl: 'https://github.com/acme/repo',
+            branch: 'main',
+        },
+        plan: {
+            builder: 'dockerfile',
+            runner: 'docker',
+            runtimeRunnerOptions: null,
+        },
+        effectiveConfig: {},
+        environmentVariables: {},
+        planHash: 'sealed-plan-hash',
+    }
+
     const mockSuccessDeployment = {
         ...mockDeployment,
         id: 'deploy-2',
         status: 'success' as const,
+        containerImage: 'ghcr.io/acme/app:v1',
+        containerName: 'ctr-app-1',
+        releaseManifest: mockSealedManifest,
     }
 
     const mockFailedDeployment = {
@@ -2027,40 +2054,102 @@ describe('DeploymentService', () => {
     // ========================================
 
     describe('rollbackDeployment', () => {
-        it('refuses rollback with a typed error until a real executor exists (DEPLOY-075)', async () => {
+        it('queues a manifest-driven rollback that targets the sealed release (DEPLOY-074)', async () => {
             mockRepository.findById.mockImplementation((id: string) => {
                 if (id === 'deploy-1') return Promise.resolve(mockDeployment)
                 if (id === 'deploy-2')
                     return Promise.resolve(mockSuccessDeployment)
                 return Promise.resolve(null)
             })
+            const rollbackRow = {
+                ...mockDeployment,
+                id: 'deploy-rollback-1',
+                status: 'queued' as const,
+            }
+            mockRepository.create.mockResolvedValue(rollbackRow)
 
-            await expect(
-                service.rollbackDeployment(
-                    'deploy-1',
-                    'deploy-2',
-                    'user-1',
-                    'operator asked'
-                )
-            ).rejects.toMatchObject({
-                _tag: 'RuntimeInvalid',
-                reason: expect.stringContaining(
-                    'Rollback is not supported yet'
-                ),
-            })
+            const created = await service.rollbackDeployment(
+                'deploy-1',
+                'deploy-2',
+                'user-1',
+                'operator asked'
+            )
 
-            // The old path created a row, queued the deploy path with no artifact and
-            // reported success. Nothing may be created until the revert is real.
-            expect(mockRepository.create).not.toHaveBeenCalled()
-            expect(mockRepository.createRollback).not.toHaveBeenCalled()
+            expect(created.id).toBe('deploy-rollback-1')
+            expect(mockRepository.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    releaseManifest: expect.objectContaining({
+                        parentDeploymentId: 'deploy-1',
+                        planHash: 'sealed-plan-hash',
+                        plan: expect.objectContaining({
+                            builder: 'dockerfile',
+                            runner: 'docker',
+                        }),
+                    }),
+                    metadata: expect.objectContaining({
+                        rollbackFrom: 'deploy-1',
+                        targetDeploymentId: 'deploy-2',
+                    }),
+                })
+            )
 
             const jobs = await service.listQueueJobs({
                 limit: 100,
                 offset: 0,
             })
-            expect(jobs.items.some((job) => job.type === 'rollback')).toBe(
-                false
+            const rollbackJob = jobs.items.find(
+                (job) => job.type === 'rollback'
             )
+            expect(rollbackJob?.payload.context).toEqual(
+                expect.objectContaining({
+                    rollbackId: 'rb-1',
+                    fromDeploymentId: 'deploy-1',
+                    targetDeploymentId: 'deploy-2',
+                })
+            )
+            // Queuing is not a revert: the row stays queued until the executor runs.
+            expect(rollbackJob?.status).toBe('queued')
+        })
+
+        it('refuses when the target has no sealed release manifest (DEPLOY-074)', async () => {
+            const unsealed = {
+                ...mockSuccessDeployment,
+                releaseManifest: null,
+            }
+            mockRepository.findById.mockImplementation((id: string) => {
+                if (id === 'deploy-1') return Promise.resolve(mockDeployment)
+                if (id === 'deploy-2') return Promise.resolve(unsealed)
+                return Promise.resolve(null)
+            })
+
+            await expect(
+                service.rollbackDeployment('deploy-1', 'deploy-2', 'user-1')
+            ).rejects.toMatchObject({
+                _tag: 'RuntimeInvalid',
+                reason: expect.stringContaining('no sealed release manifest'),
+            })
+            expect(mockRepository.create).not.toHaveBeenCalled()
+            expect(mockRepository.createRollback).not.toHaveBeenCalled()
+        })
+
+        it('refuses when the target image is gone (pruned) instead of pretending to revert (DEPLOY-074)', async () => {
+            const pruned = {
+                ...mockSuccessDeployment,
+                containerImage: null,
+            }
+            mockRepository.findById.mockImplementation((id: string) => {
+                if (id === 'deploy-1') return Promise.resolve(mockDeployment)
+                if (id === 'deploy-2') return Promise.resolve(pruned)
+                return Promise.resolve(null)
+            })
+
+            await expect(
+                service.rollbackDeployment('deploy-1', 'deploy-2', 'user-1')
+            ).rejects.toMatchObject({
+                _tag: 'RuntimeInvalid',
+                reason: expect.stringContaining('no recorded container image'),
+            })
+            expect(mockRepository.create).not.toHaveBeenCalled()
         })
 
         it('should throw RuntimeNotFound when from-deployment not found', async () => {
@@ -2210,6 +2299,8 @@ describe('DeploymentService', () => {
             const rollbackDeployment = {
                 ...mockDeployment,
                 id: 'deploy-rollback-complete',
+                status: 'deploying' as const,
+                containerImage: 'ghcr.io/acme/app:v1',
                 metadata: {
                     rollbackFrom: 'deploy-1',
                     targetDeploymentId: 'deploy-2',
@@ -2226,12 +2317,17 @@ describe('DeploymentService', () => {
                     context: {
                         rollbackId: 'rb-complete-1',
                         fromDeploymentId: 'deploy-1',
+                        targetDeploymentId: 'deploy-2',
                     },
                 },
                 maxAttempts: 3,
             } as any)
 
-            mockRepository.findById.mockResolvedValue(rollbackDeployment)
+            mockRepository.findById.mockImplementation((id: string) => {
+                if (id === 'deploy-2')
+                    return Promise.resolve(mockSuccessDeployment)
+                return Promise.resolve(rollbackDeployment)
+            })
 
             const claimed = await service.claimQueueJobs({
                 workerId: 'worker-rb-2',
