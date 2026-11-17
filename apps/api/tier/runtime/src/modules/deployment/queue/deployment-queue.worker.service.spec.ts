@@ -696,30 +696,35 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     /** Build a TYPED job payload (the Zod-shaped DeploymentQueueJob), no Bull. */
-    it('refuses a rollback job instead of reporting a fake success (DEPLOY-075)', async () => {
+    it('runs a rollback job without a build; the executor in completeQueueJob does the revert (DEPLOY-074)', async () => {
         deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
             claimedJob
         )
 
-        await expect(
-            run(
-                worker.processQueueJob(
-                    createQueueJob('job-rollback', 'rollback:job:1', {
-                        type: 'rollback',
-                        context: {},
-                    })
-                )
+        await run(
+            worker.processQueueJob(
+                createQueueJob('job-rollback', 'rollback:job:1', {
+                    type: 'rollback',
+                    context: {
+                        targetDeploymentId: 'deploy-2',
+                        rollbackId: 'rb-1',
+                        fromDeploymentId: 'deploy-1',
+                    },
+                })
             )
-        ).rejects.toThrow('Rollback is not supported yet')
+        )
 
-        expect(deploymentService.completeQueueJob).not.toHaveBeenCalled()
-        expect(deploymentService.failQueueJob).toHaveBeenCalledWith(
+        // A rollback redeploys the target's image; it must never re-run a build.
+        expect(
+            deploymentArtifactBuilderService.buildContainerizedArtifact
+        ).not.toHaveBeenCalled()
+        expect(deploymentService.completeQueueJob).toHaveBeenCalledWith(
             'queue-job-1',
             expect.objectContaining({
-                retryable: false,
-                error: expect.stringContaining('Rollback is not supported yet'),
+                result: expect.objectContaining({ rollback: true }),
             })
         )
+        expect(deploymentService.failQueueJob).not.toHaveBeenCalled()
     })
 
     it('persists build output lines into the deployment logs (DEPLOY-044)', async () => {

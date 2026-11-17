@@ -12,6 +12,7 @@ describe('DeploymentExecutionWorkflow', () => {
         updateStatus: ReturnType<typeof vi.fn>
         updatePhase: ReturnType<typeof vi.fn>
         updateRollbackStatus: ReturnType<typeof vi.fn>
+        updateMetadata: ReturnType<typeof vi.fn>
     }
     let runtimeRunnerRegistryService: {
         execute: ReturnType<typeof vi.fn>
@@ -48,6 +49,13 @@ describe('DeploymentExecutionWorkflow', () => {
                 >['probeDeployedDomain']
             >
         ) => Promise<void>
+        executeRollbackDeployment: (
+            ...args: Parameters<
+                ReturnType<
+                    typeof makeDeploymentExecutionWorkflow
+                >['executeRollbackDeployment']
+            >
+        ) => Promise<{ containerImage: string }>
     }
     let egress: { external: ReturnType<typeof vi.fn> }
 
@@ -70,6 +78,7 @@ describe('DeploymentExecutionWorkflow', () => {
             updateStatus: vi.fn().mockResolvedValue(undefined),
             updatePhase: vi.fn().mockResolvedValue(undefined),
             updateRollbackStatus: vi.fn().mockResolvedValue(undefined),
+            updateMetadata: vi.fn().mockResolvedValue(undefined),
         }
 
         runtimeRunnerRegistryService = {
@@ -169,6 +178,8 @@ describe('DeploymentExecutionWorkflow', () => {
                 ),
             probeDeployedDomain: (...args) =>
                 Effect.runPromise(workflow.probeDeployedDomain(...args)),
+            executeRollbackDeployment: (...args) =>
+                Effect.runPromise(workflow.executeRollbackDeployment(...args)),
         }
     })
 
@@ -544,6 +555,99 @@ describe('DeploymentExecutionWorkflow', () => {
                 }),
             })
         )
+    })
+
+    describe('executeRollbackDeployment (DEPLOY-074)', () => {
+        const target = {
+            id: 'deploy-target',
+            serviceId: 'service-1',
+            metadata: {},
+            buildStartedAt: null,
+            deployStartedAt: null,
+            containerName: 'ctr-target',
+            containerImage: 'ghcr.io/acme/app:v1',
+            healthCheckUrl: null,
+            releaseManifest: {
+                schema: 1,
+                serviceId: 'service-1',
+                plan: {
+                    builder: 'dockerfile',
+                    runner: 'docker',
+                    runtimeRunnerOptions: null,
+                },
+                planHash: 'sealed-plan-hash',
+            },
+        }
+        const rollback = {
+            id: 'deploy-rollback',
+            serviceId: 'service-1',
+            metadata: {},
+            buildStartedAt: null,
+            deployStartedAt: null,
+            containerName: null,
+            containerImage: null,
+            healthCheckUrl: null,
+        }
+
+        beforeEach(() => {
+            deploymentRepository.findById.mockImplementation(
+                (id: string) =>
+                    Promise.resolve(id === 'deploy-target' ? target : rollback)
+            )
+        })
+
+        it('fails loudly when the target image is gone; it never reports a success', async () => {
+            deploymentRepository.findById.mockImplementation(
+                (id: string) =>
+                    Promise.resolve(
+                        id === 'deploy-target'
+                            ? { ...target, containerImage: null }
+                            : rollback
+                    )
+            )
+
+            await expect(
+                service.executeRollbackDeployment({
+                    rollbackDeploymentId: 'deploy-rollback',
+                    targetDeploymentId: 'deploy-target',
+                })
+            ).rejects.toThrow('no container image recorded')
+
+            expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
+            expect(
+                deploymentRepository.persistBuildArtifacts
+            ).not.toHaveBeenCalledWith(
+                'deploy-rollback',
+                expect.objectContaining({ status: 'success' })
+            )
+        })
+
+        it('redeploys the sealed target image without a build', async () => {
+            const outcome = await service.executeRollbackDeployment({
+                rollbackDeploymentId: 'deploy-rollback',
+                targetDeploymentId: 'deploy-target',
+            })
+
+            expect(outcome.containerImage).toBe('ghcr.io/acme/app:v1')
+            expect(runtimeRunnerRegistryService.execute).toHaveBeenCalledWith(
+                'docker',
+                expect.objectContaining({
+                    deployment: expect.objectContaining({
+                        deploymentId: 'deploy-rollback',
+                    }),
+                    artifact: expect.objectContaining({
+                        containerImage: 'ghcr.io/acme/app:v1',
+                        containerName: 'ctr-target',
+                    }),
+                })
+            )
+            expect(deploymentRepository.insertLog).toHaveBeenCalledWith(
+                'deploy-rollback',
+                expect.objectContaining({
+                    message: expect.stringContaining('— no build'),
+                })
+            )
+        })
     })
 
     describe('post-deploy external probe', () => {
