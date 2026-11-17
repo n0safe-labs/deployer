@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { roleTableStore } from './access-policy'
 import { clearRoleSnapshot, installRoleSnapshot } from './role-catalog'
 
-import { roleTableStore } from './access-policy'
 
 /**
  * The gate's capability source (`SEC-062`), which is where an enforcement flip actually gets its answers.
@@ -70,5 +70,26 @@ describe('roleTableStore', () => {
         )
 
         expect(capabilities.permissions).toEqual([])
+    })
+
+    it('carries the snapshot and its epoch, so the refresher reads the policy through the port (AUTHZ-019)', async () => {
+        const readSnapshot = roleTableStore().snapshot
+        expect(readSnapshot).toBeDefined()
+        if (readSnapshot === undefined) throw new Error('no snapshot source')
+
+        const before = await readSnapshot()
+        expect(before.epoch).toBe(0)
+        expect(before.roles.some((role) => role.name === 'superAdmin')).toBe(
+            true
+        )
+
+        installRoleSnapshot(11, [
+            { name: 'support', permissions: ['audit:read'] },
+        ])
+        const after = await readSnapshot()
+        expect(after).toEqual({
+            epoch: 11,
+            roles: [{ name: 'support', permissions: ['audit:read'] }],
+        })
     })
 })

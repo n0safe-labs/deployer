@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, isNull, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { ScopeKind } from '@deployer/auth/authz'
@@ -115,6 +115,28 @@ function toRoleRow(row: typeof roles.$inferSelect): RoleRow {
         isSystem: row.isSystem,
         permissions: [...row.permissions],
     }
+}
+
+/**
+ * Active (non-banned) humans holding `role`, for the boot invariant (`SEC-081`).
+ *
+ * `user.role` is the projection the authz snapshot reads; a banned owner does not count because they cannot sign in to
+ * recover anything. Kept beside `upsertRoles` so the seed and the check read the same table without a service hop.
+ */
+export async function countActiveUsersWithRole(
+    db: DatabaseShape['db'],
+    role: string
+): Promise<number> {
+    const [row] = await db
+        .select({ value: count() })
+        .from(user)
+        .where(
+            and(
+                eq(user.role, role),
+                or(eq(user.banned, false), isNull(user.banned))
+            )
+        )
+    return row?.value ?? 0
 }
 
 /**

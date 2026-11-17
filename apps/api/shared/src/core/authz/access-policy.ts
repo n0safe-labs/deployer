@@ -5,8 +5,35 @@ import {
     type PermissionStore,
 } from '@deployer/nest-effect/authz'
 
-import { permissionsOfRole } from './role-catalog'
+import {
+    killSwitchFrom,
+    modeForArea,
+    parseAuthzModeRows,
+    type AuthzAreaModes,
+} from './area-modes'
+import { permissionsOfRole, roleCatalogueSnapshot } from './role-catalog'
 import { recordShadowDecision } from './shadow-report'
+
+/** The rollout settings the process last read: an area's mode and the kill switch. Mutable so a flip is live (`AUTHZ-020`). */
+let areaModes: AuthzAreaModes = {}
+let killSwitch: AuthzMode | null = null
+
+/** Install the `authz.mode.<area>` rows; the refresher calls this on the same tick as the catalogue. */
+export function installAuthzSettings(
+    modes: AuthzAreaModes,
+    nextKillSwitch: AuthzMode | null = null
+): void {
+    areaModes = modes
+    killSwitch = nextKillSwitch === 'shadow' ? 'shadow' : null
+}
+
+/** What was installed, for a spec and for `deployer authz` output. */
+export function authzAreaSettings(): {
+    readonly modes: AuthzAreaModes
+    readonly killSwitch: AuthzMode | null
+} {
+    return { modes: areaModes, killSwitch }
+}
 
 /**
  * Where the gate's capabilities come from.
@@ -31,24 +58,39 @@ export function roleTableStore(): PermissionStore {
                       }
                     : { permissions: [], sources: [] }
             ),
+        // The same snapshot the capabilities answer from, as the `PermissionStore` port carries it (`AUTHZ-019`).
+        snapshot: () => Promise.resolve(roleCatalogueSnapshot()),
     }
 }
 
-/** `AUTHZ_MODE=off|shadow|enforce`; anything else is `off` with one warning, so a typo cannot lock the platform out. */
-// shortcut: the rollout mode is still read from `AUTHZ_MODE`; upgrade when `AccessPolicy` is sourced from runtime config (SEC-104, SEC-105).
-export function authzFromEnv(): AuthzOptions | null {
+/**
+ * `AUTHZ_MODE=off|shadow|enforce`; anything else is `off` with one warning, so a typo cannot lock the platform out.
+ *
+ * The returned policy is LIVE: `modeFor` reads the area flags installed by the refresher, and the kill switch clamps
+ * them. The gate is therefore installed once at boot even when the process starts in `off`; `off` only means "do not
+ * decide", not "do not wire the gate" (`AUTHZ-020`).
+ */
+export function accessPolicy(): AuthzOptions {
     const raw = process.env.AUTHZ_MODE?.trim().toLowerCase()
-    if (raw === undefined || raw === '' || raw === 'off') return null
-    if (raw !== 'shadow' && raw !== 'enforce') {
+    if (
+        raw !== undefined &&
+        raw !== '' &&
+        raw !== 'off' &&
+        raw !== 'shadow' &&
+        raw !== 'enforce'
+    ) {
         console.warn(
             `[authz] AUTHZ_MODE="${raw}" is not off|shadow|enforce; authorization stays off`
         )
-        return null
     }
-    const mode: AuthzMode = raw
+    const mode: AuthzMode = raw === 'enforce' || raw === 'shadow' ? raw : 'off'
+
     return {
         store: roleTableStore(),
         mode,
+        // `AUTHZ-020`: a per-area flip overrides the default, and the kill switch clamps every area back to shadow.
+        modeFor: (permission) =>
+            modeForArea(permission, areaModes, mode, killSwitch),
         // Shadow mode is only useful if the would-denies are visible: one line per refusal, no payload.
         onDecision: (event: DecisionEvent) => {
             // The bounded per-area report (`AUTHZ-013`): the exit criterion for flipping an area to `enforce`.
@@ -65,10 +107,14 @@ export function authzFromEnv(): AuthzOptions | null {
     }
 }
 
-/**
- * The policy the access checks depend on (`AccessPolicy`): always one, because a missing policy is not "unprotected", it is a
- * module that does not compile. `off` is what an app that has not opted in gets.
- */
-export function accessPolicy(): AuthzOptions {
-    return authzFromEnv() ?? { store: roleTableStore(), mode: 'off' }
+/** The legacy entry point: the gate itself, or `null` when the process starts in `off` and no area is flipped. */
+export function authzFromEnv(): AuthzOptions | null {
+    const policy = accessPolicy()
+    return policy.mode === 'off' && Object.keys(areaModes).length === 0
+        ? null
+        : policy
 }
+
+/** Parse `authz.mode.<area>` rows; the refresher installs the result. Kept here so the loader and a spec share it. */
+export { parseAuthzModeRows, killSwitchFrom }
+export type { AuthzAreaModes }

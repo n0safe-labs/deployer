@@ -1,5 +1,6 @@
 import { ORPCError } from '@orpc/server'
 import { Context, Effect, Layer, Ref } from 'effect'
+
 import {
     AuthzDenied,
     SYSTEM_ROLES_TABLE,
@@ -14,6 +15,16 @@ import {
     type RoleTable,
     type Scope,
 } from '@deployer/auth/authz'
+import { accessOf } from '@deployer/auth/authz/meta'
+import type {
+    PermissionCatalogue,
+    PermissionStore,
+} from '@deployer/auth/permissions'
+
+export type {
+    PermissionCatalogue,
+    PermissionStore,
+} from '@deployer/auth/permissions'
 
 /** An access middleware (`accessRequired`, …) already ran: it left its proof under `context.access`. */
 function hasAccessProof(context: unknown): boolean {
@@ -44,25 +55,31 @@ function hasAccessProof(context: unknown): boolean {
  * definitions would be two chances to agree by accident. Re-exported here because a controller imports the gate from this
  * package and should not have to know where the metadata lives.
  */
-import { accessOf } from '@deployer/auth/authz/meta'
 
 export { access, accessOf } from '@deployer/auth/authz/meta'
 
 export type AuthzMode = 'off' | 'shadow' | 'enforce'
 
-/** Where capabilities come from. The database-backed implementation replaces this once grants land. */
-export type PermissionStore = {
-    readonly capabilities: (
-        actor: Actor,
-        scope: Scope
-    ) => Promise<CapabilitySet>
-}
-
 export type AuthzOptions = {
     readonly store: PermissionStore
     readonly mode: AuthzMode
+    /**
+     * The rollout mode for one permission's AREA (`authz.mode.<area>`), when they differ from `mode` (`AUTHZ-020`).
+     *
+     * A kill switch to shadow is the same mechanism: the resolver returns `shadow` for every area, so a flip back never
+     * becomes `off` and the gate keeps logging.
+     */
+    readonly modeFor?: (permission: Permission) => AuthzMode
     /** Every decision, for the log and the shadow-mode report. */
     readonly onDecision?: (event: DecisionEvent) => void
+}
+
+/** The mode one permission is decided in: its area's, else the process default. */
+export function modeOf(
+    options: Pick<AuthzOptions, 'mode' | 'modeFor'>,
+    permission: Permission
+): AuthzMode {
+    return options.modeFor?.(permission) ?? options.mode
 }
 
 export type DecisionEvent = {
@@ -209,6 +226,15 @@ export function platformRoleStore(
                 sources:
                     scope.kind === 'platform' ? [`role ${actor.role}`] : [],
             }),
+        // A process that never installed a database snapshot answers with the declaration the seed is written from.
+        snapshot: (): Promise<PermissionCatalogue> =>
+            Promise.resolve({
+                epoch: 0,
+                roles: Object.values(table).map((role) => ({
+                    name: role.name,
+                    permissions: [...role.permissions],
+                })),
+            }),
     }
 }
 
@@ -304,6 +330,14 @@ export function authzGate(options: AuthzOptions) {
         if (hasAccessProof(opts.context)) return opts.next()
         const declaration = accessOf(opts.procedure)
         const actor = actorOf(opts.context)
+        // `AUTHZ-020`: one area may be enforced while another is still shadowed. A self/public declaration has no
+        // permission, so it uses the process default.
+        const mode =
+            declaration !== undefined && 'permission' in declaration
+                ? modeOf(options, declaration.permission)
+                : options.mode
+        // `off` decides nothing; it is still wired so a later `authz.mode.<area>` flip is honoured.
+        if (mode === 'off') return opts.next()
 
         const refuse = (
             permission: Permission,
@@ -314,8 +348,8 @@ export function authzGate(options: AuthzOptions) {
             options.onDecision?.({
                 decision: { allowed: false, reason, permission, scope },
                 actor,
-                mode: options.mode,
-                enforced: options.mode === 'enforce',
+                mode,
+                enforced: mode === 'enforce',
                 undeclared,
             })
             throw new ORPCError('FORBIDDEN', {
@@ -326,10 +360,7 @@ export function authzGate(options: AuthzOptions) {
 
         // No declaration: a bug in the procedure, not in the caller. Loud in enforce mode, a log line in shadow.
         if (declaration === undefined) {
-            if (
-                options.mode === 'enforce' &&
-                options.onDecision !== undefined
-            ) {
+            if (mode === 'enforce' && options.onDecision !== undefined) {
                 options.onDecision({
                     decision: {
                         allowed: true,
@@ -338,7 +369,7 @@ export function authzGate(options: AuthzOptions) {
                         scope: { kind: 'platform' },
                     },
                     actor,
-                    mode: options.mode,
+                    mode,
                     enforced: false,
                     undeclared: true,
                 })
@@ -363,8 +394,8 @@ export function authzGate(options: AuthzOptions) {
                     scope: { kind: 'platform' },
                 },
                 actor,
-                mode: options.mode,
-                enforced: options.mode === 'enforce',
+                mode,
+                enforced: mode === 'enforce',
                 undeclared: false,
             })
             return opts.next()
@@ -391,12 +422,12 @@ export function authzGate(options: AuthzOptions) {
         options.onDecision?.({
             decision,
             actor,
-            mode: options.mode,
-            enforced: options.mode === 'enforce',
+            mode,
+            enforced: mode === 'enforce',
             undeclared: false,
         })
 
-        if (!decision.allowed && options.mode === 'enforce') {
+        if (!decision.allowed && mode === 'enforce') {
             return refuse(declaration.permission, scope, decision.reason, false)
         }
 

@@ -281,9 +281,10 @@ export function procedure<
                             : rawHandler
                     const options = authzConfigured()
                     // `authzGate` is structurally a middleware; oRPC types it against the implementer's context, which this
-                    // generic wrapper cannot name.
+                    // generic wrapper cannot name. It is installed even in `off` so a live area flip is honoured; the gate
+                    // itself does nothing when the mode is `off`.
                     const terminalTarget =
-                        options === null || options.mode === 'off'
+                        options === null
                             ? target
                             : (
                                   Reflect.get(target, 'use', receiver) as (

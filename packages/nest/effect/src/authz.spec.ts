@@ -4,7 +4,7 @@ import { call, os } from '@orpc/server'
 import { Effect } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { AccessDeclaration, Actor } from '@deployer/auth/authz'
+import type { AccessDeclaration, Actor, Permission } from '@deployer/auth/authz'
 
 import {
     Authz,
@@ -31,6 +31,7 @@ const caller = (role: string, id = 'u1') => ({ auth: { user: { id, role } } })
 const store: PermissionStore = {
     capabilities: (actor: Actor) =>
         platformRoleStore().capabilities(actor, { kind: 'platform' }),
+    snapshot: () => Promise.resolve({ epoch: 0, roles: [] }),
 }
 
 const execContract = os.meta(access({ permission: 'container:exec' }))
@@ -106,6 +107,44 @@ describe('authz gate', () => {
             enforced: false,
             decision: { allowed: false, permission: 'container:exec' },
         })
+    })
+
+    it('enforces one area while another is still shadowed (AUTHZ-020)', async () => {
+        const modeFor = (permission: Permission) =>
+            permission.startsWith('container:')
+                ? ('enforce' as const)
+                : ('shadow' as const)
+
+        // Same caller, same missing permission: the container area refuses, the user area only logs.
+        await expect(
+            run({ permission: 'container:exec' }, caller('viewer'), {
+                mode: 'shadow',
+                modeFor,
+            })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+
+        const { done } = await run(
+            { permission: 'user:delete' },
+            caller('viewer'),
+            { mode: 'shadow', modeFor }
+        )
+        expect(done).toHaveBeenCalled()
+    })
+
+    it('the kill switch clamps an enforced area back to shadow, never off (AUTHZ-020)', async () => {
+        const events: DecisionEvent[] = []
+        const { done } = await run(
+            { permission: 'container:exec' },
+            caller('viewer'),
+            {
+                mode: 'enforce',
+                modeFor: () => 'shadow',
+                onDecision: (event) => events.push(event),
+            }
+        )
+
+        expect(done).toHaveBeenCalled()
+        expect(events[0]).toMatchObject({ mode: 'shadow', enforced: false })
     })
 
     it('serves a declared-public procedure without an actor', async () => {

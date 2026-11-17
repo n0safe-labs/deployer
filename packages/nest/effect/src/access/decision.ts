@@ -52,7 +52,7 @@ export function evaluate<R>(
 > {
     return Effect.gen(function* () {
         const options = yield* AccessPolicy
-        const mode = options.mode
+        const mode = options.modeFor?.(spec.permission) ?? options.mode
         const base = { permission: spec.permission, id }
 
         if (spec.orSelf && id !== undefined && id === caller.id) {

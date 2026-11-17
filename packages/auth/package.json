@@ -187,6 +187,21 @@
                 "require": "./dist/production/cjs/rules/index.js"
             }
         },
+        "./permissions": {
+            "types": "./dist/types/permissions/index.d.ts",
+            "development": {
+                "import": "./dist/development/esm/permissions/index.mjs",
+                "require": "./dist/development/cjs/permissions/index.js"
+            },
+            "production": {
+                "import": "./dist/production/esm/permissions/index.mjs",
+                "require": "./dist/production/cjs/permissions/index.js"
+            },
+            "default": {
+                "import": "./dist/production/esm/permissions/index.mjs",
+                "require": "./dist/production/cjs/permissions/index.js"
+            }
+        },
         "./adapters/better-auth": {
             "types": "./dist/types/adapters/better-auth/index.d.ts",
             "development": {

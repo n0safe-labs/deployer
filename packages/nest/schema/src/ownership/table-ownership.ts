@@ -269,6 +269,27 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     },
 ]
 
+/**
+ * The authorization policy tables (`AUTHZ-019`).
+ *
+ * Identity is the single WRITER of all three; every other service may only read the snapshot through the
+ * `PermissionStore` port. Declared here so a spec can assert the policy surface has not acquired a second writer, and so
+ * adding one means editing this list rather than discovering the split at runtime.
+ */
+export const AUTHZ_TABLES: readonly {
+    readonly table: string
+    readonly writer: TableOwner
+}[] = [
+    { table: 'roles', writer: 'identity' },
+    { table: 'authz_epoch', writer: 'identity' },
+    { table: 'role_rules', writer: 'identity' },
+]
+
+/** Whether a table is part of the authorization policy surface. */
+export function isAuthzTable(table: string): boolean {
+    return AUTHZ_TABLES.some((entry) => entry.table === table)
+}
+
 /** The owner of `table`, or `undefined` if no service has claimed it. */
 export function ownerOf(table: string): TableOwner | undefined {
     const owned = TABLE_OWNERSHIP[table]

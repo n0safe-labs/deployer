@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 import {
     PERMISSIONS,
     SYSTEM_ROLES_TABLE,
+    capabilitiesOfRole,
+    decide,
     isPermission,
+    type Permission,
 } from '@deployer/auth/authz'
 import { accessOfProcedure, type AccessDescriptor } from '@deployer/nest-effect'
 
@@ -95,6 +98,78 @@ export function readLikeViolations(
     })
 }
 
+/** One row of the generated 403 matrix (`SEC-038`): a non-read declaration and what each role would get. */
+export type MatrixRow = {
+    readonly path: string
+    readonly permissions: readonly string[]
+    readonly viewerAllowed: boolean
+    readonly userAllowed: boolean
+}
+
+const allows = (role: string, permission: Permission): boolean =>
+    decide({
+        permission,
+        scope: { kind: 'platform' },
+        capabilities: {
+            permissions: capabilitiesOfRole(role),
+            sources: [`role ${role}`],
+        },
+        facts: { actorId: `matrix-${role}`, now: 0 },
+    }).allowed
+
+/**
+ * The generated authorization matrix (`SEC-038`).
+ *
+ * A non-read declaration must refuse `viewer` and `user`: those are the two roles every signed-in account can hold, so
+ * a mutation they can reach is an open write. The decision is the real `decide`, not a name comparison, so the matrix
+ * cannot disagree with the gate.
+ */
+export function authorizationMatrix(
+    entries: readonly { path: string; descriptor: AccessDescriptor }[]
+): MatrixRow[] {
+    return entries.flatMap(({ path, descriptor }) => {
+        const verb = path.slice(path.indexOf('.') + 1)
+        if (READ_LIKE.test(verb)) return []
+        if (descriptor.kind !== 'required') return []
+        const permissions = descriptor.requirements
+            .map((requirement) => requirement.permission)
+            .filter(isPermission)
+        return [
+            {
+                path,
+                permissions,
+                viewerAllowed: permissions.some((permission) =>
+                    allows('viewer', permission)
+                ),
+                userAllowed: permissions.some((permission) =>
+                    allows('user', permission)
+                ),
+            },
+        ]
+    })
+}
+
+/** The rows that break the rule, as text so a failure names the route and the permission that opened it. */
+export function matrixViolations(rows: readonly MatrixRow[]): string[] {
+    return rows.flatMap((row) => {
+        const who = [
+            ...(row.viewerAllowed ? ['viewer'] : []),
+            ...(row.userAllowed ? ['user'] : []),
+        ]
+        return who.length === 0
+            ? []
+            : [
+                  `${row.path} is reachable by ${who.join(', ')} via ${row.permissions.join(', ')}`,
+              ]
+    })
+}
+
+/**
+ * Areas whose controllers are not audited here yet. They are NOT enforced (`authz.mode.<area>` stays `shadow`), because
+ * an area without declarations would have to lock users out to be safe.
+ */
+export const AWAITING_DECLARATIONS: readonly string[] = ['runtime', 'bff']
+
 describe('authorization declarations (SEC-065)', () => {
     it('finds declarations to check', () => {
         expect(declarationsOf.length).toBeGreaterThan(30)
@@ -171,5 +246,34 @@ describe('authorization declarations (SEC-065)', () => {
                 .map((permission) => `${role.name} -> ${permission}`)
         )
         expect(unknown).toEqual([])
+    })
+
+    it('generates a 403 row for every non-read controller declaration (SEC-038)', () => {
+        const rows = authorizationMatrix(declarationsOf)
+        expect(rows.length).toBeGreaterThan(10)
+        expect(matrixViolations(rows)).toEqual([])
+    })
+
+    it('viewer and user hold no mutating capability, so the gate refuses them by construction', () => {
+        // The matrix is only meaningful if the baseline roles really are read-only/none: a role edit must revisit it.
+        expect(
+            capabilitiesOfRole('viewer').filter(
+                (permission) => PERMISSIONS[permission].risk !== 'read'
+            )
+        ).toEqual([])
+        expect(capabilitiesOfRole('user')).toEqual([])
+    })
+
+    it('the matrix guard fails a fixture that lets a viewer mutate, instead of passing everything', () => {
+        expect(
+            matrixViolations([
+                {
+                    path: 'user.delete',
+                    permissions: ['user:delete'],
+                    viewerAllowed: true,
+                    userAllowed: false,
+                },
+            ])
+        ).toEqual(['user.delete is reachable by viewer via user:delete'])
     })
 })

@@ -6,11 +6,12 @@ import { ZodToJsonSchemaConverter } from '@orpc/zod'
 import { Context } from 'effect'
 
 import { HttpRequest } from '@n0safe-labs/effect-core'
+
 import { domainErrorInterceptor } from '@deployer/effect-orpc'
 import { configureBoundary, type BoundaryOptions } from '@deployer/nest-effect'
 import { configureAuthz } from '@deployer/nest-effect/authz'
 
-import { authzFromEnv } from '../core/authz/access-policy'
+import { accessPolicy } from '../core/authz/access-policy'
 import { InternalErrorInsightService } from '../core/middlewares/internal-error/internal-error-insight.service'
 import {
     logOrpcErrors,
@@ -109,10 +110,10 @@ export function createOrpcModule<ExtraD extends ExtraTokens = []>(
 ): DynamicModule {
     const extra = options.extraContext
 
-    // Authorization is configured once, here, so every `.effect()` procedure in the app gets the gate from `procedure()`
-    // without a controller remembering to apply it. `shadow` evaluates and logs without refusing (the rollout mode from
-    // PERMISSIONS-ROADMAP.md); `enforce` refuses; unset/`off` installs nothing and leaves the app byte-identical.
-    configureAuthz(authzFromEnv())
+    // Authorization is configured once, here, so every `.effect()` procedure in the app gets the gate from `procedure()`.
+    // The policy is LIVE: `off` decides nothing, and a per-area flip in `authz.mode.<area>` takes effect without a
+    // restart (`AUTHZ-020`). `shadow` evaluates and logs without refusing; `enforce` refuses.
+    configureAuthz(accessPolicy())
     if (options.boundary !== undefined) configureBoundary(options.boundary)
 
     return ORPCModule.forRootAsync({

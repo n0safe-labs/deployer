@@ -6,13 +6,18 @@ import {
 } from '@nestjs/common'
 
 import { SYSTEM_ROLES_TABLE } from '@deployer/auth/authz'
+import { installAuthzBootReadiness } from '@deployer/shared/core/authz/boot-invariant'
 
 import {
     DatabasePort,
     type DatabaseShape,
 } from '@identity/core/database/database.port'
 
-import { upsertRoles, type RoleSeedRow } from './role.repository'
+import {
+    countActiveUsersWithRole,
+    upsertRoles,
+    type RoleSeedRow,
+} from './role.repository'
 
 /**
  * The built-in roles as rows.
@@ -33,7 +38,7 @@ export const systemRolesAsRows = (): RoleSeedRow[] =>
     }))
 
 /**
- * Keep the `roles` table in sync with the code that declares it.
+ * Keep the `roles` table in sync with the code that declares it, then prove the platform still has an owner (`SEC-081`).
  *
  * Boot, not a migration: the seed is idempotent (upsert on `(scope, name)`), so a deployment that adds a permission to a
  * built-in role refreshes the row on restart, and a custom role stored beside it is never touched.
@@ -52,5 +57,24 @@ export class RoleSeeder implements OnApplicationBootstrap {
         this.logger.log(
             `roles: ${String(rows.length)} built-in roles synchronised`
         )
+
+        // A catalogue without a usable owner is a lock-out waiting to happen: say so at boot, loudly, instead of
+        // serving a platform nobody can administer. Readiness consumes this (`SEC-081`); recovery is the host CLI.
+        const activeOwners = await countActiveUsersWithRole(
+            this.database.db,
+            'superAdmin'
+        )
+        const readiness = installAuthzBootReadiness({
+            roles: rows.map((row) => ({
+                name: row.name,
+                permissions: row.permissions,
+            })),
+            activeOwners,
+        })
+        if (!readiness.ready) {
+            for (const violation of readiness.violations) {
+                this.logger.error(`authz not ready: ${violation.message}`)
+            }
+        }
     }
 }

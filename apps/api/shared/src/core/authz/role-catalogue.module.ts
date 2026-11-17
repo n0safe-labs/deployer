@@ -1,5 +1,9 @@
 import { Context, Effect } from 'effect'
 
+import type {
+    PermissionCatalogue,
+    PermissionStore,
+} from '@deployer/auth/permissions'
 import {
     createModuleContext,
     effectHostProvider,
@@ -7,10 +11,11 @@ import {
     type ServiceLifecycleShape,
 } from '@deployer/nest-effect'
 
-import { DatabasePort, storage } from '../modules/database/storage'
+import { DatabasePort } from '../modules/database/storage'
 
+import { installAuthzSettings } from './access-policy'
+import { PermissionStoreService } from './permission-store.service'
 import { installRoleSnapshot } from './role-catalog'
-import { loadRoleCatalogue } from './role-catalogue.loader'
 
 /** How stale a permission snapshot may be before it is reloaded (`SEC-055`, ≤30 s). */
 const REFRESH_INTERVAL_MS = 30_000
@@ -21,12 +26,13 @@ export type RoleCatalogueRefresherShape = ServiceLifecycleShape & {
 }
 
 /**
- * Keeps this process's authorization snapshot in step with the `roles` table.
+ * Keeps this process's authorization snapshot in step with identity's policy (`AUTHZ-019`).
  *
- * Loaded once at boot — after the seed, in module order (`onApplicationBootstrap`) — then every 30 s. A write that changes the catalogue
- * also refreshes directly in the service that owns it (see identity's `RoleService`), so a single replica sees an edit
- * immediately; the interval is what makes a SECOND replica catch up, and what bounds staleness if a `NOTIFY`-style push
- * is added later.
+ * The read goes through the `PermissionStore` port, never the `roles` table: identity is the single writer, and swapping
+ * the source for an identity endpoint is one Layer. Loaded once at boot — after the seed, in module order
+ * (`onApplicationBootstrap`) — then every 30 s. A write that changes the catalogue also refreshes directly in the service
+ * that owns it (identity's `RoleService`), so a single replica sees an edit immediately; the interval is what makes a
+ * SECOND replica catch up.
  *
  * A failed read keeps the previous snapshot: a database blip must not turn every permission check into a denial.
  */
@@ -34,23 +40,50 @@ export class RoleCatalogueRefresher extends Context.Service<
     RoleCatalogueRefresher,
     RoleCatalogueRefresherShape
 >()('shared/RoleCatalogueRefresher') {
-    /** The database is a constructor argument: `run` is a lifecycle member, whose channel cannot yield it. */
+    /** The store is a constructor argument: `run` is a lifecycle member, whose channel cannot yield it. */
     static readonly live = class RoleCatalogueRefresherImpl implements RoleCatalogueRefresherShape {
         constructor(
-            private readonly database: Context.Service.Shape<
-                typeof DatabasePort
-            >,
+            private readonly store: PermissionStore,
             private readonly refreshIntervalMs: number = REFRESH_INTERVAL_MS
         ) {}
 
         refresh(): Effect.Effect<void> {
-            return storage(this.database, (db) => loadRoleCatalogue(db)).pipe(
+            const store = this.store
+            const snapshot = store.snapshot
+            if (snapshot === undefined) {
+                return Effect.logWarning(
+                    'role catalogue refresh skipped: the PermissionStore has no snapshot source'
+                )
+            }
+            const read = (): Promise<PermissionCatalogue> => {
+                const current = store.snapshot
+                return current === undefined
+                    ? Promise.reject(
+                          new Error(
+                              'the PermissionStore has no snapshot source'
+                          )
+                      )
+                    : current()
+            }
+            return Effect.tryPromise<PermissionCatalogue, unknown>({
+                try: read,
+                catch: (error) => error,
+            }).pipe(
                 Effect.map((catalogue) => {
                     installRoleSnapshot(catalogue.epoch, catalogue.roles)
+                    // `AUTHZ-020`: the per-area flags are read on the same tick as the catalogue they govern.
+                    installAuthzSettings(
+                        catalogue.modes ?? {},
+                        catalogue.killSwitch ?? null
+                    )
                 }),
                 Effect.catch((error) =>
                     Effect.logWarning(
-                        `role catalogue refresh failed, keeping the previous snapshot: ${error.cause instanceof Error ? error.cause.message : error.message}`
+                        `role catalogue refresh failed, keeping the previous snapshot: ${
+                            error instanceof Error
+                                ? error.message
+                                : String(error)
+                        }`
                     )
                 )
             )
@@ -82,13 +115,19 @@ export class RoleCatalogueModule extends createModuleContext({
     providers: [
         effectHostProvider(),
         {
-            provide: RoleCatalogueRefresher,
+            provide: PermissionStoreService,
             useFactory: (
                 database: Context.Service.Shape<typeof DatabasePort>
-            ) => new RoleCatalogueRefresher.live(database),
+            ) => new PermissionStoreService.live(database),
             inject: [DatabasePort],
+        },
+        {
+            provide: RoleCatalogueRefresher,
+            useFactory: (store: PermissionStore) =>
+                new RoleCatalogueRefresher.live(store),
+            inject: [PermissionStoreService],
         },
         serviceLifecycle(RoleCatalogueRefresher),
     ],
-    exports: [RoleCatalogueRefresher],
+    exports: [PermissionStoreService, RoleCatalogueRefresher],
 }) {}

@@ -67,6 +67,7 @@ type Ctx = AuthenticatedContext & {
 const OFF: AuthzOptions = {
     store: {
         capabilities: () => Promise.resolve({ permissions: [], sources: [] }),
+        snapshot: () => Promise.resolve({ epoch: 0, roles: [] }),
     },
     mode: 'off',
 }
@@ -96,6 +97,7 @@ const storeOf = (
             permissions: grants[`${scope.kind}:${scope.id ?? ''}`] ?? [],
             sources: [`grant ${scope.kind}:${scope.id ?? ''}`],
         }),
+    snapshot: () => Promise.resolve({ epoch: 0, roles: [] }),
 })
 
 /** `service -> project` for a known id, `ScopeNotFound` otherwise. */

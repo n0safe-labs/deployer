@@ -4,6 +4,10 @@ import {
     roleGrants,
     type Permission,
 } from '@deployer/auth/authz'
+import {
+    declaredCatalogue,
+    type PermissionCatalogue,
+} from '@deployer/auth/permissions'
 
 /**
  * The permission snapshot authorization reads (`SEC-055`).
@@ -52,6 +56,25 @@ export function clearRoleSnapshot(): void {
 /** The epoch the current snapshot was loaded at, or `null` when it is the code fallback. */
 export function roleSnapshotEpoch(): number | null {
     return snapshot?.epoch ?? null
+}
+
+/**
+ * The snapshot as the `PermissionStore` port carries it (`AUTHZ-019`): the roles the catalogue last published, with the
+ * epoch they were read at. Before the first read — or when the table was empty at boot — the declaration answers.
+ */
+export function roleCatalogueSnapshot(): PermissionCatalogue {
+    if (snapshot === null || snapshot.permissions.size === 0) {
+        return declaredCatalogue(snapshot?.epoch ?? 0)
+    }
+    return {
+        epoch: snapshot.epoch,
+        roles: [...snapshot.permissions.entries()].map(
+            ([name, permissions]) => ({
+                name,
+                permissions: [...permissions],
+            })
+        ),
+    }
 }
 
 /**
