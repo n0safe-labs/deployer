@@ -19,7 +19,7 @@ import {
     verificationRecordFor,
 } from '@/lib/domains/verification-record'
 
-import { RelativeTime } from '../workload/RelativeTime'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 
 /**
  * One verification stepper for both domain surfaces (WEB-056). The project page

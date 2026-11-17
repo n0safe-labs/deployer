@@ -31,7 +31,7 @@ import { useParams } from '@/routes/hooks'
 import { PromoteEnvironmentDialog } from '../../../_components/environments/PromoteEnvironmentDialog'
 import type { ProjectEnvironment } from '../../../_components/environments/types'
 import { IdChip } from '../../../_components/workload/CopyButton'
-import { RelativeTime } from '../../../_components/workload/RelativeTime'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 import { InlineError } from '../../../_components/workload/WorkloadStates'
 
 function Fact({

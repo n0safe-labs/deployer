@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils'
 import { DockerContainerDetailModalTrigger } from '../../_components/container-detail-modal'
 import { DockerCopyableId } from '../../_components/docker-copy-button'
 import { DockerImageDetailModalTrigger } from '../../_components/docker-image-detail-modal'
-import { DockerRelativeTime } from '../../_components/docker-relative-time'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 import { shortId } from '../../_utils/format'
 import { CONTAINER_COLUMNS, type ContainerColumn } from '../columns'
 
@@ -160,7 +160,7 @@ export function ContainersTable({
                                             environment={row.environment}
                                         />
                                     ) : null}
-                                    <DockerRelativeTime value={row.updatedAt} />
+                                    <RelativeTime value={row.updatedAt} />
                                 </div>
                             </div>
                             <ContainerRowActions
@@ -316,7 +316,7 @@ export function ContainersTable({
                                         />
                                     </TableCell>
                                     <TableCell className="text-muted-foreground text-right">
-                                        <DockerRelativeTime
+                                        <RelativeTime
                                             value={row.updatedAt}
                                         />
                                     </TableCell>

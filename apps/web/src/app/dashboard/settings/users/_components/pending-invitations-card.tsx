@@ -16,7 +16,7 @@ import {
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 
-import { RelativeTime } from '@/app/dashboard/_components/relative-time'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 import { authClient } from '@/lib/auth'
 
 interface PendingInvite {

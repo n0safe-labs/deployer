@@ -51,7 +51,7 @@ import {
 import { usePush } from '@/routes/hooks'
 
 import { IdChip } from '../projects/_components/workload/CopyButton'
-import { RelativeTime } from '../projects/_components/workload/RelativeTime'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 import {
     errorReason,
     useSlowLoading,

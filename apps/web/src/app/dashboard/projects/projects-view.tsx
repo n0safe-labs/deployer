@@ -62,7 +62,7 @@ import {
     DeleteProjectDialog,
 } from './_components/list/project-dialogs'
 import { IdChip } from './_components/workload/CopyButton'
-import { RelativeTime } from './_components/workload/RelativeTime'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 import { errorReason } from './_components/workload/WorkloadStates'
 import {
     buildProjectGlance,

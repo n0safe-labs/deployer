@@ -31,7 +31,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
-import { RelativeTime } from '@/app/dashboard/_components/relative-time'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
 import { SECRET_COPY } from '@/app/dashboard/projects/_utils/deploy-action-copy'
 import {

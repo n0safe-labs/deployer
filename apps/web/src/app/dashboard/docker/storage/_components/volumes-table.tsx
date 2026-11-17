@@ -17,7 +17,7 @@ import { EmptyState, FilteredEmptyState } from '@/components/dashboard'
 
 import { DockerCopyButton } from '../../_components/docker-copy-button'
 import { DockerTableSkeleton } from '../../_components/docker-loading-states'
-import { DockerRelativeTime } from '../../_components/docker-relative-time'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 import { DockerVolumeDetailModalTrigger } from '../../_components/docker-volume-detail-modal'
 import { formatBytes, shortId } from '../../_utils/format'
 import { isVolumeInUse } from '../_utils/volumes'
@@ -89,7 +89,7 @@ export function VolumesTable({
                                 ) : (
                                     <Badge variant="outline">unused</Badge>
                                 )}
-                                <DockerRelativeTime value={volume.updatedAt} />
+                                <RelativeTime value={volume.updatedAt} />
                             </div>
                             <DockerVolumeDetailModalTrigger
                                 id={volume.id}
@@ -206,7 +206,7 @@ export function VolumesTable({
                                         )}
                                     </TableCell>
                                     <TableCell className="text-muted-foreground text-sm">
-                                        <DockerRelativeTime
+                                        <RelativeTime
                                             value={volume.updatedAt}
                                         />
                                     </TableCell>

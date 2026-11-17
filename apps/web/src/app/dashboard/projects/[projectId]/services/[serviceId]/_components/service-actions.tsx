@@ -44,7 +44,7 @@ import {
 } from '@/lib/orpc/typed-errors'
 
 import { IdChip } from '../../../../_components/workload/CopyButton'
-import { RelativeTime } from '../../../../_components/workload/RelativeTime'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 import {
     cancelDialogCopy,
     rollbackToastCopy,

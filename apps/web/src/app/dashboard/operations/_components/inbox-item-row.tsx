@@ -17,7 +17,7 @@ import type { AttentionItem } from '@deployer/bff-contracts'
 
 import { StatusDot } from '@/components/dashboard'
 
-import { RelativeTime } from '../../_components/relative-time'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 import { INBOX_KIND_LABELS } from '../_models/inbox-view'
 
 /** Where each kind is actually closed; approvals open the decision dialog instead. */

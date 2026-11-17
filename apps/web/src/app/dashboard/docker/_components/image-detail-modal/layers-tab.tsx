@@ -7,7 +7,7 @@ import type { DockerImageLayerEntry } from '@deployer/contracts-entities'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import { DockerCopyableId } from '../docker-copy-button'
-import { DockerRelativeTime } from '../docker-relative-time'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 
 import type { LayerRisk } from './scan-model'
 
@@ -140,7 +140,7 @@ export function ImageLayersTab({
                                         <p className="text-muted-foreground">
                                             Created
                                         </p>
-                                        <DockerRelativeTime
+                                        <RelativeTime
                                             value={layer.createdAt}
                                         />
                                     </div>

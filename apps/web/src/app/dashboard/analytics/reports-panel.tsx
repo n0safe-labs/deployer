@@ -33,7 +33,7 @@ import {
     isDefinedORPCError,
 } from '@/lib/orpc/typed-errors'
 
-import { RelativeTime } from '../_components/relative-time'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 
 import { CardBody, DataSourceBadge } from './_components/card-states'
 import { selectAnalyticsCardState } from './_utils/history-state'

@@ -36,7 +36,7 @@ import { AuthDashboardDockerContainers } from '@/routes'
 import { DockerContainerDetailModalTrigger } from './_components/container-detail-modal'
 import { DockerEngineError } from './_components/docker-engine-error'
 import { DockerTableLoadingRows } from './_components/docker-loading-states'
-import { DockerRelativeTime } from './_components/docker-relative-time'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 
 /**
  * Live-state tones for the runtime event stream. A bare word like "disconnected"
@@ -296,7 +296,7 @@ export function DockerView() {
                                             />
                                         </TableCell>
                                         <TableCell>
-                                            <DockerRelativeTime
+                                            <RelativeTime
                                                 value={container.updatedAt}
                                             />
                                         </TableCell>

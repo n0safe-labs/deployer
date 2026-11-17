@@ -10,7 +10,7 @@ import { StatusDot } from '@/components/dashboard'
 import { useAttention } from '@/domains/attention/hooks'
 
 import { Panel, PanelHeader } from './panel'
-import { RelativeTime } from './relative-time'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 
 /** One viewport holds five rows; the rest live in the operations inbox. */
 const QUEUE_LIMIT = 5

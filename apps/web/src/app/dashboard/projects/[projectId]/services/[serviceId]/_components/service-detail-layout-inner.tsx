@@ -40,7 +40,7 @@ import {
 } from '@/routes'
 
 import { RedeployNeededBadge } from '../../../../_components/workload/RedeployNeededBadge'
-import { RelativeTime } from '../../../../_components/workload/RelativeTime'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 import { ServiceUrl } from '../../../../_components/workload/ServiceUrl'
 import { deriveRedeployNeed } from '../../../../_utils/redeploy-needed'
 import { deriveServiceStatus } from '../../../../_utils/service-status'

@@ -19,7 +19,7 @@ import { TableCell, TableRow } from '@n0safe-labs/ui/components/shadcn/table'
 import { StatusBadge } from '@/components/dashboard'
 import { useDomainReachabilityCheck } from '@/domains/reachability/hooks'
 
-import { RelativeTime } from '../workload/RelativeTime'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 
 export interface ProjectDomain {
     id: string

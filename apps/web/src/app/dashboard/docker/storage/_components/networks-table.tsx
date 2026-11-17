@@ -18,7 +18,7 @@ import { EmptyState, FilteredEmptyState } from '@/components/dashboard'
 import { DockerCopyButton } from '../../_components/docker-copy-button'
 import { DockerTableSkeleton } from '../../_components/docker-loading-states'
 import { DockerNetworkDetailModalTrigger } from '../../_components/docker-network-detail-modal'
-import { DockerRelativeTime } from '../../_components/docker-relative-time'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 import { shortId } from '../../_utils/format'
 import { isBuiltInNetwork } from '../_utils/networks'
 
@@ -93,7 +93,7 @@ export function NetworksTable({
                                     ? `${String(network.containerIds.length)} container${network.containerIds.length === 1 ? '' : 's'}`
                                     : 'unused'}
                             </span>
-                            <DockerRelativeTime value={network.createdAt} />
+                            <RelativeTime value={network.createdAt} />
                         </div>
                         <DockerNetworkDetailModalTrigger
                             id={network.id}
@@ -194,7 +194,7 @@ export function NetworksTable({
                                     )}
                                 </TableCell>
                                 <TableCell className="text-muted-foreground text-sm">
-                                    <DockerRelativeTime
+                                    <RelativeTime
                                         value={network.createdAt}
                                     />
                                 </TableCell>

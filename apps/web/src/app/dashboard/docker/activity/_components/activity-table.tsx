@@ -14,7 +14,7 @@ import {
 import { StatusBadge } from '@/components/dashboard'
 import { cn } from '@/lib/utils'
 
-import { DockerRelativeTime } from '../../_components/docker-relative-time'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 import {
     resolveResourceName,
     resolveSwarmSummary,
@@ -145,7 +145,7 @@ export function ActivityTable({
                                     )}
                                 </TableCell>
                                 <TableCell className="text-muted-foreground text-sm">
-                                    <DockerRelativeTime
+                                    <RelativeTime
                                         value={activity.occurredAt}
                                     />
                                 </TableCell>

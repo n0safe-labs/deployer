@@ -20,7 +20,7 @@ import {
 } from '@/routes'
 
 import { Panel, PanelHeader } from './panel'
-import { RelativeTime } from './relative-time'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 
 /** The stream is five rows; "all" is the deployments page. */
 const CHANGE_LIMIT = 5

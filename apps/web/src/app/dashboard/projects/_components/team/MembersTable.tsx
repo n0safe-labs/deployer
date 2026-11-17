@@ -38,7 +38,7 @@ import {
     isSoleOwner,
     type MemberIdentity,
 } from '../../[projectId]/_utils/team'
-import { RelativeTime } from '../workload/RelativeTime'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 
 import type { ProjectRole } from './InviteMemberDialog'
 

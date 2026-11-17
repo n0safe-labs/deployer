@@ -46,7 +46,7 @@ import {
 import { useCapabilities } from '@/lib/access/permissions'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 
-import { RelativeTime } from '../_components/relative-time'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 
 import { ApprovalReviewDialog } from './_components/approval-review-dialog'
 import { InboxItemRow } from './_components/inbox-item-row'

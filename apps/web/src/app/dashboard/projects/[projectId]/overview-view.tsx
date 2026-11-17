@@ -34,7 +34,7 @@ import {
 } from '@/routes'
 import { useParams, usePush } from '@/routes/hooks'
 
-import { RelativeTime } from '../_components/workload/RelativeTime'
+import { RelativeTime } from '@/components/dashboard/relative-time'
 import { InlineError } from '../_components/workload/WorkloadStates'
 import { toTime } from '../_utils/workload'
 
