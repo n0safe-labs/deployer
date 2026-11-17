@@ -27,7 +27,7 @@ const asString = (value: unknown): string | null =>
 
 const payloadOf = (event: CoreDomainEventEnvelope): EventPayload =>
     event.payload !== null && typeof event.payload === 'object'
-        ? (event.payload)
+        ? event.payload
         : {}
 
 const labelFor = (
@@ -51,6 +51,10 @@ const titleFor = (eventType: string, label: string): string => {
             return `Service down — ${label}`
         case 'service.up':
             return `Service recovered — ${label}`
+        case 'node.down':
+            return `Node down — ${label}`
+        case 'node.up':
+            return `Node recovered — ${label}`
         default:
             return `${eventType} — ${label}`
     }

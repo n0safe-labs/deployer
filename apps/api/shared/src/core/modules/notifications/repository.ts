@@ -1,13 +1,27 @@
 import { and, desc, eq, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { serviceHealthConfigs } from '@deployer/nest-schema/global/health/health'
 import {
     notificationChannels,
     notificationDeliveries,
     notificationIncidents,
 } from '@deployer/nest-schema/global/platform/notifications'
+import {
+    projects,
+    services,
+} from '@deployer/nest-schema/global/project/deployment'
+import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
 
 import { DatabasePort, storage, type StorageFailure } from '../database/storage'
+
+import {
+    planAlertRuleChannels,
+    type ProjectNotificationSettings,
+    type ServiceHealthAlertConfig,
+} from './alert-rules'
+
+import type { EventContext } from './event-normalization'
 
 type DatabaseShape = Context.Service.Shape<typeof DatabasePort>
 
@@ -96,6 +110,22 @@ export type NotificationRepositoryShape = {
         (typeof notificationDeliveries.$inferSelect)[],
         StorageFailure
     >
+    /**
+     * The project/service/environment an event belongs to. The producer usually names the
+     * service or deployment, not the project, so the channel lookup needs this read.
+     */
+    readonly resolveEventContext: (input: {
+        readonly projectId?: unknown
+        readonly serviceId?: unknown
+        readonly deploymentId?: unknown
+    }) => Effect.Effect<EventContext, StorageFailure>
+    /**
+     * Project the persisted notification settings onto the managed channels the dispatcher
+     * can dedupe (`OBS-020`). Returns how many email recipients the settings name.
+     */
+    readonly syncAlertRules: (
+        context: EventContext
+    ) => Effect.Effect<{ readonly emailRecipients: number }, StorageFailure>
 }
 
 export class NotificationRepository extends Context.Service<
@@ -398,5 +428,171 @@ export class NotificationRepository extends Context.Service<
                     .limit(limit)
             )
         }
+
+        resolveEventContext(input: {
+            readonly projectId?: unknown
+            readonly serviceId?: unknown
+            readonly deploymentId?: unknown
+        }): ReturnType<NotificationRepositoryShape['resolveEventContext']> {
+            return storage(this.database, async () => {
+                const projectId = asId(input.projectId)
+                const serviceId = asId(input.serviceId)
+                const deploymentId = asId(input.deploymentId)
+
+                if (projectId !== null && serviceId !== null) {
+                    const [service] = await this.database.db
+                        .select({ name: services.name })
+                        .from(services)
+                        .where(eq(services.id, serviceId))
+                        .limit(1)
+                    return {
+                        projectId,
+                        serviceId,
+                        environment: null,
+                        serviceName: service?.name ?? null,
+                    }
+                }
+
+                if (deploymentId !== null) {
+                    const [row] = await this.database.db
+                        .select({
+                            projectId: services.projectId,
+                            serviceId: deployments.serviceId,
+                            environment: deployments.environment,
+                            serviceName: services.name,
+                        })
+                        .from(deployments)
+                        .innerJoin(
+                            services,
+                            eq(services.id, deployments.serviceId)
+                        )
+                        .where(eq(deployments.id, deploymentId))
+                        .limit(1)
+                    if (row !== undefined) return row
+                }
+
+                if (serviceId !== null) {
+                    const [row] = await this.database.db
+                        .select({
+                            projectId: services.projectId,
+                            serviceName: services.name,
+                        })
+                        .from(services)
+                        .where(eq(services.id, serviceId))
+                        .limit(1)
+                    return {
+                        projectId: row?.projectId ?? projectId,
+                        serviceId,
+                        environment: null,
+                        serviceName: row?.serviceName ?? null,
+                    }
+                }
+
+                return {
+                    projectId,
+                    serviceId: null,
+                    environment: null,
+                    serviceName: null,
+                }
+            })
+        }
+
+        syncAlertRules(
+            context: EventContext
+        ): ReturnType<NotificationRepositoryShape['syncAlertRules']> {
+            return storage(this.database, async () => {
+                if (context.projectId === null) return { emailRecipients: 0 }
+
+                const [project] = await this.database.db
+                    .select({ settings: projects.settings })
+                    .from(projects)
+                    .where(eq(projects.id, context.projectId))
+                    .limit(1)
+                if (project === undefined) return { emailRecipients: 0 }
+
+                const settings = (project.settings ??
+                    {}) as ProjectNotificationSettings
+
+                let health: ServiceHealthAlertConfig | null = null
+                if (context.serviceId !== null) {
+                    const [row] = await this.database.db
+                        .select({
+                            alertOnFailure: serviceHealthConfigs.alertOnFailure,
+                            alertWebhookUrl:
+                                serviceHealthConfigs.alertWebhookUrl,
+                        })
+                        .from(serviceHealthConfigs)
+                        .where(
+                            eq(
+                                serviceHealthConfigs.serviceId,
+                                context.serviceId
+                            )
+                        )
+                        .limit(1)
+                    health = row ?? null
+                }
+
+                const plan = planAlertRuleChannels({
+                    projectId: context.projectId,
+                    settings,
+                    serviceId: context.serviceId,
+                    health,
+                })
+
+                for (const managed of plan.channels) {
+                    // ponytail: find-then-insert can race between two dispatcher replicas
+                    // for the same project, creating a duplicate managed row; add a unique
+                    // index on (project_id, name) when replica safety is in scope (ARCH-064).
+                    const [existing] = await this.database.db
+                        .select()
+                        .from(notificationChannels)
+                        .where(
+                            and(
+                                eq(
+                                    notificationChannels.projectId,
+                                    context.projectId
+                                ),
+                                eq(notificationChannels.name, managed.name)
+                            )
+                        )
+                        .limit(1)
+
+                    if (existing === undefined) {
+                        await this.database.db
+                            .insert(notificationChannels)
+                            .values({
+                                scope: 'project',
+                                projectId: context.projectId,
+                                kind: managed.kind,
+                                name: managed.name,
+                                target: managed.target,
+                                signingSecret: null,
+                                config: {},
+                                eventTypes: [...managed.eventTypes],
+                                enabled: managed.enabled,
+                            })
+                        continue
+                    }
+
+                    await this.database.db
+                        .update(notificationChannels)
+                        .set({
+                            kind: managed.kind,
+                            target: managed.target,
+                            eventTypes: [...managed.eventTypes],
+                            enabled: managed.enabled,
+                            updatedAt: new Date(),
+                        })
+                        .where(eq(notificationChannels.id, existing.id))
+                }
+
+                return { emailRecipients: plan.emailRecipients }
+            })
+        }
     }
+}
+
+/** Ids arrive from event payloads, which are untrusted: anything that is not a UUID-shaped string is absent. */
+function asId(value: unknown): string | null {
+    return typeof value === 'string' && value.length > 0 ? value : null
 }

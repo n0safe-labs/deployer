@@ -21,6 +21,9 @@
 # =====================================================================
 set -euo pipefail
 shopt -s nullglob
+# The snapshot contains the platform secret and every sealed value: keep the
+# directory and everything in it owner-only from the first byte written.
+umask 077
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 PRODUCT_DIR=$(cd -- "${SCRIPT_DIR}/.." && pwd)
@@ -29,6 +32,7 @@ PROJECT_NAME=${COMPOSE_PROJECT_NAME:-nextjs-nestjs}
 OUT_ROOT="${BACKUP_DIR:-${PRODUCT_DIR}/backups}"
 LABEL=""
 QUIET=0
+ALLOW_PARTIAL=0
 HELPER_IMAGE=${BACKUP_HELPER_IMAGE:-alpine:3.20}
 POSTGRES_VOLUME=deployer_postgres_data
 
@@ -40,10 +44,14 @@ die() {
 
 usage() {
     cat <<'EOF'
-Usage: scripts/backup.sh [--project NAME] [--out DIR] [--label NAME] [--quiet]
+Usage: scripts/backup.sh [--project NAME] [--out DIR] [--label NAME] [--quiet] [--allow-partial]
 
-Writes a restorable snapshot of this node's platform state. Requires Docker and
+Writes a restorable snapshot of this node's platform state: the global Postgres
+dump, the mesh roster, and the secrets store (`node_config`). Requires Docker and
 a running platform. Restore with scripts/restore.sh <snapshot-dir>.
+
+The self-check runs `restore.sh --verify-only` before reporting success, so a
+snapshot whose checksums do not verify is a FAILED backup, not an artifact.
 EOF
 }
 
@@ -56,6 +64,7 @@ while [ "$#" -gt 0 ]; do
         --label) LABEL=${2:?"--label needs a value"}; shift 2 ;;
         --label=*) LABEL=${1#*=}; shift ;;
         --quiet) QUIET=1; shift ;;
+        --allow-partial) ALLOW_PARTIAL=1; shift ;;
         -h | --help) usage; exit 0 ;;
         *) die "unknown argument: $1 (try --help)" ;;
     esac
@@ -117,17 +126,39 @@ fi
 
 # ── Named volumes ──────────────────────────────────────────────────────────
 # Sockets-only volumes (node-agent run/admin) are excluded: they hold no state.
+# `SECRETS_VOLUME` carries `node_config` (the platform secret every sealed value
+# opens under); `MESH_VOLUME` carries the node identity and mesh roster. They are
+# REQUIRED: a snapshot without them restores a platform whose secrets are dead,
+# which is exactly the false safety this command exists to prevent.
+SECRETS_VOLUME="${PROJECT_NAME}_api_local_db_data_prod"
+MESH_VOLUME="deployer-node-agent-data"
 VOLUME_CANDIDATES=(
-    "${PROJECT_NAME}_api_local_db_data_prod"
+    "$SECRETS_VOLUME"
     "${PROJECT_NAME}_api_uploads_prod"
     "${PROJECT_NAME}-redis-data"
     "deployer-traefik-config"
-    "deployer-node-agent-data"
+    "$MESH_VOLUME"
 )
 INCLUDED=()
 for volume in "${VOLUME_CANDIDATES[@]}"; do
     if ! docker volume inspect "$volume" >/dev/null 2>&1; then
-        log "skip ${volume} (not present)"
+        case "$volume" in
+            "$SECRETS_VOLUME")
+                if [ "$ALLOW_PARTIAL" -eq 1 ]; then
+                    log "WARNING: required volume ${volume} is absent (--allow-partial): sealed values will NOT be restorable"
+                else
+                    die "required volume ${volume} is absent — refusing to write a snapshot that cannot open the platform's sealed values; use --allow-partial to take it anyway"
+                fi
+                ;;
+            "$MESH_VOLUME")
+                # A single-node install that never joined a mesh has no roster to
+                # capture. Say so: an empty roster is not the same as a missing one.
+                log "WARNING: mesh roster volume ${volume} is absent — no roster is captured (single-node install, or the node agent never ran)"
+                ;;
+            *)
+                log "skip ${volume} (not present)"
+                ;;
+        esac
         continue
     fi
     log "Archiving ${volume}"
@@ -150,6 +181,8 @@ PG_DUMP=postgres-${PG_DB}.dump
 PG_IMAGE=${PG_IMAGE}
 PG_VOLUME=${POSTGRES_VOLUME}
 VOLUMES=${INCLUDED[*]:-}
+MESH_ROSTER_VOLUME=${MESH_VOLUME}
+SECRETS_VOLUME=${SECRETS_VOLUME}
 EOF
 
 (
@@ -159,8 +192,14 @@ EOF
     sha256sum ./*.dump ./*.tgz manifest.env >SHA256SUMS
 )
 
+# A snapshot nobody verified is not a backup. `--verify-only` checks the same
+# checksums the restore will, so a corrupt artifact makes THIS command fail.
+"${SCRIPT_DIR}/restore.sh" "$DEST" --verify-only >/dev/null ||
+    die "snapshot written but its checksums do not verify: ${DEST}"
+
 BYTES=$(du -sk "$DEST" | awk '{print $1}')
-log "Backup complete: ${DEST} (${BYTES} KB)"
+log "Backup complete (checksums verified): ${DEST} (${BYTES} KB)"
 log "Included: ${PG_DB} dump, ${INCLUDED[*]:-no volumes}"
+log "Secrets: ${SECRETS_VOLUME} (node_config/platform secret) · mesh roster: ${MESH_VOLUME}"
 log "Not included: the live Postgres data directory (logical dump only), off-node copy, encryption, retention"
 printf '%s\n' "$DEST"

@@ -1,15 +1,27 @@
+import { Effect } from 'effect'
+
 import { createModuleContext } from '@deployer/nest-effect'
+import { EventConsumerRegistry } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
+import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
+import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 
 import { DatabasePort } from '@identity/core/database/database.port'
+import type { DatabaseShape } from '@identity/core/database/database.port'
 
 import { AuditRepository } from './audit.repository'
 import { AuditService } from './audit.service'
 import { AuditController } from './controllers/audit.controller'
 import { DenialAuditInstaller } from './denial-audit.installer'
+import { registerPlatformAuditConsumer } from './platform-audit.consumer'
 
-/** The auth audit log: append-only reads for whoever holds `audit:read`. */
+import type { AuditServiceShape } from './audit.service'
+
+const platformAuditConsumer = Symbol('identity/PlatformAuditConsumer')
+
+/** The audit log: append-only reads, plus the event-bus consumer that records platform actions. */
 export class AuditDomainModule extends createModuleContext(
     {
+        imports: [EventsModule],
         controllers: [AuditController],
         exports: [AuditService, AuditRepository],
         providers: [
@@ -22,6 +34,24 @@ export class AuditDomainModule extends createModuleContext(
             },
             { provide: AuditRepository, useClass: AuditRepository.live },
             DenialAuditInstaller,
+            {
+                provide: platformAuditConsumer,
+                useFactory: (
+                    consumers: EventConsumerRegistryShape,
+                    audit: AuditServiceShape,
+                    database: DatabaseShape
+                ) => {
+                    Effect.runSync(
+                        registerPlatformAuditConsumer(
+                            consumers,
+                            audit,
+                            database
+                        )
+                    )
+                    return { name: 'audit.platform-events' }
+                },
+                inject: [EventConsumerRegistry, AuditService, DatabasePort],
+            },
         ],
     },
     DatabasePort

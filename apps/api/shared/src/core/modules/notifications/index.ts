@@ -49,6 +49,20 @@ export {
 export { postJson } from './channels/http'
 export { buildNotificationMessage } from './event-message'
 export {
+    normalizeNotificationEvent,
+    enrichNotificationEvent,
+    type EventContext,
+} from './event-normalization'
+export {
+    planAlertRuleChannels,
+    PROJECT_SETTINGS_CHANNEL,
+    SERVICE_HEALTH_CHANNEL_PREFIX,
+    type AlertRulePlan,
+    type ManagedChannel,
+    type ProjectNotificationSettings,
+    type ServiceHealthAlertConfig,
+} from './alert-rules'
+export {
     NOTIFIABLE_EVENT_TYPES,
     RECOVERY_EVENT_TYPES,
     isNotifiableEvent,

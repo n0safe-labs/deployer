@@ -17,8 +17,21 @@ node**. It does not need an image registry.
 | `<project>-redis-data.tgz` | node volume | Redis AOF/snapshot, best-effort while Redis runs. |
 | `deployer-traefik-config.tgz` | node volume | Generated routes and `acme.json` (certificates). |
 | `deployer-node-agent-data.tgz` | node volume | Mesh identity and roster. |
-| `manifest.env` | generated | Database name/user/image/volume and the volume list, read by the restore. |
-| `SHA256SUMS` | generated | Integrity; the restore refuses a mismatch. |
+| `manifest.env` | generated | Database name/user/image/volume, the volume list, and the `SECRETS_VOLUME`/`MESH_ROSTER_VOLUME` names, read by the restore. No secret value is written here. |
+| `SHA256SUMS` | generated | Integrity; the backup verifies it before reporting success, and the restore refuses a mismatch. |
+
+The snapshot is written with `umask 077` and directory mode `700`: it contains
+the platform secret and every sealed value, so it is owner-only by construction.
+
+**Required artifacts.** The secrets store (`node_config` in
+`<project>_api_local_db_data_prod`) is required. A snapshot without it restores
+a platform whose sealed values cannot be opened, so `backup.sh` refuses to
+write one unless `--allow-partial` says the omission is deliberate. The mesh
+identity/roster (`deployer-node-agent-data`) is captured whenever the volume
+exists; a single-node install without a roster logs a warning rather than
+pretending one was taken. `manifest.env` records both volume names. `backup.sh`
+also runs `restore.sh --verify-only` before printing the path, so a corrupt
+snapshot makes the backup command fail.
 
 The Postgres **data directory** (`deployer_postgres_data`) is deliberately not
 tarred: copying a running cluster's files is not a consistent backup. The dump
@@ -92,6 +105,16 @@ Checks `SHA256SUMS` and prints the manifest. This is the cheap check to run
 after copying a snapshot off the node.
 
 ## Restore onto a fresh node (drill or disaster recovery)
+
+One command for a stopped-or-running node:
+
+```bash
+scripts/restore.sh /path/to/snapshot --yes --stop
+```
+
+`--stop` runs the prod compose `down` first (the same command listed below),
+then replaces the volumes and the database. Without `--stop`, the script
+refuses while `deployer-postgres`, `setup-prod` or `svc-bff` is running.
 
 1. Stop the platform on the target node (a fresh node has nothing running):
 

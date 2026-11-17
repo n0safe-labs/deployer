@@ -66,6 +66,14 @@ function makeService() {
         findDelivery: () => Effect.succeed(null),
         recordDelivery: () => Effect.void,
         recentDeliveries: () => Effect.succeed([]),
+        resolveEventContext: () =>
+            Effect.succeed({
+                projectId: null,
+                serviceId: null,
+                environment: null,
+                serviceName: null,
+            }),
+        syncAlertRules: () => Effect.succeed({ emailRecipients: 0 }),
     }
     const dispatcher: NotificationDispatcherShape = {
         handle: () => Effect.void,

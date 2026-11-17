@@ -122,6 +122,14 @@ function makeRepository(channels: NotificationChannelRow[]) {
                 })
             }),
         recentDeliveries: () => Effect.succeed([]),
+        resolveEventContext: () =>
+            Effect.succeed({
+                projectId: null,
+                serviceId: null,
+                environment: null,
+                serviceName: null,
+            }),
+        syncAlertRules: () => Effect.succeed({ emailRecipients: 0 }),
     }
 
     return { repository, incidents, deliveries }
@@ -239,6 +247,45 @@ describe('NotificationDispatcher', () => {
 
         await Effect.runPromise(
             dispatcher.handle(event({ eventType: 'deployment.started' }))
+        )
+
+        expect(send).not.toHaveBeenCalled()
+    })
+
+    it('maps a failed deployment event onto the notification vocabulary', async () => {
+        const { repository } = makeRepository([channel()])
+        const { dispatcher, send } = makeDispatcher(repository)
+
+        await Effect.runPromise(
+            dispatcher.handle(
+                event({
+                    eventType: 'deployment.status.updated',
+                    aggregateType: 'deployment',
+                    aggregateId: 'deployment-1',
+                    payload: { deploymentId: 'deployment-1', status: 'failed' },
+                })
+            )
+        )
+
+        expect(send).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not page on an in-flight deployment status', async () => {
+        const { repository } = makeRepository([channel()])
+        const { dispatcher, send } = makeDispatcher(repository)
+
+        await Effect.runPromise(
+            dispatcher.handle(
+                event({
+                    eventType: 'deployment.status.updated',
+                    aggregateType: 'deployment',
+                    aggregateId: 'deployment-1',
+                    payload: {
+                        deploymentId: 'deployment-1',
+                        status: 'building',
+                    },
+                })
+            )
         )
 
         expect(send).not.toHaveBeenCalled()

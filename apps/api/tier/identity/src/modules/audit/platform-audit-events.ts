@@ -1,0 +1,140 @@
+import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
+
+import type { NewAuditEvent } from './audit.repository'
+
+/**
+ * The platform actions the audit viewer reads (`OBS-073`).
+ *
+ * The auth trail already names sign-in/role/invite/approval. These are the platform
+ * actions that were only visible as raw outbox rows: a deployment moved, a service
+ * changed, a node went down. They live in the same append-only table because the UI asks
+ * one question ("who changed what, when") and two tables would make it ask twice.
+ */
+export const PLATFORM_AUDIT_ACTIONS = [
+    'deployment-created',
+    'deployment-succeeded',
+    'deployment-failed',
+    'deployment-cancelled',
+    'deployment-deleted',
+    'service-created',
+    'service-updated',
+    'service-deleted',
+    'node-down',
+    'node-up',
+] as const
+
+export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number]
+
+const payloadOf = (event: CoreDomainEventEnvelope): Record<string, unknown> =>
+    event.payload !== null && typeof event.payload === 'object'
+        ? (event.payload as Record<string, unknown>)
+        : {}
+
+const actorOf = (payload: Record<string, unknown>): string | undefined => {
+    for (const key of ['actorId', 'triggeredBy', 'userId']) {
+        const value = payload[key]
+        if (typeof value === 'string' && value.length > 0) return value
+    }
+    return undefined
+}
+
+const deploymentAction = (status: unknown): PlatformAuditAction | null => {
+    switch (status) {
+        case 'failed':
+            return 'deployment-failed'
+        case 'success':
+            return 'deployment-succeeded'
+        case 'cancelled':
+            return 'deployment-cancelled'
+        default:
+            return null
+    }
+}
+
+/**
+ * One domain event → at most one audit row.
+ *
+ * In-flight events (queued/building) are not audit entries: they are progress, and a row
+ * per phase would bury the decisions the History tab exists to show. An unknown event is
+ * ignored instead of being written with a guessed action: a filter that cannot name the
+ * action is worse than no row.
+ */
+export function platformAuditEventFromDomainEvent(
+    event: CoreDomainEventEnvelope
+): (NewAuditEvent & { readonly action: PlatformAuditAction }) | null {
+    const payload = payloadOf(event)
+    const actorId = actorOf(payload)
+    const detail: Record<string, unknown> = { source: 'event' }
+
+    const projectId = payload.projectId
+    if (typeof projectId === 'string') detail.projectId = projectId
+    const serviceId = payload.serviceId
+    if (typeof serviceId === 'string') detail.serviceId = serviceId
+    const status = payload.status
+    if (typeof status === 'string') detail.status = status
+
+    switch (event.eventType) {
+        case 'deployment.created':
+            return {
+                action: 'deployment-created',
+                actorId,
+                targetId: event.aggregateId,
+                detail,
+            }
+        case 'deployment.status.updated': {
+            const action = deploymentAction(status)
+            return action === null
+                ? null
+                : {
+                      action,
+                      actorId,
+                      targetId: event.aggregateId,
+                      detail,
+                  }
+        }
+        case 'deployment.deleted':
+            return {
+                action: 'deployment-deleted',
+                actorId,
+                targetId: event.aggregateId,
+                detail,
+            }
+        case 'service.created':
+            return {
+                action: 'service-created',
+                actorId,
+                targetId: event.aggregateId,
+                detail,
+            }
+        case 'service.updated':
+            return {
+                action: 'service-updated',
+                actorId,
+                targetId: event.aggregateId,
+                detail,
+            }
+        case 'service.deleted':
+            return {
+                action: 'service-deleted',
+                actorId,
+                targetId: event.aggregateId,
+                detail,
+            }
+        case 'node.down':
+            return {
+                action: 'node-down',
+                actorId,
+                targetId: event.aggregateId,
+                detail,
+            }
+        case 'node.up':
+            return {
+                action: 'node-up',
+                actorId,
+                targetId: event.aggregateId,
+                detail,
+            }
+        default:
+            return null
+    }
+}

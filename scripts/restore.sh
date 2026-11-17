@@ -12,12 +12,17 @@
 # =====================================================================
 set -euo pipefail
 
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+PRODUCT_DIR=$(cd -- "${SCRIPT_DIR}/.." && pwd)
+COMPOSE_FILE="${PRODUCT_DIR}/infra/docker/compose/docker-compose.prod.yml"
+
 HELPER_IMAGE=${BACKUP_HELPER_IMAGE:-alpine:3.20}
 TEMP_CONTAINER=deployer-restore-db
 
 SNAPSHOT=""
 CONFIRM=0
 VERIFY_ONLY=0
+STOP_STACK=0
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 die() {
@@ -27,12 +32,13 @@ die() {
 
 usage() {
     cat <<'EOF'
-Usage: scripts/restore.sh <snapshot-dir> [--yes] [--verify-only]
+Usage: scripts/restore.sh <snapshot-dir> [--yes] [--verify-only] [--stop]
 
   --yes          required for a real restore (replaces volumes and the database)
   --verify-only  validate SHA256SUMS and print the manifest, change nothing
+  --stop         stop the compose stack first (one-command disaster recovery)
 
-Stop the platform before restoring:
+Without --stop, stop the platform before restoring:
   docker compose -f infra/docker/compose/docker-compose.prod.yml --profile all down
 EOF
 }
@@ -41,6 +47,7 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --yes) CONFIRM=1; shift ;;
         --verify-only) VERIFY_ONLY=1; shift ;;
+        --stop) STOP_STACK=1; shift ;;
         -h | --help) usage; exit 0 ;;
         -*) die "unknown argument: $1 (try --help)" ;;
         *)
@@ -82,6 +89,8 @@ Snapshot : ${SNAPSHOT}
 Taken    : $(manifest_get CREATED_AT) on $(manifest_get HOSTNAME)
 Database : ${PG_DATABASE} (user ${PG_USER}, image ${PG_IMAGE:-unknown})
 Volumes  : ${VOLUMES:-none}
+Secrets  : $(manifest_get SECRETS_VOLUME)
+Roster   : $(manifest_get MESH_ROSTER_VOLUME)
 EOF
 
 if [ "$VERIFY_ONLY" -eq 1 ]; then
@@ -92,6 +101,13 @@ fi
 [ "$CONFIRM" -eq 1 ] || die "this replaces the node's state; re-run with --yes to proceed"
 command -v docker >/dev/null 2>&1 || die "docker is required"
 docker info >/dev/null 2>&1 || die "cannot talk to the docker daemon"
+
+if [ "$STOP_STACK" -eq 1 ]; then
+    [ -f "$COMPOSE_FILE" ] || die "compose file not found: ${COMPOSE_FILE}"
+    log "Stopping the platform"
+    docker compose -f "$COMPOSE_FILE" --profile all down ||
+        die "could not stop the platform — stop it manually and retry"
+fi
 
 running=""
 for name in setup-prod deployer-postgres svc-bff; do

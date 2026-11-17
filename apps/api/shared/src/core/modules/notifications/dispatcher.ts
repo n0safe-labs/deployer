@@ -9,6 +9,10 @@ import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 import { NotificationChannelNotFound } from './errors'
 import { buildNotificationMessage } from './event-message'
 import {
+    enrichNotificationEvent,
+    normalizeNotificationEvent,
+} from './event-normalization'
+import {
     isRecoveryEvent,
     type ChannelTarget,
     type DeliveryOutcome,
@@ -90,6 +94,21 @@ export class NotificationDispatcher extends Context.Service<
             private readonly cooldownMs: number = DEFAULT_COOLDOWN_MS,
             private readonly now: () => number = () => Date.now()
         ) {}
+
+        /** Once per project per process: the settings promise email, no adapter can send it (`OBS-016`). */
+        private readonly warnedEmailProjects = new Set<string>()
+
+        private warnEmailUnavailable(
+            projectId: string | null
+        ): Effect.Effect<void> {
+            if (projectId === null || this.warnedEmailProjects.has(projectId))
+                return Effect.void
+            this.warnedEmailProjects.add(projectId)
+            return Effect.logWarning(
+                `notification settings for project ${projectId} name email recipients, ` +
+                    'but no email channel adapter is configured (OBS-016): the email delivery is NOT happening'
+            )
+        }
 
         /** One attempt, memoized per (event, channel). */
         private send(
@@ -192,11 +211,33 @@ export class NotificationDispatcher extends Context.Service<
         handle(
             event: CoreDomainEventEnvelope
         ): Effect.Effect<void, StorageFailure | NotificationDispatchFailed> {
-            const message = buildNotificationMessage(event)
-            if (message === null) return Effect.void
+            const normalized = normalizeNotificationEvent(event)
+            if (normalized === null) return Effect.void
+            const payload =
+                normalized.payload !== null &&
+                typeof normalized.payload === 'object'
+                    ? (normalized.payload as Record<string, unknown>)
+                    : {}
 
             const { repository } = this
             return Effect.gen({ self: this }, function* () {
+                const context = yield* repository.resolveEventContext({
+                    projectId: payload.projectId,
+                    serviceId: payload.serviceId,
+                    deploymentId: payload.deploymentId,
+                })
+                const enriched = enrichNotificationEvent(normalized, context)
+                const message = buildNotificationMessage(enriched)
+                if (message === null) return
+
+                // The settings the notification tab writes become channels here, once per
+                // event: a project with no project-scoped channel still gets its Slack alert
+                // and its cooldown, instead of a second "legacy" delivery path.
+                const rules = yield* repository.syncAlertRules(context)
+                if (rules.emailRecipients > 0) {
+                    yield* this.warnEmailUnavailable(context.projectId)
+                }
+
                 const channels = yield* repository.findChannelsForEvent({
                     projectId: message.projectId,
                     eventType: message.eventType,

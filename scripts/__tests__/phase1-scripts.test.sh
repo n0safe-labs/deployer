@@ -51,6 +51,18 @@ EOF
 
 expect_exit 0 "restore --verify-only accepts a valid snapshot" \
     "${SCRIPT_DIR}/restore.sh" "$snapshot" --verify-only
+expect_exit 0 "restore --help exits 0" \
+    "${SCRIPT_DIR}/restore.sh" --help
+if "${SCRIPT_DIR}/restore.sh" --help | grep -q -- '--stop'; then
+    ok "restore --stop is documented"
+else
+    bad "restore --stop is missing from the help"
+fi
+if "${SCRIPT_DIR}/backup.sh" --help | grep -q -- '--allow-partial'; then
+    ok "backup advertises --allow-partial for a knowingly incomplete snapshot"
+else
+    bad "backup --allow-partial is missing from the help"
+fi
 expect_exit 1 "restore refuses without --yes" \
     "${SCRIPT_DIR}/restore.sh" "$snapshot"
 
