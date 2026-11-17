@@ -9,6 +9,8 @@ import { cookies } from 'next/headers'
 import { connection } from 'next/server'
 import { Suspense, type ComponentType, type ReactNode } from 'react'
 
+import { hasSessionCookie } from '@/lib/auth/cookie-session'
+
 /**
  * The server-side loader for a page.
  *
@@ -155,11 +157,24 @@ export function page<Props extends object>(
             await connection()
             // Inside the request scope, so the header is available for every
             // query this loader starts — including ones that resolve after the
-            // render returns.
-            // Always attach, empty included: an anonymous request must send no
-            // cookie AND must not make the plugin reach for `next/headers` after
-            // the render has finished.
-            attachRequestCookie(queryClient, (await cookies()).toString())
+            // render returns. Always attach, empty included: an anonymous request
+            // must send no cookie AND must not make the plugin reach for
+            // `next/headers` after the render has finished.
+            // A cookie jar is not a session: theme, nuqs and devtools cookies are
+            // always present, so the emptiness check below has to look for the
+            // SESSION cookie specifically.
+            const signedIn = await hasSessionCookie()
+            const cookie = (await cookies()).toString()
+            attachRequestCookie(queryClient, cookie)
+            // ── NO SESSION, NO READS ────────────────────────────────────────
+            // Every read behind this loader requires the caller's cookie. Without
+            // one the request is a redirect (or an RSC prefetch ahead of it) and
+            // the only thing the loader could produce is a 401 per query. The
+            // client will fetch once there is a session.
+            if (!signedIn) {
+                return <Component {...props} />
+            }
+
             // Started, deliberately not awaited: the pending query's promise is
             // what the client resolves. `prefetch` already removes a failed read and
             // warns, so a streamed failure degrades to a client fetch.
@@ -169,6 +184,17 @@ export function page<Props extends object>(
                     '[web] server loader failed; the client will fetch',
                     error instanceof Error ? error.message : error
                 )
+            })
+
+            // ── LET THE FETCHES LEAVE THE NEST ──────────────────────────────
+            // Starting a query schedules its queryFn on a later tick. If the page
+            // returned first, those fetches would run after the request scope had
+            // closed — `cookies()` throws there, so the oRPC cookie plugin sent no
+            // credential and every service answered 401 UNAUTHORIZED. One
+            // macrotask is enough for the requests to be issued while the scope is
+            // still open; the responses stream afterwards.
+            await new Promise((resolve) => {
+                setTimeout(resolve, 0)
             })
         }
 
