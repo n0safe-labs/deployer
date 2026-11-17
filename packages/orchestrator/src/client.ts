@@ -90,7 +90,7 @@ export async function waitForGate(
 ): Promise<GateResponse> {
     const timeoutMs = options.timeoutMs ?? 120_000
     const intervalMs = options.intervalMs ?? 500
-    const deadline = Date.now() + timeoutMs
+    let deadline = Date.now() + timeoutMs
     let reason = 'the orchestrator did not answer'
     let code: GateDenialCode | undefined
 
@@ -104,6 +104,13 @@ export async function waitForGate(
             // delays the caller's clean exit by the whole timeout.
             if (code === 'already-configured') {
                 throw new GateTimeoutError(options.service, reason, code)
+            }
+            // The gate is closed because the OPERATOR has not acted yet
+            // (`collecting`) or the node is not configured. A process that
+            // exits here crash-loops for the whole wizard; it must wait for the
+            // decision instead. Only infrastructure failures keep the deadline.
+            if (code === 'not-yet' || code === 'unconfigured') {
+                deadline = Number.POSITIVE_INFINITY
             }
         } catch (error) {
             if (error instanceof GateTimeoutError) throw error
