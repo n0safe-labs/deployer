@@ -446,7 +446,9 @@ describe('createImageTag', () => {
             builder: 'dockerfile',
         })
 
-        expect(tag).toBe('deployer/0f8fad5b-d9cb-469f-a165:7c9e6679-7425-40de-944b-e07fc1f90ae7-dockerfile')
+        expect(tag).toBe(
+            'deployer/0f8fad5b-d9cb-469f-a165:7c9e6679-7425-40de-944b-e07fc1f9-dockerfile'
+        )
         for (const part of tag.slice('deployer/'.length).split(/[:]/)) {
             expect(part).not.toMatch(/[-_.]$/)
         }

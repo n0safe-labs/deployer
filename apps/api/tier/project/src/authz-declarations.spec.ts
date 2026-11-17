@@ -58,7 +58,7 @@ describe('project authz declarations', () => {
             ['configRepo', 8],
             ['domain', 13],
             ['manifest', 4],
-            ['project', 44],
+            ['project', 47],
             ['service', 19],
         ])
     })
@@ -74,11 +74,6 @@ describe('project authz declarations', () => {
         expect(
             [...audited.values()].flatMap((audit) => audit.deferred)
         ).toEqual([
-            'domain.checkSubdomainAvailability',
-            'project.list',
-            'project.streamQuery',
-            'service.list',
-            'service.streamQuery',
             'configRepo.status',
             'configRepo.plan',
             'configRepo.apply',
@@ -87,6 +82,11 @@ describe('project authz declarations', () => {
             'configRepo.history',
             'configRepo.managed',
             'configRepo.sync',
+            'domain.checkSubdomainAvailability',
+            'project.list',
+            'project.streamQuery',
+            'service.list',
+            'service.streamQuery',
         ])
     })
 

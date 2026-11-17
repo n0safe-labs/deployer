@@ -57,6 +57,7 @@ describe('database-service supervisor registration', () => {
     it('registers and converges the instances named in MANAGED_DATABASE_INSTANCES, trimmed and deduplicated', async () => {
         const { supervisor, orchestrator, reconciled } = makeSupervisor({
             MANAGED_DATABASE_INSTANCES: ' db-a, db-b ,db-a,',
+            MANAGED_DATABASE_PASSWORD: 'test-password',
         })
         await supervisor.register(orchestrator)
         expect(orchestrator.has(DATABASE_SERVICE_SUPERVISOR_ID)).toBe(true)
@@ -72,6 +73,7 @@ describe('database-service supervisor registration', () => {
         const { supervisor, orchestrator } = makeSupervisor({
             MANAGED_DATABASE_ENABLED: 'true',
             MANAGED_DATABASE_INSTANCES: 'db-a',
+            MANAGED_DATABASE_PASSWORD: 'test-password',
         })
         await supervisor.register(orchestrator)
         expect(orchestrator.has(DATABASE_SERVICE_SUPERVISOR_ID)).toBe(false)

@@ -168,6 +168,10 @@ export const collaborator = (over: Record<string, unknown> = {}) => ({
 })
 
 export const projectsFixtures: FixtureMap = {
+    useResolvedServiceEnvironment: {
+        empty: { environments: [] },
+        populated: { environments: [] },
+    },
     useServicePreviews: {
         empty: { previews: [] },
         populated: { previews: [] },

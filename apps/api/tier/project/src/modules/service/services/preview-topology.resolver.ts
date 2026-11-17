@@ -210,7 +210,7 @@ export function resolvePreviewTopology(
 
     const resolveDependency = (
         depId: string,
-        resolution: NonNullable<
+        inheritedResolution: NonNullable<
             TopologyServiceRecord['preview']
         >['backendResolution'],
         edge: TopologyDependencyEdge,
@@ -218,6 +218,9 @@ export function resolvePreviewTopology(
         path: string
     ): void => {
         const dep = ctx.services.get(depId)
+        // A dependency may declare its own resolution; otherwise the consumer's applies.
+        const resolution =
+            dep?.preview?.backendResolution ?? inheritedResolution
         const childDepth = depth + 1
         const childPath = `${path}/${dep?.name ?? depId}`
 

@@ -177,7 +177,13 @@ describe("node creation through the agent's local database", () => {
                 openStreams: 0,
             },
             // A node that has relayed nothing yet: multi-hop is reported, and idle.
-            relay: { forwarded: 0, noRoute: 0, unreachable: 0 },
+            relay: {
+                forwarded: 0,
+                noRoute: 0,
+                unreachable: 0,
+                udpRelayed: 0,
+                udpDropped: 0,
+            },
             // A fresh node has no overlay yet; the interface is absent, not broken.
             interfaceUp: false,
             meshAddress: null,

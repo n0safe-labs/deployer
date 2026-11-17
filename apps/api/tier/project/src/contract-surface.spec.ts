@@ -1,5 +1,8 @@
 /// <reference types="vite/client" />
 import { oc } from '@orpc/contract'
+import { readdirSync } from 'node:fs'
+import path from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
 import { templateContract } from '@deployer/bff-contracts'
@@ -63,17 +66,17 @@ const KNOWN_UNCONTRACTED: readonly string[] = [
     'POST /projects/{}/manifest/plan',
 ]
 
-const glob = (
-    import.meta as unknown as {
-        glob: (
-            patterns: string[],
-            options: { eager: true }
-        ) => Record<string, Record<string, unknown>>
-    }
-).glob
+const controllerFiles = (
+    readdirSync(import.meta.dirname, { recursive: true }) as string[]
+).filter((file) => file.endsWith('.controller.ts'))
 
-const controllers = Object.values(
-    glob(['./**/*.controller.ts', '!./**/*.spec.ts'], { eager: true })
+// `import.meta.glob` is Vite-only; Bun's test runtime does not transform it.
+const controllers = (
+    await Promise.all(
+        controllerFiles.map((file) =>
+            import(path.join(import.meta.dirname, file))
+        )
+    )
 )
     .flatMap((module) => Object.values(module))
     .filter(

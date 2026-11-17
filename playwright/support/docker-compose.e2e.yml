@@ -1,0 +1,97 @@
+# =====================================================================
+# SUPPORT CONTAINERS FOR THE JOURNEY SPECS (`JRN-001`).
+#
+# These are the real services the journeys need and the platform does not
+# provide itself. Nothing here stands in for product code: Gitea is a real git
+# host with real webhooks, Pebble is a real ACME server, Mailpit is a real SMTP
+# sink.
+#
+#   docker compose -f playwright/support/docker-compose.e2e.yml up -d
+#
+# Ports are published on the host on purpose: the runtime service (which clones
+# the fixture repo) and the browser both reach them through the host address, so
+# the same URL works from the platform's containers and from Playwright.
+#
+# The DNS authority and the webhook sink are host processes, not containers —
+# see `dns-server.ts` and `webhook-sink.ts`. They need the test's own control
+# surface (write a zone, read deliveries), which a stock image would not give.
+# =====================================================================
+
+name: deployer-e2e-support
+
+services:
+  # ── REAL GIT HOST ──────────────────────────────────────────────────────
+  # Gitea is the repository fixture: the spec pushes commits through its API and
+  # configures a webhook that points at the platform. `INSTALL_LOCK` skips the
+  # first-run page; users are created by `bootstrapGitea()` in the fixture.
+  gitea:
+    image: gitea/gitea:1.22
+    container_name: deployer-e2e-gitea
+    environment:
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__service__DISABLE_REGISTRATION: "false"
+      GITEA__service__ENABLE_OPEN_SIGNUP: "true"
+      GITEA__service__REQUIRE_SIGNIN_VIEW: "false"
+      GITEA__server__SSH_DISABLED: "true"
+      GITEA__server__ROOT_URL: http://localhost:3300/
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__webhook__ALLOWED_HOST_LIST: "*"
+      GITEA__log__LEVEL: warn
+    ports:
+      - "3300:3000"
+    volumes:
+      - gitea-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # ── REAL SMTP SINK ─────────────────────────────────────────────────────
+  # J6 asserts the invitation email actually left the platform. Mailpit's API
+  # exposes the messages; the spec reads them at :8025/api/v1/messages.
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: deployer-e2e-mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8025/api/v1/info"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # ── REAL ACME SERVER ───────────────────────────────────────────────────
+  # Pebble issues real certificates for a real ACME protocol conversation. Its
+  # root CA is written to the volume the fixture reads, and the challenge test
+  # server answers http-01 so no inbound DNS is needed.
+  #
+  # ghcr publishes only `latest` for these two images (no version tags), so the
+  # digest is the only real pin; bump it deliberately.
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:latest
+    container_name: deployer-e2e-pebble
+    command: -config /test/config/pebble-config.json -dnsserver challtestsrv:8053
+    environment:
+      PEBBLE_VA_ALWAYS_VALID: "0"
+      PEBBLE_WFE_NONCEREJECT: "0"
+    ports:
+      - "14000:14000"
+    depends_on:
+      challtestsrv:
+        condition: service_started
+    volumes:
+      - pebble-root:/etc/pebble
+
+  challtestsrv:
+    image: ghcr.io/letsencrypt/pebble-challtestsrv:latest
+    container_name: deployer-e2e-challtestsrv
+    command: ["-defaultIPv4", "127.0.0.1", "-http01", "", "-dnsserver", ":8053"]
+    ports:
+      - "8055:8055"
+      - "8053:8053"
+
+volumes:
+  gitea-data:
+  pebble-root:

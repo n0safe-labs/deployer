@@ -110,6 +110,8 @@ const ACCEPTED_DIVERGENCES: Readonly<Record<string, string>> = {
     'mesh/services/deployments.mesh.service.ts': 'monolith mesh architecture removed',
     'mesh/services/deployment-stream-bridge.service.ts':
         'stream bridge replaced by the runtime stream orchestrator',
+    'preview/preview-env-overlay.service.ts':
+        'moved to @deployer/shared so project and runtime share one overlay',
     'storage/base/storage-policy-resolver.token.ts':
         'ports are Context.Service tags in this tier',
     'storage/base/storage-provider.token.ts':
@@ -152,9 +154,9 @@ describe('runtime deployment parity with the frozen monolith (DEPLOY-109)', () =
 
         expect(workflow).toContain('executeRollbackDeployment')
         expect(workflow).toContain('sealed release manifest')
-        expect(service).toContain('workflow.executeRollbackDeployment')
+        expect(service).toContain('workflow.deployFromManifest')
         // The execution must be awaited BEFORE the completion is recorded.
-        const executeAt = service.indexOf('workflow.executeRollbackDeployment')
+        const executeAt = service.indexOf('workflow.deployFromManifest')
         const persistAt = service.indexOf(
             'workflow.persistRollbackExecutionResult'
         )

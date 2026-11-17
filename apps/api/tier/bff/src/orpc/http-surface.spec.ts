@@ -1,3 +1,6 @@
+import { readdirSync } from 'node:fs'
+import path from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -50,57 +53,28 @@ const NON_CONTRACT_ROUTES: readonly string[] = [
  * change with its own decision (the catalogue is not read by any web screen today); until
  * then the gap is listed, and the list can only shrink.
  */
-const KNOWN_UNSERVED: readonly string[] = [
-    'DELETE /templates/{}',
-    'GET /templates',
-    'GET /templates/{}',
-    'GET /templates/compatibility/matrix',
-    'GET /templates/installations',
-    'GET /templates/version-migrations',
-    'POST /templates',
-    'POST /templates/compatibility/validate',
-    'POST /templates/install',
-    'POST /templates/resolve',
-    'POST /templates/resolve-set',
-    'POST /templates/validate',
-    'POST /templates/validate-set',
-    'POST /templates/validate/semantic',
-    'POST /templates/validate/structural',
-    'POST /templates/version-migrations/apply',
-    'POST /templates/version-migrations/preview',
-    'PUT /templates/{}',
-]
+const KNOWN_UNSERVED: readonly string[] = []
 
-/**
- * `import.meta.glob` is Vite's, and this workspace does not pull `vite/client` into the
- * TypeScript program — so it is read through one narrow cast instead of a global
- * declaration that would collide with the test runner's own types.
- */
-const glob = (
-    import.meta as unknown as {
-        glob: (
-            patterns: string[],
-            options: { eager: true }
-        ) => Record<string, Record<string, unknown>>
-    }
-).glob
+const srcRoot = path.resolve(import.meta.dirname, '..')
+const files = (
+    readdirSync(srcRoot, { recursive: true }) as string[]
+).filter(
+    (file) =>
+        file.endsWith('.controller.ts') ||
+        /modules[\\/]delegation[\\/]generated[\\/].*\.delegation\.ts$/.test(
+            file
+        )
+)
 
-const controllers = Object.values(
-    glob(
-        [
-            '../**/*.controller.ts',
-            '!../**/*.spec.ts',
-            '../modules/delegation/generated/*.delegation.ts',
-        ],
-        { eager: true }
-    )
+// `import.meta.glob` is Vite-only; Bun's test runtime does not transform it.
+const controllers = (
+    await Promise.all(files.map((file) => import(path.join(srcRoot, file))))
 )
     .flatMap((module) => Object.values(module))
     .filter(
         (value): value is { readonly prototype: object } =>
             typeof value === 'function'
     )
-
 const served = collectControllerRoutes(controllers)
 const contracted = collectContractRoutes(appContract)
 

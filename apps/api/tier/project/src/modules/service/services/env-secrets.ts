@@ -19,10 +19,10 @@ export const MASKED_ENV_VALUE = '***'
 
 /** Mask the values of `secretKeys`, leaving every other key readable. */
 export function maskEnvValues(
-    values: Record<string, string> | null,
+    values: Record<string, string> | null | undefined,
     secretKeys: readonly string[] | null | undefined
 ): Record<string, string> | null {
-    if (values === null) return null
+    if (values === null || values === undefined) return null
     const secrets = new Set(secretKeys ?? [])
     return Object.fromEntries(
         Object.entries(values).map(([key, value]) => [
@@ -34,9 +34,9 @@ export function maskEnvValues(
 
 /** Drop entries whose value is the mask: a create/import has nothing to keep. */
 export function stripMaskedEnvValues(
-    values: Record<string, string> | null
+    values: Record<string, string> | null | undefined
 ): Record<string, string> | null {
-    if (values === null) return null
+    if (values === null || values === undefined) return null
     return Object.fromEntries(
         Object.entries(values).filter(([, value]) => value !== MASKED_ENV_VALUE)
     )

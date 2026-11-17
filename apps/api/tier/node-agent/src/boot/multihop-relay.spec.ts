@@ -189,6 +189,8 @@ describe('multi-hop relay over real sockets', () => {
             forwarded: 1,
             noRoute: 0,
             unreachable: 1,
+            udpRelayed: 0,
+            udpDropped: 0,
         })
     }, 60_000)
 })

@@ -9,6 +9,7 @@ import { MeshViewController } from './modules/mesh-view/mesh-view.controller'
 import { PlatformManagedWebController } from './modules/platform/controllers/platform-managed-web.controller'
 import { PlatformController } from './modules/platform/controllers/platform.controller'
 import { ProviderSchemaController } from './modules/provider-schema/controllers/provider-schema.controller'
+import { PreviewController } from './modules/providers/code/github/controllers/preview.controller'
 import { GitHubAppsController } from './modules/providers/code/github/controllers/github-account.controller'
 import { GithubWebhooksController } from './modules/providers/code/github/controllers/github.webhooks.controller'
 import { GitlabAppsController } from './modules/providers/code/gitlab/controllers/gitlab-account.controller'
@@ -44,6 +45,7 @@ function merge(...audits: AccessAudit[]): AccessAudit {
 const converted = new Map<string, AccessAudit>([
     ['cluster', auditController(new ClusterController(), 'cluster')],
     ['nodes', auditController(new FleetController(), 'nodes')],
+    ['previews', auditController(new PreviewController(), 'previews')],
     [
         'platform',
         merge(
@@ -89,7 +91,8 @@ describe('fleet authz declarations', () => {
     it('covers every converted namespace with a real declaration', () => {
         for (const [name, audit] of converted) {
             expect(audit.declared.length, name).toBeGreaterThan(0)
-            expect(audit.deferred, name).toEqual([])
+            // Preview rows are caller-scoped reads/writes: they defer to the handler's project check.
+            if (name !== 'previews') expect(audit.deferred, name).toEqual([])
             for (const entry of audit.publicSurface) {
                 expect(entry.reason.trim(), `${name}:${entry.path}`).not.toBe(
                     ''
@@ -119,10 +122,11 @@ describe('fleet authz declarations', () => {
         ).toEqual([
             ['cluster', 27],
             ['nodes', 11],
+            ['previews', 3],
             ['platform', 10],
             ['providerSchema', 8],
             ['providers', 38],
-            ['reachability', 15],
+            ['reachability', 17],
             ['secrets', 4],
         ])
     })

@@ -24,6 +24,7 @@ import { CustomSourceProvider } from '@/modules/providers/code/custom/services/c
 import { GithubSourceProvider } from '@/modules/providers/code/github/services/github-source-provider.service'
 import { CodeProviderRegistry } from '@/modules/providers/code/shared/code-provider-registry.service'
 import { UploadSourceProvider } from '@/modules/providers/code/upload/services/upload-source-provider.service'
+import { ComposeRuntimeRunner } from '@/modules/runners/compose/compose-runtime-runner.service'
 import { DockerRuntimeRunner } from '@/modules/runners/docker/docker-runtime-runner.service'
 import { RunnerEnvPort } from '@/modules/runners/runners.ports'
 import { RuntimeRunnerRegistry } from '@/modules/runners/runtime-runner-registry.service'
@@ -382,10 +383,16 @@ describe('DeploymentService', () => {
                             SwarmRuntimeRunner,
                             new SwarmRuntimeRunner.live()
                         ),
+                        Effect.provideService(
+                            ComposeRuntimeRunner,
+                            new ComposeRuntimeRunner.live()
+                        ),
                         Effect.provideService(DockerEngine, {
                             containers: mockContainers,
                             swarmServices: {},
-                            networks: {},
+                            networks: {
+                                ensureOverlay: vi.fn(() => Effect.void),
+                            },
                         } as never),
                         Effect.provideService(
                             TraefikService,
@@ -395,6 +402,9 @@ describe('DeploymentService', () => {
                             getSwarmState: vi
                                 .fn()
                                 .mockResolvedValue({ active: false }),
+                            assertClusterReady: vi.fn(() =>
+                                Effect.fail(new Error('no swarm in unit tests'))
+                            ),
                         } as never),
                         // `DEPLOYER_PREFIX` is the only env key read; "" is the unprefixed default install.
                         Effect.provideService(RunnerEnvPort, {
