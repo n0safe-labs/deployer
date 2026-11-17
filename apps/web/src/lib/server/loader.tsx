@@ -7,8 +7,7 @@ import {
 } from '@tanstack/react-query'
 import { cookies } from 'next/headers'
 import { connection } from 'next/server'
-
-import type { ComponentType } from 'react'
+import { Suspense, type ComponentType, type ReactNode } from 'react'
 
 /**
  * The server-side loader for a page.
@@ -71,6 +70,12 @@ export interface PageOptions<Props extends object = object> {
     /** Fill `queryClient` with the same query options the client hooks use. */
     readonly loader?: ServerLoader<Props>
     readonly cache?: LoaderCachePolicy
+    /**
+     * What the page area shows while its dynamic read is being set up. A Suspense
+     * boundary is REQUIRED by `cacheComponents` around `connection()`/`cookies()`,
+     * so `page()` provides one; pass the page's own skeleton to fill it.
+     */
+    readonly fallback?: ReactNode
 }
 
 /**
@@ -128,7 +133,7 @@ export function page<Props extends object>(
     options: PageOptions<Props>,
     Component: ComponentType<Props>
 ): ComponentType<Props> {
-    async function LoadedPage(props: Props) {
+    async function Inner(props: Props) {
         const queryClient = new QueryClient({
             defaultOptions: {
                 queries: {
@@ -151,10 +156,10 @@ export function page<Props extends object>(
             // Inside the request scope, so the header is available for every
             // query this loader starts — including ones that resolve after the
             // render returns.
-            const cookie = (await cookies()).toString()
-            if (cookie !== '') {
-                attachRequestCookie(queryClient, cookie)
-            }
+            // Always attach, empty included: an anonymous request must send no
+            // cookie AND must not make the plugin reach for `next/headers` after
+            // the render has finished.
+            attachRequestCookie(queryClient, (await cookies()).toString())
             // Started, deliberately not awaited: the pending query's promise is
             // what the client resolves. `prefetch` already removes a failed read and
             // warns, so a streamed failure degrades to a client fetch.
@@ -178,6 +183,17 @@ export function page<Props extends object>(
             >
                 <Component {...props} />
             </HydrationBoundary>
+        )
+    }
+
+    // The boundary is what makes `connection()`/`cookies()` legal under
+    // `cacheComponents`: dynamic access must sit under a Suspense boundary, and
+    // without one Next logs "encountered uncached data during prerendering".
+    function LoadedPage(props: Props) {
+        return (
+            <Suspense fallback={options.fallback ?? null}>
+                <Inner {...props} />
+            </Suspense>
         )
     }
 

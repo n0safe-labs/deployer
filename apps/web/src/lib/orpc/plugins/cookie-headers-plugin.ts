@@ -57,8 +57,13 @@ export class CookieHeadersPlugin<
                         const explicit = Array.isArray(options.context.cookie)
                             ? options.context.cookie.filter(Boolean).join('; ')
                             : options.context.cookie
-                        if (explicit !== undefined && explicit.length > 0) {
-                            headers.cookie = explicit
+                        // An explicit value wins even when it is EMPTY: the caller
+                        // already read the request's cookies (page.tsx does), and an
+                        // anonymous request means "send none", not "go ask
+                        // next/headers again" — that call throws once a streamed
+                        // fetch has outlived the render.
+                        if (explicit !== undefined) {
+                            headers.cookie = explicit.length > 0 ? explicit : undefined
                         } else {
                             try {
                                 // Import Next.js headers and get cookies
