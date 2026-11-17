@@ -110,4 +110,26 @@ describe('ServiceClient', () => {
             )
         )
     })
+
+    it('carries the caller credential on a per-call client instead of going anonymous', async () => {
+        const ServiceClient = await load(undefined)
+        const clients = new ServiceClient.live()
+        const headers = () => ({ cookie: 'better-auth.session_token=abc' })
+
+        const client = clients.clientForWithHeaders(
+            'project',
+            contract as never,
+            headers
+        ) as unknown as PingClient
+        await client.ping()
+
+        const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit]
+        expect(new Headers(init.headers).get('cookie')).toBe(
+            'better-auth.session_token=abc'
+        )
+        // Credentials belong to one request, so the client is not cached.
+        expect(
+            clients.clientForWithHeaders('project', contract as never, headers)
+        ).not.toBe(client)
+    })
 })

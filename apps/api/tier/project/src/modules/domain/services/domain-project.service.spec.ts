@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { ForbiddenError } from '@n0safe-labs/errors'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification.service'
@@ -83,6 +84,78 @@ function world(overrides: Record<string, unknown> = {}) {
         ),
     }
 }
+
+describe('DomainProjectService.verifyProjectDomain', () => {
+    function world(access: Record<string, unknown> = {}) {
+        const accessService = {
+            assertProjectAccess: vi.fn(() => Effect.void),
+            ...access,
+        }
+        const verification = {
+            verifyProjectDomain: vi.fn(() =>
+                Effect.succeed({
+                    success: true,
+                    status: 'verified' as const,
+                    message: 'Domain verified successfully',
+                    verifiedAt: now,
+                })
+            ),
+        }
+        return {
+            access: accessService,
+            verification,
+            effect: new DomainProjectServiceImpl()
+                .verifyProjectDomain({
+                    projectId: 'p1',
+                    domainId: 'd1',
+                    requesterId: 'u1',
+                })
+                .pipe(
+                    Effect.provide(
+                        Context.make(
+                            ProjectAccessService,
+                            accessService as never
+                        ).pipe(
+                            Context.add(
+                                DomainVerificationService,
+                                verification as never
+                            ),
+                            Context.add(DatabasePort, {} as never),
+                            Context.add(ProjectAccessRepository, {} as never)
+                        )
+                    )
+                ),
+        }
+    }
+
+    it('authorizes the real requester and verifies the requested domain', async () => {
+        const t = world()
+        await Effect.runPromise(t.effect)
+
+        expect(t.access.assertProjectAccess).toHaveBeenCalledWith(
+            'p1',
+            'u1',
+            ['owner', 'maintainer'],
+            expect.any(String)
+        )
+        expect(t.verification.verifyProjectDomain).toHaveBeenCalledWith(
+            'p1',
+            'd1'
+        )
+    })
+
+    it('refuses a viewer before the verifier runs', async () => {
+        const t = world({
+            assertProjectAccess: vi.fn(() =>
+                Effect.fail(new ForbiddenError('maintainer required'))
+            ),
+        })
+        await expect(Effect.runPromise(t.effect)).rejects.toThrow(
+            /maintainer required/
+        )
+        expect(t.verification.verifyProjectDomain).not.toHaveBeenCalled()
+    })
+})
 
 describe('DomainProjectService.addProjectDomain', () => {
     it('renders the verifier instructions and stores the canonical TXT method', async () => {

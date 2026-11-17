@@ -4,6 +4,8 @@
 import { providersContract } from '@deployer/fleet-contracts'
 import type { ServiceClientShape } from '@deployer/shared/server'
 
+import type { ForwardedAuthHeaders } from './forwarded-auth'
+
 /**
  * The DNS/provider facts `project` needs, reached through fleet's CONTRACT.
  *
@@ -20,23 +22,42 @@ import type { ServiceClientShape } from '@deployer/shared/server'
  * shapes `project` renders. If fleet is unreachable the call fails loudly rather than
  * silently returning an empty network view, which would look like "no zones configured"
  * on a screen that is actually broken.
+ *
+ * ── WHY EVERY CALL TAKES `auth` (ARCH-057) ─────────────────────────────────
+ * Fleet's DNS procedures `requireAuth()` and gate on the platform-operator role, so a
+ * client that sends nothing is an anonymous 401 — which is what this gateway used to
+ * be. The caller's headers are a REQUIRED argument (not optional, not defaulted): the
+ * gateway cannot be used to build an anonymous leg, and a future call site cannot
+ * forget one without a type error. `ServiceClient.clientForWithHeaders` is the only
+ * client this class holds for that reason.
  */
 /** The fleet DNS calls project needs. A class over the service client: nothing here needs a lifecycle. */
 export class DnsProviderGateway {
     constructor(
-        private readonly clients: Pick<ServiceClientShape, 'clientFor'>
+        private readonly clients: Pick<
+            ServiceClientShape,
+            'clientForWithHeaders'
+        >
     ) {}
 
     /** The provider apps an operator can pin a project to, with their live state. */
-    async listProviders() {
-        const client = this.clients.clientFor('fleet', providersContract)
+    async listProviders(auth: ForwardedAuthHeaders) {
+        const client = this.clients.clientForWithHeaders(
+            'fleet',
+            providersContract,
+            () => auth
+        )
         const result = await client.dns.list({})
         return result.providers
     }
 
     /** The zones a provider account exposes. */
-    async listZones(providerId: string) {
-        const client = this.clients.clientFor('fleet', providersContract)
+    async listZones(providerId: string, auth: ForwardedAuthHeaders) {
+        const client = this.clients.clientForWithHeaders(
+            'fleet',
+            providersContract,
+            () => auth
+        )
         const result = await client.dns.cloudflare.listZones({
             params: { providerId },
         })
@@ -44,8 +65,16 @@ export class DnsProviderGateway {
     }
 
     /** The DNS records in a zone. */
-    async listRecords(providerId: string, zoneId: string) {
-        const client = this.clients.clientFor('fleet', providersContract)
+    async listRecords(
+        providerId: string,
+        zoneId: string,
+        auth: ForwardedAuthHeaders
+    ) {
+        const client = this.clients.clientForWithHeaders(
+            'fleet',
+            providersContract,
+            () => auth
+        )
         const result = await client.dns.cloudflare.listRecords({
             params: { providerId, zoneId },
         })
@@ -62,9 +91,14 @@ export class DnsProviderGateway {
             content: string
             ttl?: number
             proxied?: boolean
-        }
+        },
+        auth: ForwardedAuthHeaders
     ) {
-        const client = this.clients.clientFor('fleet', providersContract)
+        const client = this.clients.clientForWithHeaders(
+            'fleet',
+            providersContract,
+            () => auth
+        )
         return await client.dns.cloudflare.createRecord({
             params: { providerId, zoneId },
             body: input,
@@ -80,9 +114,10 @@ export class DnsProviderGateway {
      */
     async findZoneName(
         providerId: string,
-        zoneId: string
+        zoneId: string,
+        auth: ForwardedAuthHeaders
     ): Promise<string | undefined> {
-        const zones = await this.listZones(providerId)
+        const zones = await this.listZones(providerId, auth)
         return zones.find((z) => z.id === zoneId)?.name
     }
 }

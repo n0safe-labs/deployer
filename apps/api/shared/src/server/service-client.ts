@@ -77,6 +77,20 @@ export type ServiceClientShape = {
         contract: TContract,
         token: string
     ) => ContractRouterClient<TContract>
+    /**
+     * A client for `name` that carries `headers` on every call.
+     *
+     * The one caller is a service fanning a user's request out to a peer that authenticates the CALLER (project -> fleet
+     * for DNS): the headers are the forwarded session/api-key credentials, not a new identity. Required at the call site
+     * because the alternative — a client that sends nothing — is exactly the anonymous 401 this replaces (ARCH-057).
+     *
+     * Not cached: the credentials belong to one request, and a cached link would keep presenting the first caller's.
+     */
+    readonly clientForWithHeaders: <TContract extends RouterContract>(
+        name: ApiServiceName,
+        contract: TContract,
+        headers: () => Readonly<Record<string, string>>
+    ) => ContractRouterClient<TContract>
 }
 
 /**
@@ -179,6 +193,26 @@ export class ServiceClient extends Context.Service<
                           service: name,
                           contract,
                           headers: () => headers,
+                      })
+            )
+        }
+
+        clientForWithHeaders<TContract extends RouterContract>(
+            name: ApiServiceName,
+            contract: TContract,
+            headers: () => Readonly<Record<string, string>>
+        ): ContractRouterClient<TContract> {
+            return createORPCClient<ContractRouterClient<TContract>>(
+                nodeAgent === undefined
+                    ? new OpenAPILink(contract, {
+                          origin: apiServiceUrl(name),
+                          headers,
+                      })
+                    : serviceLink({
+                          agent: nodeAgent,
+                          service: name,
+                          contract,
+                          headers,
                       })
             )
         }

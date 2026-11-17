@@ -12,7 +12,10 @@ import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/re
 
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
 
-import { ResourceNotFound } from '../domain/project.errors'
+import { isProvisionableRecordType } from '@/modules/network/dns-record-validation'
+import { forwardedAuthHeaders } from '@/modules/network/forwarded-auth'
+
+import { ProjectInvalid, ResourceNotFound } from '../domain/project.errors'
 import { attempt, refuse } from '../project-effects'
 import { ProjectStore } from '../repositories/project.repository'
 import { assertProjectAccess } from './project-access'
@@ -81,6 +84,8 @@ function loadNetworkView(projectId: string) {
         const projects = yield* ProjectStore
         const dns = yield* DnsProvider
         const projectDomainsRepository = yield* ProjectDomainRepository
+        // Fleet authenticates the caller, so the request's credentials have to ride along (ARCH-057).
+        const auth = yield* forwardedAuthHeaders()
 
         const project = yield* projects.findById(projectId)
         if (!project) {
@@ -94,7 +99,7 @@ function loadNetworkView(projectId: string) {
               null)
             : null
 
-        const providers = yield* attempt(() => dns.listProviders())
+        const providers = yield* attempt(() => dns.listProviders(auth))
 
         let zones: ProjectNetworkView['zones'] = []
         let records: ProjectNetworkView['records'] = []
@@ -104,7 +109,7 @@ function loadNetworkView(projectId: string) {
             // call site needs non-null strings and the guard above is the only check.
             const { dnsProviderId, zoneId } = network
             const fetched = yield* attempt(async () => {
-                const providerZones = await dns.listZones(dnsProviderId)
+                const providerZones = await dns.listZones(dnsProviderId, auth)
                 const mappedZones = providerZones.map((z) => ({
                     id: z.id,
                     name: z.name,
@@ -115,7 +120,8 @@ function loadNetworkView(projectId: string) {
                 }))
                 const providerRecords = await dns.listRecords(
                     dnsProviderId,
-                    zoneId
+                    zoneId,
+                    auth
                 )
                 return {
                     zones: mappedZones,
@@ -204,6 +210,18 @@ export class ProjectNetworkServiceImpl {
 
             const projects = yield* ProjectStore
             const dns = yield* DnsProvider
+            const auth = yield* forwardedAuthHeaders()
+
+            if (
+                typeof input.recordType === 'string' &&
+                !isProvisionableRecordType(input.recordType)
+            ) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: `Record type ${input.recordType} is not allowed; use A, AAAA, CNAME or TXT`,
+                    })
+                )
+            }
 
             const project = yield* projects.findById(projectId)
             if (!project) {
@@ -257,7 +275,7 @@ export class ProjectNetworkServiceImpl {
             const { dnsProviderId, zoneId } = next
             if (zoneId && dnsProviderId) {
                 const zoneName = yield* attempt(() =>
-                    dns.findZoneName(dnsProviderId, zoneId)
+                    dns.findZoneName(dnsProviderId, zoneId, auth)
                 ).pipe(
                     Effect.catch((err) => {
                         logger.warn(

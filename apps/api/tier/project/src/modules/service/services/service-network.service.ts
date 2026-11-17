@@ -16,12 +16,18 @@ import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/re
 import { ServiceDomainMappingRepository } from '@deployer/shared/core/modules/domain/repositories/service-domain-mapping.repository'
 
 import {
+    checkProvisionedRecord,
+    isProvisionableRecordType,
+} from '@/modules/network/dns-record-validation'
+import { forwardedAuthHeaders } from '@/modules/network/forwarded-auth'
+import {
     ResourceNotFound,
     ProjectInvalid,
 } from '@/modules/project/domain/project.errors'
 import { attempt, refuse } from '@/modules/project/project-effects'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 import { assertProjectAccess } from '@/modules/project/services/project-access'
+
 
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
 
@@ -122,6 +128,29 @@ function resolveScope(service: {
     })
 }
 
+/**
+ * The PROJECT's own provider/zone, ignoring any service override.
+ *
+ * Record creation must land in the project's zone: a service-level `zoneId` is a
+ * display/inheritance convenience, and letting it select the write target would
+ * let a deploy-level caller point at another project's zone (SEC-008 / NET-005).
+ */
+function resolveProjectScope(projectId: string) {
+    return Effect.gen(function* () {
+        const projects = yield* ProjectStore
+        const project = yield* projects.findById(projectId)
+        const network = project?.network
+            ? (projectNetworkConfigSchema.safeParse(project.network).data ??
+              null)
+            : null
+        return {
+            providerId: network?.dnsProviderId ?? null,
+            zoneId: network?.zoneId ?? null,
+            zoneName: network?.zoneName ?? null,
+        }
+    })
+}
+
 /** Build the network view for a service. */
 function loadNetworkView(serviceId: string) {
     return Effect.gen(function* () {
@@ -129,6 +158,8 @@ function loadNetworkView(serviceId: string) {
         const dns = yield* DnsProvider
         const domains = yield* ProjectDomainRepository
         const mappings = yield* ServiceDomainMappingRepository
+        // Fleet authenticates the caller, so the request's credentials have to ride along (ARCH-057).
+        const auth = yield* forwardedAuthHeaders()
 
         const service = yield* services.findById(serviceId)
         if (!service) {
@@ -150,7 +181,7 @@ function loadNetworkView(serviceId: string) {
             // call needs non-null strings and the guard above is the only check.
             const { providerId, zoneId } = scope
             records = yield* attempt(() =>
-                dns.listRecords(providerId, zoneId)
+                dns.listRecords(providerId, zoneId, auth)
             ).pipe(
                 Effect.map((providerRecords) =>
                     providerRecords.map((r) => mapRecord(zoneId, r))
@@ -211,6 +242,17 @@ function persistNetwork(serviceId: string, input: Record<string, unknown>) {
         if (!service) {
             return yield* Effect.fail(
                 new ResourceNotFound({ entity: 'Service', id: serviceId })
+            )
+        }
+
+        if (
+            typeof input.recordType === 'string' &&
+            !isProvisionableRecordType(input.recordType)
+        ) {
+            return yield* Effect.fail(
+                new ProjectInvalid({
+                    reason: `Record type ${input.recordType} is not allowed; use A, AAAA, CNAME or TXT`,
+                })
             )
         }
 
@@ -334,6 +376,7 @@ export class ServiceNetworkServiceImpl {
     ) {
         return Effect.gen(function* () {
             const dns = yield* DnsProvider
+            const auth = yield* forwardedAuthHeaders()
 
             const service = yield* assertNetworkAccess(
                 serviceId,
@@ -341,7 +384,9 @@ export class ServiceNetworkServiceImpl {
                 'manage'
             )
 
-            const scope = yield* resolveScope(service)
+            // The PROJECT's zone, not a service override: a record must land inside
+            // the project's own zone, wherever the service config points (SEC-008).
+            const scope = yield* resolveProjectScope(service.projectId)
             if (!scope.providerId || !scope.zoneId || !scope.zoneName) {
                 return yield* Effect.fail(
                     new ProjectInvalid({
@@ -350,17 +395,33 @@ export class ServiceNetworkServiceImpl {
                 )
             }
 
+            const checked = checkProvisionedRecord({
+                type: input.type,
+                name: input.name,
+                zoneName: scope.zoneName,
+            })
+            if (!checked.ok) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({ reason: checked.reason })
+                )
+            }
+
             // Narrowed once into locals: the guard above is the only check, and
             // the closures below would otherwise lose the narrowing.
             const { providerId, zoneId } = scope
             return yield* attempt(() =>
-                dns.createRecord(providerId, zoneId, {
-                    type: input.type,
-                    name: input.name,
-                    content: input.content,
-                    ttl: input.ttl,
-                    proxied: input.proxied ?? true,
-                })
+                dns.createRecord(
+                    providerId,
+                    zoneId,
+                    {
+                        type: input.type,
+                        name: checked.name,
+                        content: input.content,
+                        ttl: input.ttl,
+                        proxied: input.proxied ?? true,
+                    },
+                    auth
+                )
             ).pipe(
                 Effect.map((record) => ({
                     success: true,
