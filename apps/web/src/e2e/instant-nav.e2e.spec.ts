@@ -36,19 +36,14 @@ async function fetchHtml(
 }
 
 describe('instant navigation — static shell contracts', () => {
-    it('home page prerenders its hero and features section', async () => {
+    it('home routes to the console or sign-in without rendering a page', async () => {
         const { status, html } = await fetchHtml('/')
+
+        // `/` is a router, not a landing page (proposal 49): a signed-in
+        // operator goes to the console, everyone else to sign-in. The redirect
+        // is an RSC redirect inside the streamed document, not an HTTP 3xx.
         expect(status).toBe(200)
-
-        // Shell content (LCP + static sections) must be IN the prerendered HTML.
-        expect(html).toContain('A private deploy console')
-        expect(html).toContain('What you get')
-
-        // Streamed content (session-dependent nav) must NOT be in the shell:
-        // the Sign In / Dashboard nav controls resolve after the auth read.
-        // The hero heading is the LCP element and proves a non-empty shell.
-        const bodyStart = html.indexOf('<body')
-        expect(bodyStart).toBeGreaterThan(-1)
+        expect(html).toContain('/auth/signin')
     })
 
     it('sign-in page prerenders the complete form (no empty-shell regression)', async () => {
@@ -121,7 +116,10 @@ describe('instant navigation — static shell contracts', () => {
         expect(loading).toContain('Skeleton')
 
         const page = readFileSync(
-            resolve(cwd, 'src/app/dashboard/projects/[projectId]/team/page.tsx'),
+            resolve(
+                cwd,
+                'src/app/dashboard/projects/[projectId]/team/page.tsx'
+            ),
             'utf-8'
         )
         expect(page).not.toContain("'use client'")

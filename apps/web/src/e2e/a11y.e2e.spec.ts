@@ -33,7 +33,9 @@ describe('accessibility — served markup @web', () => {
             const html = await fetchHtml(route)
 
             expect(html).toMatch(/<html[^>]*\slang="[a-z]{2,}"/i)
-            expect(/<title>([^<]+)<\/title>/.exec(html)?.[1]?.trim()).toBeTruthy()
+            expect(
+                /<title>([^<]+)<\/title>/.exec(html)?.[1]?.trim()
+            ).toBeTruthy()
             expect(html).toContain('name="viewport"')
             expect(html).toContain('name="description"')
         })
@@ -43,7 +45,10 @@ describe('accessibility — served markup @web', () => {
 
             for (const image of html.match(/<img\b[^>]*>/g) ?? []) {
                 const alt = attr(image, 'alt')
-                expect(alt, `image without alt: ${image.slice(0, 120)}`).toBeDefined()
+                expect(
+                    alt,
+                    `image without alt: ${image.slice(0, 120)}`
+                ).toBeDefined()
             }
             for (const tabindex of html.matchAll(/\stabindex="(\d+)"/g)) {
                 expect(Number(tabindex[1])).toBeLessThanOrEqual(0)
@@ -51,9 +56,9 @@ describe('accessibility — served markup @web', () => {
         })
     }
 
-    it('home page has exactly one h1', async () => {
+    it('/ is a redirect, not a page', async () => {
         const html = await fetchHtml('/')
-        expect(html.match(/<h1\b/g)?.length ?? 0).toBe(1)
+        expect(html).toContain('/auth/signin')
     })
 
     it('sign-in form controls are associated with a label', async () => {
@@ -75,17 +80,12 @@ describe('accessibility — served markup @web', () => {
 
     // Known gaps: recorded so they cannot silently disappear, and so fixing one
     // makes a test fail until the marker is replaced by a real assertion.
-    it.fails('sign-in page has an h1 (known gap: CardTitle renders a div)', async () => {
+    it('sign-in page has an h1', async () => {
         const html = await fetchHtml('/auth/signin')
         expect(html.match(/<h1\b/g)?.length ?? 0).toBeGreaterThanOrEqual(1)
     })
 
-    it('home page exposes a main landmark', async () => {
-        const html = await fetchHtml('/')
-        expect(html).toMatch(/<main\b|role="main"/)
-    })
-
-    it.fails('/auth/signin exposes a main landmark (known gap)', async () => {
+    it('/auth/signin exposes a main landmark', async () => {
         const html = await fetchHtml('/auth/signin')
         expect(html).toMatch(/<main\b|role="main"/)
     })
