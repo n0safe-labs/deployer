@@ -378,18 +378,20 @@ Cross-references (not duplicated here): webhook signature/idempotency (DEPLOY), 
   - Remaining (not SEC-002): reads of DNS providers and node network stay authenticated by design (`NET-003`); the connector still receives the Cloudflare token as `TUNNEL_TOKEN` env (server-side, `NET-002` follow-up).
   - Design-impact (2026-10-26): "role gates" become catalog permissions (`dns.provider:write` critical owner-only, `node:*`, `mesh:*`, `token:*`) enforced by the gate (`SEC-062`), not per-controller `requirePlatformRole`; any interim `requirePlatformRole` is temporary (`SEC-080`) and deleted at flip (`SEC-083`, first area: fleet/cluster/docker/secrets/dns). Tunnel token is `secret:reveal`-class (step-up + audit, `SEC-077`).
 
-- [ ] `SEC-003` **Authorize and protect the docker domain (terminal, files, actions, env, platform containers)** · FIX · P0 · M · Deps: `SEC-001`
+- [x] `SEC-003` **Authorize and protect the docker domain (terminal, files, actions, env, platform containers)** · FIX · P0 · M · Deps: `SEC-001`
   - Why/Problem: `docker.controller.ts` uses only `requireAuth()`: any authenticated account (incl. Viewer) can open a shell and write/delete/rename files in any container (platform ones too), kill/remove any container (API, Postgres, Traefik, mesh), and read raw container env (`docker.repository.ts:1085` returns `Config.Env` unredacted; redaction `:598-606` applies only to service entities). No tenancy check tying a container to a project. Affected: terminal open/stream/input/close, filesystem list/read/write/delete/rename/mkdir, `actions.run`, image/runtime reads, `docker.entity.*`.
   - Do: read = any member; lifecycle/exec/files = admin/operator via `requirePlatformRole`; add project-scoped checks (container -> project label -> membership); deny kill/remove/exec on platform-managed containers unless superAdmin; redact container env for non-privileged readers; terminal audit log + idle timeout; mesh action routing must carry the same checks.
   - Done when: Viewer gets FORBIDDEN on each; platform containers protected; negative tests pass.
-  - Status: todo · Verified-in-code: partial · Source: docker-cluster.md#3 (1), docker-cluster.md#4 (1), docker-cluster.md#5, ideas-security-resilience.md#0 (container exec)
+  - Status: done 2026-11-17 · Verified-in-code: yes · Source: docker-cluster.md#3 (1), docker-cluster.md#4 (1), docker-cluster.md#5, ideas-security-resilience.md#0 (container exec)
+  - Evidence (2026-11-17): every docker procedure declares its access after `requireAuth()` — reads `container:read`, lifecycle `container:write`, terminal/exec `container:exec`, file mutations `container:files:write`. The interim `requirePlatformRole(['superAdmin','admin','operator'])` stays because `AUTHZ_MODE` defaults off. Platform-managed containers (`deployer.platform.role`) refuse stop/restart/pause/kill/remove, terminal open consumes a `container:exec` approval, and inspect masks secret env values. Tests: `apps/api/tier/runtime/src/modules/docker/controllers/docker.controller.spec.ts` (viewer FORBIDDEN on all 8 exec/file/lifecycle mutations) and `docker.controller.authz.spec.ts` (35 declared, 0 undeclared, 0 public). Remaining elsewhere: container → project tenancy (`CLUSTER-005`), terminal audit/idle timeout (`CLUSTER-065`); project-scoped `container:read` under `enforce` still needs the project scope resolver.
   - Design-impact (2026-10-26): `container:exec` and `container:file.write` are `critical` (owner-only by default, production requires approval via `SEC-072`, session recording via `OBS-075`); `container:read` platform observation vs project-scoped actions use `byParent` container → service → project ancestry (`SEC-056`); platform containers need a `systemOnly`-style protection or deny grant. First area in the enforce order (`SEC-083`).
 
-- [ ] `SEC-004` **Authorize cluster/fleet procedures and fix admission/allocation scoping** · FIX · P0 · M · Deps: `SEC-001`
+- [x] `SEC-004` **Authorize cluster/fleet procedures and fix admission/allocation scoping** · FIX · P0 · M · Deps: `SEC-001`
   - Why/Problem: `cluster.controller.ts`, `fleet.controller.ts` only `requireAuth()`: any user can change swarm participation, node roles and ingress labels (`cluster.updateNode`), set node capacity, create/delete allocations, approve own admission request. `reviewedByUserId` always written `null` (`fleet.repository.ts:227`); `listMyAllocations` (`fleet.service.ts:104`) and `listMyAdmissionRequests` (`:169`) return everyone's rows; `checkMyAdmission` ignores `userId`.
   - Do: admin/operator gates on `setSwarmConfig`, `updateNode`, capacity, allocations, admission resolution; record reviewer; scope `listMy*`/`checkMyAdmission` to the caller.
   - Done when: viewer 403 on mutations; `listMy*` return only the caller's rows; reviewer recorded.
-  - Status: todo · Verified-in-code: unverified · Source: docker-cluster.md#3 (1), docker-cluster.md#1.2 (fleet), docker-cluster.md#4 (1)
+  - Status: done 2026-11-17 · Verified-in-code: yes · Source: docker-cluster.md#3 (1), docker-cluster.md#1.2 (fleet), docker-cluster.md#4 (1)
+  - Evidence (2026-11-17): cluster procedures declare `Cluster`/`Node` and fleet procedures declare `Node`/`accessSelf`, after `requireAuth()`; every mutation keeps the interim operator role gate. `listMyAllocations`/`listMyAdmissionRequests` are scoped to the caller, `resolveAdmissionRequest` stamps `reviewerUserId` from the session and refuses self-approval, and `checkMyAdmission` dropped its unused `userId` (it reports capacity feasibility; `accessSelf` scopes the caller). Tests: `fleet.service.spec.ts` (self-approval refused and not written, reviewer persisted, my-* scoped), `fleet.controller.spec.ts` (viewer 403 on capacity/allocations/admission, reviewer recorded), `cluster.controller.spec.ts` (viewer 403 on node/swarm mutations).
   - Design-impact (2026-10-26): gates become `node:update`/`node:label`/`node:drain` (high) and admission decisions record the reviewer from `CurrentActor`; `listMy*`/`checkMyAdmission` use `access.self()` scoping; `operator` keeps node ops (`node.operator` role, `SEC-078`) per `DEC-AUTH-24`.
 
 - [x] `SEC-005` **Stop leaking swarm join tokens to every authenticated user** · FIX · P0 · M · Deps: `SEC-004`
@@ -413,24 +415,26 @@ Cross-references (not duplicated here): webhook signature/idempotency (DEPLOY), 
   - Status: done 2026-11-17 · Verified-in-code: yes (`projectRules.assertCanGrant`/`assertOutranks`/`assertNotOwnerMembership` called by the collaborator methods; `projectAssignableRoleSchema` excludes `owner`; `collaborator-role-matrix.spec.ts` pins 37 cells) · Source: projects-services.md#1.1, projects-services.md#3 (2), projects-services.md#4 (2)
   - Design-impact (2026-10-26): collaborators become `authz_grants` at `project:<id>` (data migration `SEC-052`, table dropped `SEC-086`); `project:member.manage` is `high`; maintainers capped at ≤ maintainer by `assertGrantable` (`SEC-054`); owner grant only by an existing project owner/superAdmin; the dead `permissions` JSON (`canDeploy`…) is dropped, not enforced; the nonexistent `"admin"` strings disappear with the legacy services.
 
-- [ ] `SEC-008` **Validate and authorize DNS record provisioning (project/service network)** · FIX · P0 · M · Deps: `SEC-001`
+- [x] `SEC-008` **Validate and authorize DNS record provisioning (project/service network)** · FIX · P0 · M · Deps: `SEC-001`
   - Why/Problem: `service-network.service.ts:181` `provisionDnsRecord` creates arbitrary DNS records (type/name/content) in the platform zone for any service on behalf of any authenticated user; no hostname-under-zone validation; same unchecked path in project network (`project-network.service.ts:61-185`).
   - Do: access check; hostname must lie within the project's zone; record-type allowlist; same validation in both network services.
   - Done when: record outside zone or by a non-member is rejected; tests added.
-  - Status: todo · Verified-in-code: unverified · Source: projects-services.md#3 (1), projects-services.md#4 (1), projects-services.md#5
+  - Status: done 2026-11-17 · Verified-in-code: yes. `apps/api/tier/project/src/modules/network/dns-record-validation.ts` is the one pure rule both network services use: type allowlist (`A`/`AAAA`/`CNAME`/`TXT`), name resolved inside the project's zone, zone apex + `api.`/`web.`/`setup.`/`console.`/wildcard refused. `ServiceNetworkServiceImpl.provisionDnsRecord` takes `manage` on the service's project, resolves the PROJECT's provider/zone (a service override can no longer select the write target), then validates before calling fleet. `updateNetwork` in both services refuses a `recordType` outside the allowlist. Tests: `dns-record-validation.spec.ts` (13), `service-network.service.spec.ts` (8, incl. out-of-zone/apex/reserved/wildcard/type rejection and a service override pointing at another zone), controller declarations audited by `apps/api/tier/project/src/authz-declarations.spec.ts` · Source: projects-services.md#3 (1), projects-services.md#4 (1), projects-services.md#5
+  - Note: `dns.record:write` on the service is the controller gate (critical per the design); the service additionally requires project `manage`.
 
 - [ ] `SEC-009` **Close cross-project injection and template scoping** · FIX · P0 · S · Deps: none
   - Why/Problem: sub-service create uses `child.projectId` from the request (`service.repository.ts:276`) while only the root's project is access-checked (`service.service.ts:108`); `parentId` not checked for same-project/access. Variable templates table is global (`project.repository.ts:699-715` TODO, `_projectId` ignored): all projects see and any project admin can edit/delete any template.
   - Do: force `child.projectId = parent.projectId` and verify `parentId` ownership; scope templates to project and check ownership on get/update/delete.
   - Done when: creating a child in a foreign project is rejected; template ops reject cross-project ids.
-  - Status: todo · Verified-in-code: unverified · Source: projects-services.md#1.2, projects-services.md#1.3, projects-services.md#4 (1)
+  - Status: partial 2026-11-17 — cross-project injection is CLOSED: `ServiceServiceImpl.createService` rejects a foreign/missing `parentId` and `assertChildrenInProject` forces every nested child into the access-checked project (`service.service.ts:661-689`), pinned by `service.service.spec.ts` ("rejects a parentId that belongs to another project", "accepts a child in the same project"). Template scoping REMAINS OPEN: `variable_templates` has no `project_id`, and adding it needs the shared schema + a migration (`packages/nest/schema`), outside this change's ownership. `findTemplatesByProject` still ignores its argument (`project.repository.ts:836-846`); do not treat the list as scoped · Verified-in-code: yes for injection, no for templates · Source: projects-services.md#1.2, projects-services.md#1.3, projects-services.md#4 (1)
   - Design-impact (2026-10-26): resource selectors resolve ancestry from the STORED resource (`SEC-056`), so a client-supplied `projectId`/`parentId` mismatch is `Forbidden`; applies to both DNS provisioning (`domain:attach` high, `dns.record:write` critical) and cross-project injection (`SEC-009`).
 
-- [ ] `SEC-010` **Authorize deployment reads, streams, queue, uploads and in-memory writes** · FIX · P0 · M · Deps: `SEC-001`
+- [x] `SEC-010` **Authorize deployment reads, streams, queue, uploads and in-memory writes** · FIX · P0 · M · Deps: `SEC-001`
   - Why/Problem: `requireAuth()` only on list, get, logs, `stream*` (`deployment.controller.ts:37-78,155-174,204-268`), `queueFindJobById/queueListJobs` (`:429-445`), `uploadBundle` (no role, no size limit, `/tmp/deployer-uploads`), `createCompiledPlanSnapshot`, `upsertTemplateProvenance`, `compilePlan`. Any logged-in user can read logs, list/subscribe to any project's deployments, and see env vars (potential secrets) in queue job results.
   - Do: project-scoped access on reads/streams/queue; role + size limit on uploads; role gates on memory writes; strip env/secret values from job results and responses; per-event filter on streams.
   - Done when: non-members get 403/empty on each; secrets absent from queue job views.
-  - Status: todo · Verified-in-code: unverified · Source: deployments.md#3 (10,12), deployments.md#4 (6), ideas-security-resilience.md#3 (4)
+  - Status: done 2026-11-17 · Verified-in-code: yes · Source: deployments.md#3 (10,12), deployments.md#4 (6), ideas-security-resilience.md#3 (4)
+  - Evidence (2026-11-17): every deployment procedure declares its scope after `requireAuth()` — reads/streams/logs/queue use `accessDeferred` because project membership is asserted in `DeploymentService.assertReadAccess` (`DEPLOY-089`), writes use `accessDeferred` because the service resolves the stored resource's project. `upsertTemplateProvenance` was the one write without a check and now asserts read access first. Uploads keep the service-scoped deploy-role check, the extension allowlist and the `DEPLOYER_MAX_UPLOAD_BYTES` cap. `triggerFromEvent` is the single ledgered route: its gate is `requireSystemActor` and there is no user scope. Tests: `deployment.controller.authz.spec.ts` (16 read/stream/queue procedures refuse a non-member before data, provenance write scoped, upload refusal, 51 declared + 1 ledgered, 0 public); the service spec covers the read ladder and upload authz/size. Remaining: `Authz.filter` push-down and stream re-validation on `authz_changed` (`SEC-058`).
   - Design-impact (2026-10-26): streams authorize on subscribe, re-validate on `authz_changed` (or every 60 s) and close on loss of access (`SEC-058`); uploads need `deployment:create`-class permission + size limit; `deployment:rollback` is `high`; env/secret values stripped from job results (`SEC-077`).
 
 - [ ] `SEC-011` **Lock down BFF/service surfaces that are anonymous or weakly gated** · FIX · P1 · M · Deps: `SEC-001`
@@ -880,7 +884,8 @@ missing: a named `Grants` service (the seam is a repository method today), the r
   - Done when: list of temporary gates exists; none remain after `SEC-083`.
   - Status: todo · Verified-in-code: no · Source: authz-authn-design.md §9.2 P0
 - [ ] `SEC-081` **Lock-out protection, boot invariant and `deployer authz recover` host CLI** · NEW · P0 · M · Deps: `SEC-054`
-  - Progress (2026-11-16) — last-owner protection: `countActiveByRole` (bans do not count) + `assertOwnerRemains` enforced on setRole/setBanned/update/delete/deleteSelf; recovery CLI and an atomic concurrent-demotion guard remain.
+  - Progress (2026-11-16) — last-owner protection: `countActiveByRole` (bans do not count) + `assertOwnerRemains` enforced on setRole/setBanned/update/delete/deleteSelf.
+  - Progress (2026-11-17) — **boot invariant + recovery CLI landed**. `authzBootViolations`/`installAuthzBootReadiness` (`apps/api/shared/src/core/authz/boot-invariant.ts`) refuse a state with no roles, no usable `superAdmin` role or no active owner; identity's `RoleSeeder` runs it after the seed and logs each violation (readiness consumes the recorded state; the health indicator wiring is the remaining step). `scripts/deployer-authz.ts recover --grant-owner <email>` promotes an existing account, unbans it, bumps `authz_epoch` and writes an `auth_audit_events` row in one transaction; it never creates a user. Pure parser/plan negatives in `apps/api/shared/src/core/authz/permission-policy.spec.ts`. Remaining: the concurrent-demotion guard is still read-then-write (two owners demoting each other in the same transaction is not excluded), and the health module does not yet read the readiness flag.
   - Why/Problem: with the bypass deleted, recovery must be a host-level action, and nobody may remove the last owner. Design §0 (5), §5.7, §6.12, §9.4.
   - Do: invariant in the same transaction: cannot delete/demote/ban/expire the last active human `platform.superAdmin`; deny grants cannot target the sole owner; boot invariant check (≥1 active human owner, system roles exist) else health reports not-ready instead of silently denying everyone; `deployer authz recover --grant-owner <email>` runs on a node (host root + DB access), writes to audit, is the only lock-out escape.
   - Done when: last-owner removal is rejected; recovery CLI restores access in a drill.
@@ -1003,11 +1008,12 @@ missing: a named `Grants` service (the seam is a repository method today), the r
   - Done when: migrations applied; service accounts cannot sign in.
   - Status: todo · Verified-in-code: no (design) · Source: authz-authn-design.md §2.1, §4.2
   - Decision (2026-10-26): `DEC-AUTH-13` accepted: service accounts are `user` rows with a `kind` column (no separate table); `DEC-AUTH-17`: own `invitations` table.
-- [ ] `AUTH-052` **`user.role` becomes a write-protected projection (`input:false`, set only by `Grants.assign/revoke`)** · FIX · P0 · S · Deps: `AUTH-001`
+- [x] `AUTH-052` **`user.role` becomes a write-protected projection (`input:false`, set only by `Grants.assign/revoke`)** · FIX · P0 · S · Deps: `AUTH-001`
   - Why/Problem: `auth.ts:135` has `input:true`; BA's admin plugin and old readers must still see a coarse platform role. Design §4.1.
   - Do: `input:false`; written only in the `Grants` transaction; coarse BA `ac` generated from the catalog.
   - Done when: client-supplied role is ignored; the column always equals the platform grant.
-  - Status: todo · Verified-in-code: yes (`input: true` at `auth.ts:135`) · Source: authz-authn-design.md §4.1
+  - Status: **done (2026-11-17)** · Verified-in-code: yes · Source: authz-authn-design.md §4.1
+  - Status (2026-11-17): **the only writer is a named service**. Re-verified first: `role` was already `input: false` in `packages/auth/src/server/plugins/schema.ts` (the `auth.ts:135` line in the audit was stale); the remaining gap was that the identity `UserService` wrote the column directly from `setRole`, `update` and `create`. `GrantsService` (`apps/api/tier/identity/src/modules/user/services/grants.service.ts`) now owns `assign`/`revoke`: capability + rank (strictly lower, no peer/root except by the root), a known role from the `roles` table, a fresh passkey, the last-active-owner guard, and the projection row plus the sessions/keys it invalidates in ONE `applySecurityChange` transaction, with the `role-change` audit. `UserService.setRole` delegates; a `user.update` carrying `role` calls `grants.assign(id, role, otherFields)` so the profile fields commit with it; `user.create` inserts at the baseline and then grants a requested role; an unchanged role is dropped rather than written. The web admin UI needs no change: its role action calls `orpc.user.setRole`, which lands on this service. Legacy `platform_invite` still assigns at account creation in the Better Auth adapter and is replaced by AUTH-065 (`InvitationService` already caps by rank and never invites `superAdmin`). Evidence: `grants.service.spec.ts` (11 cases, including admin→own rank/root, plain actor, last owner, revoke→`user`), `role-projection.spec.ts` (`input:false` on the real schema plugin), and `user.service.spec.ts` updated to assert the grant is the write. Existing `user.service.ts` `makeUserService` factory is pre-existing debt and was left untouched (it is the service's constructor seam, converted in a separate pass).
   - Progress (2026-11-02): **the seam is in**. `authz/roles.ts` defines `RoleDefinition`/`RoleTable` and the two readers every call site uses (`permissionsInRoles`, `rankInRoles`); `SYSTEM_ROLES_TABLE` in the catalog is the seed a `roles` table will be populated from, `platformRoleRank` and `platformRoleStore(table)` read it, and the baseline `user` role is declared there with rank -1. The remaining work is the storage half: a `roles` table (name, scope, rank, label, is_system), a `role_permissions` set, a seed migration from `SYSTEM_ROLES_TABLE`, and `Grants.assign/revoke` writing `user.role` in the same transaction. Code already asks for permissions, never for a role name, except the hierarchy rank and the display label — both now table reads.
   - Progress (2026-11-03): **the storage half is in and used**. `roles` (migration `0043`, scoped unique index, permission array, `is_system`) is seeded idempotently at boot from `SYSTEM_ROLES_TABLE`; `GET /roles` serves it; the users page's role picker and filter render the SERVER's catalogue instead of a hardcoded list; and `user.setRole` / `user.create` refuse a role the table does not know (`UserInvalid`), so a renamed role cannot be written as a string nothing interprets. The catalogue is now MANAGED, not just read: `POST/PATCH/DELETE /roles` (`role:write`) create, edit and delete custom
 roles, capped independently by rank (`<` the editor's) and by permission subset (`⊆` the editor's capabilities) so
@@ -1047,6 +1053,7 @@ missing: a named `Grants` service (the seam is a repository method today), the r
   - Status: todo · Verified-in-code: no (design) · Source: authz-authn-design.md §2.2, §5.6, §10 D3
 - [ ] `AUTH-058` **`MeshVerifier`: Ed25519 signature by an active roster member replaces shared-secret HMAC and bare-secret `===`** · FIX · P1 · M · Deps: `AUTH-054`,`AUTH-008`
   - Progress (2026-11-16) — Ed25519 mesh verifier over (method, path, body hash, timestamp, nonce), active-roster check, replay guard; bare mesh key no longer matches. Removing the shared-secret/HMAC call sites in node-agent/shared remains.
+  - Progress (2026-11-17) — the in-process replay guard expired a nonce by the CALLER-SIGNED timestamp (`timestampSeconds + window`) while pruning on the wall clock, so a captured request whose signed timestamp was outside the window was pruned immediately and replayed successfully. It now expires the nonce `window` seconds after the guard saw it; the existing "refuses a replayed nonce" case passes (`packages/auth/src/server/credentials.ts`).
   - Why/Problem: HMAC `v1./v2.` tokens from a shared secret; `requireMesh()` accepts the bare secret with `===`. Design §1.1, §2.2.
   - Do: signature over `(method, path, body-digest, ts, nonce)`; member signing key from the roster; nonce/ts replay window.
   - Done when: bare-secret path removed; revoked members rejected.
@@ -1183,19 +1190,53 @@ Requirement: the application is self-deployable with no configuration; env varia
 - Substrate aliases: SUB-A = `SEC-001`/`IDEA-001`, SUB-B = `DEPLOY-003`, SUB-C = `OBS-001`, SUB-D = `IDEA-004`. Webhook raw-body/idempotency/GitLab verification are owned by `DEPLOY-091`..`DEPLOY-093`,`DEPLOY-035`.
 
 ## Test coverage to add
-- [ ] `AUTH-041` **E2E: sign-up disabled and role injection blocked** · NEW · P0 · S · Deps: `AUTH-001`
+- [x] `AUTH-041` **E2E: sign-up disabled and role injection blocked** · NEW · P0 · S · Deps: `AUTH-001`
   - Why/Problem: no test for open sign-up. Do: e2e posting sign-up with/without `role`. Done when: 403/ignored asserted.
-  - Status: todo · Verified-in-code: no · Source: auth.md#1 (tests)
+  - Status: **done (2026-11-17)** · Verified-in-code: yes · Source: auth.md#1 (tests)
+  - Evidence (2026-11-17): `apps/api/tier/identity/src/e2e/security/sign-up-closed.e2e-spec.ts` posts the real
+    `/api/auth/sign-up/email` on the booted identity app three times — no role, `role: "superAdmin"`, `role: "admin"` —
+    and asserts each is a 4xx, that no `session_token` cookie is issued, and that the same credentials cannot sign in
+    (`signInEmail` is not 200); a second case signs in a real `viewer` and posts `role: "superAdmin"` to
+    `/api/auth/update-user`, then reads `/api/auth/get-session` and asserts the role is still `viewer`. The default
+    (non-e2e) project also pins the client-writable surface with `role-projection.spec.ts` (`input:false` on the real
+    schema plugin) and `sign-up-guard.spec.ts` (no invitation authority → every sign-up refused). E2E requires
+    `VITEST_E2E=1` (Postgres testcontainer), so the exploit is type-checked in the normal run and executed in the e2e
+    project.
   - Design-impact (2026-10-26): add the case "no path creates an account without a valid invitation or the setup claim; new accounts are baseline `member`" (`AUTH-070`).
-- [ ] `AUTH-042` **Tests: invite escalation and invite behaviour** · NEW · P0 · M · Deps: `AUTH-002`,`AUTH-009`
+- [x] `AUTH-042` **Tests: invite escalation and invite behaviour** · NEW · P0 · M · Deps: `AUTH-002`,`AUTH-009`
   - Why/Problem: `invite.spec.ts` checks shape only. Do: endpoint behaviour/authz tests (non-admin 403, role cap, atomic validate, filters). Done when: all pass.
-  - Status: todo · Verified-in-code: no · Source: auth.md#1 (tests)
-- [ ] `AUTH-043` **Tests: master-token and loginAs off in production** · NEW · P0 · S · Deps: `AUTH-003`,`AUTH-004`
+  - Status: **done (2026-11-17)** · Verified-in-code: yes · Source: auth.md#1 (tests)
+  - Evidence (2026-11-17): `packages/auth/src/server/plugins/invite.behaviour.spec.ts` now drives the handlers with a
+    fake adapter and a real `canCreateInvite`/`canInviteRole`: a plain session gets `FORBIDDEN` on `/invite/create` and
+    `/invite/list` and nothing is written; an administrator asking for its own rank is refused before the invited
+    account exists; expired and already-used invites are reported invalid by `/invite/check`; the existing cases cover
+    null-vs-undefined status filters, claim-before-side-effect and the single-use race. The refusal code for
+    insufficient invite permissions was changed from `BAD_REQUEST` to `FORBIDDEN` (403) so the endpoint states the
+    authorization fact. `apps/api/tier/identity/.../invitations/invitation.service.spec.ts` covers the replacement
+    service's `user:create`/`user:list` gates, the strictly-lower cap, "`superAdmin` is never inviteable", step-up,
+    hashed-token-only storage and single-use accept; added revocation without `user:create` (no repository call).
+- [x] `AUTH-043` **Tests: master-token and loginAs off in production** · NEW · P0 · S · Deps: `AUTH-003`,`AUTH-004`
   - Do: prod-mode instance rejects `Bearer <DEV_AUTH_KEY>`; `ENABLE_MASTER_TOKEN=false` parses false. Done when: pass.
-  - Status: todo · Verified-in-code: no · Source: auth.md#1 (tests)
-- [ ] `AUTH-044` **Tests: admin role hierarchy (set-role/ban/remove/update)** · NEW · P0 · S · Deps: `AUTH-006`
+  - Status: **done (2026-11-17)** · Verified-in-code: yes · Source: auth.md#1 (tests)
+  - Evidence (2026-11-17): the registration decision is now a pure `devAuthDoors(env)` in
+    `packages/auth/src/server/auth.ts`, and `dev-auth-doors.spec.ts` asserts production + key + flag + master email
+    yields `{ masterToken: false, loginAs: false }` (both plugins are ABSENT, not disabled), development yields both,
+    the master token needs the explicit flag, and an empty key opens nothing. The same spec drives the disabled
+    master-token matcher with the valid `Bearer` key and asserts `false`, and drives the `login-as` handler with the
+    valid key and asserts 403; `auth.spec.ts` already asserts neither plugin id reaches a production plugin list.
+    `ENABLE_MASTER_TOKEN` already has `packages/config/env/src/__tests__/master-token-flag.test.ts` (`"false"` is
+    false). The production instance itself is not booted with `NODE_ENV=production` in e2e (the shared harness boots
+    `test`), so the exploit is asserted at the decision and at the handler, which is the state that creates the
+    endpoints.
+- [x] `AUTH-044` **Tests: admin role hierarchy (set-role/ban/remove/update)** · NEW · P0 · S · Deps: `AUTH-006`
   - Do: admin cannot grant/act on superAdmin. Done when: pass.
-  - Status: todo · Verified-in-code: no · Source: auth.md#1 (tests)
+  - Status: **done (2026-11-17)** · Verified-in-code: yes · Source: auth.md#1 (tests)
+  - Evidence (2026-11-17): `apps/api/tier/identity/.../user/services/user.service.spec.ts` already ran the
+    ban/remove/email-update matrix (`admin`→`admin`/`superAdmin` refused, root allowed). Added the two role doors:
+    `set-role` and a profile `update` carrying `role` are refused for an admin granting its own rank or `superAdmin`,
+    and for any admin acting on a `superAdmin` target; the allowed root→lower case asserts the grant transaction. The
+    Better Auth side is the shared 75-case `packages/auth/src/authz/hierarchy.spec.ts` plus the identity `setRole`
+    path above; both consume the same `refuseRoleGrant`/`refuseAdminAction` rules.
   - Effect-impact (2026-10-26): pure `userRules` make the hierarchy matrix a cheap unit test now (no Nest, no DB); the Better Auth side still needs the integration test. See AUTH-045.
   - Design-impact (2026-10-26): the hierarchy matrix targets `Grants.assign`/`assertGrantable` (`SEC-054`) and the rank rule; property test P-ESC (`SEC-093`) is the stronger form.
 - [ ] `AUTH-045` **Unit specs for identity-service `userRules` privilege matrix** · NEW · P1 · M · Deps: none
@@ -1217,7 +1258,8 @@ Requirement: the application is self-deployable with no configuration; env varia
   - Status: todo · Verified-in-code: no · Source: auth.md#1 (monolith user)
 - [ ] `SEC-038` **Generated controller authorization matrix: 403 for viewer/user on every non-read procedure** · NEW · P0 · M · Deps: `SEC-001`
   - Do: per-controller negative tests from `SUB-A` metadata; docker/cluster/fleet/DNS/project controllers first. Done when: CI fails for any procedure lacking a test/metadata.
-  - Status: todo · Verified-in-code: no · Source: auth.md#4 (4), docker-cluster.md#5, networking.md#4 (11), ideas-security-resilience.md#3 (1,13)
+  - Status: partial (identity, 2026-11-17) · Verified-in-code: yes · Source: auth.md#4 (4), docker-cluster.md#5, networking.md#4 (11), ideas-security-resilience.md#3 (1,13)
+  - Progress (2026-11-17): `authorizationMatrix()` in `apps/api/tier/identity/src/modules/authz/authorization-checks.spec.ts` generates one row per non-read controller declaration and evaluates the real `decide` for `viewer` and `user`; a fixture proves the guard fails a viewer-allowed row. It is wired into the identity suite, so a new identity mutation a baseline role can reach fails CI. Fleet/project still need their own matrix; `runtime` and `bff` have no controller declarations yet and stay in shadow.
   - Effect-impact (2026-10-26): generate the matrix from contract metadata and assert the `_tag -> code` mapping; run it through middleware/HTTP, not `callProcedure` (skips middleware, `packages/transport/orpc/src/testing/index.ts:29-35`). Effect services make the privilege matrix itself trivial for identity. Deps: `EFF-030`, `EFF-038`.
   - Design-impact (2026-10-26): the generated matrix is built by `SEC-066` from `.access()` metadata with an oracle INDEPENDENT of `evaluate` (the role-definition table), runs through full `call()`/HTTP (never `callProcedure`), and is protected by a gate mutation test (`SEC-100`); the 403 matrix covers {anonymous, member, viewer, non-member project owner} per mutating procedure. Deps +`SEC-066`.
 - [ ] `SEC-039` **Codec tests: non-hex/short key rejected, AAD swap fails, key-id rotation** · NEW · P0 · S · Deps: `SEC-016`,`SEC-019`
@@ -1301,7 +1343,9 @@ Counts: AUTH 73 (AUTH-001..040 + AUTH-041..049 tests + AUTH-050 + AUTH-051..073 
 | SEC-012 / SETUP-002 | done | `assertSetupMutable()` (409 after setup) + `assertDatabaseProbeAllowed()` (400 on loopback/metadata targets) |
 | SEC-016 | done | `KeyRing` (HKDF) + `SecretBox` + prod boot refusal; only the operator reseal run remains |
 | SEC-023 / OPS-001 | done (working tree) | `.env.prod` + `.tmp/*.db` untracked, `.tmp/` ignored, gitleaks job in `ci.yml`; **history still holds the old file — needs an approved rewrite** |
-| SEC-003 | partial | docker mutations now `requirePlatformRole(["superAdmin","admin","operator"])` + server-side env masking; reads stay authenticated |
+| SEC-003 | done | every docker procedure declares `container:read/write/exec/files:write`; platform containers protected; viewer 403 matrix + declaration audit |
+| SEC-004 | done | cluster/fleet declare `Cluster`/`Node`/`accessSelf`; my-* scoped, reviewer recorded, self-approval refused; fleet/cluster specs |
+| SEC-010 | done | every deployment procedure declares its scope; reads/streams/queue call `assertReadAccess`; provenance write scoped; upload authz/size capped |
 | SEC-038 | partial | negative matrices exist for the docker and cluster controllers; the rest is unstarted |
 | SEC-080 | partial | interim coarse gates on docker/cluster/fleet/DNS/reachability/analytics/deployment |
 | SEC-048..057, SEC-061..064 | open | no authz catalog, builder, gate or `Authz` service exists |

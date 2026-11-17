@@ -12,11 +12,12 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
 ## Items
 
 ### Security and authorization (blocking)
-- [ ] `CLUSTER-001` **Gate every docker/cluster/fleet procedure behind a role policy** · FIX · P0 · M · Deps: `SEC-001`
+- [x] `CLUSTER-001` **Gate every docker/cluster/fleet procedure behind a role policy** · FIX · P0 · M · Deps: `SEC-001`
   - Why/Problem: `docker.controller.ts`, `cluster.controller.ts`, `fleet.controller.ts` use only `requireAuth()`. Any authenticated Viewer can open a shell, write/delete files, kill/remove containers, change swarm participation, node roles, ingress labels, node capacity, create allocations and approve their own admission request. The BFF delegation header claims the service enforces role gates; false. Verified: `apps/api-services/services/fleet/src/modules/cluster/controllers/cluster.controller.ts:19-40` are `requireAuth()` only.
   - Do: read = any member; container lifecycle/exec/files/terminal, swarm config, node labels, capacity, allocations, admission resolution = admin/operator via `requirePlatformRole(["superAdmin","admin"])` (or the SUB-A policy). Apply in monolith and services copies. Hide the matching controls in the web for non-admins.
   - Done when: a Viewer gets 403 on every mutating/exec procedure; controls absent in UI; negative test per controller (see CLUSTER-081).
-  - Status: todo · Verified-in-code: yes · Source: docker-cluster#3.1, #4.1; journeys#J5 step 13, W5.2, quick win 7
+  - Status: done 2026-11-17 · Verified-in-code: yes · Source: docker-cluster#3.1, #4.1; journeys#J5 step 13, W5.2, quick win 7
+  - Evidence (2026-11-17): every docker procedure now declares its access (`container:read` reads, `container:write` lifecycle, `container:exec` terminal, `container:files:write` file mutations) after `requireAuth()`, and every cluster/fleet procedure already declares `Cluster`/`Node` (mutations) or `accessSelf` (self-service). The interim `requirePlatformRole(['superAdmin','admin','operator'])` stays on docker/cluster/fleet mutations because `AUTHZ_MODE` defaults off. Platform-managed containers refuse destructive actions; a viewer gets FORBIDDEN on every mutation. Tests: `docker.controller.spec.ts` (8-mutation viewer matrix), `docker.controller.authz.spec.ts` (35/35 declared), `cluster.controller.spec.ts`, `fleet.controller.spec.ts` (CLUSTER-081). Remaining UI hiding is `WEB-017`/`WEB-019`.
   - See also: `SEC-003`, `SEC-004`, `JRN-016`, `WEB-017`, `WEB-019`
 - [x] `CLUSTER-002` **Remove swarm join tokens from snapshot/streamSnapshot/getSwarmConfig responses** · FIX · P0 · S · Deps: `CLUSTER-001`
   - Why/Problem: `cluster.getSnapshot`/`streamSnapshot` return `joinTokens {worker, manager}` and `getSwarmConfig` returns them in the view; a manager token plus a mesh address is full cluster takeover. Verified: `swarm-cluster.service.ts:176,208`, `swarm-participation.service.ts:426-445`; web reads `view.joinTokens` at `swarm-config-panel.tsx:94`; schema `packages/contracts/entities/src/entities/swarm/cluster.schema.ts:75`.
@@ -574,5 +575,5 @@ Totals: 89 items. Priority: P0 7, P1 37, P2 31, P3 14. Type: FIX 31, ENHANCE 13,
 | CLUSTER-006 | done | inspect masks secret env values server-side (`********`), UI unaffected |
 | CLUSTER-007 | done | `deployer.*` / `traefik.*` user labels refused in both runners; swarm runner spreads managed labels last |
 | CLUSTER-009 | done | `EngineNodeRow.state` from `Status.State`; inventory maps `ready → active`, else `down` |
-| CLUSTER-001 | partial | docker/cluster/fleet mutations gated; a few fleet self-service reads deliberately stay `requireAuth` |
+| CLUSTER-001 | done | docker/cluster/fleet procedures declare access; docker reads `container:read`, mutations/exec/files declared and role-gated; CLUSTER-081 matrices green |
 | CLUSTER-081 | partial | negative tests for docker + cluster only |

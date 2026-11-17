@@ -416,22 +416,25 @@ Counts: 130 items — P0 28 · P1 59 · P2 30 · P3 13; FIX 57 · ENHANCE 22 · 
   - Status: todo · Verified-in-code: unverified · Source: ideas-deploy.md#4 (item 12)
 
 ### G. Lifecycle operations
-- [ ] `DEPLOY-074` **Rollback that actually reverts in the live (services) tier** · FIX · P0 · M · Deps: `DEPLOY-006` · See also: `ARCH-034`, `JRN-041`
+- [x] `DEPLOY-074` **Rollback that actually reverts in the live (services) tier** · FIX · P0 · M · Deps: `DEPLOY-006` · See also: `ARCH-034`, `JRN-041`
   - Why/Problem: runtime service lacks `executeRollbackDeployment` and the worker rollback branch; rollback row runs deploy path with no artifact, marked `success`, ignored by routing because no `containerName` (`deployment.service.ts:1396-1411`, `platform-routes-source.service.ts:224-225`). Monolith version works (`workflow:231-304`, `service:1400-1436`).
   - Do: port monolith rollback then rebuild on manifest replay: redeploy recorded digest + env snapshot, health-gated, route flips after success, reject pruned targets.
   - Done when: rollback restores N-1 content in under 15 s without a docker build line (journeys acceptance 4).
-  - Status: todo · Verified-in-code: partial · Source: deployments.md#1 (Rollback), #3 (item 5), journeys.md#W2.2
+  - Status: done 2026-11-17 · Verified-in-code: yes · Source: deployments.md#1 (Rollback), #3 (item 5), journeys.md#W2.2
+  - Evidence (2026-11-17): `rollbackDeployment` refuses a target without its sealed release manifest or its recorded image (pruned → typed 409, nothing created), copies the manifest into the rollback row (`copyReleaseManifestForRollback`), records the target env snapshot from the target's persisted job, and queues a `rollback` job. The worker builds nothing for it; `completeQueueJob` calls `workflow.executeRollbackDeployment` BEFORE recording the result, which redeploys the recorded image with the manifest's runner/options, then the existing container lifecycle applies the health gate and flips the route. `persistRollbackExecutionResult` writes only the completed metadata when the lifecycle already wrote `success` (`updateMetadata`, terminal guard intact). Specs: `deployment-execution-workflow.service.spec.ts` (no image → loud failure, runner never called; sealed image redeployed, "no build"), `deployment.service.spec.ts` (manifest missing, image pruned, queued payload carries target id), worker spec (rollback never calls the builder). E2E: `e2e/deployment-workflows/deployment-recovery.e2e-spec.ts` (written; blocked in this workspace by the harness boot, see DEPLOY-117).
+  - Residual: the images remain tagged by `containerImage`; digest pinning is DEPLOY-005. `containerImage` is used because that is what the runner starts today.
 - [x] `DEPLOY-075` **Interim: rollback must not lie (fail "not supported" until DEPLOY-074)** · FIX · P0 · S · Deps: none · See also: `JRN-018`, `WEB-005`
   - Done 2026-11-16 — rollback now refuses with a typed "not supported yet" (no row/job/fake success) and legacy rollback jobs fail fast without retry burn; a real revert needs the release manifest (DEPLOY-003).
   - Why/Problem: fake rollback marks `success` with no effect.
   - Do: return a typed error / mark failed with reason until real.
   - Done when: no rollback row can end `success` without an execution.
   - Status: done 2026-11-16 · Verified-in-code: partial · Source: journeys.md#7 (win 9)
-- [ ] `DEPLOY-076` **Rollback UI: target picker and valid payload** · FIX · P0 · S · Deps: none
+- [x] `DEPLOY-076` **Rollback UI: target picker and valid payload** · FIX · P0 · S · Deps: none
   - Why/Problem: `projects/[projectId]/deployments/page.tsx:139-146` sends only `params.id` (`as any`); contract requires `body.targetDeploymentId` (`crud.ts:233-237`); service-level page has no rollback.
   - Do: list previous successful deployments (commit, author, time, digest, scan, "config differs" badge), send target id, add to service header, offer "Redeploy latest" afterwards; typed payload (no `as any`).
   - Done when: rollback from the UI works; component test on payload.
-  - Status: todo · Verified-in-code: yes · Source: deployments.md#1 (Rollback UI), journeys.md#J2 step 14/#W2.3, ideas-deploy.md#4 (item 6)
+  - Status: done 2026-11-17 · Verified-in-code: yes · Source: deployments.md#1 (Rollback UI), journeys.md#J2 step 14/#W2.3, ideas-deploy.md#4 (item 6)
+  - Evidence (2026-11-17): the project deployments page already sent `{ params: { id }, body: { targetDeploymentId } }` with no `as any` and the service page already had rollback; the missing half was target SELECTION. `deployments/_utils/rollback-candidates.ts` lists every earlier successful run of the same service newest-first, the dialog defaults to the newest and offers a `Select` when more than one exists, and the details line shows environment, commit/branch, actor and time. Payload regression test unchanged and green (`rollback-body.states.test.tsx`); helper unit test `rollback-candidates.test.ts` (3 cases). Digest/scan columns and a "config differs" badge need fields the deployment DTO does not carry (WEB-047).
 - [ ] `DEPLOY-077` **Delete deployment: status guard (409 while running) and teardown** · FIX · P1 · M · Deps: none
   - Why/Problem: `service:864-873` deletes the row only; contract claims 409 while running; no container/service/image teardown.
   - Do: reject running; remove associated container/service, image reference (respecting retention), logs.
@@ -605,11 +608,13 @@ Counts: 130 items — P0 28 · P1 59 · P2 30 · P3 13; FIX 57 · ENHANCE 22 · 
   - Status: todo · Verified-in-code: unverified · Source: projects-services.md#1.1, ideas-deploy.md#4 (item 22)
 
 ### K. Fork parity, cutover and UI
-- [ ] `DEPLOY-109` **Bring `services/runtime` to parity with the monolith and add a drift check** · FIX · P0 · M · Deps: `DEC-DEPLOY-5` · See also: `ARCH-034`, `ARCH-035`, `ARCH-037`
+- [x] `DEPLOY-109` **Bring `services/runtime` to parity with the monolith and add a drift check** · FIX · P0 · M · Deps: `DEC-DEPLOY-5` · See also: `ARCH-034`, `ARCH-035`, `ARCH-037`
   - Why/Problem: `RT/{deployment,runners,providers}` is a diverged older fork (no rollback fix, no builder registry, no trigger registry, no GitHub webhook controller there, no provider-schema); BFF cutover regresses deploy behaviour; ~20 other deployment files differ with "which is newer" unverified.
   - Do: semantic diff of `MONO/deployment/{queue,services,mesh}` vs `RT`; port newer parts (DEPLOY-011/012/074); CI check that fails on divergence until `apps/api` is deleted.
   - Done when: diff report empty or accepted; monolith deployment code deletable.
-  - Status: todo · Verified-in-code: yes (partial) · Source: deployments.md#1 (Duplicate code base), #4 (item 10), monolith-cutover.md#3/#5/#6/#8
+  - Status: done 2026-11-17 · Verified-in-code: yes · Source: deployments.md#1 (Duplicate code base), #4 (item 10), monolith-cutover.md#3/#5/#6/#8
+  - Evidence (2026-11-17): diffed the frozen monolith's 64 deployment files (`git show 81fc1af9b:apps/api/src/modules/deployment`) against `apps/api/tier/runtime/src/modules/deployment`. Every file has a counterpart except the 11 listed as accepted divergences below; the runtime also carries newer files the monolith lacks (builder registry spec, trigger registry, durable queue repositories, job runner, request resolution, retention, scale, orphan sweeps). Confirmed present in the runtime: builder registry (`builders/builder-registry.service.ts`), trigger registry (`triggers/deployment-trigger-registry.service.ts`) and the real rollback executor (DEPLOY-074). Drift check: `services/runtime-monolith-parity.spec.ts` asserts the inherited file set, names each accepted divergence with its reason, and asserts the rollback executor order and the absence of `nginx:alpine`.
+  - Accepted divergences: `mesh/*` (8 files; monolith `BaseMeshService`/dispatcher architecture removed — the runtime publishes through its own mesh/stream modules) and `storage/base/{storage-policy-resolver,storage-provider}.token.ts` (ports are `Context.Service` tags here).
   - Effect-impact (2026-10-26): parity target is the classic Nest runtime (it stays Nest until last); do not port runtime to Effect as part of parity, and add the drift check against the frozen monolith. Deps: `EFF-103`.
 - [ ] `DEPLOY-110` **Remove dead web deploy components; adopt `trigger-source.ts`; drop `as any`** · FIX · P1 · S · Deps: `DEPLOY-002` · See also: `PROJ-124`, `WEB-008`, `JRN-027`
   - Why/Problem: `TriggerDialog`, `ProjectDeploymentsTable`, `ConfirmDialog` under `projects/[projectId]/deployments/_components` and `_utils/trigger-source.ts` unused; page sends `{body:{...}} as any`.
@@ -647,23 +652,25 @@ Counts: 130 items — P0 28 · P1 59 · P2 30 · P3 13; FIX 57 · ENHANCE 22 · 
   - Why/Problem: e2e (`apps/api/src/e2e/deployment-workflows/`) cover config, upload trigger, plan compile and queue lifecycle only; unit tests (284 green) prove mocked wiring.
   - Do: testcontainers e2e in the tier harness (port from MONO, see monolith-cutover step 7/8).
   - Done when: e2e green in CI.
-  - Status: todo · Verified-in-code: yes · Source: deployments.md#1 (Tests), #4 (item 11)
+  - Status: partial 2026-11-17 — spec written, NOT run · Verified-in-code: yes · Source: deployments.md#1 (Tests), #4 (item 11)
+  - Evidence (2026-11-17): `e2e/deployment-workflows/deploy-lifecycle.e2e-spec.ts` builds a real image from a temp upload checkout (`oven/bun:1.4.3`), drives the real `DeploymentExecutionWorkflow.persistBuildExecutionResult`, and asserts `success` + `healthGate.passed` + `routeVerification.applied` + the running container; the second case builds a checkout with no Dockerfile/image and asserts the typed "No builder could be resolved" failure (no `nginx:alpine` fallback). Type-checks. The run is blocked in this workspace: every runtime e2e (including the untouched `deployment-queue-advanced-workflow`) fails at boot with `Cannot start Better Auth: this node has no platform secret (its node_config is not set up yet)`. Not claimed green.
 - [ ] `DEPLOY-117` **E2E: rollback actually reverts; cancel mid-build; restart reconciliation; lease reaper** · NEW · P0 · M · Deps: `DEPLOY-074`,`DEPLOY-017`,`DEPLOY-014`,`DEPLOY-015`
   - Why/Problem: none of these have e2e or targeted unit tests; reaper test missing.
   - Do: one spec each, with a failing-before assertion.
   - Done when: specs green; kill-process test leaves no stuck rows.
-  - Status: todo · Verified-in-code: yes · Source: deployments.md#4 (item 11), journeys.md#J2 e2e 8
+  - Status: partial 2026-11-17 — specs written, NOT run · Verified-in-code: yes · Source: deployments.md#4 (item 11), journeys.md#J2 e2e 8
+  - Evidence (2026-11-17): `e2e/deployment-workflows/deployment-recovery.e2e-spec.ts` (worker disabled, drives claim → complete) covers rollback reverting to the sealed image in a real container with no build, lease reaping re-queues a dead worker's job (`reapExpiredLeases(future)`), and restart reconciliation settles a stranded `deploying` row as `failed`. `e2e/deployment-workflows/deployment-cancel.e2e-spec.ts` (real worker) starts a slow Docker build, cancels through `cancelDeployment`, and asserts row + job stay `cancelled` (re-checked after 2 s). Unit-level coverage already green: `job-runner.spec.ts` (cancel interrupts a 30 s build; cancel-before-claim), `deployment-queue-lifecycle.service.spec.ts` (reap re-emits). E2E run blocked by the same harness boot failure as DEPLOY-116; not claimed green.
   - Effect-impact (2026-10-26): interruption tests: cancel kills the child within ~1 s, crash-restart reclaims via lease; use `TestClock` for lease expiry. Deps: `EFF-122`, `EFF-030`, `EFF-038`.
 - [ ] `DEPLOY-118` **Webhook e2e with real signature, replay (duplicate), wrong signature, other branch, SSE live progress** · NEW · P1 · M · Deps: `DEPLOY-091`,`DEPLOY-092`,`DEPLOY-093`,`DEPLOY-095`,`DEPLOY-085`
   - Why/Problem: no e2e for webhook delivery or SSE.
   - Do: `fakeGithubSigner` fixture posting GitHub-shaped deliveries; assert 401 / `duplicate_delivery` / `skipped` / new deployment.
   - Done when: matrix of acceptance 2 green.
   - Status: todo · Verified-in-code: yes · Source: deployments.md#1 (Tests), journeys.md#J2 acceptance 2/e2e 9
-- [ ] `DEPLOY-119` **Security tests: unzip/tar injection and traversal, branch option injection, upload authz/size, deployment read authz** · NEW · P0 · S · Deps: `DEPLOY-030`,`DEPLOY-031`,`DEPLOY-032`,`DEPLOY-089`
+- [x] `DEPLOY-119` **Security tests: unzip/tar injection and traversal, branch option injection, upload authz/size, deployment read authz** · NEW · P0 · S · Deps: `DEPLOY-030`,`DEPLOY-031`,`DEPLOY-032`,`DEPLOY-089`
   - Why/Problem: no negative tests; non-member read/write of every deployment procedure untested.
   - Do: table-driven negative tests per procedure and per payload.
   - Done when: tests fail on current code, pass after fixes.
-  - Status: partial (archive traversal/injection and shell-metacharacter-filename tests exist; branch option injection and upload authz/size tests not written) — updated 2026-10-26 · Verified-in-code: yes · Source: deployments.md#3 (items 9-11), projects-services.md#4 (item 12)
+  - Status: done 2026-11-17 — all four surfaces have negative tests; the branch/ref guard lives in `git-input.ts` and is pinned by `git-input.spec.ts` (option injection `--upload-pack=evil`, `-c core.sshCommand=evil`, shell metacharacters, traversal, and `--` before the positionals); upload authz/size and the read ladder are in `deployment.service.spec.ts` (over-cap → `RuntimeInvalid`, foreign service → `RuntimeForbidden`, server-derived upload path, `DEPLOY-089` non-member refusals), and the controller surface is now pinned by `deployment.controller.authz.spec.ts` (16 read/stream/queue procedures refuse a non-member before data; provenance write scoped; upload refusal) · Verified-in-code: yes · Source: deployments.md#3 (items 9-11), projects-services.md#4 (item 12)
 - [ ] `DEPLOY-120` **Web tests for trigger and rollback payloads (remove `as any` coverage hole)** · NEW · P1 · S · Deps: `DEPLOY-076`,`DEPLOY-110`
   - Why/Problem: no web tests of trigger/rollback payloads; `as any` hides the contract mismatch.
   - Do: component tests asserting typed payloads against contract schemas.

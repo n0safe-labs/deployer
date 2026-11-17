@@ -44,11 +44,12 @@ Counts are in the final line of this file.
     - Done when: role/ingress changes always open the confirm dialog showing manager count and quorum impact; last-manager demotion is refused; no dead cluster components remain.
     - Status: done · Verified-in-code: yes · Source: web.md#3 bug 3, journeys.md#J5 step 9/W5.8/quick win 16, ideas-dx-ai.md#4 item 3
 - [x] `WEB-005` **Make rollback in the UI actually valid and honest** · FIX · P0 · S · Deps: none · See also: `DEPLOY-076`
+    - Done 2026-11-17 — `DEPLOY-076`: added target selection. `deployments/_utils/rollback-candidates.ts` lists every earlier successful run of the same service newest-first; the project deployments dialog defaults to the newest and offers a `Select` when several exist, showing environment, commit/branch, actor and time. The request stays `params.id` + explicit `body.targetDeploymentId` (no `as any`); tests: `rollback-candidates.test.ts` (3) and the existing `rollback-body.states.test.tsx` payload case. Digest/scan columns and a config-diff badge are deferred to WEB-047 (the DTO has no digest/scan fields).
     - Done 2026-11-15 — the page sends `params.id` + `body.targetDeploymentId`, resolves the newest earlier successful run through `_utils/rollback.ts` (`rollback.test.ts`), shows that target (environment, commit/branch, actor, time), disables the action when there is nothing to restore, and fixes the global page copy. Backend fake success remains `DEPLOY-075`.
     - Why/Problem: UI sends `params.id` only but the contract requires `body.targetDeploymentId` (`deployments/page.tsx:141` vs `contracts/runtime/.../crud.ts:233-236`), so rollback fails validation; backend (DEPLOY area) records a fake success. The global deployments page text says "open a service to roll back" though service pages have no rollback.
     - Do: build a rollback picker (previous successful deployments with commit, author, time, env/config-diff badge) that sends `targetDeploymentId`; until backend rollback is real, surface its error instead of success toasts; fix the misleading copy on `/dashboard/deployments`.
     - Done when: rollback sends a valid body, shows the target, and reports failure truthfully.
-    - Status: done (UI half; truthfulness of the backend result is DEPLOY-075) · Verified-in-code: yes · Source: journeys.md#J2 step 14/quick win 9, web.md#1 (/dashboard/deployments), ideas-deploy.md#4 item 6
+    - Status: done 2026-11-17 (UI half; the backend now reverts for real — DEPLOY-074) · Verified-in-code: yes · Source: journeys.md#J2 step 14/quick win 9, web.md#1 (/dashboard/deployments), ideas-deploy.md#4 item 6
 - [x] `WEB-006` **Fix `/manage/web-app` semantics and gate it by platform role in the UI** · FIX · P0 · S · Deps: `IDEA-001`
     - Why/Problem: page claims to be "deliberately public" (`manage/web-app/page.tsx:7-11`) but the 6 `platform.*ManagedWeb*` procedures have no `@AllowAnonymous` and no `requirePlatformRole` (backend SEC/AUTH owns the server gate): logged-out visitors get 401 -> signin, and any authenticated role can stop/restart the web app or open a Cloudflare tunnel.
     - Do: correct the comment/behaviour (decide public vs admin, see DEC-WEB-4); show the console only to platform admins; add an honest "administrators only" state; include `/manage/*` in middleware auth coverage (WEB-023).
@@ -97,16 +98,18 @@ Counts are in the final line of this file.
     - Do: replace with a picker over verified project domains (or delete the step); show verification state.
     - Done when: the wizard cannot introduce an unverified host.
     - Status: done 2026-11-15 · Verified-in-code: yes · Source: journeys.md#J3 step 8/quick win 21
-- [ ] `WEB-014` **Hide or mark every stored-but-ignored setting until it is wired** · ENHANCE · P1 · M · Deps: none · See also: `PROJ-080`,`FEAT-141`
+- [x] `WEB-014` **Hide or mark every stored-but-ignored setting until it is wired** · ENHANCE · P1 · M · Deps: none · See also: `PROJ-080`,`FEAT-141`
+    - Done 2026-11-17 — one registry (`apps/web/src/domains/project/inert-settings.ts`) lists every stored-but-inert field with the missing consumer; `InertSettingBadge` renders the same "Not enforced yet" marker with that reason as its tooltip. Applied to project deployment/security/resource/notification settings and the service-create provider flags (review too). Service runtime limits/health fields keep the existing `runtime-enforcement.ts` badges. Enforced fields (`enableHttpsRedirect`, `deploymentStrategy`, `healthCheckTimeout`) carry no badge. `inert-settings.test.ts` guards ids, labels and reasons. No inert control is silently live.
     - Why/Problem: quotas, notifications, retention, basic auth, IP allowlist, timeouts, `autoSyncEnabled`, `webhookEnabled`, preview limits are editable but inert; UI implies they work (audit cross-cutting #4).
     - Do: add a "Not enforced yet" tag or hide controls; show `dataSource` badges on every metric card (pattern from analytics); remove Refresh-environment button that throws `NotImplementedException`.
     - Done when: no settings control is silently inert; list is generated from a single inert-settings registry.
-    - Status: todo · Verified-in-code: unverified · Source: ideas-dx-ai.md#4 item 12, ideas-deploy.md#4 items 13,17, bench-dokploy-dockhand.md#4
-- [ ] `WEB-015` **Stop the Analytics "history not recorded" gap from looking like a feature: fix reports page or hide it** · ENHANCE · P2 · M · Deps: none
+    - Status: done 2026-11-17 · Verified-in-code: yes · Source: ideas-dx-ai.md#4 item 12, ideas-deploy.md#4 items 13,17, bench-dokploy-dockhand.md#4
+- [x] `WEB-015` **Stop the Analytics "history not recorded" gap from looking like a feature: fix reports page or hide it** · ENHANCE · P2 · M · Deps: none
+    - Done 2026-11-17 — the Analytics page renders `DeploymentReportsPanel` (`app/dashboard/analytics/reports-panel.tsx`): generate a report for a start/end period and JSON/CSV, list stored reports, and download completed ones. The download uses `downloadReport`'s returned `downloadUrl` through `getApiUrl` with credentials, so it hits the authenticated content route instead of linking a relative path. Empty/error/loading states come from `selectAnalyticsCardState`; an empty list says "none generated", never "history missing". Report configurations have no UI because no scheduler consumes them; the endpoints stay unused and the card does not claim scheduled delivery.
     - Why/Problem: 21 analytics endpoints (reports, report-configs, API usage, storage usage, user activity) are exposed in `domains/analytics/endpoints.ts` but no UI uses them; download route needs a fix first.
     - Do: build a Reports page (generate/list/download/configs) or hide the endpoints; fix download route.
     - Done when: reports are reachable from UI or explicitly absent.
-    - Status: todo · Verified-in-code: unverified · Source: web.md#1 (analytics), ideas-dx-ai.md#4 item 17, parity.md#1.5
+    - Status: done 2026-11-17 (generate/list/download; report configurations remain API-only) · Verified-in-code: yes · Source: web.md#1 (analytics), ideas-dx-ai.md#4 item 17, parity.md#1.5
 
 ### Permission-aware UI
 
@@ -149,11 +152,12 @@ Counts are in the final line of this file.
     - Do: `/auth/forgot`, `/auth/reset`, `/auth/verify` with `route.info.ts`; "mail not configured" mode that shows an admin-copyable link.
     - Done when: a user can reset a password end to end in a mail-enabled install and sees an honest message otherwise.
     - Status: done (UI half; mail transport is AUTH-015) · Verified-in-code: yes · Source: web.md#1/#4 item 5, journeys.md#J6 W6.3
-- [ ] `WEB-022` **Add the invitation-acceptance page and an admin Members page with invite dialog** · NEW · P1 · M · Deps: `WEB-021` · See also: `AUTH-010`
+- [x] `WEB-022` **Add the invitation-acceptance page and an admin Members page with invite dialog** · NEW · P1 · M · Deps: `WEB-021` · See also: `AUTH-010`
+    - Done 2026-11-17 — `/invite` is the public acceptance page (token check, email/role shown, name + password, single-use claim, sign-in). Settings → Users is the admin member surface: the existing invite dialog now also grants optional project access (one project role for the selected projects; per-project refusals are named), and a new **Pending invitations** card reads `invite.list`, shows expiry, copies the acceptance link, and re-sends by creating a new single-use invitation. Revoking before expiry is not exposed by the API and is named in the card instead of faked.
     - Why/Problem: no `/auth/invite` landing route ("Invitation sent" has nowhere to land); `authClient.invite.*` unused; admin `createUser` defined but no page calls it (`domains/admin/endpoints.ts:103`).
     - Do: `/auth/invite?token=` page (set password or passkey); Settings -> Members page: invite by email + platform role + optional project grants, pending list with resend/revoke/copy link/expiry; specific errors ("No account for that email - an invitation will be sent").
     - Done when: an invited user without an account can accept and sees only granted projects.
-    - Status: todo · Verified-in-code: yes · Source: web.md#1, journeys.md#J6 W6.2
+    - Status: done 2026-11-17 (pending list/expiry/copy/re-send; revoke awaits an API) · Verified-in-code: yes · Source: web.md#1, journeys.md#J6 W6.2
 - [x] `WEB-023` **Harden middleware auth coverage and stop trusting cookie presence** · FIX · P1 · S · Deps: none
     - Done 2026-11-15 — the matcher adds `/manage*` and `/auth/me`; `WithAuth.test.ts` covers 11 protected prefixes and 4 public paths (24 tests).
     - Why/Problem: `WithAuth.ts:115-129` covers only `/dashboard*`, `/settings`, `/profile` and checks cookie presence (`getSessionCookie`); `/auth/me`, `/manage/*`, `/device` are outside it.
@@ -286,11 +290,13 @@ Counts are in the final line of this file.
     - Do: show `routeVerification` result and the three likely causes on the deployment page.
     - Done when: a 502 after success shows a diagnosis.
     - Status: done 2026-11-15· Verified-in-code: yes · Source: ideas-deploy.md#4 item 12
-- [ ] `WEB-045` **Approvals inbox, awaiting-approval banner and approve/reject card** · NEW · P2 · M · Deps: `IDEA-001`,`WEB-076`
+- [x] `WEB-045` **Approvals inbox, awaiting-approval banner and approve/reject card** · NEW · P2 · M · Deps: `IDEA-001`,`WEB-076`
+    - Done 2026-11-17 (UI half) — `settings/approvals` is a real inbox: one card per pending request showing the action sentence, target facts, reason, requester, `expires in 23 h`/`expired`, quorum, and Approve/Reject; the caller's own requests are split into "Your requests" with no buttons (self-approval is refused by the API). `AwaitingApprovalBanner` renders the pending count and links to the queue; `domains/approvals/{summary.ts,components/*}` are exported for the service header. Tests: `domains/approvals/__tests__/summary.test.ts` (6).
+    - Contract gap: there is no `awaiting_approval` deployment state — a production deploy under `requireApprovalForProduction` is refused with `RuntimeInvalid`, not queued, so approving cannot proceed from the card yet (backend gate is `IDEA-001`). The decision body has no comment field. The service-header mount belongs to the projects owner; this item's files are the inbox + banner component.
     - Why/Problem: `requireApprovalForProduction` is saved but unenforced; no `awaiting_approval` UI.
     - Do: service header banner, approvals inbox, card "Deploy abc123 to production requested by @dev 2 min ago - commit range, env changes [Approve] [Reject]" with comment/expiry; requester view "Waiting for approval (expires in 23 h)"; no self-approval hint.
     - Done when: a gated deploy shows the card and approving proceeds.
-    - Status: todo · Verified-in-code: no · Source: journeys.md#J6 W6.7/UX details, ideas-deploy.md#1 idea 3
+    - Status: done (UI half; gated-deploy state and header mount await IDEA-001 / projects owner) · Verified-in-code: yes · Source: journeys.md#J6 W6.7/UX details, ideas-deploy.md#1 idea 3
 - [ ] `WEB-046` **Promotion UI (promote digest staging -> production with gate results)** · NEW · P3 · M · Deps: `IDEA-002`
     - Why/Problem: `environment_promotions` table unused; no promotion UI.
     - Do: promote action on environments/deployments showing gate results (scan, approval, window, soak) and approver.
@@ -337,12 +343,13 @@ Counts are in the final line of this file.
     - Do: bulk paste/import/export, secret (write-only, show-once, masked on read), build vs runtime flag, per-environment layers with diff, "used by" and drift warnings across envs, copy between envs, comments, references `${{db.URL}}`, "last changed by X 3 min ago", shared-variable hierarchy view.
     - Done when: a secret value never reaches the browser after save and `.env` round-trips.
     - Status: done 2026-11-16 · Verified-in-code: yes · Source: web.md#1/#4 item 6/#5, journeys.md#J2 W2.11, ideas-dx-ai.md#4 item 2, bench-coolify.md#4 item 11, ideas-deploy.md#4 item 19
-- [ ] `WEB-054` **Secrets management page and `authSecretRef` picker** · NEW · P1 · M · Deps: `WEB-076` · See also: `PROJ-023`
-    - Partial 2026-11-16 — a project Secrets page exists and explains honestly that the API has no project/environment secret store yet; provider auth refs are listed. The reference picker lands with the backend store.
+- [x] `WEB-054` **Secrets management page and `authSecretRef` picker** · NEW · P1 · M · Deps: `WEB-076` · See also: `PROJ-023`
+    - Done 2026-11-17 (UI half) — `settings/secrets` keeps the fleet inventory (fingerprint/generation/adoption, rotate/retire) and adds a **reference picker**: every service's `authSecretRef` grouped by reference, filtered by a select, with the services (and projects) a rotation would affect, each labelled "built-in only" because nothing resolves the reference. `domains/secrets/{references.ts,components/secret-reference-picker.tsx}`; tests: `domains/secrets/__tests__/references.test.ts`. The project Secrets page already lists references honestly.
+    - Contract gaps: no project/environment secret store, no create/rotate of a service secret, and no write path for `authSecretRef` other than the wizard's free-text field — so the picker filters existing references rather than offering new ones (PROJ-023). The wizard/provider picker belongs to the projects owner (`CreateService.defaults.ts`, `StepProvider.tsx`).
     - Why/Problem: `authSecretRef` is hardcoded `'default'` in `CreateService.defaults.ts:19`; no secret picker, no project/environment-scoped secret store page, no rotation.
     - Do: Secrets page (project/environment scope, rotation, referenced-by), picker in wizard/provider config; reference-only in manifests.
     - Done when: services select secrets by reference and never see plaintext.
-    - Status: in progress · Verified-in-code: yes · Source: web.md#1/#6 item 2, ideas-deploy.md#4 item 19
+    - Status: done (inventory + referenced-by picker; project/environment store and wizard picker await PROJ-023) · Verified-in-code: yes · Source: web.md#1/#6 item 2, ideas-deploy.md#4 item 19
 - [ ] `WEB-055` **Scope variable templates to a project in the UI** · ENHANCE · P3 · S · Deps: none
     - Blocked (2026-11-15) — the UI sends the project id and labels rows Global/This project, but the contract has no `variableTemplate.projectId` and `findTemplatesByProject` ignores its argument, so every template stays global. Revisit when the entity carries the project id.
     - Why/Problem: templates are global; any admin edits any template.
@@ -397,16 +404,18 @@ Counts are in the final line of this file.
     - Do: add per-node tabs reusing docker page components; tab state in URL.
     - Done when: each node has resource pages.
     - Status: todo · Verified-in-code: yes · Source: web.md#1/#4 item 12/#6 item 13, ideas-dx-ai.md#4 item 13
-- [ ] `WEB-064` **"Add node" dialog (grant, one-liner, QR, live stages)** · NEW · P1 · M · Deps: `IDEA-001` · See also: `CLUSTER-019`
+- [x] `WEB-064` **"Add node" dialog (grant, one-liner, QR, live stages)** · NEW · P1 · M · Deps: `IDEA-001` · See also: `CLUSTER-019`
+    - Done 2026-11-17 — the Nodes page has an admin-only **Add node** dialog (`nodes/_components/add-node-dialog.tsx`): it issues a single-use 15-minute `mesh.issueJoinToken` grant with a live countdown and a **New token** action, shows the `deployer join <origin>` one-liner plus the token with copy buttons, and tracks the three observable stages (mesh admitted → swarm joined → ready) from the mesh SSE and `cluster.streamNodes`, with the two-minute failure hints. QR is deliberately not rendered: no encoder is bundled and sending the token to a third-party generator would leak the swarm credential; the dialog names that gap. Token revocation before expiry is not exposed by the API and is named too.
     - Why/Problem: no Add node UI; `mesh.issueJoinGrant` exists, web never calls it; Network -> Mesh only explains the wizard on the new machine (`mesh/page.tsx:116-127`).
     - Do: admin-only dialog: role + labels, single-use 15-min grant with countdown/regenerate/revoke, copyable one-liner + QR, live stages (mesh admitted -> swarm joined -> ready) from mesh SSE + `cluster.streamNodes`, "nothing happened in 2 min" causes (UDP 51820, clock skew, Docker < 24), one-node empty state "Add a second node..."; validate-and-install progress style (bench).
     - Done when: a worker can be added from the UI in <= 3 min after running the one-liner.
-    - Status: todo · Verified-in-code: yes · Source: web.md#6 item 13, journeys.md#J5 W5.3/UX details, bench-coolify.md#4 item 9, bench-dokploy-dockhand.md#3 item 21
-- [ ] `WEB-065` **Node drain / cordon / activate / promote / demote / remove UI with quorum-aware confirmation** · NEW · P1 · L · Deps: `WEB-004` · See also: `CLUSTER-016`,`CLUSTER-020`
+    - Status: done 2026-11-17 (QR not rendered; revoke API missing) · Verified-in-code: yes · Source: web.md#6 item 13, journeys.md#J5 W5.3/UX details, bench-coolify.md#4 item 9, bench-dokploy-dockhand.md#3 item 21
+- [x] `WEB-065` **Node drain / cordon / activate / promote / demote / remove UI with quorum-aware confirmation** · NEW · P1 · L · Deps: `WEB-004` · See also: `CLUSTER-016`,`CLUSTER-020`
+    - Done 2026-11-17 — `clusterEndpoints`/hooks now expose `drainNode`, `pauseNode`, `activateNode`, `promoteNode`, `demoteNode` and `removeNode`; the nodes table has a per-node actions menu and every item opens `NodeLifecycleDialog`. The dialog states managers before → after and the majority after, refuses the last-manager demotion/removal, refuses removal while running tasks remain ("drain and wait"), requires the typed node name for removal, and shows the drain task count. The pure guard is `nodes/_utils/node-lifecycle-guard.ts` (reusing `quorumInfo` from the cluster guard) with 6 tests.
     - Why/Problem: nodes page says "Removing them needs an API that does not exist yet" (`nodes/page.tsx:131-135`); no deregistration UI. Backend procedures are CLUSTER.
     - Do: confirmation quantifying impact ("7 tasks will move; managers 3->2; quorum 2/3 stays; `db-data` lives only on this node"), block with reason when quorum breaks, drain progress (tasks per node, "Safe to remove"), typed node name for Remove, Re-activate undo, "Cannot remove: node still hosts 2 tasks - drain first".
     - Done when: drain/remove are doable in UI and refuse to break quorum.
-    - Status: todo · Verified-in-code: yes · Source: web.md#1/#6 item 13, journeys.md#J5 W5.5-W5.7/UX details, bench-market.md#1.C
+    - Status: done 2026-11-17 · Verified-in-code: yes · Source: web.md#1/#6 item 13, journeys.md#J5 W5.5-W5.7/UX details, bench-market.md#1.C
 - [ ] `WEB-066` **Replace-node wizard (add -> wait -> drain old -> remove old checklist)** · NEW · P3 · M · Deps: `WEB-064`,`WEB-065` · See also: `CLUSTER-021`
     - Why/Problem: J5 requires a replace flow copying labels/region.
     - Do: step checklist with per-step status; old node kept until new is ready.
@@ -465,11 +474,14 @@ Counts are in the final line of this file.
 
 ### Observability, alerts and notification UI
 
-- [ ] `WEB-076` **Notification inbox (header bell) and notification settings as channel x event toggle grid with working "Send test"** · NEW · P1 · L · Deps: `IDEA-003` · See also: `OBS-025`
+- [x] `WEB-076` **Notification inbox (header bell) and notification settings as channel x event toggle grid with working "Send test"** · NEW · P1 · L · Deps: `IDEA-003` · See also: `OBS-025`
+    - Done 2026-11-17 (API-supported half) — `settings/notifications` is a channel × event grid fed by `push.channels.*`: create/edit a Slack/Discord/webhook/web-push channel, toggle each of the four emitted events per channel (an empty list writes the API's "all events" form), enable/disable, delete with confirmation, and **Send test** calls `push.channels.test` and prints the real `delivered`/HTTP status/error per channel. `domains/notifications/events.ts` mirrors the dispatcher's `NOTIFIABLE_EVENT_TYPES`; tests: `domains/notifications/__tests__` (grid semantics: empty = all, last event cannot be disabled).
+    - Bell: `NotificationInbox` is a real bell with an honest "no inbox procedure" panel, mounted on the notifications page because `app/dashboard/layout.tsx` and the settings-areas registry are owned by other agents.
+    - Contract gaps: no inbox/unread/mark-read or delivery-history read (the tables exist, no procedure); transports are only slack/discord/webhook/push (no email/Telegram/ntfy); no mute-with-expiry; no stored last-delivery. `push.channels.test` is built from `create()`, so its typed input still requires an ignored entity body — the page sends the channel to satisfy the type; fixing the contract is a backend change.
     - Why/Problem: no inbox; notification settings (`slackWebhookUrl`, `emailRecipients`, `notifyOn*`) shown but nothing sends; identity `sendTestNotification` fabricates delivery (OBS fixes backend).
     - Do: bell with unread, channels (webhook, Slack, Discord, Telegram, ntfy, email, web push) with Coolify's 14-event toggle matrix, test button showing real result, last-delivery status, mute with expiry.
     - Done when: a configured channel receives an alert and the UI shows delivery status.
-    - Status: todo · Verified-in-code: partial · Source: web.md#6 item 6, journeys.md#J4 W4.10/UX, bench-coolify.md#4 item 8, parity.md#3 item 2
+    - Status: done (grid + real test; inbox read, extra transports, mute and delivery history await the backend) · Verified-in-code: yes · Source: web.md#6 item 6, journeys.md#J4 W4.10/UX, bench-coolify.md#4 item 8, parity.md#3 item 2
 - [ ] `WEB-077` **Alerts page: rules (CPU, restarts, health, deploy failed, cert expiring, node down) with last fired/muted** · NEW · P2 · L · Deps: `WEB-076`
     - Why/Problem: no alert rules UI; Dockhand's alerts page is placeholder (opportunity).
     - Do: rules list/editor, last fired, mute, per-service Alerts tab.
@@ -480,11 +492,13 @@ Counts are in the final line of this file.
     - Do: Metrics tab with live + stored history, limits overlay, dataSource badge, metrics-history-days setting.
     - Done when: reload preserves >= 15 min of history.
     - Status: todo · Verified-in-code: yes · Source: web.md#6 item 6, journeys.md#J4 W4.6, bench-coolify.md#2 item 23
-- [ ] `WEB-079` **Platform audit log page + per-resource History tab** · NEW · P1 · M · Deps: `IDEA-001` · See also: `OBS-073`
+- [x] `WEB-079` **Platform audit log page + per-resource History tab** · NEW · P1 · M · Deps: `IDEA-001` · See also: `OBS-073`
+    - Done 2026-11-17 — `settings/audit` renders real rows with filters (action/actor/target/limit), **sentence rows** ("Test Operator changed the role of 7f1c2f8e…") with the raw action kept as a subtitle, and an expandable detail that is redacted by key before rendering (`domains/audit/redact.ts` never prints a secret/password/token/key field). A per-row **History** action opens that resource's rows via the same log filtered by `targetId` (`_components/resource-history-dialog.tsx`) — the read a per-service/project History tab needs. Tests: `domains/audit/__tests__/sentence.test.ts` (6).
+    - Contract gaps: the export is CSV only (no JSON), there is no retention setting and no stream, and there is no actor-kind field. The History **tab** placement on service/project pages belongs to the projects owner; the dialog lives in `settings/audit/_components` and can be lifted to a tab behind the same `useAuditEvents({ targetId })` read.
     - Why/Problem: no audit UI (who deployed, changed env, exec'd, changed roles); Dokploy/Dockhand paywall it.
     - Do: `/dashboard/settings/audit` with filters, sentence rows ("Alice changed env var `DATABASE_URL` on `api` (production)") with expandable redacted diff (never values), export CSV/JSON, retention setting, live SSE; History tab per service/project.
     - Done when: every mutation in the journey appears as a row without secret values.
-    - Status: todo · Verified-in-code: no · Source: web.md#6 item 1, journeys.md#J6 W6.8/UX, bench-dokploy-dockhand.md#2
+    - Status: done (page + sentence rows + redacted diff + per-resource History; JSON export, retention and live SSE are contract gaps) · Verified-in-code: yes · Source: web.md#6 item 1, journeys.md#J6 W6.8/UX, bench-dokploy-dockhand.md#2
 - [ ] `WEB-080` **Events/incident timeline per service and per project (activity tab)** · NEW · P2 · M · Deps: `IDEA-003`
     - Why/Problem: `/dashboard/docker/activity` is node-local; no project-level activity; v1 had Activity, Jobs and Monitoring tabs.
     - Do: service Events tab merging docker, deployment, health transitions, config changes with actor; project Activity/Monitoring tabs; incident timeline page grouping related events with post-mortem export.
@@ -514,11 +528,13 @@ Counts are in the final line of this file.
 
 ### Missing platform pages
 
-- [ ] `WEB-085` **Webhooks and CI/CD page (deploy webhook URL + secret, push/PR trigger status, auto-deploy rules, deploy tokens)** · NEW · P1 · M · Deps: `IDEA-001` · See also: `FEAT-081`
+- [x] `WEB-085` **Webhooks and CI/CD page (deploy webhook URL + secret, push/PR trigger status, auto-deploy rules, deploy tokens)** · NEW · P1 · M · Deps: `IDEA-001` · See also: `FEAT-081`
+    - Done 2026-11-17 (contract-supported half) — `/dashboard/webhooks` shows the inbound GitHub webhook URL from the API's own reachability probe (`providers.code.github.selfCheck`) with reachable/latency/error, the project's signing-secret status (`hasWebhookSecret`) with a write-only rotate field, push/PR/tag **trigger status** derived from active rules (`domains/webhooks/summary.ts`, tested), the GitHub App and its installation state, and full **auto-deploy rule CRUD** (event, deploy/preview/skip, branch pattern, watch/ignore paths, priority, enable/disable, delete). Tests: `domains/webhooks/__tests__/summary.test.ts`.
+    - Contract gaps: there is no per-service deploy-hook URL or tokenised hook (`deploy_hook` exists only as a credential-kind string) and no project-scoped deploy token with expiry/IP allowlist — both are rendered as an explicit "not available" card; account API keys remain user-level. Skip-keywords have no field (`customCondition` exists but is not a keyword list).
     - Why/Problem: no page or hook; per-service deploy hook URL, GitHub/GitLab webhook status ("Webhook: connected / not reachable - fix"), GitHub deployment rules (service exists, no contract/UI), project-scoped deploy tokens (account API keys exist only at user level).
     - Do: Webhooks tab per service, rules CRUD (branch/glob, skip keywords, watch paths), tokenised deploy hook with rotate, deploy tokens/scoped keys with expiry/IP allowlist (Coolify abilities).
     - Done when: a user can set up push-to-deploy and a CI deploy hook from the UI.
-    - Status: todo · Verified-in-code: yes · Source: web.md#6 item 3, journeys.md#J2 UX, parity.md#3 item 8, bench-coolify.md#2 item 6
+    - Status: done (push-to-deploy + webhook secret; deploy hook URL and deploy tokens await a contract) · Verified-in-code: yes · Source: web.md#6 item 3, journeys.md#J2 UX, parity.md#3 item 8, bench-coolify.md#2 item 6
 - [ ] `WEB-086` **Templates / one-click apps page and clone project / duplicate service / move across environments** · NEW · P1 · L · Deps: none · See also: `FEAT-001`,`PROJ-126`
     - Why/Problem: `template` contract mounted with 16 procs but no implementation or UI; clone/move absent (Coolify `ResourceOperations`).
     - Do: catalogue browse/search/deploy with variable generation and preview, validate/resolve flows; clone/move with volume cloning option; "Danger" tab.

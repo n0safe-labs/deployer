@@ -128,7 +128,7 @@ Counts (89 items incl. test-coverage): P0 4 · P1 45 · P2 31 · P3 9; FIX 18 ·
   - Why/Problem: "most misleading gap in the area": toggles in `ProjectConfigSections.tsx` (notifyOnDeploymentFailure, notifyOnServiceDown, slackWebhookUrl, emailRecipients) imply behaviour that does not exist; `serviceHealthConfigs.alertWebhookUrl/alertEmail` and `alertOnFailure` unused.
   - Do: remove or mark "not delivering yet" (disabled state with explanation) until OBS-022 wires them; same for health alert fields.
   - Done when: no notification control is enabled that has no backend consumer.
-  - Status: todo · Verified-in-code: partial (settings persisted, no consumer found) · Source: observability.md#§3.3, bench-market.md#quick-wins-9, parity.md#§1.2
+  - Status: done 2026-11-17 — consumer wired, with one honest exception. `deployment.status.updated` (`failed`/`success`) is normalized to `deployment.failed`/`.succeeded`; `service.down/up` already came from the health transition subscriber; fleet now emits `node.down`/`node.up` from the cluster inventory (`NodeTransitionSubscriber`, first observation silent). The dispatcher resolves the project/service/environment from the row, projects `projects.settings` (`notifyOnDeploymentFailure/Success`, `notifyOnServiceDown`, `slackWebhookUrl`, `enableSlackNotifications`) and `service_health_configs.alertOnFailure/alertWebhookUrl` into managed `notification_channels` rows, then uses the existing cooldown/incident/delivery memo. Verified by `alert-rules.spec.ts` (plan), `event-normalization.spec.ts`, `dispatcher.spec.ts` (failed deploy delivers, in-flight ignored) and fleet `node-transition-subscriber.spec.ts`. NOT delivered: email — `emailRecipients` is reported and one explicit warning per project says no email adapter exists (`OBS-016`); labelling those controls in the UI stays `FEAT-141`. · Verified-in-code: yes · Source: observability.md#§3.3, bench-market.md#quick-wins-9, parity.md#§1.2
 - [ ] `OBS-021` **Event x channel toggle matrix with per-project, per-environment and per-service rules** · NEW · P1 · M · Deps: `OBS-012`,`OBS-013`
   - Why/Problem: Coolify's 14 per-channel toggles and Komodo's whitelist/blacklist/type filters are the benchmark; our settings are four booleans.
   - Do: rule model (scope, event types, severity, channels, filters), UI grid; defaults sane (failure events on).
@@ -417,7 +417,7 @@ Counts (89 items incl. test-coverage): P0 4 · P1 45 · P2 31 · P3 9; FIX 18 ·
   - Why/Problem: missing pages: audit log; J4 History tab "who changed what".
   - Do: filterable list (actor, project, resource, time), sentence rendering, History tab on service/project.
   - Done when: filtering by project shows invite, role change, deploy, approval rows.
-  - Status: todo · Verified-in-code: no · Source: journeys.md#W6.8,#J4-ideal, parity.md#§3-10
+  - Status: partial — backend done 2026-11-17, UI remains (`WEB-079`). `identity/modules/audit` registers `audit.platform-events` on the existing outbox consumer registry and appends typed rows to `auth_audit_events` through `AuditService.record` (system request, append-only table). Actions added: `deployment-created|succeeded|failed|cancelled|deleted`, `service-created|updated|deleted`, `node-down|up`; actor comes from `actorId`/`triggeredBy` when the producer named one, `targetId` is the aggregate, `detail` carries project/service/status. In-flight statuses are not audited. Covered by `platform-audit-events.spec.ts`. Invite/role/approval rows were already written by their services. Remaining: the page/History tab and project/time filters (contract + web, outside this slice). · Verified-in-code: yes (emission), no (UI) · Source: journeys.md#W6.8,#J4-ideal, parity.md#§3-10
 - [ ] `OBS-074` **Audit export (CSV/JSON/MD), live stream (SSE) and retention setting** · NEW · P2 · S · Deps: `OBS-071`
   - Why/Problem: Dockhand exports JSON/CSV/MD with live SSE; retention per policy required.
   - Do: export matching the on-screen filter, SSE tail, retention prune job; audit itself immutable.
@@ -534,3 +534,5 @@ Counts (89 items incl. test-coverage): P0 4 · P1 45 · P2 31 · P3 9; FIX 18 ·
 |---|---|---|
 | OBS-052 | partial | `health.detailed` and analytics writes are operator-gated; analytics reads are platform-wide because no organization/project axis exists in the contract |
 | OBS-006 / OBS-020 | open | the push delivery report is still fabricated |
+| OBS-020 | done 2026-11-17 | deploy/health/node events reach the dispatcher; project settings + health webhook projected into managed channels; specs green (see item status) |
+| OBS-073 | backend done 2026-11-17 | `audit.platform-events` appends deployment/service/node rows to `auth_audit_events`; UI tabs remain (`WEB-079`) |
