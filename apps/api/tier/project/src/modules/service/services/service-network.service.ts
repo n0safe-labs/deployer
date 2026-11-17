@@ -21,6 +21,7 @@ import {
 } from '@/modules/project/domain/project.errors'
 import { attempt, refuse } from '@/modules/project/project-effects'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
+import { assertProjectAccess } from '@/modules/project/services/project-access'
 
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
 
@@ -275,6 +276,25 @@ function persistNetwork(serviceId: string, input: Record<string, unknown>) {
     })
 }
 
+/** The service's project, proved readable at `access`; the load is shared by all three network methods. */
+function assertNetworkAccess(
+    serviceId: string,
+    requesterId: string,
+    access: 'read' | 'deploy' | 'manage'
+) {
+    return Effect.gen(function* () {
+        const services = yield* ServiceStore
+        const service = yield* services.findById(serviceId)
+        if (!service) {
+            return yield* Effect.fail(
+                new ResourceNotFound({ entity: 'Service', id: serviceId })
+            )
+        }
+        yield* assertProjectAccess(service.projectId, requesterId, access)
+        return service
+    })
+}
+
 /**
  * Service Network use cases — provider-backed networking for a single service.
  *
@@ -287,30 +307,39 @@ function persistNetwork(serviceId: string, input: Record<string, unknown>) {
  */
 export class ServiceNetworkServiceImpl {
     /** Build the network view for a service. */
-    getNetwork(serviceId: string) {
-        return loadNetworkView(serviceId)
+    getNetwork(serviceId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            yield* assertNetworkAccess(serviceId, requesterId, 'read')
+            return yield* loadNetworkView(serviceId)
+        })
     }
 
     /** Update the service network config (overrides project defaults). */
-    updateNetwork(serviceId: string, input: Record<string, unknown>) {
-        return persistNetwork(serviceId, input)
+    updateNetwork(
+        serviceId: string,
+        input: Record<string, unknown>,
+        requesterId: string
+    ) {
+        return Effect.gen(function* () {
+            yield* assertNetworkAccess(serviceId, requesterId, 'deploy')
+            return yield* persistNetwork(serviceId, input)
+        })
     }
 
     /** Auto-provision a DNS record for the service in the resolved zone. */
     provisionDnsRecord(
         serviceId: string,
-        input: ServiceProvisionDnsRecordInput
+        input: ServiceProvisionDnsRecordInput,
+        requesterId: string
     ) {
         return Effect.gen(function* () {
-            const services = yield* ServiceStore
             const dns = yield* DnsProvider
 
-            const service = yield* services.findById(serviceId)
-            if (!service) {
-                return yield* Effect.fail(
-                    new ResourceNotFound({ entity: 'Service', id: serviceId })
-                )
-            }
+            const service = yield* assertNetworkAccess(
+                serviceId,
+                requesterId,
+                'manage'
+            )
 
             const scope = yield* resolveScope(service)
             if (!scope.providerId || !scope.zoneId || !scope.zoneName) {

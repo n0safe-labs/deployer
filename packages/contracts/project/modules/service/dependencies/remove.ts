@@ -1,6 +1,5 @@
 import * as z from 'zod'
 
-import { access } from '@deployer/auth/authz/meta'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 const serviceDependencyRemoveOutputSchema = z.object({
@@ -25,10 +24,4 @@ export const serviceRemoveDependencyContract = serviceDependencyRemoveOps
     )
     .output(serviceDependencyRemoveOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(
-        access({
-            permission: 'service:update',
-            scope: { by: 'input', path: 'params.id', kind: 'service' },
-        })
-    )
     .build()

@@ -1,11 +1,12 @@
 import { Effect, Option } from 'effect'
 
+import { CurrentActor } from '@n0safe-labs/effect-core'
+
 import {
     isPermission,
     type Permission,
     type ScopeKind,
 } from '@deployer/auth/authz'
-import { CurrentActor } from '@n0safe-labs/effect-core'
 
 import { Authorized, mint } from './authorized'
 import { type AccessArgs } from './context'
@@ -49,6 +50,7 @@ export type NestedInput<Path extends string> =
 export type ResourceDefinition<
     K extends ScopeKind,
     Key extends string | undefined,
+    A extends string = string,
 > = {
     /** The scope kind its permissions are checked in. `platform` resources have no lineage. */
     readonly scope: K
@@ -58,7 +60,24 @@ export type ResourceDefinition<
      * the id names the *subject* (the user being acted on), not a scope, and is what `.orSelf()` compares with the caller.
      */
     readonly idKey?: Key
+    /**
+     * The actions checked on a different scope than the resource's own.
+     *
+     * `service:create` names a `projectId`, not a service: the grant is held on the parent project, so it must resolve
+     * through `ProjectScope`. Without this the middleware would look up a service whose id is a project's.
+     */
+    readonly actionScopes?: Partial<Record<A, ScopeKind>>
 }
+
+/** The default when a resource overrides no action: a shape with no real action key, so `ActionScopeOf` keeps `K`. */
+type NoActionScopes = { readonly __actionScopes?: never }
+
+/** The scope one action is checked in: its own override, else the resource's. */
+export type ActionScopeOf<
+    K extends ScopeKind,
+    A extends string,
+    Scopes extends Partial<Record<string, ScopeKind>>,
+> = A extends keyof Scopes ? Extract<Scopes[A], ScopeKind> : K
 
 /** A requirement as data: everything the middleware needs, nothing it must guess. */
 export type RequirementSpec = {
@@ -287,6 +306,7 @@ export type Resource<
     R extends string,
     K extends ScopeKind,
     Key extends string | undefined,
+    Scopes extends Partial<Record<string, ScopeKind>> = NoActionScopes,
 > = {
     readonly name: R
     readonly scope: K
@@ -296,9 +316,9 @@ export type Resource<
         action: A
     ): RequirementBuilder<
         Extract<`${R}:${A}`, Permission>,
-        DefaultInput<K, Key>,
+        DefaultInput<ActionScopeOf<K, A, Scopes>, Key>,
         R,
-        K,
+        ActionScopeOf<K, A, Scopes>,
         Key
     >
     /**
@@ -308,11 +328,16 @@ export type Resource<
      */
     require<const A extends ActionOf<R>>(
         action: A,
-        ...id: RequireIds<K>
+        ...id: RequireIds<ActionScopeOf<K, A, Scopes>>
     ): Effect.Effect<
-        Authorized<Extract<`${R}:${A}`, Permission>, K>,
+        Authorized<
+            Extract<`${R}:${A}`, Permission>,
+            ActionScopeOf<K, A, Scopes>
+        >,
         AccessDenied | ScopeNotFound,
-        CurrentActor | AccessPolicy | ScopeServiceOf<K>
+        | CurrentActor
+        | AccessPolicy
+        | ScopeServiceOf<ActionScopeOf<K, A, Scopes>>
     >
 }
 
@@ -321,9 +346,19 @@ export function defineResource<
     const R extends ResourceName,
     const K extends ScopeKind,
     const Key extends string | undefined = undefined,
->(name: R, definition: ResourceDefinition<K, Key>): Resource<R, K, Key> {
+    const Scopes extends Partial<Record<string, ScopeKind>> = NoActionScopes,
+>(
+    name: R,
+    definition: ResourceDefinition<K, Key, ActionOf<R>> & {
+        readonly actionScopes?: Scopes
+    }
+): Resource<R, K, Key, Scopes> {
     const idKey = definition.idKey
     const scopeKind = definition.scope
+    const actionScopes: Partial<Record<string, ScopeKind>> =
+        definition.actionScopes ?? {}
+    const scopeOfAction = (action: string): ScopeKind =>
+        actionScopes[action] ?? scopeKind
 
     const requireNow = (
         action: string,
@@ -333,9 +368,10 @@ export function defineResource<
         if (!isPermission(permission)) {
             throw new Error(`${permission} is not in the permission catalog`)
         }
+        const actionScope = scopeOfAction(action)
         const spec: RequirementSpec = {
             resource: name,
-            scope: scopeKind,
+            scope: actionScope,
             permission,
             key: null,
             mapped: false,
@@ -353,10 +389,10 @@ export function defineResource<
                     role: actor.kind === 'user' ? actor.role : 'system',
                 },
                 (scopeId) =>
-                    scopeKind === 'platform'
+                    actionScope === 'platform'
                         ? Effect.succeed([])
                         : Effect.flatMap(
-                              resolverService(scopeKind),
+                              resolverService(actionScope),
                               (resolver) => resolver.lineage(scopeId)
                           )
             )
@@ -370,17 +406,22 @@ export function defineResource<
         name,
         scope: definition.scope,
         idKey,
-        // The implementation yields every plugin kind; the declared type narrows it to this resource's own, which
+        // The implementation yields every plugin kind; the declared type narrows it to this action's own, which
         // `K` fixes but TypeScript cannot relate to a runtime `switch`. This is the one assertion the handler path needs
         // (a narrowing of `R` and of the proof's permission, never a widening).
         require: <const A extends ActionOf<R>>(
             action: A,
-            ...id: RequireIds<K>
+            ...id: RequireIds<ActionScopeOf<K, A, Scopes>>
         ) =>
             requireNow(action, ...id) as Effect.Effect<
-                Authorized<Extract<`${R}:${A}`, Permission>, K>,
+                Authorized<
+                    Extract<`${R}:${A}`, Permission>,
+                    ActionScopeOf<K, A, Scopes>
+                >,
                 AccessDenied | ScopeNotFound,
-                CurrentActor | AccessPolicy | ScopeServiceOf<K>
+                | CurrentActor
+                | AccessPolicy
+                | ScopeServiceOf<ActionScopeOf<K, A, Scopes>>
             >,
         can: <const A extends ActionOf<R>>(action: A) => {
             const permission = `${name}:${action}`
@@ -389,18 +430,19 @@ export function defineResource<
                     `${permission} is not in the permission catalog`
                 )
             }
+            const actionScope = scopeOfAction(action)
             return new RequirementBuilder<
                 Extract<`${R}:${A}`, Permission>,
-                DefaultInput<K, Key>,
+                DefaultInput<ActionScopeOf<K, A, Scopes>, Key>,
                 R,
-                K,
+                ActionScopeOf<K, A, Scopes>,
                 Key
             >({
                 resource: name,
-                scope: definition.scope,
+                scope: actionScope,
                 permission,
                 // A scoped resource is located by its id; a platform one has none unless `.on(...)` names a subject.
-                key: definition.scope === 'platform' ? null : (idKey ?? null),
+                key: actionScope === 'platform' ? null : (idKey ?? null),
                 mapped: false,
                 defaultKey: idKey ?? null,
                 name,

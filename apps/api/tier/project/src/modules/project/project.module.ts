@@ -2,6 +2,8 @@ import {
     createModuleContext,
     EffectHost,
     effectHostProvider,
+    EnvironmentScope,
+    ProjectScope,
 } from '@deployer/nest-effect'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
 import {
@@ -21,9 +23,16 @@ import { CoreEventSyncService } from '@deployer/shared/core/modules/events/servi
 import { GitHubModule } from '@deployer/shared/core/modules/git/github/github.module'
 import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 
-import { makeDnsProviderGateway } from '@/modules/network/dns-provider.gateway'
+import { DnsProviderGateway } from '@/modules/network/dns-provider.gateway'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import {
+    EnvironmentScopeLive,
+    ProjectScopeLive,
+} from '@project/core/access/scope-resolvers'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
@@ -67,9 +76,23 @@ export class ProjectDomainModule extends createModuleContext(
         controllers: [ProjectController],
         providers: [
             effectHostProvider(),
+            // The access middleware's scope plugins (`AUTHZ-017`): `live` because this service owns the rows.
+            {
+                provide: ProjectScope,
+                useFactory: (database: DatabaseShape) =>
+                    new ProjectScopeLive(database),
+                inject: [DatabasePort],
+            },
+            {
+                provide: EnvironmentScope,
+                useFactory: (database: DatabaseShape) =>
+                    new EnvironmentScopeLive(database),
+                inject: [DatabasePort],
+            },
             {
                 provide: DnsProvider,
-                useFactory: makeDnsProviderGateway,
+                useFactory: (clients: ServiceClientShape) =>
+                    new DnsProviderGateway(clients),
                 inject: [ServiceClient],
             },
             {

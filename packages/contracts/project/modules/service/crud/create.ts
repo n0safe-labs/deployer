@@ -1,6 +1,5 @@
 import * as z from 'zod'
 
-import { access } from '@deployer/auth/authz/meta'
 import {
     serviceProviderConfigUnionSchema,
     serviceRunnerConfigUnionSchema,
@@ -92,10 +91,4 @@ export const serviceCreateContract = serviceOps
         // sub-service recursion depth limits → typed client catch path.
         ...standardDomainErrorContracts(e),
     ])
-    .meta(
-        access({
-            permission: 'service:create',
-            scope: { by: 'input', path: 'projectId', kind: 'project' },
-        })
-    )
     .build()

@@ -6,7 +6,19 @@ vi.mock('@deployer/nest-effect', () => {
         use: () => builder,
         effect: (handler: unknown) => ({ handler }),
     }
-    return { procedure: () => builder }
+    const requirement = {
+        on: () => requirement,
+        as: () => requirement,
+        orSelf: () => requirement,
+    }
+    return {
+        procedure: () => builder,
+        accessRequired: () => ({}),
+        accessDeferred: () => ({}),
+        accessSelf: () => ({}),
+        defineResource: () => ({ can: () => requirement, require: () => ({}) }),
+        DecisionLedger: {},
+    }
 })
 vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares', () => ({
     requireAuth: () => ({}),

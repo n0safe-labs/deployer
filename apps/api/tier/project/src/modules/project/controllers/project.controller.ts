@@ -1,11 +1,26 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { procedure } from '@deployer/nest-effect'
+import {
+    accessDeferred,
+    accessRequired,
+    procedure,
+} from '@deployer/nest-effect'
 import { projectContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { actorFromContext } from '@project/core/utils/actor.utils'
+import {
+    EnvVar,
+    Member,
+    Project,
+    Template,
+} from '@project/core/access/project.resources'
+import { requireProjectReads } from '@project/core/access/require-reads'
+import { ProjectStore } from '@project/modules/project/repositories/project.repository'
+import {
+    actorFromContext,
+    isPlatformAdmin,
+} from '@project/core/utils/actor.utils'
 
 import { DeploymentRuleService } from '../services/deployment-rule.service'
 import { EnvironmentStatusService } from '../services/environment-status.service'
@@ -29,12 +44,21 @@ export class ProjectController {
     list() {
         return procedure(projectContract.list)
             .use(requireAuth())
+            .use(
+                accessDeferred(
+                    "the list is narrowed to the caller's projects in SQL; every returned project is read-checked"
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
-                return yield* projects.listProjects(
+                const page = yield* projects.listProjects(
                     input.query,
                     actorFromContext(context)
                 )
+                yield* requireProjectReads(
+                    page.data.map((project) => project.id)
+                )
+                return page
             })
     }
 
@@ -42,6 +66,11 @@ export class ProjectController {
     findById() {
         return procedure(projectContract.findById)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.getProjectById(
@@ -55,6 +84,7 @@ export class ProjectController {
     create() {
         return procedure(projectContract.create)
             .use(requireAuth())
+            .use(accessRequired(Project.can('create')))
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 // The create contract is COMPACT input (body-only schema) — `input`
@@ -71,6 +101,9 @@ export class ProjectController {
     update() {
         return procedure(projectContract.update)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) => Project.can('write').on(input.id))
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 const { id, ...data } = input
@@ -86,6 +119,11 @@ export class ProjectController {
     delete() {
         return procedure(projectContract.delete)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('delete').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 yield* projects.deleteProject(
@@ -104,6 +142,11 @@ export class ProjectController {
     getCollaborators() {
         return procedure(projectContract.getCollaborators)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Member.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 const collaborators = yield* projects.getCollaborators(
@@ -118,6 +161,11 @@ export class ProjectController {
     inviteCollaborator() {
         return procedure(projectContract.inviteCollaborator)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Member.can('invite').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.inviteCollaborator(
@@ -132,6 +180,11 @@ export class ProjectController {
     updateCollaborator() {
         return procedure(projectContract.updateCollaborator)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Member.can('role:write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 // body is optional (all fields optional) — coalesce to {}.
@@ -148,6 +201,11 @@ export class ProjectController {
     removeCollaborator() {
         return procedure(projectContract.removeCollaborator)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Member.can('remove').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 yield* projects.removeCollaborator(
@@ -170,6 +228,11 @@ export class ProjectController {
     listEnvironments() {
         return procedure(projectContract.listEnvironments)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 const envs = yield* projects.listEnvironments(
@@ -185,6 +248,11 @@ export class ProjectController {
     getEnvironment() {
         return procedure(projectContract.getEnvironment)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.getEnvironment(
@@ -199,6 +267,11 @@ export class ProjectController {
     createEnvironment() {
         return procedure(projectContract.createEnvironment)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.createEnvironment(
@@ -213,6 +286,11 @@ export class ProjectController {
     updateEnvironment() {
         return procedure(projectContract.updateEnvironment)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.updateEnvironment(
@@ -228,6 +306,11 @@ export class ProjectController {
     deleteEnvironment() {
         return procedure(projectContract.deleteEnvironment)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 yield* projects.deleteEnvironment(
@@ -246,6 +329,11 @@ export class ProjectController {
     cloneEnvironment() {
         return procedure(projectContract.cloneEnvironment)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.cloneEnvironment(
@@ -265,6 +353,11 @@ export class ProjectController {
     listServiceEnvironmentLinks() {
         return procedure(projectContract.listServiceEnvironmentLinks)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 const links = yield* projects.listServiceEnvironmentLinks(
@@ -279,6 +372,11 @@ export class ProjectController {
     upsertServiceEnvironmentLink() {
         return procedure(projectContract.upsertServiceEnvironmentLink)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.upsertServiceEnvironmentLink(
@@ -297,9 +395,17 @@ export class ProjectController {
     getNetwork() {
         return procedure(projectContract.getNetwork)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
                 const network = yield* ProjectNetworkService
-                return yield* network.getNetwork(input.params.id)
+                return yield* network.getNetwork(
+                    input.params.id,
+                    actorFromContext(context).userId
+                )
             })
     }
 
@@ -307,11 +413,17 @@ export class ProjectController {
     updateNetwork() {
         return procedure(projectContract.updateNetwork)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
                 const network = yield* ProjectNetworkService
                 return yield* network.updateNetwork(
                     input.params.id,
-                    input.body ?? {}
+                    input.body ?? {},
+                    actorFromContext(context).userId
                 )
             })
     }
@@ -324,6 +436,11 @@ export class ProjectController {
     listVariableTemplates() {
         return procedure(projectContract.listVariableTemplates)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Template.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 const templates = yield* projects.listVariableTemplates(
@@ -338,6 +455,11 @@ export class ProjectController {
     getVariableTemplate() {
         return procedure(projectContract.getVariableTemplate)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Template.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.getVariableTemplate(
@@ -352,6 +474,11 @@ export class ProjectController {
     createVariableTemplate() {
         return procedure(projectContract.createVariableTemplate)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Template.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.createVariableTemplate(
@@ -366,6 +493,11 @@ export class ProjectController {
     updateVariableTemplate() {
         return procedure(projectContract.updateVariableTemplate)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Template.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.updateVariableTemplate(
@@ -381,6 +513,11 @@ export class ProjectController {
     deleteVariableTemplate() {
         return procedure(projectContract.deleteVariableTemplate)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Template.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 yield* projects.deleteVariableTemplate(
@@ -403,6 +540,11 @@ export class ProjectController {
     getGeneralConfig() {
         return procedure(projectContract.getGeneralConfig)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.getGeneralConfig(
@@ -416,6 +558,11 @@ export class ProjectController {
     updateGeneralConfig() {
         return procedure(projectContract.updateGeneralConfig)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.updateGeneralConfig(
@@ -430,6 +577,11 @@ export class ProjectController {
     getEnvironmentConfig() {
         return procedure(projectContract.getEnvironmentConfig)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.getEnvironmentConfig(
@@ -443,6 +595,11 @@ export class ProjectController {
     updateEnvironmentConfig() {
         return procedure(projectContract.updateEnvironmentConfig)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.updateEnvironmentConfig(
@@ -457,6 +614,11 @@ export class ProjectController {
     getDeploymentConfig() {
         return procedure(projectContract.getDeploymentConfig)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.getDeploymentConfig(
@@ -470,6 +632,11 @@ export class ProjectController {
     updateDeploymentConfig() {
         return procedure(projectContract.updateDeploymentConfig)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.updateDeploymentConfig(
@@ -484,6 +651,11 @@ export class ProjectController {
     getSecurityConfig() {
         return procedure(projectContract.getSecurityConfig)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.getSecurityConfig(
@@ -497,6 +669,11 @@ export class ProjectController {
     updateSecurityConfig() {
         return procedure(projectContract.updateSecurityConfig)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.updateSecurityConfig(
@@ -511,6 +688,11 @@ export class ProjectController {
     getResourceConfig() {
         return procedure(projectContract.getResourceConfig)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.getResourceConfig(
@@ -524,6 +706,11 @@ export class ProjectController {
     updateResourceConfig() {
         return procedure(projectContract.updateResourceConfig)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.updateResourceConfig(
@@ -538,6 +725,11 @@ export class ProjectController {
     getNotificationConfig() {
         return procedure(projectContract.getNotificationConfig)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.getNotificationConfig(
@@ -551,6 +743,11 @@ export class ProjectController {
     updateNotificationConfig() {
         return procedure(projectContract.updateNotificationConfig)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
                 return yield* projects.updateNotificationConfig(
@@ -569,6 +766,11 @@ export class ProjectController {
     getEnvironmentStatus() {
         return procedure(projectContract.getEnvironmentStatus)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const status = yield* EnvironmentStatusService
                 return yield* status.get(
@@ -583,6 +785,11 @@ export class ProjectController {
     getAllEnvironmentStatuses() {
         return procedure(projectContract.getAllEnvironmentStatuses)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const status = yield* EnvironmentStatusService
                 return yield* status.list(
@@ -596,6 +803,11 @@ export class ProjectController {
     refreshEnvironmentStatus() {
         return procedure(projectContract.refreshEnvironmentStatus)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const status = yield* EnvironmentStatusService
                 return yield* status.refresh(
@@ -614,6 +826,11 @@ export class ProjectController {
     listDeploymentRules() {
         return procedure(projectContract.listDeploymentRules)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const rules = yield* DeploymentRuleService
                 return yield* rules.list(
@@ -627,6 +844,11 @@ export class ProjectController {
     createDeploymentRule() {
         return procedure(projectContract.createDeploymentRule)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const rules = yield* DeploymentRuleService
                 return yield* rules.create(
@@ -641,6 +863,11 @@ export class ProjectController {
     updateDeploymentRule() {
         return procedure(projectContract.updateDeploymentRule)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const rules = yield* DeploymentRuleService
                 return yield* rules.update(
@@ -656,6 +883,11 @@ export class ProjectController {
     deleteDeploymentRule() {
         return procedure(projectContract.deleteDeploymentRule)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const rules = yield* DeploymentRuleService
                 return yield* rules.delete(
@@ -670,12 +902,29 @@ export class ProjectController {
     streamQuery() {
         return procedure(projectContract.streamQuery)
             .use(requireAuth())
-            .effect(function* ({ input, context }) {
-                const projects = yield* ProjectService
-                return yield* projects.streamQueryEvents(
-                    input.query,
-                    actorFromContext(context)
+            .use(
+                accessDeferred(
+                    "the stream is narrowed to the caller's projects; every project it can emit is read-checked"
                 )
+            )
+            .effect(function* ({ input, context }) {
+                const actor = actorFromContext(context)
+                const projects = yield* ProjectService
+                const stream = yield* projects.streamQueryEvents(
+                    input.query,
+                    actor
+                )
+                // A stream may name one project or none. Naming one is a read of it; an unfiltered stream is the
+                // caller's own projects (a platform admin sees all), so every project it can emit is checked.
+                const ids = input.query.projectId
+                    ? [input.query.projectId]
+                    : isPlatformAdmin(actor.role)
+                      ? []
+                      : yield* (yield* ProjectStore).findAccessibleProjectIds(
+                            actor.userId
+                        )
+                yield* requireProjectReads(ids)
+                return stream
             })
     }
 }

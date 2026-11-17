@@ -1,14 +1,28 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { procedure } from '@deployer/nest-effect'
+import {
+    accessDeferred,
+    accessRequired,
+    procedure,
+} from '@deployer/nest-effect'
 import {
     serviceContract,
     servicePreviewTopologyContract,
 } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { actorFromContext } from '@project/core/utils/actor.utils'
+import {
+    DnsRecord,
+    Project,
+    Service,
+} from '@project/core/access/project.resources'
+import { requireProjectReads } from '@project/core/access/require-reads'
+import { ProjectStore } from '@project/modules/project/repositories/project.repository'
+import {
+    actorFromContext,
+    isPlatformAdmin,
+} from '@project/core/utils/actor.utils'
 
 import { ServiceNetworkService } from '../services/service-network.service'
 import { ServiceService } from '../services/service.service'
@@ -30,12 +44,21 @@ export class ServiceController {
     list() {
         return procedure(serviceContract.crud.list)
             .use(requireAuth())
+            .use(
+                accessDeferred(
+                    "the list is narrowed to the caller's projects in SQL; every returned service's project is read-checked"
+                )
+            )
             .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
-                return yield* services.listServices(
+                const page = yield* services.listServices(
                     input.query,
                     actorFromContext(context)
                 )
+                yield* requireProjectReads(
+                    page.data.map((service) => service.projectId)
+                )
+                return page
             })
     }
 
@@ -43,6 +66,11 @@ export class ServiceController {
     findById() {
         return procedure(serviceContract.crud.findById)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
                 return yield* services.getServiceById(
@@ -56,6 +84,11 @@ export class ServiceController {
     create() {
         return procedure(serviceContract.crud.create)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('create').on(input.projectId)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
                 const service = yield* services.createService(
@@ -70,6 +103,11 @@ export class ServiceController {
     update() {
         return procedure(serviceContract.crud.update)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('update').on(input.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
                 const { id, ...data } = input
@@ -85,6 +123,11 @@ export class ServiceController {
     delete() {
         return procedure(serviceContract.crud.delete)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('delete').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
                 yield* services.deleteService(
@@ -99,6 +142,11 @@ export class ServiceController {
     children() {
         return procedure(serviceContract.crud.children)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
                 return yield* services.listChildren(
@@ -112,6 +160,11 @@ export class ServiceController {
     subtree() {
         return procedure(serviceContract.crud.subtree)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
                 return yield* services.getSubtree(
@@ -129,6 +182,11 @@ export class ServiceController {
     toggleActive() {
         return procedure(serviceContract.lifecycle.toggleActive)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('update').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
                 return yield* services.toggleActive(
@@ -147,6 +205,11 @@ export class ServiceController {
     getDependencies() {
         return procedure(serviceContract.dependencies.list)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('read').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
                 return yield* services.getDependencies(
@@ -160,6 +223,11 @@ export class ServiceController {
     addDependency() {
         return procedure(serviceContract.dependencies.add)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('update').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
                 return yield* services.addDependency(
@@ -175,6 +243,11 @@ export class ServiceController {
     removeDependency() {
         return procedure(serviceContract.dependencies.remove)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('update').on(input.params.id)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
                 yield* services.removeDependency(
@@ -194,12 +267,34 @@ export class ServiceController {
     streamQuery() {
         return procedure(serviceContract.streams.query)
             .use(requireAuth())
-            .effect(function* ({ input, context }) {
-                const services = yield* ServiceService
-                return yield* services.streamQueryEvents(
-                    input.query,
-                    actorFromContext(context)
+            .use(
+                accessDeferred(
+                    "the stream is narrowed to the caller's projects; every service it can emit is read-checked"
                 )
+            )
+            .effect(function* ({ input, context }) {
+                const actor = actorFromContext(context)
+                const services = yield* ServiceService
+                const stream = yield* services.streamQueryEvents(
+                    input.query,
+                    actor
+                )
+                // Naming a service or a project in the query IS a read of it; an unfiltered stream is the caller's
+                // own projects, so every project it can emit is checked.
+                if (input.query.serviceId) {
+                    yield* Service.require('read', input.query.serviceId)
+                } else if (input.query.projectId) {
+                    yield* Project.require('read', input.query.projectId)
+                } else if (!isPlatformAdmin(actor.role)) {
+                    yield* requireProjectReads(
+                        yield* (yield* ProjectStore).findAccessibleProjectIds(
+                            actor.userId
+                        )
+                    )
+                } else {
+                    yield* requireProjectReads([])
+                }
+                return stream
             })
     }
 
@@ -211,6 +306,11 @@ export class ServiceController {
     previewTopologyResolve() {
         return procedure(servicePreviewTopologyContract.resolve)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('read').on(input.params.serviceId)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const services = yield* ServiceService
                 return yield* services.resolvePreviewTopology(
@@ -229,9 +329,17 @@ export class ServiceController {
     networkGet() {
         return procedure(serviceContract.network.get)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('read').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
                 const network = yield* ServiceNetworkService
-                return yield* network.getNetwork(input.params.id)
+                return yield* network.getNetwork(
+                    input.params.id,
+                    actorFromContext(context).userId
+                )
             })
     }
 
@@ -239,12 +347,18 @@ export class ServiceController {
     networkUpdate() {
         return procedure(serviceContract.network.update)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('update').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
                 const network = yield* ServiceNetworkService
                 // Optional update body — coalesce to {}.
                 return yield* network.updateNetwork(
                     input.params.id,
-                    input.body ?? {}
+                    input.body ?? {},
+                    actorFromContext(context).userId
                 )
             })
     }
@@ -253,11 +367,17 @@ export class ServiceController {
     networkProvisionRecord() {
         return procedure(serviceContract.network.provisionRecord)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .use(
+                accessRequired(({ input }) =>
+                    DnsRecord.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
                 const network = yield* ServiceNetworkService
                 return yield* network.provisionDnsRecord(
                     input.params.id,
-                    input.body
+                    input.body,
+                    actorFromContext(context).userId
                 )
             })
     }

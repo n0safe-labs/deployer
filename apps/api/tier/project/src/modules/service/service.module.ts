@@ -2,6 +2,8 @@ import {
     createModuleContext,
     EffectHost,
     effectHostProvider,
+    ProjectScope,
+    ServiceScope,
 } from '@deployer/nest-effect'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
@@ -17,7 +19,14 @@ import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project
 
 import { ProjectDomainModule } from '@/modules/project/project.module'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@project/core/database/database.port'
+import {
+    ProjectScopeLive,
+    ServiceScopeLive,
+} from '@project/core/access/scope-resolvers'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 
@@ -60,6 +69,19 @@ export class ServiceDomainModule extends createModuleContext(
         controllers: [ServiceController],
         providers: [
             effectHostProvider(),
+            // `live` scope plugins for the declarations this module's controllers write (`AUTHZ-017`).
+            {
+                provide: ProjectScope,
+                useFactory: (database: DatabaseShape) =>
+                    new ProjectScopeLive(database),
+                inject: [DatabasePort],
+            },
+            {
+                provide: ServiceScope,
+                useFactory: (database: DatabaseShape) =>
+                    new ServiceScopeLive(database),
+                inject: [DatabasePort],
+            },
             {
                 provide: RuntimeConfigurationAccessor,
                 useExisting: RuntimeConfigurationAccessorService,

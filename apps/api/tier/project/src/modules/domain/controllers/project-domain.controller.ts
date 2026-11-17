@@ -1,10 +1,11 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { procedure } from '@deployer/nest-effect'
+import { accessRequired, procedure } from '@deployer/nest-effect'
 import { domainContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
+import { ProjectDomain } from '@project/core/access/project.resources'
 import { actorFromContext } from '@project/core/utils/actor.utils'
 
 import { DomainProjectService } from '../services/domain-project.service'
@@ -22,6 +23,11 @@ export class ProjectDomainController {
     listProjectDomains() {
         return procedure(domainContract.listProjectDomains)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    ProjectDomain.can('read').on(input.params.projectId)
+                )
+            )
             .effect(function* ({ input }) {
                 const domains = yield* DomainProjectService
                 return yield* domains.listProjectDomains(input.params)
@@ -32,6 +38,11 @@ export class ProjectDomainController {
     getAvailableDomains() {
         return procedure(domainContract.getAvailableDomains)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    ProjectDomain.can('read').on(input.params.projectId)
+                )
+            )
             .effect(function* ({ input }) {
                 const domains = yield* DomainProjectService
                 return yield* domains.getAvailableDomains(input.params)
@@ -42,6 +53,11 @@ export class ProjectDomainController {
     getAvailableDomainsForService() {
         return procedure(domainContract.getAvailableDomainsForService)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    ProjectDomain.can('read').on(input.params.projectId)
+                )
+            )
             .effect(function* ({ input }) {
                 const domains = yield* DomainProjectService
                 return yield* domains.getAvailableDomainsForService({
@@ -55,6 +71,11 @@ export class ProjectDomainController {
     addProjectDomain() {
         return procedure(domainContract.addProjectDomain)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    ProjectDomain.can('write').on(input.params.projectId)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const domains = yield* DomainProjectService
                 return yield* domains.addProjectDomain(
@@ -68,6 +89,11 @@ export class ProjectDomainController {
     updateProjectDomain() {
         return procedure(domainContract.updateProjectDomain)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    ProjectDomain.can('write').on(input.params.projectId)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const domains = yield* DomainProjectService
                 return yield* domains.updateProjectDomain(
@@ -81,6 +107,11 @@ export class ProjectDomainController {
     removeProjectDomain() {
         return procedure(domainContract.removeProjectDomain)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    ProjectDomain.can('write').on(input.params.projectId)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const domains = yield* DomainProjectService
                 return yield* domains.removeProjectDomain({
@@ -94,6 +125,11 @@ export class ProjectDomainController {
     verifyProjectDomain() {
         return procedure(domainContract.verifyProjectDomain)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    ProjectDomain.can('verify').on(input.params.projectId)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const domains = yield* DomainProjectService
                 return yield* domains.verifyProjectDomain({

@@ -1,6 +1,5 @@
 import z from 'zod/v4'
 
-import { access } from '@deployer/auth/authz/meta'
 import { environmentStatusSchema } from '@deployer/contracts-entities'
 
 import { projectEnvironmentStatusOps } from '../shared'
@@ -22,12 +21,6 @@ export const projectRefreshEnvironmentStatusContract =
             })
         )
         .errors((e) => [...standardDomainErrorContracts(e)])
-        .meta(
-            access({
-                permission: 'project:read',
-                scope: { by: 'input', path: 'params.id', kind: 'project' },
-            })
-        )
         .build()
 
 import { standardDomainErrorContracts } from '@deployer/orpc-utils'

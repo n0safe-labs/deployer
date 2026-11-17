@@ -15,6 +15,7 @@ import { DnsProvider } from '@project/core/ports/dns-provider.port'
 import { ResourceNotFound } from '../domain/project.errors'
 import { attempt, refuse } from '../project-effects'
 import { ProjectStore } from '../repositories/project.repository'
+import { assertProjectAccess } from './project-access'
 
 /** Validate a provider record type against the contract's full enum. */
 const recordTypeSchema = z.enum([
@@ -182,16 +183,25 @@ function loadNetworkView(projectId: string) {
  */
 export class ProjectNetworkServiceImpl {
     /** The network view for a project. */
-    getNetwork(projectId: string) {
-        return loadNetworkView(projectId)
+    getNetwork(projectId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'read')
+            return yield* loadNetworkView(projectId)
+        })
     }
 
     /**
      * Update the project network config. When `dnsProviderId`/`zoneId` change,
      * the zone name becomes the project's base domain (kept in sync).
      */
-    updateNetwork(projectId: string, input: Record<string, unknown>) {
+    updateNetwork(
+        projectId: string,
+        input: Record<string, unknown>,
+        requesterId: string
+    ) {
         return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'manage')
+
             const projects = yield* ProjectStore
             const dns = yield* DnsProvider
 

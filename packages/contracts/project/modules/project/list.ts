@@ -1,4 +1,3 @@
-import { access } from '@deployer/auth/authz/meta'
 import { projectSchema } from '@deployer/contracts-entities'
 import {
     createFilterConfig,
@@ -47,7 +46,6 @@ export const projectListConfigSchemas = projectListConfig
 export const projectListContract = projectOps
     .list(projectListConfig)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'project:read' }))
     .build()
 
 // Export input type helper - computed from the config

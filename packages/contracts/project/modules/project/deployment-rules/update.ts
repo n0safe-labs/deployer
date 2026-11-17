@@ -1,6 +1,5 @@
 import z from 'zod/v4'
 
-import { access } from '@deployer/auth/authz/meta'
 import { deploymentRuleUpdateSchema } from '@deployer/contracts-entities'
 import { standardDomainErrorContracts } from '@deployer/orpc-utils'
 
@@ -18,10 +17,4 @@ export const projectUpdateDeploymentRuleContract = projectDeploymentRuleOps
     )
     .output((b) => b.entitySchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(
-        access({
-            permission: 'project:write',
-            scope: { by: 'input', path: 'params.id', kind: 'project' },
-        })
-    )
     .build()

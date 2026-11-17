@@ -1,6 +1,5 @@
 import z from 'zod/v4'
 
-import { access } from '@deployer/auth/authz/meta'
 import { standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import { projectDeploymentRuleOps } from './shared'
@@ -15,10 +14,4 @@ export const projectDeleteDeploymentRuleContract = projectDeploymentRuleOps
     )
     .output(z.object({ success: z.boolean(), message: z.string() }))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(
-        access({
-            permission: 'project:write',
-            scope: { by: 'input', path: 'params.id', kind: 'project' },
-        })
-    )
     .build()

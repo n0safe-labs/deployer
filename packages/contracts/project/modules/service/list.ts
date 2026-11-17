@@ -1,6 +1,5 @@
 import * as z from 'zod'
 
-import { access } from '@deployer/auth/authz/meta'
 import { serviceObjectShape } from '@deployer/contracts-entities'
 import {
     createFilterConfig,
@@ -46,7 +45,6 @@ export const serviceListConfigSchemas = serviceListConfig
 export const serviceListContract = serviceOps
     .list(serviceListConfig)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'service:read' }))
     .build()
 export type ServiceListInput = ComputeInputSchema<
     typeof serviceListConfigSchemas

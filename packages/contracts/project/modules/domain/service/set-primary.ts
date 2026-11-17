@@ -17,13 +17,6 @@ export const setPrimaryServiceDomainContract = serviceDomainOps
     )
     .output((b) => b.entitySchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(
-        access({
-            permission: 'domain:write',
-            scope: { by: 'input', path: 'params.serviceId', kind: 'service' },
-        })
-    )
     .build()
 
-import { access } from '@deployer/auth/authz/meta'
 import { standardDomainErrorContracts } from '@deployer/orpc-utils'

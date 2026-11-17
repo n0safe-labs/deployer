@@ -1,6 +1,5 @@
 import z from 'zod/v4'
 
-import { access } from '@deployer/auth/authz/meta'
 import {
     templateVariableSchema,
     variableTemplateSchema,
@@ -23,12 +22,6 @@ export const projectCreateVariableTemplateContract = projectVariableTemplateOps
     )
     .output(variableTemplateSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(
-        access({
-            permission: 'template:write',
-            scope: { by: 'input', path: 'params.id', kind: 'project' },
-        })
-    )
     .build()
 
 import { standardDomainErrorContracts } from '@deployer/orpc-utils'

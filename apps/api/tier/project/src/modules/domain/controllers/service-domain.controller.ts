@@ -1,10 +1,16 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { procedure } from '@deployer/nest-effect'
+import {
+    accessDeferred,
+    accessRequired,
+    procedure,
+} from '@deployer/nest-effect'
 import { domainContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 
+import { Project, ServiceDomain } from '@project/core/access/project.resources'
 import { actorFromContext } from '@project/core/utils/actor.utils'
 
 import { DomainServiceService } from '../services/domain-service.service'
@@ -16,9 +22,17 @@ export class ServiceDomainController {
     checkSubdomainAvailability() {
         return procedure(domainContract.checkSubdomainAvailability)
             .use(requireAuth())
+            .use(
+                accessDeferred(
+                    'the project is known only after loading the project domain'
+                )
+            )
             .effect(function* ({ input }) {
-                const domains = yield* DomainServiceService
-                return yield* domains.checkSubdomainAvailability(input)
+                const domains = yield* ProjectDomainRepository
+                const domain = yield* domains.findById(input.projectDomainId)
+                if (domain) yield* Project.require('read', domain.projectId)
+                const service = yield* DomainServiceService
+                return yield* service.checkSubdomainAvailability(input)
             })
     }
 
@@ -26,6 +40,11 @@ export class ServiceDomainController {
     listServiceDomains() {
         return procedure(domainContract.listServiceDomains)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    ServiceDomain.can('read').on(input.params.serviceId)
+                )
+            )
             .effect(function* ({ input }) {
                 const domains = yield* DomainServiceService
                 return yield* domains.listServiceDomains(input.params)
@@ -36,6 +55,11 @@ export class ServiceDomainController {
     addServiceDomain() {
         return procedure(domainContract.addServiceDomain)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    ServiceDomain.can('write').on(input.params.serviceId)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const domains = yield* DomainServiceService
                 return yield* domains.addServiceDomain(
@@ -49,6 +73,11 @@ export class ServiceDomainController {
     updateServiceDomain() {
         return procedure(domainContract.updateServiceDomain)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    ServiceDomain.can('write').on(input.params.serviceId)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const domains = yield* DomainServiceService
                 return yield* domains.updateServiceDomain(
@@ -62,6 +91,11 @@ export class ServiceDomainController {
     setPrimaryServiceDomain() {
         return procedure(domainContract.setPrimaryServiceDomain)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    ServiceDomain.can('write').on(input.params.serviceId)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const domains = yield* DomainServiceService
                 return yield* domains.setPrimaryServiceDomain({
@@ -75,6 +109,11 @@ export class ServiceDomainController {
     removeServiceDomain() {
         return procedure(domainContract.removeServiceDomain)
             .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    ServiceDomain.can('write').on(input.params.serviceId)
+                )
+            )
             .effect(function* ({ input, context }) {
                 const domains = yield* DomainServiceService
                 return yield* domains.removeServiceDomain({
