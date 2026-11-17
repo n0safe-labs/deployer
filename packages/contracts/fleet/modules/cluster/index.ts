@@ -2,7 +2,6 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import z from 'zod/v4'
 
-import { access } from '@deployer/auth/authz/meta'
 import {
     clusterMasterSchema,
     clusterNodeSchema,
@@ -197,7 +196,6 @@ export const clusterGetSnapshotContract = snapshotOps
     .input(z.object({}))
     .output(clusterSnapshotContractOutput)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 // NOTE: `includeDown` stays a plain `z.boolean()`. The API wires the ORPC
@@ -210,7 +208,6 @@ export const clusterListNodesContract = inventoryOps
     .input(z.object({ includeDown: z.boolean().optional().default(false) }))
     .output(z.array(clusterNodeInventoryRowSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 export const clusterGetMasterContract = masterOps
@@ -219,7 +216,6 @@ export const clusterGetMasterContract = masterOps
     .input(z.object({}))
     .output(clusterMasterViewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 export const clusterUpdateNodeContract = nodeLabelOps
@@ -237,7 +233,6 @@ export const clusterUpdateNodeContract = nodeLabelOps
     )
     .output(clusterNodeSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'node:operate' }))
     .build()
 
 const drainNodeOps = standard.zod(clusterNodeSchema, 'clusterDrainNode')
@@ -264,7 +259,6 @@ export const clusterDrainNodeContract = drainNodeOps
     )
     .output(clusterNodeSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'node:operate' }))
     .build()
 
 /** Return a drained node to scheduling. */
@@ -277,7 +271,6 @@ export const clusterActivateNodeContract = activateNodeOps
     )
     .output(clusterNodeSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'node:operate' }))
     .build()
 
 /** Pause a node: existing tasks stay, new ones are not scheduled. */
@@ -290,7 +283,6 @@ export const clusterPauseNodeContract = pauseNodeOps
     )
     .output(clusterNodeSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'node:operate' }))
     .build()
 
 /** Promote a worker into the manager quorum. */
@@ -303,7 +295,6 @@ export const clusterPromoteNodeContract = promoteNodeOps
     )
     .output(clusterNodeSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'node:operate' }))
     .build()
 
 /** Demote a manager. Refused when it would take the quorum below half. */
@@ -316,7 +307,6 @@ export const clusterDemoteNodeContract = demoteNodeOps
     )
     .output(clusterNodeSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'node:operate' }))
     .build()
 
 /** Drain, demote when needed, then `node rm`. Idempotent for an absent node. */
@@ -329,7 +319,6 @@ export const clusterRemoveNodeContract = nodeRemoveOps
     )
     .output(clusterNodeRemoveResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'node:operate' }))
     .build()
 
 /** Make this engine leave the swarm. */
@@ -339,7 +328,6 @@ export const clusterLeaveSwarmContract = swarmLeaveOps
     .input((b) => b.body(clusterLeaveSwarmInputSchema))
     .output(clusterLeaveSwarmResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:operate' }))
     .build()
 
 const serviceScaleOps = standard.zod(
@@ -371,7 +359,6 @@ export const clusterScaleServiceContract = serviceScaleOps
     )
     .output(clusterServiceScaleResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:operate' }))
     .build()
 
 /** Remove a swarm service; an already-absent service counts as removed. */
@@ -382,7 +369,6 @@ export const clusterRemoveServiceContract = serviceRemoveOps
     )
     .output(clusterServiceRemoveResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:operate' }))
     .build()
 
 /** Re-apply the service's previous good spec. */
@@ -398,7 +384,6 @@ export const clusterRollbackServiceContract = serviceRollbackOps
     )
     .output(clusterServiceRollbackResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:operate' }))
     .build()
 
 /** Prune unused images on THIS engine and report what was freed. */
@@ -408,7 +393,6 @@ export const clusterPruneImagesContract = imagePruneOps
     .input((b) => b.body(clusterImagePruneInputSchema))
     .output(clusterImagePruneResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:operate' }))
     .build()
 
 /** Mesh-wide swarm services (global vs replicated + desired/running). */
@@ -418,7 +402,6 @@ export const clusterListServicesContract = servicesOps
     .input(z.object({}))
     .output(z.array(swarmServiceRuntimeSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 /** Swarm tasks, optionally filtered by service or node. */
@@ -428,7 +411,6 @@ export const clusterListTasksContract = tasksOps
     .input((b) => b.query(clusterListTasksQuerySchema))
     .output(z.array(swarmTaskRuntimeSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 /** Per-node aggregation: swarm services/tasks + local engine artifacts. */
@@ -438,7 +420,6 @@ export const clusterGetNodeResourcesContract = nodeResourcesOps
     .input((b) => b.query(clusterGetNodeResourcesQuerySchema))
     .output((b) => b.body(swarmNodeResourcesSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 export const clusterStreamSnapshotContract = snapshotOps
@@ -447,7 +428,6 @@ export const clusterStreamSnapshotContract = snapshotOps
     .input(z.object({}))
     .output((b) => b.observable(clusterSnapshotContractOutput))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 export const clusterStreamNodeResourcesContract = nodeResourcesOps
@@ -462,7 +442,6 @@ export const clusterStreamNodeResourcesContract = nodeResourcesOps
     // "one wire format, two host shapes": the shape is chosen per contract, not per caller.
     .output((b) => b.observable(swarmNodeResourcesSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 export const clusterStreamNodesContract = inventoryOps
@@ -471,7 +450,6 @@ export const clusterStreamNodesContract = inventoryOps
     .input(z.object({ includeDown: z.boolean().optional().default(false) }))
     .output((b) => b.observable(z.array(clusterNodeInventoryRowSchema)))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 export const clusterStreamMasterContract = masterOps
@@ -480,7 +458,6 @@ export const clusterStreamMasterContract = masterOps
     .input(z.object({}))
     .output((b) => b.observable(clusterMasterViewSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 export const clusterStreamServicesContract = servicesOps
@@ -489,7 +466,6 @@ export const clusterStreamServicesContract = servicesOps
     .input(z.object({}))
     .output((b) => b.observable(z.array(swarmServiceRuntimeSchema)))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 export const clusterStreamTasksContract = tasksOps
@@ -498,7 +474,6 @@ export const clusterStreamTasksContract = tasksOps
     .input((b) => b.query(clusterListTasksQuerySchema))
     .output((b) => b.observable(z.array(swarmTaskRuntimeSchema)))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 export const clusterGetSwarmConfigContract = standard
@@ -508,7 +483,6 @@ export const clusterGetSwarmConfigContract = standard
     .input(z.object({}))
     .output(swarmConfigViewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 /**
@@ -525,7 +499,6 @@ export const clusterStreamSwarmConfigContract = standard
     .input(z.object({}))
     .output((b) => b.observable(swarmConfigViewSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:read' }))
     .build()
 
 /** Persist the participation config and converge immediately (post-setup). */
@@ -536,7 +509,6 @@ export const clusterSetSwarmConfigContract = standard
     .input((b) => b.body(swarmParticipationInputSchema))
     .output(swarmConfigViewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'cluster:operate' }))
     .build()
 
 export const clusterContract = oc

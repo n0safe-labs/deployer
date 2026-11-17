@@ -2,7 +2,6 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import z from 'zod/v4'
 
-import { access } from '@deployer/auth/authz/meta'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /**
@@ -172,7 +171,6 @@ export const fleetListServersContract = fleetServerSummaryOps
         b.body(z.object({ items: z.array(fleetServerSummarySchema) }))
     )
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'node:read' }))
     .build()
 
 export const fleetListAllocationsContract = fleetServerAllocationOps
@@ -183,7 +181,6 @@ export const fleetListAllocationsContract = fleetServerAllocationOps
         b.body(z.object({ items: z.array(fleetServerAllocationSchema) }))
     )
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'node:read' }))
     .build()
 
 export const fleetListMyAllocationsContract = fleetServerAllocationOps
@@ -194,12 +191,6 @@ export const fleetListMyAllocationsContract = fleetServerAllocationOps
         b.body(z.object({ items: z.array(fleetServerAllocationSchema) }))
     )
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(
-        access({
-            self: true,
-            reason: "a node owner reads and files their own admission, never someone else's",
-        })
-    )
     .build()
 
 export const fleetUpsertAllocationContract = fleetServerAllocationOps
@@ -211,7 +202,6 @@ export const fleetUpsertAllocationContract = fleetServerAllocationOps
         // 404 unknown node/server; 409 allocation conflict.
         ...standardDomainErrorContracts(e),
     ])
-    .meta(access({ permission: 'node:operate' }))
     .build()
 
 export const fleetDeleteAllocationContract = fleetAllocationDeleteOps
@@ -223,7 +213,6 @@ export const fleetDeleteAllocationContract = fleetAllocationDeleteOps
         // 404 for unknown allocation.
         ...standardDomainErrorContracts(e),
     ])
-    .meta(access({ permission: 'node:operate' }))
     .build()
 
 export const fleetCheckMyAdmissionContract = fleetAdmissionCheckOps
@@ -232,12 +221,6 @@ export const fleetCheckMyAdmissionContract = fleetAdmissionCheckOps
     .input((b) => b.body(fleetAdmissionCheckInputSchema))
     .output((b) => b.body(fleetAdmissionCheckResultSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(
-        access({
-            self: true,
-            reason: "a node owner reads and files their own admission, never someone else's",
-        })
-    )
     .build()
 
 export const fleetCreateMyAdmissionRequestContract = fleetAdmissionRequestOps
@@ -246,12 +229,6 @@ export const fleetCreateMyAdmissionRequestContract = fleetAdmissionRequestOps
     .input((b) => b.body(createFleetAdmissionRequestInputSchema))
     .output((b) => b.body(fleetAdmissionRequestSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(
-        access({
-            self: true,
-            reason: "a node owner reads and files their own admission, never someone else's",
-        })
-    )
     .build()
 
 export const fleetListMyAdmissionRequestsContract = fleetAdmissionRequestOps
@@ -266,12 +243,6 @@ export const fleetListMyAdmissionRequestsContract = fleetAdmissionRequestOps
         b.body(z.object({ items: z.array(fleetAdmissionRequestSchema) }))
     )
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(
-        access({
-            self: true,
-            reason: "a node owner reads and files their own admission, never someone else's",
-        })
-    )
     .build()
 
 export const fleetListAdmissionRequestsContract = fleetAdmissionRequestOps
@@ -282,7 +253,6 @@ export const fleetListAdmissionRequestsContract = fleetAdmissionRequestOps
         b.body(z.object({ items: z.array(fleetAdmissionRequestSchema) }))
     )
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'node:read' }))
     .build()
 
 export const fleetResolveAdmissionRequestContract = fleetAdmissionRequestOps
@@ -291,7 +261,6 @@ export const fleetResolveAdmissionRequestContract = fleetAdmissionRequestOps
     .input((b) => b.body(resolveFleetAdmissionRequestInputSchema))
     .output((b) => b.body(fleetAdmissionRequestSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'node:operate' }))
     .build()
 
 export const fleetSetServerCapacityContract = fleetServerSummaryOps
@@ -308,7 +277,6 @@ export const fleetSetServerCapacityContract = fleetServerSummaryOps
     )
     .output((b) => b.body(fleetServerSummarySchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
-    .meta(access({ permission: 'node:operate' }))
     .build()
 
 export const nodesContract = oc

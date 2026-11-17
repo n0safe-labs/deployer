@@ -309,6 +309,8 @@ flowchart TB
   `accessRequired` middleware.
 - About 160 contract declarations (`.meta(access(...))`: identity ~50, fleet ~42, project ~70) are *interim*. Their permission
   names carry over; the declaration moves into the controller (`AUTHZ-012`). The contract annotations are then deleted.
+  Identity (2026-11-15) and fleet (2026-11-17: cluster 27, nodes 11, mesh 8, the last eight in shared's mesh controller) are
+  done; project's six remain and need the project/service scope plugins (`AUTHZ-017`).
 - `requirePlatformRole([...])`, `refuseAdminAction`, `platformRoleRank` are replaced by permissions and the subset rule.
 - `RoleCatalogueRefresher` stops reading the `roles` table directly once the snapshot path exists.
 - `AUTHZ_MODE` (`off|shadow|enforce`) stays and lives inside `accessRequired`, so the types and the decision log are

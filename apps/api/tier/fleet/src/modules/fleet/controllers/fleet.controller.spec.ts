@@ -3,6 +3,9 @@ import '@orpc/effect/extensions/effect'
 import { Context, Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
+
+import { AccessPolicy } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
@@ -82,8 +85,20 @@ const fleet = {
     resolveAdmissionRequest: vi.fn(() => Effect.succeed(request)),
 } as unknown as FleetServiceShape
 
+const policy = {
+    store: {
+        capabilities: () => Promise.resolve({ permissions: [], sources: [] }),
+    },
+    mode: 'off',
+} as const
+
 const context = (role: string) => ({
-    ...effectContext(Context.make(FleetService, fleet)),
+    ...effectContext(
+        Context.make(FleetService, fleet).pipe(
+            Context.add(CurrentActor, Actor.user('u1', role, 's1')),
+            Context.add(AccessPolicy, policy)
+        )
+    ),
     auth: { isLoggedIn: true, session: { id: 's1' }, user: { id: 'u1', role } },
     request: { headers: { 'x-correlation-id': 'c-1' } },
 })

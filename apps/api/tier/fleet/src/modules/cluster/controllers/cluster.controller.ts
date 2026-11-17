@@ -3,13 +3,14 @@ import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
 import { clusterContract } from '@deployer/fleet-contracts'
-import { inBoundary, procedure } from '@deployer/nest-effect'
+import { accessRequired, inBoundary, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
 
+import { Cluster, Node } from '../../../core/access/fleet.resources'
 import { attemptSync } from '../../../core/effects'
 import { SwarmParticipationPort } from '../cluster.ports'
 import { ClusterEvents } from '../events/cluster-events'
@@ -38,6 +39,7 @@ export class ClusterController {
     getSnapshot() {
         return procedure(clusterContract.getSnapshot)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .effect(function* () {
                 const cluster = yield* ClusterService
                 return yield* cluster.getSnapshot()
@@ -48,6 +50,7 @@ export class ClusterController {
     streamSnapshot() {
         return procedure(clusterContract.streamSnapshot)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .effect(function* () {
                 const events = yield* ClusterEvents
                 return yield* attemptSync(() => events.observeSnapshot())
@@ -58,6 +61,7 @@ export class ClusterController {
     listNodes() {
         return procedure(clusterContract.listNodes)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
                 return yield* cluster.listNodes(input.includeDown)
@@ -68,6 +72,7 @@ export class ClusterController {
     streamNodes() {
         return procedure(clusterContract.streamNodes)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .effect(function* ({ input }) {
                 const events = yield* ClusterEvents
                 return yield* attemptSync(() =>
@@ -80,6 +85,7 @@ export class ClusterController {
     getMaster() {
         return procedure(clusterContract.getMaster)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .effect(function* () {
                 const cluster = yield* ClusterService
                 return yield* cluster.getMaster()
@@ -90,6 +96,7 @@ export class ClusterController {
     getSwarmConfig() {
         return procedure(clusterContract.getSwarmConfig)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .effect(function* () {
                 const cluster = yield* ClusterService
                 return yield* cluster.getSwarmConfig()
@@ -100,6 +107,7 @@ export class ClusterController {
     streamSwarmConfig() {
         return procedure(clusterContract.streamSwarmConfig)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .effect(function* ({ context }) {
                 const cluster = yield* ClusterService
                 const ports = yield* Effect.context<
@@ -124,6 +132,7 @@ export class ClusterController {
     setSwarmConfig() {
         return procedure(clusterContract.setSwarmConfig)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('operate')))
             .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
@@ -135,6 +144,7 @@ export class ClusterController {
     streamMaster() {
         return procedure(clusterContract.streamMaster)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .effect(function* () {
                 const events = yield* ClusterEvents
                 return yield* attemptSync(() => events.observeMaster())
@@ -145,6 +155,7 @@ export class ClusterController {
     updateNode() {
         return procedure(clusterContract.updateNode)
             .use(requireAuth())
+            .use(accessRequired(Node.can('operate')))
             .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
@@ -159,6 +170,7 @@ export class ClusterController {
     drainNode() {
         return procedure(clusterContract.drainNode)
             .use(requireAuth())
+            .use(accessRequired(Node.can('operate')))
             .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
@@ -173,6 +185,7 @@ export class ClusterController {
     activateNode() {
         return procedure(clusterContract.activateNode)
             .use(requireAuth())
+            .use(accessRequired(Node.can('operate')))
             .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
@@ -187,6 +200,7 @@ export class ClusterController {
     pauseNode() {
         return procedure(clusterContract.pauseNode)
             .use(requireAuth())
+            .use(accessRequired(Node.can('operate')))
             .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
@@ -201,6 +215,7 @@ export class ClusterController {
     promoteNode() {
         return procedure(clusterContract.promoteNode)
             .use(requireAuth())
+            .use(accessRequired(Node.can('operate')))
             .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
@@ -215,6 +230,7 @@ export class ClusterController {
     demoteNode() {
         return procedure(clusterContract.demoteNode)
             .use(requireAuth())
+            .use(accessRequired(Node.can('operate')))
             .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
@@ -226,6 +242,7 @@ export class ClusterController {
     removeNode() {
         return procedure(clusterContract.removeNode)
             .use(requireAuth())
+            .use(accessRequired(Node.can('operate')))
             .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
@@ -240,6 +257,7 @@ export class ClusterController {
     leaveSwarm() {
         return procedure(clusterContract.leaveSwarm)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('operate')))
             .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
@@ -251,6 +269,7 @@ export class ClusterController {
     scaleService() {
         return procedure(clusterContract.scaleService)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('operate')))
             .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
@@ -265,6 +284,7 @@ export class ClusterController {
     removeService() {
         return procedure(clusterContract.removeService)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('operate')))
             .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
@@ -276,6 +296,7 @@ export class ClusterController {
     rollbackService() {
         return procedure(clusterContract.rollbackService)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('operate')))
             .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
@@ -287,6 +308,7 @@ export class ClusterController {
     pruneImages() {
         return procedure(clusterContract.pruneImages)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('operate')))
             .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
@@ -298,6 +320,7 @@ export class ClusterController {
     listServices() {
         return procedure(clusterContract.listServices)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .effect(function* () {
                 const cluster = yield* ClusterService
                 return yield* cluster.listServices()
@@ -308,6 +331,7 @@ export class ClusterController {
     streamServices() {
         return procedure(clusterContract.streamServices)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .effect(function* () {
                 const events = yield* ClusterEvents
                 return yield* attemptSync(() => events.observeServices())
@@ -318,6 +342,7 @@ export class ClusterController {
     listTasks() {
         return procedure(clusterContract.listTasks)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
                 return yield* cluster.listTasks({
@@ -331,6 +356,7 @@ export class ClusterController {
     streamTasks() {
         return procedure(clusterContract.streamTasks)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .effect(function* ({ input }) {
                 const events = yield* ClusterEvents
                 return yield* attemptSync(() =>
@@ -346,6 +372,7 @@ export class ClusterController {
     getNodeResources() {
         return procedure(clusterContract.getNodeResources)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
                 return yield* cluster.getNodeResources(input.query.nodeId)
@@ -356,6 +383,7 @@ export class ClusterController {
     streamNodeResources() {
         return procedure(clusterContract.streamNodeResources)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
                 return yield* cluster.nodeResourcesStream(input.query.nodeId)

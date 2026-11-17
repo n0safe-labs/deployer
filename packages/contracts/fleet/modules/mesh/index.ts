@@ -4,7 +4,6 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import z from 'zod/v4'
 
-import { access } from '@deployer/auth/authz/meta'
 import {
     nodeAgentNodeSchema,
     nodeAgentNodesResultSchema,
@@ -110,7 +109,6 @@ export const meshPingContract = meshPingOps
     .path('/ping')
     .input(z.object({}))
     .output(meshPingResultSchema)
-    .meta(access({ permission: 'mesh:read' }))
     .errors((e) => meshDomainErrorContracts(e))
     .build()
 
@@ -119,7 +117,6 @@ export const meshGetNodeMetricsContract = meshSystemMetricsOps
     .path('/node/metrics')
     .input(z.object({}))
     .output(systemMetricsSnapshotSchema)
-    .meta(access({ permission: 'mesh:read' }))
     .errors((e) => meshDomainErrorContracts(e))
     .build()
 
@@ -133,7 +130,6 @@ export const meshListPeersContract = nodeAgentNodesOps
 
 export const meshListEventStreamsContract = meshEventStreamOps
     .list(meshEventStreamListConfigSchemas)
-    .meta(access({ permission: 'mesh:read' }))
     .errors((e) => meshDomainErrorContracts(e))
     .build()
 
@@ -141,7 +137,6 @@ export const meshFindEventStreamByIdContract = meshEventStreamByIdOps
     .read({ idFieldName: 'id', idSchema: z.uuid() })
     .input((b) => b.params((p) => p`/streams/${p('id', z.uuid())}`))
     .output(coreEventStreamDefinitionSchema)
-    .meta(access({ permission: 'mesh:read' }))
     .errors((e) => meshDomainErrorContracts(e))
     .build()
 
@@ -153,7 +148,6 @@ export const meshStreamSubscribeContract = meshStreamSubscribeOps
             .query(meshStreamReplayQuerySchema)
     )
     .output((b) => b.observable(coreSyncedEventEnvelopeSchema))
-    .meta(access({ permission: 'mesh:read' }))
     .errors((e) => meshDomainErrorContracts(e))
     .build()
 
@@ -199,7 +193,6 @@ export const meshGetNodeConfigContract = meshNodeConfigOps
     .path('/node/config')
     .input((b) => b.body(z.object({}).optional()))
     .output(meshNodeConfigSchema)
-    .meta(access({ permission: 'mesh:read' }))
     .errors((e) => meshDomainErrorContracts(e))
     .build()
 
@@ -208,7 +201,6 @@ export const meshUpdateNodeConfigContract = meshNodeConfigUpdateOps
     .path('/node/config')
     .input((b) => b.body(meshNodeConfigUpdateInputSchema))
     .output(meshNodeConfigUpdateResultSchema)
-    .meta(access({ permission: 'mesh:operate' }))
     .errors((e) => meshDomainErrorContracts(e))
     .build()
 
@@ -217,7 +209,6 @@ export const meshTestNodeConfigDbContract = meshNodeConfigTestDbOps
     .path('/node/config/test-db')
     .input((b) => b.body(meshNodeConfigTestDbInputSchema))
     .output(meshNodeConfigTestDbResultSchema)
-    .meta(access({ permission: 'mesh:operate' }))
     .errors((e) => meshDomainErrorContracts(e))
     .build()
 

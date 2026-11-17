@@ -2,12 +2,13 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { nodesContract } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessRequired, accessSelf, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
+import { Node } from '../../../core/access/fleet.resources'
 import { FleetService } from '../services/fleet.service'
 
 /**
@@ -24,12 +25,17 @@ import { FleetService } from '../services/fleet.service'
 /** Capacity, allocations and admission decisions are operational acts; self-service stays per-user. */
 const FLEET_OPERATOR_ROLES = ['superAdmin', 'admin', 'operator']
 
+/** Why a caller may see its own admission: the handler scopes the read to `context.auth.user.id`. */
+const SELF_REASON =
+    "a node owner reads and files their own admission, never someone else's"
+
 @Controller()
 export class FleetController {
     @Implement(nodesContract.listServers)
     listServers() {
         return procedure(nodesContract.listServers)
             .use(requireAuth())
+            .use(accessRequired(Node.can('read')))
             .effect(function* () {
                 const fleet = yield* FleetService
                 return yield* fleet.listServers()
@@ -40,6 +46,7 @@ export class FleetController {
     setServerCapacity() {
         return procedure(nodesContract.setServerCapacity)
             .use(requireAuth())
+            .use(accessRequired(Node.can('operate')))
             .use(requirePlatformRole(FLEET_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
@@ -52,6 +59,7 @@ export class FleetController {
     listAllocations() {
         return procedure(nodesContract.listAllocations)
             .use(requireAuth())
+            .use(accessRequired(Node.can('read')))
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.listAllocations(input.query ?? {})
@@ -62,6 +70,7 @@ export class FleetController {
     listMyAllocations() {
         return procedure(nodesContract.listMyAllocations)
             .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ context }) {
                 const fleet = yield* FleetService
                 return yield* fleet.listMyAllocations(context.auth.user.id)
@@ -72,6 +81,7 @@ export class FleetController {
     checkMyAdmission() {
         return procedure(nodesContract.checkMyAdmission)
             .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ input, context }) {
                 const fleet = yield* FleetService
                 const result = yield* fleet.checkMyAdmission(
@@ -86,6 +96,7 @@ export class FleetController {
     createMyAdmissionRequest() {
         return procedure(nodesContract.createMyAdmissionRequest)
             .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ input, context }) {
                 const fleet = yield* FleetService
                 const result = yield* fleet.createMyAdmissionRequest(
@@ -100,6 +111,7 @@ export class FleetController {
     listMyAdmissionRequests() {
         return procedure(nodesContract.listMyAdmissionRequests)
             .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ input, context }) {
                 const fleet = yield* FleetService
                 return yield* fleet.listMyAdmissionRequests(
@@ -113,6 +125,7 @@ export class FleetController {
     upsertAllocation() {
         return procedure(nodesContract.upsertAllocation)
             .use(requireAuth())
+            .use(accessRequired(Node.can('operate')))
             .use(requirePlatformRole(FLEET_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
@@ -125,6 +138,7 @@ export class FleetController {
     deleteAllocation() {
         return procedure(nodesContract.deleteAllocation)
             .use(requireAuth())
+            .use(accessRequired(Node.can('operate')))
             .use(requirePlatformRole(FLEET_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
@@ -137,6 +151,7 @@ export class FleetController {
     listAdmissionRequests() {
         return procedure(nodesContract.listAdmissionRequests)
             .use(requireAuth())
+            .use(accessRequired(Node.can('read')))
             .use(requirePlatformRole(FLEET_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
@@ -148,6 +163,7 @@ export class FleetController {
     resolveAdmissionRequest() {
         return procedure(nodesContract.resolveAdmissionRequest)
             .use(requireAuth())
+            .use(accessRequired(Node.can('operate')))
             .use(requirePlatformRole(FLEET_OPERATOR_ROLES))
             .effect(function* ({ input, context }) {
                 const fleet = yield* FleetService

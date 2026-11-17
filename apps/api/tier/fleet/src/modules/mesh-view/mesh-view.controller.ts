@@ -5,7 +5,8 @@ import { meshContract } from '@deployer/fleet-contracts'
 import { accessRequired, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { Cluster, Mesh } from './access/mesh.resource'
+import { Cluster, Mesh } from '../../core/access/fleet.resources'
+
 import { MeshView } from './mesh-view.service'
 
 /** The mesh as the dashboard sees it: the nodes, their replicas, and how a new node joins. All read from the agent. */
