@@ -57,7 +57,8 @@ export class ApprovalController {
                 const approvals = yield* ApprovalService
                 return yield* approvals.decide(
                     input.params.id,
-                    input.body.decision
+                    input.body.decision,
+                    input.body.reason
                 )
             })
     }

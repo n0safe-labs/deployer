@@ -1,4 +1,7 @@
+import { DockerEngine } from '@deployer/docker'
 import { createModuleContext } from '@deployer/nest-effect'
+import { NodeConfigRepository } from '@deployer/node-state'
+import { SetupClaimService } from '@deployer/shared/core/modules/setup/setup-claim.service'
 
 import { EnvModule, EnvService } from '@/config/env/env.module'
 import { HostnameService } from '@/core/modules/platform-ingress/services/hostname.service'
@@ -8,6 +11,7 @@ import { CoreInitializationModule } from '@/core/modules/setup/initialization.mo
 
 import { SetupController } from './controllers/setup.controller'
 import { PostSetupDestinationService } from './services/post-setup-destination.service'
+import { SetupPreflightService } from './services/setup-preflight.service'
 import {
     nodeTransport,
     PostSetupVerificationService,
@@ -49,7 +53,11 @@ export class SetupDomainModule extends createModuleContext({
     //
     // (`HostnameService`/`PlatformConfigService` resolved fine because
     // `CorePlatformIngressModule` IS `@Global()`.)
-    imports: [CoreInitializationModule, CoreReachabilityModule, EnvModule],
+    imports: [
+        CoreInitializationModule,
+        CoreReachabilityModule,
+        EnvModule,
+    ],
     controllers: [SetupController],
     // Each port is bound to the Promise provider that owns it (`HostnameService`/`PlatformConfigService` come from the
     // @Global `CorePlatformIngressModule`); the two services are stateless constants over those ports.
@@ -69,10 +77,26 @@ export class SetupDomainModule extends createModuleContext({
             provide: PostSetupVerificationService,
             useClass: PostSetupVerificationService.live,
         },
+        {
+            provide: SetupPreflightService,
+            useFactory: (
+                ...deps: ConstructorParameters<typeof SetupPreflightService.live>
+            ) => new SetupPreflightService.live(...deps),
+            inject: [DockerEngine, NodeConfigRepository, EnvService],
+        },
+        {
+            provide: SetupClaimService,
+            useFactory: (
+                ...deps: ConstructorParameters<typeof SetupClaimService.live>
+            ) => new SetupClaimService.live(...deps),
+            inject: [EnvService],
+        },
     ],
     exports: [
         CoreInitializationModule,
         PostSetupDestinationService,
         PostSetupVerificationService,
+        SetupPreflightService,
+        SetupClaimService,
     ],
 }) {}

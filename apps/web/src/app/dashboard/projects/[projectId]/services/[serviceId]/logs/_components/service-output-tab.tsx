@@ -38,7 +38,7 @@ import {
     InlineError,
     SectionHeading,
 } from '../../../../../_components/workload/WorkloadStates'
-import { DeploymentLogsViewer } from '../../deployments/_components/deployment-logs-viewer'
+import { DeploymentLogsViewer } from './deployment-logs-viewer'
 import {
     latestDeployment,
     preferredContainer,

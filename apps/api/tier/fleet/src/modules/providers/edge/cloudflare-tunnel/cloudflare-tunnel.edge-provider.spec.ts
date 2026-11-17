@@ -25,6 +25,7 @@ import {
 import { FleetInvalid } from '../../../../core/fleet.errors'
 
 const lane = (account: string, domain = 'apps.example.com'): PublicLane => ({
+    enabled: true,
     provider: CLOUDFLARE_TUNNEL_EDGE_ID,
     domain,
     acknowledgedInboundPorts: false,

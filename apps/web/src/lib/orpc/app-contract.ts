@@ -30,6 +30,7 @@
 import { oc } from '@orpc/contract'
 
 import {
+    bffAttentionContract,
     bffConsoleContract,
     bffOrchestrationContract,
     setupContract,
@@ -41,6 +42,10 @@ import { serviceSurface } from './service-surface'
 export const appContract = oc.router({
     // The composition surface — each key answers a SCREEN, not a table.
     bff: bffOrchestrationContract,
+
+    // The operations inbox: derived rows (approvals, admissions, failed
+    // deployments, edge/mesh) plus the caller's seen/snooze/dismiss state.
+    attention: bffAttentionContract,
 
     // The management console. Present because the front links operators INTO it and
     // renders its state in the settings screen; it is still the BFF's surface.

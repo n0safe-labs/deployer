@@ -6,6 +6,7 @@ import { Context, Effect, Option, Result, Stream } from 'effect'
 
 import type { PlatformRole, ProjectRole } from '@deployer/auth'
 import type {
+    DeploymentEnvironment,
     DeploymentStatus,
     DeploymentLog,
     DeploymentCompileRollbackEdgesInput,
@@ -95,6 +96,7 @@ import {
     copyReleaseManifestForRetry,
     copyReleaseManifestForRollback,
     resolveDeploymentRequest,
+    toLegacyDeploymentEnvironment,
 } from './deployment-request-resolution'
 import type { CodeProviderRegistryShape } from '../../providers/code/shared/code-provider-registry.service'
 import type { UploadBundleRegistryShape } from '../../providers/code/upload/services/upload-bundle-registry.service'
@@ -125,6 +127,19 @@ function extractRuntimeEnvironment(
         (entry): entry is [string, string] => typeof entry[1] === 'string'
     )
     return entries.length > 0 ? Object.fromEntries(entries) : null
+}
+
+/**
+ * The environment one trigger targets, after the service resolved it from the contract's
+ * `environmentId` (authoritative) or its legacy `environment` name.
+ */
+type DeployEnvironmentTarget = {
+    /** The legacy `deployments.environment` enum value recorded for this run. */
+    readonly environment: DeploymentEnvironment
+    /** The environment row, when the project has one for this target. */
+    readonly environmentId: string | null
+    /** A production deploy, or an environment that states `requireApproval`. */
+    readonly requiresApproval: boolean
 }
 
 type StreamReplayInput = {
@@ -785,9 +800,12 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             actorPlatformRole
         )
 
+        const target = await resolveDeployEnvironment(input)
+
         // Deploying to PRODUCTION is a protected action: whoever lacks `deployment:create` needs an approval for THIS
-        // service, consumed before anything is queued. Staging and previews keep their normal flow.
-        if (input.environment === 'production') {
+        // service, consumed before anything is queued. An environment row may state the same rule for itself
+        // (`security_settings.require_approval`); staging and previews keep their normal flow.
+        if (target.requiresApproval) {
             await host.runUnwrapped(
                 approvalGuard.require(
                     userId,
@@ -798,7 +816,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             )
         }
 
-        return queueTriggeredDeployment(input, userId)
+        return queueTriggeredDeployment(input, target, userId)
     }
 
     /**
@@ -811,11 +829,76 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
      * `triggeredBy` is stored as null, which the column allows "for webhook triggers".
      */
     async function triggerDeploymentAsSystem(input: DeploymentTriggerInput) {
-        return queueTriggeredDeployment(input, null)
+        return queueTriggeredDeployment(
+            input,
+            await resolveDeployEnvironment(input),
+            null
+        )
+    }
+
+    /**
+     * Which environment this trigger targets.
+     *
+     * `environmentId` is the authoritative form: the row is read, its project is compared to the service's, and a
+     * mismatch is refused — a caller can never deploy into another project's environment. The legacy `environment`
+     * name keeps working for existing callers and is still resolved to a row when the project has one.
+     */
+    async function resolveDeployEnvironment(
+        input: DeploymentTriggerInput
+    ): Promise<DeployEnvironmentTarget> {
+        if (input.environmentId !== undefined) {
+            const environment = await deploymentRepository.findEnvironmentById(
+                input.environmentId
+            )
+            if (environment === null) {
+                throw new RuntimeNotFound({
+                    reason: `Environment '${input.environmentId}' not found`,
+                })
+            }
+            const projectId = await deploymentRepository.getServiceProjectId(
+                input.serviceId
+            )
+            if (projectId === null) {
+                throw new RuntimeNotFound({
+                    reason: `Service '${input.serviceId}' not found`,
+                })
+            }
+            if (environment.projectId !== projectId) {
+                throw new RuntimeInvalid({
+                    reason: `Environment '${environment.name}' belongs to another project`,
+                })
+            }
+            const legacy = toLegacyDeploymentEnvironment(
+                environment.name,
+                environment.kind
+            )
+            return {
+                environment: legacy,
+                environmentId: environment.id,
+                requiresApproval:
+                    legacy === 'production' || environment.requireApproval,
+            }
+        }
+
+        if (input.environment === undefined) {
+            // The contract no longer defaults the target, so a request must name one.
+            throw new RuntimeInvalid({
+                reason: 'A deploy target is required: environmentId, or the legacy environment name',
+            })
+        }
+        return {
+            environment: input.environment,
+            environmentId: await deploymentRepository.resolveEnvironmentId(
+                input.serviceId,
+                input.environment
+            ),
+            requiresApproval: input.environment === 'production',
+        }
     }
 
     async function queueTriggeredDeployment(
         input: DeploymentTriggerInput,
+        target: DeployEnvironmentTarget,
         triggeredBy: string | null
     ) {
         const runtimeConfigurationSeed =
@@ -854,7 +937,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             runtimeConfigurationAccessor.resolveForDeployment({
                 serviceId: input.serviceId,
                 projectId: runtimeConfigurationSeed.projectId,
-                environment: input.environment,
+                environment: target.environment,
                 sourceType: settings.source.sourceType,
                 projectSettings: runtimeConfigurationSeed.projectSettings,
                 serviceRecord: runtimeConfigurationSeed.service,
@@ -889,12 +972,12 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             })
         }
 
-        if (input.environment === 'preview') {
+        if (target.environment === 'preview') {
             const previewTransition =
                 deploymentStateMachineService.evaluatePreviewTransition(
                     {
                         operation: 'create',
-                        environment: input.environment,
+                        environment: target.environment,
                         resolvedPreviewEnabled:
                             resolvedRuntimeConfiguration.effective.deployment
                                 .previewEnabled,
@@ -983,17 +1066,14 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
 
         const correlationId = randomUUID()
         const deploymentId = randomUUID()
-        const environmentId = await deploymentRepository.resolveEnvironmentId(
-            input.serviceId,
-            input.environment
-        )
+        const { environment, environmentId } = target
         // DEPLOY-003: the manifest is built and stored ON the row before the job is
         // enqueued, so a restart between trigger and execution keeps the plan, the
         // effective config and the env snapshot refs.
         const releaseManifest = buildReleaseManifest({
             deploymentId,
             serviceId: input.serviceId,
-            environment: input.environment,
+            environment,
             environmentId,
             actorUserId: triggeredBy,
             settings,
@@ -1005,7 +1085,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             id: deploymentId,
             serviceId: input.serviceId,
             triggeredBy,
-            environment: input.environment,
+            environment,
             environmentId,
             sourceType: settings.source.sourceType,
             sourceConfig: settings.source,

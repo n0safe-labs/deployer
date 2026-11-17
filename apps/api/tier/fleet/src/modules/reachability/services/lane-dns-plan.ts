@@ -8,6 +8,7 @@
  *
  *   public    *.<domain>   whatever the EDGE PROVIDER asks for (`EdgeProvider.dnsRecords`):
  *                          a CNAME to a tunnel, A records to the nodes' public IPs, …
+ *                          (only while the lane serves — a paused lane plans none)
  *   private   *.<domain>   A → every node's MESH address
  *   local     (none — every *.localhost name resolves to loopback, RFC 6761)
  *
@@ -48,9 +49,12 @@ export function planLaneDnsRecords(
         meshAddresses: readonly string[]
     }
 ): LaneDnsRecordPlan[] {
-    const plans: LaneDnsRecordPlan[] = inputs.publicEdgeRecords.map(
-        (record) => ({ ...record, lane: 'public' })
-    )
+    // A paused lane keeps its provider but serves nothing: its names are withdrawn
+    // (a record pointing at a tunnel with no route is a false green everywhere).
+    const serving = lanes.public !== null && lanes.public.enabled
+    const plans: LaneDnsRecordPlan[] = (
+        serving ? inputs.publicEdgeRecords : []
+    ).map((record) => ({ ...record, lane: 'public' }))
     if (
         lanes.private.enabled &&
         isPubliclyResolvable(lanes.private.domain) &&

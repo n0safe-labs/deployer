@@ -243,6 +243,41 @@ export class CloudflareController {
             })
     }
 
+    @Implement(providersContract.dns.cloudflare.updateRecord)
+    updateRecord() {
+        return procedure(providersContract.dns.cloudflare.updateRecord)
+            .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('write')))
+            .use(requirePlatformRole(DNS_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const dns = yield* CloudflareDnsProviderService
+                const { params, body } = input
+                const record = yield* dns.updateRecord(
+                    {
+                        providerId: params.providerId,
+                        providerType: 'cloudflare',
+                    },
+                    {
+                        zoneId: params.zoneId,
+                        recordId: params.id,
+                        type: body.type,
+                        name: body.name,
+                        content: body.content,
+                        ttl: body.ttl,
+                        proxied: body.proxied,
+                    }
+                )
+                return {
+                    id: record.id,
+                    type: record.type,
+                    name: record.name,
+                    content: record.content,
+                    ttl: record.ttl,
+                    proxied: record.proxied,
+                }
+            })
+    }
+
     @Implement(providersContract.dns.cloudflare.deleteRecord)
     deleteRecord() {
         return procedure(providersContract.dns.cloudflare.deleteRecord)

@@ -1,9 +1,17 @@
-import { quorumInfo } from '../../cluster/_utils/node-change-guard'
-
 /**
  * What a node lifecycle action does to the manager count, and when it must be
  * refused. Pure so the quorum arithmetic is tested.
  */
+
+/** Swarm (Raft) needs a majority of managers reachable to accept any change. */
+export function quorumInfo(managers: number): {
+    majority: number
+    tolerated: number
+} {
+    if (managers <= 0) return { majority: 0, tolerated: 0 }
+    const majority = Math.floor(managers / 2) + 1
+    return { majority, tolerated: managers - majority }
+}
 
 export type NodeLifecycleAction =
     | 'drain'

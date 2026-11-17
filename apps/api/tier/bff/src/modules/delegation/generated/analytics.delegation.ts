@@ -31,349 +31,238 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { analyticsContract } from '@deployer/identity-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { analyticsContract } from "@deployer/identity-contracts";
+import { procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class AnalyticsDelegationController {
-    @Implement(analyticsContract.getResourceMetrics)
-    getResourceMetrics() {
-        return procedure(analyticsContract.getResourceMetrics).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .getResourceMetrics(input)
-            }
-        )
-    }
 
-    @Implement(analyticsContract.getApplicationMetrics)
-    getApplicationMetrics() {
-        return procedure(analyticsContract.getApplicationMetrics).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .getApplicationMetrics(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.getResourceMetrics)
+	getResourceMetrics() {
+		return procedure(analyticsContract.getResourceMetrics).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getResourceMetrics(input);
+		});
+	}
 
-    @Implement(analyticsContract.getDatabaseMetrics)
-    getDatabaseMetrics() {
-        return procedure(analyticsContract.getDatabaseMetrics).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .getDatabaseMetrics(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.getApplicationMetrics)
+	getApplicationMetrics() {
+		return procedure(analyticsContract.getApplicationMetrics).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getApplicationMetrics(input);
+		});
+	}
 
-    @Implement(analyticsContract.getDeploymentMetrics)
-    getDeploymentMetrics() {
-        return procedure(analyticsContract.getDeploymentMetrics).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .getDeploymentMetrics(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.getDatabaseMetrics)
+	getDatabaseMetrics() {
+		return procedure(analyticsContract.getDatabaseMetrics).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getDatabaseMetrics(input);
+		});
+	}
 
-    @Implement(analyticsContract.getServiceHealth)
-    getServiceHealth() {
-        return procedure(analyticsContract.getServiceHealth).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', analyticsContract)
-                .getServiceHealth(input)
-        })
-    }
+	@Implement(analyticsContract.getDeploymentMetrics)
+	getDeploymentMetrics() {
+		return procedure(analyticsContract.getDeploymentMetrics).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getDeploymentMetrics(input);
+		});
+	}
 
-    @Implement(analyticsContract.getRealTimeMetrics)
-    getRealTimeMetrics() {
-        return procedure(analyticsContract.getRealTimeMetrics).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .getRealTimeMetrics(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.getServiceHealth)
+	getServiceHealth() {
+		return procedure(analyticsContract.getServiceHealth).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getServiceHealth(input);
+		});
+	}
 
-    @Implement(analyticsContract.getResourceMetricsStream)
-    getResourceMetricsStream() {
-        return procedure(analyticsContract.getResourceMetricsStream).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .getResourceMetricsStream(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.getRealTimeMetrics)
+	getRealTimeMetrics() {
+		return procedure(analyticsContract.getRealTimeMetrics).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getRealTimeMetrics(input);
+		});
+	}
 
-    @Implement(analyticsContract.getDeploymentMetricsStream)
-    getDeploymentMetricsStream() {
-        return procedure(analyticsContract.getDeploymentMetricsStream).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .getDeploymentMetricsStream(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.getResourceMetricsStream)
+	getResourceMetricsStream() {
+		return procedure(analyticsContract.getResourceMetricsStream).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getResourceMetricsStream(input);
+		});
+	}
 
-    @Implement(analyticsContract.getServiceHealthStream)
-    getServiceHealthStream() {
-        return procedure(analyticsContract.getServiceHealthStream).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .getServiceHealthStream(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.getDeploymentMetricsStream)
+	getDeploymentMetricsStream() {
+		return procedure(analyticsContract.getDeploymentMetricsStream).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getDeploymentMetricsStream(input);
+		});
+	}
 
-    @Implement(analyticsContract.getRealTimeMetricsStream)
-    getRealTimeMetricsStream() {
-        return procedure(analyticsContract.getRealTimeMetricsStream).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .getRealTimeMetricsStream(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.getServiceHealthStream)
+	getServiceHealthStream() {
+		return procedure(analyticsContract.getServiceHealthStream).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getServiceHealthStream(input);
+		});
+	}
 
-    @Implement(analyticsContract.getResourceUsage)
-    getResourceUsage() {
-        return procedure(analyticsContract.getResourceUsage).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', analyticsContract)
-                .getResourceUsage(input)
-        })
-    }
+	@Implement(analyticsContract.getRealTimeMetricsStream)
+	getRealTimeMetricsStream() {
+		return procedure(analyticsContract.getRealTimeMetricsStream).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getRealTimeMetricsStream(input);
+		});
+	}
 
-    @Implement(analyticsContract.getUserActivity)
-    getUserActivity() {
-        return procedure(analyticsContract.getUserActivity).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', analyticsContract)
-                .getUserActivity(input)
-        })
-    }
+	@Implement(analyticsContract.getResourceUsage)
+	getResourceUsage() {
+		return procedure(analyticsContract.getResourceUsage).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getResourceUsage(input);
+		});
+	}
 
-    @Implement(analyticsContract.getActivitySummary)
-    getActivitySummary() {
-        return procedure(analyticsContract.getActivitySummary).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .getActivitySummary(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.getUserActivity)
+	getUserActivity() {
+		return procedure(analyticsContract.getUserActivity).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getUserActivity(input);
+		});
+	}
 
-    @Implement(analyticsContract.getApiUsage)
-    getApiUsage() {
-        return procedure(analyticsContract.getApiUsage).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', analyticsContract)
-                .getApiUsage(input)
-        })
-    }
+	@Implement(analyticsContract.getActivitySummary)
+	getActivitySummary() {
+		return procedure(analyticsContract.getActivitySummary).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getActivitySummary(input);
+		});
+	}
 
-    @Implement(analyticsContract.getDeploymentUsage)
-    getDeploymentUsage() {
-        return procedure(analyticsContract.getDeploymentUsage).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .getDeploymentUsage(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.getApiUsage)
+	getApiUsage() {
+		return procedure(analyticsContract.getApiUsage).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getApiUsage(input);
+		});
+	}
 
-    @Implement(analyticsContract.getStorageUsage)
-    getStorageUsage() {
-        return procedure(analyticsContract.getStorageUsage).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', analyticsContract)
-                .getStorageUsage(input)
-        })
-    }
+	@Implement(analyticsContract.getDeploymentUsage)
+	getDeploymentUsage() {
+		return procedure(analyticsContract.getDeploymentUsage).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getDeploymentUsage(input);
+		});
+	}
 
-    @Implement(analyticsContract.getResourceUsageStream)
-    getResourceUsageStream() {
-        return procedure(analyticsContract.getResourceUsageStream).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .getResourceUsageStream(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.getStorageUsage)
+	getStorageUsage() {
+		return procedure(analyticsContract.getStorageUsage).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getStorageUsage(input);
+		});
+	}
 
-    @Implement(analyticsContract.getDeploymentUsageStream)
-    getDeploymentUsageStream() {
-        return procedure(analyticsContract.getDeploymentUsageStream).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .getDeploymentUsageStream(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.getResourceUsageStream)
+	getResourceUsageStream() {
+		return procedure(analyticsContract.getResourceUsageStream).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getResourceUsageStream(input);
+		});
+	}
 
-    @Implement(analyticsContract.generateReport)
-    generateReport() {
-        return procedure(analyticsContract.generateReport).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', analyticsContract)
-                .generateReport(input)
-        })
-    }
+	@Implement(analyticsContract.getDeploymentUsageStream)
+	getDeploymentUsageStream() {
+		return procedure(analyticsContract.getDeploymentUsageStream).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getDeploymentUsageStream(input);
+		});
+	}
 
-    @Implement(analyticsContract.getReport)
-    getReport() {
-        return procedure(analyticsContract.getReport).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', analyticsContract)
-                .getReport(input)
-        })
-    }
+	@Implement(analyticsContract.generateReport)
+	generateReport() {
+		return procedure(analyticsContract.generateReport).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).generateReport(input);
+		});
+	}
 
-    @Implement(analyticsContract.listReports)
-    listReports() {
-        return procedure(analyticsContract.listReports).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', analyticsContract)
-                .listReports(input)
-        })
-    }
+	@Implement(analyticsContract.getReport)
+	getReport() {
+		return procedure(analyticsContract.getReport).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getReport(input);
+		});
+	}
 
-    @Implement(analyticsContract.deleteReport)
-    deleteReport() {
-        return procedure(analyticsContract.deleteReport).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', analyticsContract)
-                .deleteReport(input)
-        })
-    }
+	@Implement(analyticsContract.listReports)
+	listReports() {
+		return procedure(analyticsContract.listReports).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).listReports(input);
+		});
+	}
 
-    @Implement(analyticsContract.downloadReport)
-    downloadReport() {
-        return procedure(analyticsContract.downloadReport).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', analyticsContract)
-                .downloadReport(input)
-        })
-    }
+	@Implement(analyticsContract.deleteReport)
+	deleteReport() {
+		return procedure(analyticsContract.deleteReport).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).deleteReport(input);
+		});
+	}
 
-    @Implement(analyticsContract.getReportContent)
-    getReportContent() {
-        return procedure(analyticsContract.getReportContent).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', analyticsContract)
-                .getReportContent(input)
-        })
-    }
+	@Implement(analyticsContract.downloadReport)
+	downloadReport() {
+		return procedure(analyticsContract.downloadReport).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).downloadReport(input);
+		});
+	}
 
-    @Implement(analyticsContract.createReportConfig)
-    createReportConfig() {
-        return procedure(analyticsContract.createReportConfig).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .createReportConfig(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.getReportContent)
+	getReportContent() {
+		return procedure(analyticsContract.getReportContent).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).getReportContent(input);
+		});
+	}
 
-    @Implement(analyticsContract.listReportConfigs)
-    listReportConfigs() {
-        return procedure(analyticsContract.listReportConfigs).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .listReportConfigs(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.createReportConfig)
+	createReportConfig() {
+		return procedure(analyticsContract.createReportConfig).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).createReportConfig(input);
+		});
+	}
 
-    @Implement(analyticsContract.updateReportConfig)
-    updateReportConfig() {
-        return procedure(analyticsContract.updateReportConfig).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .updateReportConfig(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.listReportConfigs)
+	listReportConfigs() {
+		return procedure(analyticsContract.listReportConfigs).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).listReportConfigs(input);
+		});
+	}
 
-    @Implement(analyticsContract.deleteReportConfig)
-    deleteReportConfig() {
-        return procedure(analyticsContract.deleteReportConfig).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', analyticsContract)
-                    .deleteReportConfig(input)
-            }
-        )
-    }
+	@Implement(analyticsContract.updateReportConfig)
+	updateReportConfig() {
+		return procedure(analyticsContract.updateReportConfig).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).updateReportConfig(input);
+		});
+	}
+
+	@Implement(analyticsContract.deleteReportConfig)
+	deleteReportConfig() {
+		return procedure(analyticsContract.deleteReportConfig).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", analyticsContract).deleteReportConfig(input);
+		});
+	}
 }

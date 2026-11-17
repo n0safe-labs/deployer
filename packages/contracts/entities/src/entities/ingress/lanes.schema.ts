@@ -70,6 +70,16 @@ const domainSchema = z
  * so a new provider needs no schema change here.
  */
 export const publicLaneSchema = z.object({
+    /**
+     * Whether the lane serves right now. `false` = PAUSED: the provider's tunnel
+     * and connector stay exactly as they are, only the Traefik router and the
+     * lane's DNS records go away — `resume` brings them back.
+     *
+     * `.default(true)` so a lane written before pause existed still serves; the
+     * absence of a lane is `lanes.public === null` ("never configured"), which is
+     * a different state and the only one that has no edge at all.
+     */
+    enabled: z.boolean().default(true),
     provider: edgeProviderIdSchema,
     /** Apps are published as `<label>.<domain>`; the edge routes `*.<domain>`. */
     domain: domainSchema,
@@ -103,7 +113,10 @@ export const ingressLanesSchema = z.object({
          */
         exposeOnLan: z.boolean().default(false),
     }),
-    /** Null = no public lane: nothing about this stack is on the internet. */
+    /**
+     * Null = the public lane was never configured (no edge, no provider, no
+     * records). A lane that exists but is not serving is `public.enabled === false`.
+     */
     public: publicLaneSchema.nullable(),
     /**
      * Visibility of the platform's own console (api, web, setup).
@@ -138,13 +151,22 @@ export function defaultIngressLanes(
     }
 }
 
+/**
+ * True when a public lane is configured AND serving. The one place "is the public
+ * lane on" is decided: a paused lane keeps its provider and domain but serves
+ * nothing, and every reader (routers, exposure, console URLs, DNS) asks here.
+ */
+export function publicLaneServing(lanes: IngressLanes): boolean {
+    return lanes.public !== null && lanes.public.enabled
+}
+
 /** The lanes currently enabled, least-exposed first. `local` is always among them. */
 export function enabledLanes(lanes: IngressLanes): IngressLane[] {
     return INGRESS_LANES.filter(
         (lane) =>
             lane === 'local' ||
             (lane === 'private' && lanes.private.enabled) ||
-            (lane === 'public' && lanes.public !== null)
+            (lane === 'public' && publicLaneServing(lanes))
     )
 }
 
@@ -186,14 +208,16 @@ export function ingressExposure(
     lanes: IngressLanes,
     publicEdge: EdgeProviderDescriptor | null
 ): IngressExposure {
-    const hasPublic = lanes.public !== null
+    const configured = lanes.public !== null
+    const serving = publicLaneServing(lanes)
     return {
-        reachableOffMachine: lanes.private.enabled || hasPublic,
-        reachableFromInternet: hasPublic,
-        opensInboundPorts:
-            hasPublic && (publicEdge?.opensInboundPorts ?? false),
+        reachableOffMachine: lanes.private.enabled || serving,
+        reachableFromInternet: serving,
+        opensInboundPorts: serving && (publicEdge?.opensInboundPorts ?? false),
+        // A paused lane still holds the provider account (its tunnel is kept), so
+        // the third-party cost is stated whether or not the lane is serving.
         usesProviderAccount:
-            hasPublic && (publicEdge?.usesProviderAccount ?? false),
+            configured && (publicEdge?.usesProviderAccount ?? false),
         reachableOnLan: lanes.private.enabled && lanes.private.exposeOnLan,
     }
 }

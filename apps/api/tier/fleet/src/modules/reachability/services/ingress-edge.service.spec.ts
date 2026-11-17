@@ -304,7 +304,9 @@ describe('IngressEdgeService', () => {
     describe('update', () => {
         it('provisions the new edge BEFORE the lanes name it', async () => {
             const { service, order, refresher } = setup()
-            await run(service.update({ public: tunnelInput }))
+            await run(
+                service.update({ public: { action: 'serve', ...tunnelInput } })
+            )
             expect(order).toEqual([
                 `provision:${TEST_TUNNEL_ID}`,
                 `setLanes:${TEST_TUNNEL_ID}`,
@@ -318,7 +320,11 @@ describe('IngressEdgeService', () => {
                 Effect.fail(new Error('account refused'))
             )
             await expect(
-                run(service.update({ public: tunnelInput }))
+                run(
+                    service.update({
+                        public: { action: 'serve', ...tunnelInput },
+                    })
+                )
             ).rejects.toThrow('account refused')
             expect(lanesService.setLanes).not.toHaveBeenCalled()
         })
@@ -331,6 +337,7 @@ describe('IngressEdgeService', () => {
             await run(
                 service.update({
                     public: {
+                        action: 'serve',
                         provider: 'direct',
                         domain: 'apps.example.com',
                         acknowledgedInboundPorts: true,
@@ -340,16 +347,60 @@ describe('IngressEdgeService', () => {
             expect(order).toEqual(['setLanes:direct', 'teardown:test-tunnel'])
         })
 
-        it("still turns the public lane off when the old edge's provider is unreachable", async () => {
-            const { service, tunnel, getLanes } = setup({
+        it('pauses without calling the provider, so the tunnel and connector stay', async () => {
+            const { service, tunnel, order, dns, getLanes } = setup({
                 ...defaultIngressLanes(),
                 public: { ...tunnelInput, acknowledgedInboundPorts: false },
             })
-            vi.mocked(tunnel.teardown).mockReturnValueOnce(
-                Effect.fail(new Error('provider down'))
+            await run(service.update({ public: { action: 'pause' } }))
+            expect(order).toEqual([`setLanes:${TEST_TUNNEL_ID}`])
+            expect(tunnel.teardown).not.toHaveBeenCalled()
+            expect(getLanes().public).toMatchObject({
+                enabled: false,
+                provider: TEST_TUNNEL_ID,
+                domain: 'apps.example.com',
+            })
+            // Its names go away: a record pointing at a tunnel with no route is a false green.
+            expect(dns.removeRecords).toHaveBeenCalledWith(
+                '*.apps.example.com',
+                'acc-1'
             )
-            await run(service.update({ public: null }))
-            expect(getLanes().public).toBeNull()
+            expect(dns.reconcile).toHaveBeenCalledWith([])
+        })
+
+        it('resumes the configured lane and re-converges its records', async () => {
+            const { service, tunnel, order, dns, getLanes } = setup({
+                ...defaultIngressLanes(),
+                public: {
+                    ...tunnelInput,
+                    acknowledgedInboundPorts: false,
+                    enabled: false,
+                },
+            })
+            await run(service.update({ public: { action: 'resume' } }))
+            expect(order).toEqual([
+                `provision:${TEST_TUNNEL_ID}`,
+                `setLanes:${TEST_TUNNEL_ID}`,
+            ])
+            expect(tunnel.teardown).not.toHaveBeenCalled()
+            expect(getLanes().public?.enabled).toBe(true)
+            expect(dns.reconcile).toHaveBeenCalledWith([
+                expect.objectContaining({
+                    lane: 'public',
+                    name: '*.apps.example.com',
+                }),
+            ])
+        })
+
+        it('refuses to pause or resume a lane that does not exist', async () => {
+            const { service, lanesService } = setup()
+            await expect(
+                run(service.update({ public: { action: 'pause' } }))
+            ).rejects.toThrow(/no public lane to pause/)
+            await expect(
+                run(service.update({ public: { action: 'resume' } }))
+            ).rejects.toThrow(/no public lane to resume/)
+            expect(lanesService.setLanes).not.toHaveBeenCalled()
         })
 
         it("refuses an inbound edge without the operator's acknowledgement", async () => {
@@ -358,6 +409,7 @@ describe('IngressEdgeService', () => {
                 run(
                     service.update({
                         public: {
+                            action: 'serve',
                             provider: 'direct',
                             domain: 'apps.example.com',
                         },
@@ -373,6 +425,7 @@ describe('IngressEdgeService', () => {
                 run(
                     service.update({
                         public: {
+                            action: 'serve',
                             ...tunnelInput,
                             options: { account: 'a', bogus: true },
                         },
@@ -380,7 +433,11 @@ describe('IngressEdgeService', () => {
                 )
             ).rejects.toThrow(/bogus/)
             await expect(
-                run(service.update({ public: { ...tunnelInput, options: {} } }))
+                run(
+                    service.update({
+                        public: { action: 'serve', ...tunnelInput, options: {} },
+                    })
+                )
             ).rejects.toThrow(/Account/)
         })
 
@@ -392,6 +449,7 @@ describe('IngressEdgeService', () => {
             await run(
                 service.update({
                     public: {
+                        action: 'serve',
                         provider: TEST_TUNNEL_ID,
                         domain: 'new.example.com',
                     },
@@ -411,6 +469,7 @@ describe('IngressEdgeService', () => {
             await run(
                 service.update({
                     public: {
+                        action: 'serve',
                         provider: TEST_TUNNEL_ID,
                         domain: 'new.example.com',
                     },

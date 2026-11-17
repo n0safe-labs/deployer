@@ -108,7 +108,18 @@ export class ProjectStoreImpl {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
-                const filter = input.filter ?? {}
+                /**
+                 * Archive state lives in the `metadata` JSONB, so it has no column the
+                 * filter config can name. `isArchived` is a synthetic key resolved below
+                 * and forced here unless the caller asked for `?archived=1`.
+                 */
+                type ProjectFilter = NonNullable<ProjectListInput['filter']> & {
+                    isArchived?: { operator: 'eq'; value: true }
+                }
+                const filter: ProjectFilter = { ...(input.filter ?? {}) }
+                if (input.archived !== true) {
+                    filter.isArchived = { operator: 'eq', value: true }
+                }
                 const sort = input.sortBy ?? 'createdAt'
                 const direction = input.sortDirection ?? 'desc'
                 const limit = input.limit
@@ -142,6 +153,10 @@ export class ProjectStoreImpl {
                                 where ${projectCollaborators.projectId} = ${projects.id}
                                   and ${projectCollaborators.userId} = ${value}
                             ))`,
+                        // `archivedAt` is written into `metadata` by `update()`, so the
+                        // "not archived" test reads the key rather than a column.
+                        isArchived: () =>
+                            sql`${projects.metadata}->>'archivedAt' is null`,
                     })
                     .order(
                         sort,
@@ -282,6 +297,17 @@ export class ProjectStoreImpl {
                 updates.baseDomain = data.baseDomain
             if (data.network !== undefined) updates.network = data.network
             if (data.settings !== undefined) updates.settings = data.settings
+            if (data.archivedAt !== undefined) {
+                // ponytail: archive state in the `metadata` JSONB (no migration in this
+                // batch). Promote to a real `archived_at` column when one lands; the
+                // list filter then becomes a plain `is null` on that column.
+                const archivedMetadata =
+                    data.archivedAt === null
+                        ? sql`coalesce(${projects.metadata}, '{}'::jsonb) - 'archivedAt'`
+                        : sql`jsonb_set(coalesce(${projects.metadata}, '{}'::jsonb), '{archivedAt}', to_jsonb(${data.archivedAt}::text))`
+                updates.metadata =
+                    archivedMetadata as unknown as (typeof projects.$inferInsert)['metadata']
+            }
 
             const row = yield* database.transaction(
                 Effect.gen(function* () {
@@ -522,6 +548,93 @@ export class ProjectStoreImpl {
         })
     }
 
+    /**
+     * Move `ownerId` from one member to another, in one transaction.
+     *
+     * The two facts move TOGETHER: the project row's `ownerId` and the membership
+     * rows. The previous owner keeps access as `maintainer` (a hand-over is not an
+     * eviction), and the new owner's collaborator row is dropped — ownership is the
+     * project row, so keeping a `maintainer` row beside it would be a second,
+     * contradictory statement of the same fact.
+     */
+    transferOwnership(
+        projectId: string,
+        fromUserId: string,
+        toUserId: string
+    ) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const row = yield* database.transaction(
+                Effect.gen(function* () {
+                    const [updated] = yield* database.use((tx) =>
+                        tx
+                            .update(projects)
+                            .set({ ownerId: toUserId, updatedAt: new Date() })
+                            .where(
+                                and(
+                                    eq(projects.id, projectId),
+                                    eq(projects.ownerId, fromUserId)
+                                )
+                            )
+                            .returning()
+                    )
+                    // The WHERE carried the old owner: a concurrent transfer loses here
+                    // rather than demoting the wrong person.
+                    if (!updated) return undefined
+
+                    yield* database.use((tx) =>
+                        tx
+                            .delete(projectCollaborators)
+                            .where(
+                                and(
+                                    eq(projectCollaborators.projectId, projectId),
+                                    eq(projectCollaborators.userId, toUserId)
+                                )
+                            )
+                    )
+
+                    yield* database.use((tx) =>
+                        tx
+                            .delete(projectCollaborators)
+                            .where(
+                                and(
+                                    eq(projectCollaborators.projectId, projectId),
+                                    eq(projectCollaborators.userId, fromUserId)
+                                )
+                            )
+                    )
+
+                    yield* database.use((tx) =>
+                        tx.insert(projectCollaborators).values({
+                            id: randomUUID(),
+                            projectId,
+                            userId: fromUserId,
+                            role: 'maintainer',
+                            permissions: null,
+                            invitedBy: toUserId,
+                            invitedAt: new Date(),
+                            acceptedAt: new Date(),
+                            createdAt: new Date(),
+                            updatedAt: new Date(),
+                        })
+                    )
+
+                    yield* database.use((tx) =>
+                        tx.insert(localEventOutbox).values(
+                            outboxRow('project.ownerTransferred', updated, {
+                                projectId,
+                                previousOwnerId: fromUserId,
+                                ownerId: toUserId,
+                            })
+                        )
+                    )
+                    return updated
+                })
+            )
+            return row ? transformProject(row) : null
+        })
+    }
+
     // ========================================
     // ENVIRONMENTS
     // ========================================
@@ -703,6 +816,7 @@ export class ProjectStoreImpl {
                 if (data.rules !== undefined) updates.rules = data.rules
                 if (data.trigger !== undefined) updates.trigger = data.trigger
                 if (data.type !== undefined) updates.type = data.type
+                if (data.isActive !== undefined) updates.isActive = data.isActive
                 if (data.description !== undefined)
                     updates.description = data.description
                 if (data.domainConfig !== undefined)

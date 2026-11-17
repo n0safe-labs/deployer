@@ -1,19 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-    devConveniencesEnabled,
-    demoCredentialsEnabled,
-    signInErrorHint,
-} from './dev-only'
+import { demoCredentialsEnabled, signInErrorHint } from './dev-only'
 import { safeRedirectTarget } from './redirect'
-
-describe('devConveniencesEnabled', () => {
-    it('is off in production and on elsewhere', () => {
-        expect(devConveniencesEnabled('production')).toBe(false)
-        expect(devConveniencesEnabled('development')).toBe(true)
-        expect(devConveniencesEnabled('test')).toBe(true)
-    })
-})
 
 describe('demoCredentialsEnabled', () => {
     it('needs an explicit opt-in, not just a dev build', () => {

@@ -4,9 +4,8 @@ import { Boxes, FolderKanban, Gauge, Network } from 'lucide-react'
 
 import { PageHeader } from '@/components/dashboard'
 import {
-    AuthDashboardCluster,
     AuthDashboardNetwork,
-    AuthDashboardNodesCapacity,
+    AuthDashboardNodes,
     AuthDashboardProjects,
 } from '@/routes'
 
@@ -113,17 +112,9 @@ function SettingsPage() {
                         why="they are one connected system; changing a lane without seeing the mesh and DNS would be guesswork."
                     />
                     <SettingsCard
-                        title="Cluster"
-                        icon={Boxes}
-                        route={AuthDashboardCluster}
-                        cta="Go to Cluster"
-                        description="Whether this stack takes part in a swarm cluster, and how."
-                        why="joining or leaving a cluster changes where services run, so it sits with the cluster's live state."
-                    />
-                    <SettingsCard
-                        title="Capacity & admissions"
+                        title="Fleet & capacity"
                         icon={Gauge}
-                        route={AuthDashboardNodesCapacity}
+                        route={AuthDashboardNodes}
                         cta="Go to Capacity"
                         description="How much CPU and memory each node offers, and which nodes may join."
                         why="capacity decisions depend on what each node is currently running."

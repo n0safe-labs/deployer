@@ -24,7 +24,7 @@ import {
 import { Field } from '@n0safe-labs/ui/components/shadcn/field'
 
 import { useDNSProviders } from '@/domains/dns-providers/hooks'
-import { AuthDashboardNetworkDomains } from '@/routes'
+import { AuthDashboardNetworkDns } from '@/routes'
 
 import { DomainPicker } from '../DomainPicker'
 import { ServiceDomainConfig } from '../ServiceDomainConfig'
@@ -77,7 +77,7 @@ function DnsProvidersCard() {
                             No DNS provider connected. Connect one to
                             auto-verify domains and create DNS records.
                         </p>
-                        <AuthDashboardNetworkDomains.Link>
+                        <AuthDashboardNetworkDns.Link>
                             <Button
                                 type="button"
                                 size="sm"
@@ -87,7 +87,7 @@ function DnsProvidersCard() {
                                 <Plus className="size-3.5" /> Connect a DNS
                                 provider
                             </Button>
-                        </AuthDashboardNetworkDomains.Link>
+                        </AuthDashboardNetworkDns.Link>
                     </div>
                 ) : (
                     <div className="grid gap-2 sm:grid-cols-2">

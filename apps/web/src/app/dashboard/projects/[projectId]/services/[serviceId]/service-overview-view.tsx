@@ -27,9 +27,8 @@ import {
 import { useIngress } from '@/domains/reachability/hooks'
 import { useService, useServiceDependencies } from '@/domains/service/hooks'
 import {
+    AuthDashboardDeployments,
     AuthDashboardProjectsProjectIdServicesServiceId,
-    AuthDashboardProjectsProjectIdServicesServiceIdDeployments,
-    AuthDashboardProjectsProjectIdDeployments,
 } from '@/routes'
 import { useParams, usePush } from '@/routes/hooks'
 
@@ -103,7 +102,7 @@ export function DashboardServiceOverviewView() {
     const params = useParams(AuthDashboardProjectsProjectIdServicesServiceId)
     const projectId = params.projectId
     const serviceId = params.serviceId
-    const pushDeployments = usePush(AuthDashboardProjectsProjectIdDeployments)
+    const pushDeployments = usePush(AuthDashboardDeployments)
 
     const { data: projectData, isLoading: projectLoading } =
         useProject(projectId)
@@ -397,12 +396,11 @@ export function DashboardServiceOverviewView() {
                         </CardDescription>
                     </div>
                     <Button asChild size="sm" variant="ghost" className="gap-1">
-                        <AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link
-                            projectId={projectId}
-                            serviceId={serviceId}
+                        <AuthDashboardDeployments.Link
+                            search={{ service: serviceId }}
                         >
                             All deployments <ArrowRight className="size-3" />
-                        </AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link>
+                        </AuthDashboardDeployments.Link>
                     </Button>
                 </CardHeader>
                 <CardContent>
@@ -438,7 +436,10 @@ export function DashboardServiceOverviewView() {
                                           label: DEPLOYMENT_COPY.nothingDeployed
                                               .action,
                                           onClick: () => {
-                                              pushDeployments({ projectId })
+                                              pushDeployments(
+                                                  {},
+                                                  { service: serviceId }
+                                              )
                                           },
                                       }
                             }

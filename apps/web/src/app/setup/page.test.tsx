@@ -136,8 +136,21 @@ vi.mock('@/domains/setup/endpoints', () => ({
     },
 }))
 
+// The welcome panel fetches the preflight through the real hook in production.
+// Stubbed here so the page test does not need a QueryClient provider; the
+// contract shape is the one the server returns.
+vi.mock('@/domains/setup/hooks', () => ({
+    useSetupPreflight: () => ({
+        data: { ready: true, checks: [], checkedAt: new Date() },
+        error: null,
+    }),
+}))
+
 vi.mock('@orpc/client', () => ({
     safe: mocks.safe,
+    // The setup API pulls in the standard link, which imports these at module scope.
+    RPCJsonSerializer: class RPCJsonSerializer {},
+    RPCLink: class RPCLink {},
 }))
 
 vi.mock('@/lib/orpc/typed-errors', () => ({

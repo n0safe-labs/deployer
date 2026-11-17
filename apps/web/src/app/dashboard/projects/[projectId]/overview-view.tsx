@@ -26,12 +26,11 @@ import { useProject, useProjectEnvironments } from '@/domains/project/hooks'
 import { filterProjectTopLevelServices } from '@/domains/service/hierarchy'
 import { useServiceList } from '@/domains/service/hooks'
 import {
+    AuthDashboardDeployments,
     AuthDashboardProjectsProjectId,
     AuthDashboardProjectsProjectIdServices,
     AuthDashboardProjectsProjectIdServicesServiceId,
     AuthDashboardProjectsProjectIdEnvironments,
-    AuthDashboardProjectsProjectIdDeployments,
-    AuthDashboardProjectsProjectIdDependencies,
 } from '@/routes'
 import { useParams, usePush } from '@/routes/hooks'
 
@@ -143,13 +142,13 @@ export function DashboardProjectOverviewView() {
                         <Freshness
                             dataUpdatedAt={deploymentsQuery.dataUpdatedAt}
                         />
-                        <AuthDashboardProjectsProjectIdDependencies.Link
+                        <AuthDashboardProjectsProjectIdServices.Link
                             projectId={projectId}
                             className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
                         >
-                            Dependency graph
+                            Service graph
                             <ArrowUpRight className="size-3.5" aria-hidden />
-                        </AuthDashboardProjectsProjectIdDependencies.Link>
+                        </AuthDashboardProjectsProjectIdServices.Link>
                     </div>
                 }
             >
@@ -220,11 +219,11 @@ export function DashboardProjectOverviewView() {
                             </AuthDashboardProjectsProjectIdEnvironments.Link>
                         </Button>
                         <Button asChild variant="outline" size="sm">
-                            <AuthDashboardProjectsProjectIdDeployments.Link
-                                projectId={projectId}
+                            <AuthDashboardDeployments.Link
+                                search={{ project: projectId }}
                             >
                                 All deployments
-                            </AuthDashboardProjectsProjectIdDeployments.Link>
+                            </AuthDashboardDeployments.Link>
                         </Button>
                     </div>
                 </CardHeader>

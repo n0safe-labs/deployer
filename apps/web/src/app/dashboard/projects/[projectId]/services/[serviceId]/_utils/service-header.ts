@@ -157,48 +157,91 @@ export function summarizeReplicas(
     return { total: rows.length, healthy, unhealthy }
 }
 
+/** A service×environment link, as the project read returns it. */
+export interface ServiceEnvironmentLink {
+    serviceId?: string
+    environmentId?: string
+    environmentName?: string
+    isEnabled?: boolean
+}
+
 /** Enabled environment names for one service, in link order. */
 export function enabledServiceEnvironments(
-    links: readonly { serviceId?: string; environmentName?: string; isEnabled?: boolean }[],
+    links: readonly ServiceEnvironmentLink[],
     serviceId: string
 ): string[] {
     const names = links
         .filter((link) => link.serviceId === serviceId && link.isEnabled)
         .map((link) => link.environmentName)
-        .filter((name): name is string => typeof name === 'string' && name.length > 0)
+        .filter(
+            (name): name is string =>
+                typeof name === 'string' && name.length > 0
+        )
     return [...new Set(names)]
 }
 
 export interface DeployTarget {
-    /** The contract's environment value, or `null` when this selection cannot be represented. */
+    /** The project environment row to send as `environmentId` (authoritative). */
+    environmentId: string | null
+    /** The legacy name to send when the environment has no row in the links. */
     environment: DeploymentEnvironment | null
-    /** Why Deploy is disabled; `null` when `environment` is set. */
+    /** What the button and the toast call the target; `null` when there is none. */
+    name: string | null
+    /** Why Deploy is disabled; `null` when the selection is a target. */
     blockedReason: string | null
 }
+
+const noTarget = (blockedReason: string): DeployTarget => ({
+    environmentId: null,
+    environment: null,
+    name: null,
+    blockedReason,
+})
 
 /**
  * Resolve the environment switcher value into a trigger target.
  *
- * `all` is not an environment and free-form project names (`qa`, `feature-x`)
- * are not in the deployment contract's enum, so neither can be silently mapped
- * to a legacy name. Both return no target plus an explanation.
+ * The target is the environment ROW the switcher names, matched in the service's
+ * own links, so `qa` deploys to `qa` instead of being refused (or, worse, mapped to
+ * `production`). `all`, and a name the project does not have, name no target and
+ * say why; nothing is ever substituted. When the links do not carry a row (no
+ * project data yet) a canonical name still goes out as the legacy enum.
  */
-export function resolveDeployTarget(selectedEnv: string): DeployTarget {
+export function resolveDeployTarget(
+    selectedEnv: string,
+    links: readonly ServiceEnvironmentLink[] = [],
+    serviceId?: string
+): DeployTarget {
     const name = selectedEnv.trim()
     if (name === '' || name === 'all') {
+        return noTarget('Select one environment to deploy to.')
+    }
+    const link = links.find(
+        (candidate) =>
+            candidate.environmentName === name &&
+            typeof candidate.environmentId === 'string' &&
+            (serviceId === undefined || candidate.serviceId === serviceId)
+    )
+    if (link !== undefined) {
+        if (link.isEnabled === false) {
+            return noTarget(
+                `“${name}” is not enabled for this service. Enable it in Environments to deploy to it.`
+            )
+        }
         return {
+            environmentId: link.environmentId ?? null,
             environment: null,
-            blockedReason: 'Select one environment to deploy to.',
+            name,
+            blockedReason: null,
         }
     }
     if ((DEPLOYMENT_ENVIRONMENT_VALUES as readonly string[]).includes(name)) {
         return {
+            environmentId: null,
             environment: name as DeploymentEnvironment,
+            name,
             blockedReason: null,
         }
     }
-    return {
-        environment: null,
-        blockedReason: `Deployments cannot target “${name}” yet: the API contract only accepts ${DEPLOYMENT_ENVIRONMENT_VALUES.join(', ')}.`,
-    }
+    return noTarget(`“${name}” is not an environment of this project.`)
 }

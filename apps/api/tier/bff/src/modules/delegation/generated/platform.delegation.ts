@@ -31,133 +31,94 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { platformContract } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { platformContract } from "@deployer/fleet-contracts";
+import { procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class PlatformDelegationController {
-    @Implement(platformContract.registerAppInstance)
-    registerAppInstance() {
-        return procedure(platformContract.registerAppInstance).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', platformContract)
-                    .registerAppInstance(input)
-            }
-        )
-    }
 
-    @Implement(platformContract.heartbeatAppInstance)
-    heartbeatAppInstance() {
-        return procedure(platformContract.heartbeatAppInstance).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', platformContract)
-                    .heartbeatAppInstance(input)
-            }
-        )
-    }
+	@Implement(platformContract.registerAppInstance)
+	registerAppInstance() {
+		return procedure(platformContract.registerAppInstance).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", platformContract).registerAppInstance(input);
+		});
+	}
 
-    @Implement(platformContract.listAppInstances)
-    listAppInstances() {
-        return procedure(platformContract.listAppInstances).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', platformContract)
-                .listAppInstances(input)
-        })
-    }
+	@Implement(platformContract.heartbeatAppInstance)
+	heartbeatAppInstance() {
+		return procedure(platformContract.heartbeatAppInstance).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", platformContract).heartbeatAppInstance(input);
+		});
+	}
 
-    @Implement(platformContract.revokeAppInstance)
-    revokeAppInstance() {
-        return procedure(platformContract.revokeAppInstance).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', platformContract)
-                .revokeAppInstance(input)
-        })
-    }
+	@Implement(platformContract.listAppInstances)
+	listAppInstances() {
+		return procedure(platformContract.listAppInstances).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", platformContract).listAppInstances(input);
+		});
+	}
 
-    @Implement(platformContract.getManagedWebState)
-    getManagedWebState() {
-        return procedure(platformContract.getManagedWebState).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', platformContract)
-                    .getManagedWebState(input)
-            }
-        )
-    }
+	@Implement(platformContract.revokeAppInstance)
+	revokeAppInstance() {
+		return procedure(platformContract.revokeAppInstance).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", platformContract).revokeAppInstance(input);
+		});
+	}
 
-    @Implement(platformContract.toggleManagedWeb)
-    toggleManagedWeb() {
-        return procedure(platformContract.toggleManagedWeb).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', platformContract)
-                .toggleManagedWeb(input)
-        })
-    }
+	@Implement(platformContract.getManagedWebState)
+	getManagedWebState() {
+		return procedure(platformContract.getManagedWebState).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", platformContract).getManagedWebState(input);
+		});
+	}
 
-    @Implement(platformContract.restartManagedWeb)
-    restartManagedWeb() {
-        return procedure(platformContract.restartManagedWeb).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', platformContract)
-                .restartManagedWeb(input)
-        })
-    }
+	@Implement(platformContract.toggleManagedWeb)
+	toggleManagedWeb() {
+		return procedure(platformContract.toggleManagedWeb).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", platformContract).toggleManagedWeb(input);
+		});
+	}
 
-    @Implement(platformContract.setManagedWebOrigin)
-    setManagedWebOrigin() {
-        return procedure(platformContract.setManagedWebOrigin).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', platformContract)
-                    .setManagedWebOrigin(input)
-            }
-        )
-    }
+	@Implement(platformContract.restartManagedWeb)
+	restartManagedWeb() {
+		return procedure(platformContract.restartManagedWeb).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", platformContract).restartManagedWeb(input);
+		});
+	}
 
-    @Implement(platformContract.enableManagedWebTunnel)
-    enableManagedWebTunnel() {
-        return procedure(platformContract.enableManagedWebTunnel).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', platformContract)
-                    .enableManagedWebTunnel(input)
-            }
-        )
-    }
+	@Implement(platformContract.setManagedWebOrigin)
+	setManagedWebOrigin() {
+		return procedure(platformContract.setManagedWebOrigin).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", platformContract).setManagedWebOrigin(input);
+		});
+	}
 
-    @Implement(platformContract.disableManagedWebTunnel)
-    disableManagedWebTunnel() {
-        return procedure(platformContract.disableManagedWebTunnel).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', platformContract)
-                    .disableManagedWebTunnel(input)
-            }
-        )
-    }
+	@Implement(platformContract.enableManagedWebTunnel)
+	enableManagedWebTunnel() {
+		return procedure(platformContract.enableManagedWebTunnel).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", platformContract).enableManagedWebTunnel(input);
+		});
+	}
+
+	@Implement(platformContract.disableManagedWebTunnel)
+	disableManagedWebTunnel() {
+		return procedure(platformContract.disableManagedWebTunnel).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", platformContract).disableManagedWebTunnel(input);
+		});
+	}
 }

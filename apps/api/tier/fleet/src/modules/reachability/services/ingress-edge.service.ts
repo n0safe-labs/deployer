@@ -21,6 +21,14 @@
  *
  * Turning the public lane OFF always succeeds for the same reason: the lane is the
  * switch, the teardown is cleanup.
+ *
+ * ── PAUSE ≠ TEARDOWN ────────────────────────────────────────────────────────
+ * `pause` flips `public.enabled` to false and nothing else: no provider call, so
+ * the tunnel and its connector keep running (and keep their cost), and Traefik
+ * stops emitting the public routers while the lane's DNS records are withdrawn —
+ * a name pointing at a tunnel with no route is a false green in every checker.
+ * `resume` flips it back and re-converges what pause withdrew. Only
+ * `teardownPublicEdge` calls a provider's `teardown()`.
  */
 
 import { Context, Effect } from 'effect'
@@ -29,6 +37,7 @@ import {
     ingressExposure,
     ingressLanesSchema,
     joinEntryPoints,
+    publicLaneServing,
     type IngressLanes,
     type PublicLane,
 } from '@deployer/contracts-entities/entities/ingress/index'
@@ -69,6 +78,12 @@ type RetiredDnsName = {
     name: string
     accountId: string | null
 }
+
+/** The `serve` branch of `updateIngress.public` — the only one that names a provider. */
+type ServePublicLaneChange = Extract<
+    NonNullable<UpdateIngressInput['public']>,
+    { action: 'serve' }
+>
 
 const describe = (error: unknown) =>
     error instanceof Error ? error.message : String(error)
@@ -134,15 +149,16 @@ function consoleUrls(
     webOrigin: string
 ): IngressState['consoleUrls'] {
     const port = lanes.entryPort === 80 ? '' : `:${String(lanes.entryPort)}`
-    const publicLane = lanes.public
+    const publicConsole =
+        publicLaneServing(lanes) && lanes.consoleVisibility === 'public'
     return {
         local: `${webOrigin}${port}`,
         private: lanes.private.enabled
             ? `http://web.${lanes.private.domain}${port}`
             : null,
         public:
-            publicLane !== null && lanes.consoleVisibility === 'public'
-                ? `${secure ? 'https' : 'http'}://web.${publicLane.domain}`
+            publicConsole && lanes.public !== null
+                ? `${secure ? 'https' : 'http'}://web.${lanes.public.domain}`
                 : null,
     }
 }
@@ -246,17 +262,17 @@ export class IngressEdgeService extends Context.Service<
         /**
          * The requested public lane, validated against its provider. Options sent for the SAME
          * provider replace the current ones; omitted options keep them, so toggling the domain does
-         * not require re-sending the account.
+         * not require re-sending the account. Always `enabled: true` — `serve` means serve.
          */
         private toPublicLane(
-            input: NonNullable<UpdateIngressInput['public']> | null,
+            input: ServePublicLaneChange,
             current: PublicLane | null
-        ): Effect.Effect<PublicLane | null, unknown, IngressEdgePorts> {
+        ): Effect.Effect<PublicLane, unknown, IngressEdgePorts> {
             return Effect.gen(function* () {
-                if (input === null) return null
                 const edges = yield* EdgeProviderRegistry
                 const sameProvider = current?.provider === input.provider
                 return yield* edges.normalize({
+                    enabled: true,
                     provider: input.provider,
                     domain: input.domain,
                     acknowledgedInboundPorts:
@@ -267,6 +283,25 @@ export class IngressEdgeService extends Context.Service<
                     options:
                         input.options ?? (sameProvider ? current.options : {}),
                 })
+            })
+        }
+
+        /**
+         * The public lane a change asks for, or the current one when the change does not
+         * mention it. `pause`/`resume` flip the flag on the lane already configured and
+         * touch nothing of the provider's — which is what makes them reversible.
+         */
+        private nextPublicLane(
+            input: UpdateIngressInput['public'],
+            current: PublicLane | null
+        ): Effect.Effect<PublicLane | null, unknown, IngressEdgePorts> {
+            return Effect.gen({ self: this }, function* () {
+                if (input === undefined) return current
+                if (input.action === 'serve')
+                    return yield* this.toPublicLane(input, current)
+                // Guarded by the caller: pausing or resuming a lane that does not exist is refused.
+                if (current === null) return null
+                return { ...current, enabled: input.action === 'resume' }
             })
         }
 
@@ -302,7 +337,13 @@ export class IngressEdgeService extends Context.Service<
                         edges.ingressPlan(lanes).tls !== 'none',
                         hostnames.webOrigin()
                     ),
-                    edge: { providers: edges.descriptors(), active: edge },
+                    edge: {
+                        providers: edges.descriptors(),
+                        active:
+                            edge === null
+                                ? null
+                                : { ...edge, serving: publicLaneServing(lanes) },
+                    },
                     dns: yield* dns.results(),
                     mesh: mesh_,
                     // Counts NODE members only: an operator laptop is a member but serves no entry.
@@ -313,7 +354,8 @@ export class IngressEdgeService extends Context.Service<
                                 member.kind === 'node' &&
                                 member.state === 'active'
                         ).length,
-                        publicPath,
+                        // A paused lane serves nothing, so it carries no joining node either.
+                        publicPath: publicLaneServing(lanes) ? publicPath : null,
                     }),
                 } satisfies IngressState
             })
@@ -328,6 +370,21 @@ export class IngressEdgeService extends Context.Service<
                 const refresher = yield* TraefikConfigRefresher
 
                 const current = yield* lanesPort.getLanes()
+                const publicChange = input.public
+                // Pause/resume act on the lane already configured: with none, there is
+                // nothing to stop or restart, and saying so beats writing a no-op.
+                if (
+                    publicChange !== undefined &&
+                    publicChange.action !== 'serve' &&
+                    current.public === null
+                ) {
+                    return yield* new FleetInvalid({
+                        reason:
+                            publicChange.action === 'pause'
+                                ? 'There is no public lane to pause.'
+                                : 'There is no public lane to resume — configure one instead.',
+                    })
+                }
                 const next: IngressLanes = {
                     entryPort: input.entryPort ?? current.entryPort,
                     private:
@@ -342,13 +399,10 @@ export class IngressEdgeService extends Context.Service<
                                       input.private.exposeOnLan ??
                                       current.private.exposeOnLan,
                               },
-                    public:
-                        input.public === undefined
-                            ? current.public
-                            : yield* this.toPublicLane(
-                                  input.public,
-                                  current.public
-                              ),
+                    public: yield* this.nextPublicLane(
+                        publicChange,
+                        current.public
+                    ),
                     consoleVisibility:
                         input.consoleVisibility ?? current.consoleVisibility,
                 }
@@ -361,8 +415,9 @@ export class IngressEdgeService extends Context.Service<
 
                 const retired = yield* this.retiredNames(current)
 
-                // 1. The new edge must exist before the lanes claim it.
-                if (lanes.public !== null) {
+                // 1. The new edge must exist before the lanes claim it. A paused lane
+                //    provisions nothing: its edge already exists and stays as it is.
+                if (lanes.public !== null && lanes.public.enabled) {
                     const resolved = yield* publicEdge.resolve(lanes)
                     if (resolved === null) {
                         return yield* new FleetInvalid({

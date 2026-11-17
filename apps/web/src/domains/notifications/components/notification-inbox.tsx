@@ -12,7 +12,7 @@ import {
     PopoverTrigger,
 } from '@n0safe-labs/ui/components/shadcn/popover'
 
-import { AuthDashboardSettingsNotifications } from '@/routes'
+import { AuthDashboardOperationsDelivery } from '@/routes'
 
 /**
  * The header bell (WEB-076), mounted by the notifications page.
@@ -52,10 +52,10 @@ export function NotificationInbox() {
                     under Settings → Notifications.
                 </p>
                 <Button asChild size="sm" variant="outline">
-                    <AuthDashboardSettingsNotifications.Link>
+                    <AuthDashboardOperationsDelivery.Link>
                         <KeyRound className="mr-1.5 size-3.5" />
                         Notification settings
-                    </AuthDashboardSettingsNotifications.Link>
+                    </AuthDashboardOperationsDelivery.Link>
                 </Button>
             </PopoverContent>
         </Popover>

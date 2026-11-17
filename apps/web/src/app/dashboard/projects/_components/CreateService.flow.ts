@@ -13,8 +13,8 @@ import {
     isDefinedORPCError,
 } from '@/lib/orpc/typed-errors'
 import {
+    AuthDashboardDeployments,
     AuthDashboardProjectsProjectIdServicesServiceId,
-    AuthDashboardProjectsProjectIdServicesServiceIdDeployments,
 } from '@/routes'
 
 import {
@@ -144,10 +144,7 @@ export function useCreateServiceFlow(projectId: string) {
                 description: 'The service is building now — the live run is below.',
             })
             router.push(
-                AuthDashboardProjectsProjectIdServicesServiceIdDeployments({
-                    projectId,
-                    serviceId: request.serviceId,
-                })
+                `${AuthDashboardDeployments()}?project=${projectId}&service=${request.serviceId}`
             )
             return true
         } catch (err) {

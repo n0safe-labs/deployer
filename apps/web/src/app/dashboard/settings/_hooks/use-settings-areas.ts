@@ -16,7 +16,7 @@ import { useCapabilities } from '@/lib/access/permissions'
 import {
     AuthDashboardAdminProviders,
     AuthDashboardSettingsAccount,
-    AuthDashboardSettingsMaintenance,
+    AuthDashboardSettings,
     AuthDashboardSettingsNode,
     AuthDashboardSettingsRoles,
     AuthDashboardSettingsSecrets,
@@ -130,7 +130,7 @@ const AREAS: readonly SettingsAreaDefinition[] = [
         description:
             'Docker disk usage on this node, and the deployment retention that is stored but not enforced yet.',
         audience: 'platform',
-        route: AuthDashboardSettingsMaintenance,
+        route: AuthDashboardSettings,
         icon: Wrench,
         permission: 'settings:manage',
     },

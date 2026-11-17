@@ -1,18 +1,6 @@
 /**
- * Development-only conveniences: demo credentials, the sign-up link, devtools.
+ * Development-only conveniences: demo credentials, devtools.
  *
- * There is no server-side "sign-up enabled" flag in the API or the contracts
- * (Better Auth is configured without one), so the gate is the build mode.
- * `NODE_ENV` is inlined by Next at build time, so this is a compile-time
- * constant in production bundles and the gated markup is dead-code eliminated.
- */
-export function devConveniencesEnabled(
-    nodeEnv: string | undefined = process.env.NODE_ENV
-): boolean {
-    return nodeEnv !== 'production'
-}
-
-/**
  * Seeded demo credentials require an explicit opt-in.
  *
  * `NODE_ENV` is not enough: a staging build run with `NODE_ENV=development`

@@ -92,11 +92,20 @@ export type DeploymentTriggerSource = z.infer<
 
 export const deploymentTriggerInputSchema = z.object({
     serviceId: z.uuid(),
-    // The deployment `environment` column is a strict Postgres enum
-    // (`deployment_environment`), so only the canonical environment names are
-    // representable. The server still resolves the matching environment row
-    // via `resolveEnvironmentId`.
-    environment: deploymentEnvironmentSchema.default('production'),
+    /**
+     * The deploy target, by project environment id. Authoritative: the server
+     * resolves the row and refuses an environment that does not belong to the
+     * service's project. This is the only way to target a custom environment
+     * (`qa`, `feature-x`), which the legacy name enum cannot express.
+     */
+    environmentId: z.uuid().optional(),
+    /**
+     * The legacy deploy target name. Kept for callers that predate
+     * `environmentId`; used only when no `environmentId` is supplied. There is no
+     * default: a trigger always names its target (the service rejects a request
+     * that names neither).
+     */
+    environment: deploymentEnvironmentSchema.optional(),
     /**
      * DEPLOY-002: the deployment is resolved from the SAVED service. `source` is now
      * optional and, when present, only names a dynamic ref (branch, commit, PR, upload

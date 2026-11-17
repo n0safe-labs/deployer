@@ -12,9 +12,9 @@ export const metadata = pageMetadata(
 )
 
 /**
- * The Nodes section's pages share one tab strip — Overview, Capacity &
- * admissions (with the pending-approvals badge) and Diagnostics. `NodesNav`
- * hides itself on `/nodes/[nodeId]`, where the workspace has its own tabs.
+ * The Nodes section's pages share one tab strip — currently just Fleet.
+ * `NodesNav` hides itself on `/nodes/[nodeId]`, where the workspace has its own
+ * tabs.
  */
 export default function NodesLayout({ children }: { children: ReactNode }) {
     return (

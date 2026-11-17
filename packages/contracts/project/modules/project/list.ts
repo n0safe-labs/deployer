@@ -1,3 +1,5 @@
+import z from 'zod/v4'
+
 import { projectSchema } from '@deployer/contracts-entities'
 import {
     createFilterConfig,
@@ -10,7 +12,7 @@ import {
 const projectOps = standard.zod(projectSchema, 'project')
 
 // Build reusable list config with fluent API
-const projectListConfig = createFilterConfig(projectOps)
+const projectListBuilder = createFilterConfig(projectOps)
     .withPagination({
         defaultLimit: 20,
         maxLimit: 100,
@@ -37,7 +39,28 @@ const projectListConfig = createFilterConfig(projectOps)
          */
         memberId: projectSchema.shape.ownerId,
     })
-    .buildConfig()
+
+const projectListConfig = projectListBuilder.buildConfig()
+
+/** The query schema the fluent builder generates (`limit`, `offset`, `sortBy`, `filter`…). */
+const projectListQuerySchema = projectListBuilder.buildInputSchema()
+
+/**
+ * `?archived=1` — archived projects are excluded by default.
+ *
+ * The archive state is not a project COLUMN the filter config can name, so it is
+ * added beside the generated query instead of as a filter field.
+ */
+export const projectArchivedQuerySchema = z
+    .union([
+        z.boolean(),
+        z.literal('1'),
+        z.literal('0'),
+        z.literal('true'),
+        z.literal('false'),
+    ])
+    .optional()
+    .transform((value) => value === true || value === '1' || value === 'true')
 
 // Export reusable query configuration schemas
 export const projectListConfigSchemas = projectListConfig
@@ -45,10 +68,25 @@ export const projectListConfigSchemas = projectListConfig
 // Build the list contract
 export const projectListContract = projectOps
     .list(projectListConfig)
+    .input(
+        z.object({
+            // `prefault({})`, for the same reason the generated input has it: an absent
+            // query must still run the schema so `limit`/`sort` defaults apply.
+            query: z
+                .intersection(
+                    projectListQuerySchema,
+                    z.object({ archived: projectArchivedQuerySchema })
+                )
+                .prefault({} as never),
+        })
+    )
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 // Export input type helper - computed from the config
 export type ProjectListInput = ComputeInputSchema<
     typeof projectListConfigSchemas
->
+> & {
+    /** `true` (or `?archived=1`) includes archived projects. */
+    archived?: boolean
+}

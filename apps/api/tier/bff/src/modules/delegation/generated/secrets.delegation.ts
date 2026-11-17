@@ -31,55 +31,46 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { secretContract } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { secretContract } from "@deployer/fleet-contracts";
+import { procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class SecretsDelegationController {
-    @Implement(secretContract.inventory)
-    inventory() {
-        return procedure(secretContract.inventory).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', secretContract)
-                .inventory(input)
-        })
-    }
 
-    @Implement(secretContract.retire)
-    retire() {
-        return procedure(secretContract.retire).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', secretContract)
-                .retire(input)
-        })
-    }
+	@Implement(secretContract.inventory)
+	inventory() {
+		return procedure(secretContract.inventory).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", secretContract).inventory(input);
+		});
+	}
 
-    @Implement(secretContract.rotate)
-    rotate() {
-        return procedure(secretContract.rotate).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', secretContract)
-                .rotate(input)
-        })
-    }
+	@Implement(secretContract.retire)
+	retire() {
+		return procedure(secretContract.retire).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", secretContract).retire(input);
+		});
+	}
 
-    @Implement(secretContract.stored)
-    stored() {
-        return procedure(secretContract.stored).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', secretContract)
-                .stored(input)
-        })
-    }
+	@Implement(secretContract.rotate)
+	rotate() {
+		return procedure(secretContract.rotate).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", secretContract).rotate(input);
+		});
+	}
+
+	@Implement(secretContract.stored)
+	stored() {
+		return procedure(secretContract.stored).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", secretContract).stored(input);
+		});
+	}
 }

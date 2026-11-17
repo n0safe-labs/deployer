@@ -22,7 +22,7 @@ import {
     type CloudflareAppServiceShape,
 } from './cloudflare-app.service'
 import {
-    buildRecordCreateParams,
+    buildEditableRecordParams,
     toDnsRecordShape,
     type SupportedRecordType,
 } from './cloudflare.helpers'
@@ -32,9 +32,15 @@ import type {
     DnsProviderAccountRef,
     DnsProviderRecord,
     DnsProviderZone,
+    UpdateDnsRecordInput,
 } from '../../shared/dns-provider.interface'
 
 const PROVIDER_TYPE = 'cloudflare'
+
+/** The record types this adapter can create and edit; everything else has no write path here. */
+function isSupportedRecordType(type: string): type is SupportedRecordType {
+    return ['A', 'AAAA', 'CNAME', 'TXT'].includes(type)
+}
 
 /** What a method here reads from the context: the app service, and what it reads in turn. */
 export type CloudflareDnsProviderRequirements =
@@ -163,6 +169,14 @@ export type CloudflareDnsProviderServiceShape = {
     readonly createRecord: (
         account: DnsProviderAccountRef,
         input: CreateDnsRecordInput
+    ) => Effect.Effect<
+        DnsProviderRecord,
+        unknown,
+        CloudflareDnsProviderRequirements
+    >
+    readonly updateRecord: (
+        account: DnsProviderAccountRef,
+        input: UpdateDnsRecordInput
     ) => Effect.Effect<
         DnsProviderRecord,
         unknown,
@@ -320,16 +334,12 @@ export class CloudflareDnsProviderService extends Context.Service<
                 const apps = yield* CloudflareAppService
                 // The shared interface allows any DnsRecordType; the Cloudflare SDK
                 // helper supports a narrower set — validate before building params.
-                const isSupported = (
-                    type: string
-                ): type is SupportedRecordType =>
-                    ['A', 'AAAA', 'CNAME', 'TXT'].includes(type)
-                if (!isSupported(input.type)) {
+                if (!isSupportedRecordType(input.type)) {
                     return yield* new FleetInvalid({
                         reason: `Unsupported DNS record type for Cloudflare: ${input.type}`,
                     })
                 }
-                const params = buildRecordCreateParams({
+                const params = buildEditableRecordParams({
                     zoneId: input.zoneId,
                     type: input.type,
                     name: input.name,
@@ -345,6 +355,62 @@ export class CloudflareDnsProviderService extends Context.Service<
                 const client = yield* apps.buildClient(account.providerId)
                 const record = yield* attempt(() =>
                     client.dns.records.create(params)
+                )
+                return {
+                    ...toDnsRecordShape(record),
+                    zoneId: input.zoneId,
+                } satisfies DnsProviderRecord
+            })
+        }
+
+        /**
+         * Edit a record in place. The stored record is read first: its own type decides whether the
+         * edit is allowed (only `A`/`AAAA`/`CNAME`/`TXT`), and the submitted type must equal it —
+         * an edit can never turn an MX/SRV/CAA into an A record. No delete-then-create: a rejected
+         * update leaves the record exactly as it was.
+         */
+        updateRecord(
+            account: DnsProviderAccountRef,
+            input: UpdateDnsRecordInput
+        ): ReturnType<CloudflareDnsProviderServiceShape['updateRecord']> {
+            return Effect.gen(function* () {
+                const apps = yield* CloudflareAppService
+                const client = yield* apps.buildClient(account.providerId)
+                const existing = yield* attempt(() =>
+                    client.dns.records.get(input.recordId, {
+                        zone_id: input.zoneId,
+                    })
+                )
+                if (!isSupportedRecordType(input.type)) {
+                    return yield* new FleetInvalid({
+                        reason: 'Only A, AAAA, CNAME and TXT records can be edited here.',
+                    })
+                }
+                if (!isSupportedRecordType(existing.type)) {
+                    return yield* new FleetInvalid({
+                        reason: `${existing.type} records cannot be edited here — edit them at the zone's DNS host.`,
+                    })
+                }
+                if (existing.type !== input.type) {
+                    return yield* new FleetInvalid({
+                        reason: `This is a ${existing.type} record: an edit cannot change its type.`,
+                    })
+                }
+                const params = buildEditableRecordParams({
+                    zoneId: input.zoneId,
+                    type: input.type,
+                    name: input.name,
+                    content: input.content,
+                    ttl: input.ttl,
+                    proxied: input.proxied,
+                })
+                if (!params) {
+                    return yield* new FleetInvalid({
+                        reason: `Unsupported DNS record type: ${input.type}`,
+                    })
+                }
+                const record = yield* attempt(() =>
+                    client.dns.records.update(input.recordId, params)
                 )
                 return {
                     ...toDnsRecordShape(record),

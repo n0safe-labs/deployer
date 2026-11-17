@@ -13,11 +13,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 
 import { PageHeader, StatusBadge } from '@/components/dashboard'
-import {
-    AuthDashboardNetworkDns,
-    AuthDashboardNetworkIngress,
-    AuthDashboardNetworkMesh,
-} from '@/routes'
+import { AuthDashboardNetworkDns } from '@/routes'
 
 import { ExposureCard } from './_components/exposure-card'
 import { WithIngress } from './_components/ingress-query-state'
@@ -36,7 +32,8 @@ import {
  *   ingress   how clients reach Traefik           (lanes; the public one through an edge provider)
  *   dns       where the lanes' names point
  *
- * Each card links to the page that changes it; this one only reads.
+ * This page only reads; DNS links to the page that changes the names. Lane and
+ * mesh changes live on their owning surfaces (`/nodes?tab=membership`).
  */
 export function NetworkOverviewView() {
     return (
@@ -71,12 +68,7 @@ function Overview({ ingress }: { ingress: IngressState }) {
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
                 <Card className="xl:col-span-2">
                     <CardHeader>
-                        <CardTitle className="flex items-center justify-between gap-2">
-                            <span>How clients reach the stack</span>
-                            <AuthDashboardNetworkIngress.Link className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm font-normal">
-                                Ingress & edge <ArrowRight className="size-4" />
-                            </AuthDashboardNetworkIngress.Link>
-                        </CardTitle>
+                        <CardTitle>How clients reach the stack</CardTitle>
                         <CardDescription>
                             Each lane is its own Traefik entrypoint; a route is
                             attached to the lanes its visibility allows.
@@ -141,14 +133,9 @@ function Overview({ ingress }: { ingress: IngressState }) {
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
                 <Card>
                     <CardHeader>
-                        <CardTitle className="flex items-center justify-between gap-2">
-                            <span className="flex items-center gap-2">
-                                <Cable className="size-4" />
-                                Mesh
-                            </span>
-                            <AuthDashboardNetworkMesh.Link className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm font-normal">
-                                Members <ArrowRight className="size-4" />
-                            </AuthDashboardNetworkMesh.Link>
+                        <CardTitle className="flex items-center gap-2">
+                            <Cable className="size-4" />
+                            Mesh
                         </CardTitle>
                         <CardDescription>
                             The WireGuard network Swarm and the private lane run

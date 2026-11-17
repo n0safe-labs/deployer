@@ -16,8 +16,8 @@ import {
 import { StatusBadge, EnvironmentBadge } from '@/components/dashboard'
 import { formatDateTime } from '@/lib/format/date'
 import {
+    AuthDashboardDeployments,
     AuthDashboardProjectsProjectIdServicesServiceId,
-    AuthDashboardProjectsProjectIdServicesServiceIdDeployments,
 } from '@/routes'
 
 import { IdChip } from '../../projects/_components/workload/CopyButton'
@@ -55,13 +55,8 @@ export function deploymentDetailsHref(input: {
     serviceId: string
     deploymentId: string
 }): string {
-    const base =
-        AuthDashboardProjectsProjectIdServicesServiceIdDeployments({
-            projectId: input.projectId,
-            serviceId: input.serviceId,
-        })
-    const separator = base.includes('?') ? '&' : '?'
-    return `${base}${separator}deploymentId=${encodeURIComponent(input.deploymentId)}`
+    const base = `${AuthDashboardDeployments()}?project=${encodeURIComponent(input.projectId)}&service=${encodeURIComponent(input.serviceId)}`
+    return `${base}&deploymentId=${encodeURIComponent(input.deploymentId)}`
 }
 
 export function DeploymentsTable({

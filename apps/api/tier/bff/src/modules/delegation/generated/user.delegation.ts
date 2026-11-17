@@ -31,171 +31,134 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { userContract } from '@deployer/identity-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { userContract } from "@deployer/identity-contracts";
+import { procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class UserDelegationController {
-    @Implement(userContract.list)
-    list() {
-        return procedure(userContract.list).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .list(input)
-        })
-    }
 
-    @Implement(userContract.findById)
-    findById() {
-        return procedure(userContract.findById).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .findById(input)
-        })
-    }
+	@Implement(userContract.list)
+	list() {
+		return procedure(userContract.list).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).list(input);
+		});
+	}
 
-    @Implement(userContract.create)
-    create() {
-        return procedure(userContract.create).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .create(input)
-        })
-    }
+	@Implement(userContract.findById)
+	findById() {
+		return procedure(userContract.findById).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).findById(input);
+		});
+	}
 
-    @Implement(userContract.update)
-    update() {
-        return procedure(userContract.update).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .update(input)
-        })
-    }
+	@Implement(userContract.create)
+	create() {
+		return procedure(userContract.create).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).create(input);
+		});
+	}
 
-    @Implement(userContract.delete)
-    delete() {
-        return procedure(userContract.delete).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .delete(input)
-        })
-    }
+	@Implement(userContract.update)
+	update() {
+		return procedure(userContract.update).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).update(input);
+		});
+	}
 
-    @Implement(userContract.checkEmail)
-    checkEmail() {
-        return procedure(userContract.checkEmail).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .checkEmail(input)
-        })
-    }
+	@Implement(userContract.delete)
+	delete() {
+		return procedure(userContract.delete).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).delete(input);
+		});
+	}
 
-    @Implement(userContract.count)
-    count() {
-        return procedure(userContract.count).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .count(input)
-        })
-    }
+	@Implement(userContract.checkEmail)
+	checkEmail() {
+		return procedure(userContract.checkEmail).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).checkEmail(input);
+		});
+	}
 
-    @Implement(userContract.setRole)
-    setRole() {
-        return procedure(userContract.setRole).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .setRole(input)
-        })
-    }
+	@Implement(userContract.count)
+	count() {
+		return procedure(userContract.count).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).count(input);
+		});
+	}
 
-    @Implement(userContract.setBanned)
-    setBanned() {
-        return procedure(userContract.setBanned).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .setBanned(input)
-        })
-    }
+	@Implement(userContract.setRole)
+	setRole() {
+		return procedure(userContract.setRole).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).setRole(input);
+		});
+	}
 
-    @Implement(userContract.revokeSessions)
-    revokeSessions() {
-        return procedure(userContract.revokeSessions).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .revokeSessions(input)
-        })
-    }
+	@Implement(userContract.setBanned)
+	setBanned() {
+		return procedure(userContract.setBanned).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).setBanned(input);
+		});
+	}
 
-    @Implement(userContract.setPassword)
-    setPassword() {
-        return procedure(userContract.setPassword).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .setPassword(input)
-        })
-    }
+	@Implement(userContract.revokeSessions)
+	revokeSessions() {
+		return procedure(userContract.revokeSessions).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).revokeSessions(input);
+		});
+	}
 
-    @Implement(userContract.listSessions)
-    listSessions() {
-        return procedure(userContract.listSessions).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .listSessions(input)
-        })
-    }
+	@Implement(userContract.setPassword)
+	setPassword() {
+		return procedure(userContract.setPassword).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).setPassword(input);
+		});
+	}
 
-    @Implement(userContract.revokeSession)
-    revokeSession() {
-        return procedure(userContract.revokeSession).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .revokeSession(input)
-        })
-    }
+	@Implement(userContract.listSessions)
+	listSessions() {
+		return procedure(userContract.listSessions).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).listSessions(input);
+		});
+	}
 
-    @Implement(userContract.exportSelf)
-    exportSelf() {
-        return procedure(userContract.exportSelf).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .exportSelf(input)
-        })
-    }
+	@Implement(userContract.revokeSession)
+	revokeSession() {
+		return procedure(userContract.revokeSession).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).revokeSession(input);
+		});
+	}
 
-    @Implement(userContract.deleteSelf)
-    deleteSelf() {
-        return procedure(userContract.deleteSelf).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', userContract)
-                .deleteSelf(input)
-        })
-    }
+	@Implement(userContract.exportSelf)
+	exportSelf() {
+		return procedure(userContract.exportSelf).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).exportSelf(input);
+		});
+	}
+
+	@Implement(userContract.deleteSelf)
+	deleteSelf() {
+		return procedure(userContract.deleteSelf).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", userContract).deleteSelf(input);
+		});
+	}
 }

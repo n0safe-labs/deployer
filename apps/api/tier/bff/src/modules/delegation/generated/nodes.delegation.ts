@@ -31,145 +31,102 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { nodesContract } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { nodesContract } from "@deployer/fleet-contracts";
+import { procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class NodesDelegationController {
-    @Implement(nodesContract.listServers)
-    listServers() {
-        return procedure(nodesContract.listServers).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', nodesContract)
-                .listServers(input)
-        })
-    }
 
-    @Implement(nodesContract.setServerCapacity)
-    setServerCapacity() {
-        return procedure(nodesContract.setServerCapacity).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', nodesContract)
-                .setServerCapacity(input)
-        })
-    }
+	@Implement(nodesContract.listServers)
+	listServers() {
+		return procedure(nodesContract.listServers).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).listServers(input);
+		});
+	}
 
-    @Implement(nodesContract.listAllocations)
-    listAllocations() {
-        return procedure(nodesContract.listAllocations).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', nodesContract)
-                .listAllocations(input)
-        })
-    }
+	@Implement(nodesContract.setServerCapacity)
+	setServerCapacity() {
+		return procedure(nodesContract.setServerCapacity).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).setServerCapacity(input);
+		});
+	}
 
-    @Implement(nodesContract.listMyAllocations)
-    listMyAllocations() {
-        return procedure(nodesContract.listMyAllocations).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', nodesContract)
-                .listMyAllocations(input)
-        })
-    }
+	@Implement(nodesContract.listAllocations)
+	listAllocations() {
+		return procedure(nodesContract.listAllocations).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).listAllocations(input);
+		});
+	}
 
-    @Implement(nodesContract.upsertAllocation)
-    upsertAllocation() {
-        return procedure(nodesContract.upsertAllocation).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', nodesContract)
-                .upsertAllocation(input)
-        })
-    }
+	@Implement(nodesContract.listMyAllocations)
+	listMyAllocations() {
+		return procedure(nodesContract.listMyAllocations).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).listMyAllocations(input);
+		});
+	}
 
-    @Implement(nodesContract.deleteAllocation)
-    deleteAllocation() {
-        return procedure(nodesContract.deleteAllocation).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', nodesContract)
-                .deleteAllocation(input)
-        })
-    }
+	@Implement(nodesContract.upsertAllocation)
+	upsertAllocation() {
+		return procedure(nodesContract.upsertAllocation).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).upsertAllocation(input);
+		});
+	}
 
-    @Implement(nodesContract.checkMyAdmission)
-    checkMyAdmission() {
-        return procedure(nodesContract.checkMyAdmission).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', nodesContract)
-                .checkMyAdmission(input)
-        })
-    }
+	@Implement(nodesContract.deleteAllocation)
+	deleteAllocation() {
+		return procedure(nodesContract.deleteAllocation).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).deleteAllocation(input);
+		});
+	}
 
-    @Implement(nodesContract.createMyAdmissionRequest)
-    createMyAdmissionRequest() {
-        return procedure(nodesContract.createMyAdmissionRequest).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .createMyAdmissionRequest(input)
-            }
-        )
-    }
+	@Implement(nodesContract.checkMyAdmission)
+	checkMyAdmission() {
+		return procedure(nodesContract.checkMyAdmission).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).checkMyAdmission(input);
+		});
+	}
 
-    @Implement(nodesContract.listMyAdmissionRequests)
-    listMyAdmissionRequests() {
-        return procedure(nodesContract.listMyAdmissionRequests).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .listMyAdmissionRequests(input)
-            }
-        )
-    }
+	@Implement(nodesContract.createMyAdmissionRequest)
+	createMyAdmissionRequest() {
+		return procedure(nodesContract.createMyAdmissionRequest).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).createMyAdmissionRequest(input);
+		});
+	}
 
-    @Implement(nodesContract.listAdmissionRequests)
-    listAdmissionRequests() {
-        return procedure(nodesContract.listAdmissionRequests).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .listAdmissionRequests(input)
-            }
-        )
-    }
+	@Implement(nodesContract.listMyAdmissionRequests)
+	listMyAdmissionRequests() {
+		return procedure(nodesContract.listMyAdmissionRequests).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).listMyAdmissionRequests(input);
+		});
+	}
 
-    @Implement(nodesContract.resolveAdmissionRequest)
-    resolveAdmissionRequest() {
-        return procedure(nodesContract.resolveAdmissionRequest).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .resolveAdmissionRequest(input)
-            }
-        )
-    }
+	@Implement(nodesContract.listAdmissionRequests)
+	listAdmissionRequests() {
+		return procedure(nodesContract.listAdmissionRequests).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).listAdmissionRequests(input);
+		});
+	}
+
+	@Implement(nodesContract.resolveAdmissionRequest)
+	resolveAdmissionRequest() {
+		return procedure(nodesContract.resolveAdmissionRequest).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).resolveAdmissionRequest(input);
+		});
+	}
 }

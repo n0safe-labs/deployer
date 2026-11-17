@@ -60,9 +60,9 @@ import {
     getErrorMessage,
 } from '@/lib/orpc/typed-errors'
 import {
-    AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId,
+    AuthDashboardDeployments,
+    AuthDashboardProjectsProjectIdEnvironmentsEnvironmentId,
     AuthDashboardProjectsProjectIdServicesServiceIdConfigurationEnvironment,
-    AuthDashboardProjectsProjectIdServicesServiceIdDeployments,
 } from '@/routes'
 import { useParams } from '@/routes/hooks'
 
@@ -392,7 +392,7 @@ function EnvironmentForm({
                                                 variant="ghost"
                                                 className="h-6 gap-1 px-1.5 text-xs"
                                             >
-                                                <AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Link
+                                                <AuthDashboardProjectsProjectIdEnvironmentsEnvironmentId.Link
                                                     projectId={projectId}
                                                     environmentId={
                                                         environmentId
@@ -400,7 +400,7 @@ function EnvironmentForm({
                                                 >
                                                     <KeyRound className="size-3" />{' '}
                                                     Config
-                                                </AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Link>
+                                                </AuthDashboardProjectsProjectIdEnvironmentsEnvironmentId.Link>
                                             </Button>
                                         ) : (
                                             <Button
@@ -434,13 +434,14 @@ function EnvironmentForm({
                                                 variant="ghost"
                                                 className="h-6 gap-1 px-1.5 text-xs"
                                             >
-                                                <AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link
-                                                    projectId={projectId}
-                                                    serviceId={serviceId}
+                                                <AuthDashboardDeployments.Link
+                                                    search={{
+                                                        service: serviceId,
+                                                    }}
                                                 >
                                                     <Rocket className="size-3" />{' '}
                                                     Deploy
-                                                </AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link>
+                                                </AuthDashboardDeployments.Link>
                                             </Button>
                                         )}
                                     </div>

@@ -197,14 +197,12 @@ describe('WithAuth middleware', () => {
             '/dashboard/projects/42/deployments',
             '/settings',
             '/settings/users',
-            '/profile',
             '/device',
-            '/auth/me',
             '/manage',
             '/manage/web-app',
         ]
 
-        const publicPaths = ['/', '/auth/signin', '/auth/signup', '/invite']
+        const publicPaths = ['/', '/auth/signin', '/invite']
 
         const hits = async (path: string): Promise<boolean> => {
             const { matcher } = await import('../WithAuth')

@@ -100,6 +100,7 @@ export function NodeDetailView() {
             // Null (not "unknown") when the Swarm inventory read failed.
             engineState:
                 clusterNodes === undefined ? null : nodeEngineState(engineNode),
+            labels: engineNode?.labels ?? {},
         }
     }, [serversData, clusterNodes, nodeId])
 
@@ -246,7 +247,12 @@ export function NodeDetailView() {
                     />
                 </TabsContent>
                 <TabsContent value="configuration">
-                    <NodeConfigTab isLocal={isLocal} config={localNodeConfig} />
+                    <NodeConfigTab
+                        isLocal={isLocal}
+                        config={localNodeConfig}
+                        swarmNodeId={node.swarmNodeId}
+                        labels={node.labels}
+                    />
                 </TabsContent>
             </Tabs>
         </div>

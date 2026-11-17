@@ -5,7 +5,6 @@ import {
     Puzzle,
     Network,
     KeyRound,
-    Rocket,
 } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
@@ -13,7 +12,6 @@ import {
     AuthDashboardProjectsProjectIdServicesServiceIdConfigurationEnvironment,
     AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral,
     AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwork,
-    AuthDashboardProjectsProjectIdServicesServiceIdConfigurationPreview,
     AuthDashboardProjectsProjectIdServicesServiceIdConfigurationProvider,
 } from '@/routes'
 
@@ -41,12 +39,6 @@ const sectionRoute = [
         name: 'Network & domains',
         icon: Network,
         Route: AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwork,
-    },
-    {
-        key: 'preview',
-        name: 'Previews',
-        icon: Rocket,
-        Route: AuthDashboardProjectsProjectIdServicesServiceIdConfigurationPreview,
     },
 ] as const
 

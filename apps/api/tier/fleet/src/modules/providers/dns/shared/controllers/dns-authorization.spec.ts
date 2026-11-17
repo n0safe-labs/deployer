@@ -85,6 +85,14 @@ const cloudflareCalls: [string, () => unknown, unknown][] = [
         },
     ],
     [
+        'updateRecord',
+        () => cloudflare.updateRecord(),
+        {
+            params: { providerId: 'p1', zoneId: 'z1', id: 'r1' },
+            body: { type: 'TXT', name: 'a', content: 'b' },
+        },
+    ],
+    [
         'deleteRecord',
         () => cloudflare.deleteRecord(),
         { params: { providerId: 'p1', zoneId: 'z1', id: 'r1' } },
@@ -149,6 +157,11 @@ describe('DNS provider authorization', () => {
             { params: { id: 'a1' }, body: { name: 'cf2' } },
         ],
         ['delete', () => providers.delete(), { params: { id: 'a1' } }],
+        [
+            'replaceToken',
+            () => providers.replaceToken(),
+            { params: { id: 'a1' }, body: { apiToken: 't' } },
+        ],
     ])(
         'refuses provider-account %s to a viewer (403)',
         async (_name, build, input) => {

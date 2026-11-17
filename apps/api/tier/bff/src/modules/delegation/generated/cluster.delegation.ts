@@ -31,337 +31,230 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { clusterContract } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { clusterContract } from "@deployer/fleet-contracts";
+import { procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class ClusterDelegationController {
-    @Implement(clusterContract.getSnapshot)
-    getSnapshot() {
-        return procedure(clusterContract.getSnapshot).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .getSnapshot(input)
-        })
-    }
 
-    @Implement(clusterContract.streamSnapshot)
-    streamSnapshot() {
-        return procedure(clusterContract.streamSnapshot).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .streamSnapshot(input)
-        })
-    }
+	@Implement(clusterContract.getSnapshot)
+	getSnapshot() {
+		return procedure(clusterContract.getSnapshot).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).getSnapshot(input);
+		});
+	}
 
-    @Implement(clusterContract.listNodes)
-    listNodes() {
-        return procedure(clusterContract.listNodes).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .listNodes(input)
-        })
-    }
+	@Implement(clusterContract.streamSnapshot)
+	streamSnapshot() {
+		return procedure(clusterContract.streamSnapshot).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).streamSnapshot(input);
+		});
+	}
 
-    @Implement(clusterContract.streamNodes)
-    streamNodes() {
-        return procedure(clusterContract.streamNodes).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .streamNodes(input)
-        })
-    }
+	@Implement(clusterContract.listNodes)
+	listNodes() {
+		return procedure(clusterContract.listNodes).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).listNodes(input);
+		});
+	}
 
-    @Implement(clusterContract.getMaster)
-    getMaster() {
-        return procedure(clusterContract.getMaster).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .getMaster(input)
-        })
-    }
+	@Implement(clusterContract.streamNodes)
+	streamNodes() {
+		return procedure(clusterContract.streamNodes).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).streamNodes(input);
+		});
+	}
 
-    @Implement(clusterContract.streamMaster)
-    streamMaster() {
-        return procedure(clusterContract.streamMaster).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .streamMaster(input)
-        })
-    }
+	@Implement(clusterContract.getMaster)
+	getMaster() {
+		return procedure(clusterContract.getMaster).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).getMaster(input);
+		});
+	}
 
-    @Implement(clusterContract.updateNode)
-    updateNode() {
-        return procedure(clusterContract.updateNode).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .updateNode(input)
-        })
-    }
+	@Implement(clusterContract.streamMaster)
+	streamMaster() {
+		return procedure(clusterContract.streamMaster).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).streamMaster(input);
+		});
+	}
 
-    @Implement(clusterContract.drainNode)
-    drainNode() {
-        return procedure(clusterContract.drainNode).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .drainNode(input)
-        })
-    }
+	@Implement(clusterContract.updateNode)
+	updateNode() {
+		return procedure(clusterContract.updateNode).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).updateNode(input);
+		});
+	}
 
-    @Implement(clusterContract.activateNode)
-    activateNode() {
-        return procedure(clusterContract.activateNode).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .activateNode(input)
-        })
-    }
+	@Implement(clusterContract.drainNode)
+	drainNode() {
+		return procedure(clusterContract.drainNode).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).drainNode(input);
+		});
+	}
 
-    @Implement(clusterContract.pauseNode)
-    pauseNode() {
-        return procedure(clusterContract.pauseNode).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .pauseNode(input)
-        })
-    }
+	@Implement(clusterContract.activateNode)
+	activateNode() {
+		return procedure(clusterContract.activateNode).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).activateNode(input);
+		});
+	}
 
-    @Implement(clusterContract.promoteNode)
-    promoteNode() {
-        return procedure(clusterContract.promoteNode).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .promoteNode(input)
-        })
-    }
+	@Implement(clusterContract.pauseNode)
+	pauseNode() {
+		return procedure(clusterContract.pauseNode).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).pauseNode(input);
+		});
+	}
 
-    @Implement(clusterContract.demoteNode)
-    demoteNode() {
-        return procedure(clusterContract.demoteNode).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .demoteNode(input)
-        })
-    }
+	@Implement(clusterContract.promoteNode)
+	promoteNode() {
+		return procedure(clusterContract.promoteNode).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).promoteNode(input);
+		});
+	}
 
-    @Implement(clusterContract.removeNode)
-    removeNode() {
-        return procedure(clusterContract.removeNode).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .removeNode(input)
-        })
-    }
+	@Implement(clusterContract.demoteNode)
+	demoteNode() {
+		return procedure(clusterContract.demoteNode).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).demoteNode(input);
+		});
+	}
 
-    @Implement(clusterContract.leaveSwarm)
-    leaveSwarm() {
-        return procedure(clusterContract.leaveSwarm).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .leaveSwarm(input)
-        })
-    }
+	@Implement(clusterContract.removeNode)
+	removeNode() {
+		return procedure(clusterContract.removeNode).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).removeNode(input);
+		});
+	}
 
-    @Implement(clusterContract.listServices)
-    listServices() {
-        return procedure(clusterContract.listServices).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .listServices(input)
-        })
-    }
+	@Implement(clusterContract.leaveSwarm)
+	leaveSwarm() {
+		return procedure(clusterContract.leaveSwarm).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).leaveSwarm(input);
+		});
+	}
 
-    @Implement(clusterContract.streamServices)
-    streamServices() {
-        return procedure(clusterContract.streamServices).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .streamServices(input)
-        })
-    }
+	@Implement(clusterContract.listServices)
+	listServices() {
+		return procedure(clusterContract.listServices).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).listServices(input);
+		});
+	}
 
-    @Implement(clusterContract.scaleService)
-    scaleService() {
-        return procedure(clusterContract.scaleService).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .scaleService(input)
-        })
-    }
+	@Implement(clusterContract.streamServices)
+	streamServices() {
+		return procedure(clusterContract.streamServices).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).streamServices(input);
+		});
+	}
 
-    @Implement(clusterContract.removeService)
-    removeService() {
-        return procedure(clusterContract.removeService).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .removeService(input)
-        })
-    }
+	@Implement(clusterContract.scaleService)
+	scaleService() {
+		return procedure(clusterContract.scaleService).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).scaleService(input);
+		});
+	}
 
-    @Implement(clusterContract.rollbackService)
-    rollbackService() {
-        return procedure(clusterContract.rollbackService).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .rollbackService(input)
-        })
-    }
+	@Implement(clusterContract.removeService)
+	removeService() {
+		return procedure(clusterContract.removeService).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).removeService(input);
+		});
+	}
 
-    @Implement(clusterContract.pruneImages)
-    pruneImages() {
-        return procedure(clusterContract.pruneImages).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .pruneImages(input)
-        })
-    }
+	@Implement(clusterContract.rollbackService)
+	rollbackService() {
+		return procedure(clusterContract.rollbackService).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).rollbackService(input);
+		});
+	}
 
-    @Implement(clusterContract.listTasks)
-    listTasks() {
-        return procedure(clusterContract.listTasks).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .listTasks(input)
-        })
-    }
+	@Implement(clusterContract.pruneImages)
+	pruneImages() {
+		return procedure(clusterContract.pruneImages).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).pruneImages(input);
+		});
+	}
 
-    @Implement(clusterContract.streamTasks)
-    streamTasks() {
-        return procedure(clusterContract.streamTasks).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .streamTasks(input)
-        })
-    }
+	@Implement(clusterContract.listTasks)
+	listTasks() {
+		return procedure(clusterContract.listTasks).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).listTasks(input);
+		});
+	}
 
-    @Implement(clusterContract.getNodeResources)
-    getNodeResources() {
-        return procedure(clusterContract.getNodeResources).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .getNodeResources(input)
-        })
-    }
+	@Implement(clusterContract.streamTasks)
+	streamTasks() {
+		return procedure(clusterContract.streamTasks).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).streamTasks(input);
+		});
+	}
 
-    @Implement(clusterContract.streamNodeResources)
-    streamNodeResources() {
-        return procedure(clusterContract.streamNodeResources).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', clusterContract)
-                    .streamNodeResources(input)
-            }
-        )
-    }
+	@Implement(clusterContract.getNodeResources)
+	getNodeResources() {
+		return procedure(clusterContract.getNodeResources).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).getNodeResources(input);
+		});
+	}
 
-    @Implement(clusterContract.getSwarmConfig)
-    getSwarmConfig() {
-        return procedure(clusterContract.getSwarmConfig).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .getSwarmConfig(input)
-        })
-    }
+	@Implement(clusterContract.streamNodeResources)
+	streamNodeResources() {
+		return procedure(clusterContract.streamNodeResources).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).streamNodeResources(input);
+		});
+	}
 
-    @Implement(clusterContract.streamSwarmConfig)
-    streamSwarmConfig() {
-        return procedure(clusterContract.streamSwarmConfig).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .streamSwarmConfig(input)
-        })
-    }
+	@Implement(clusterContract.getSwarmConfig)
+	getSwarmConfig() {
+		return procedure(clusterContract.getSwarmConfig).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).getSwarmConfig(input);
+		});
+	}
 
-    @Implement(clusterContract.setSwarmConfig)
-    setSwarmConfig() {
-        return procedure(clusterContract.setSwarmConfig).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', clusterContract)
-                .setSwarmConfig(input)
-        })
-    }
+	@Implement(clusterContract.streamSwarmConfig)
+	streamSwarmConfig() {
+		return procedure(clusterContract.streamSwarmConfig).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).streamSwarmConfig(input);
+		});
+	}
+
+	@Implement(clusterContract.setSwarmConfig)
+	setSwarmConfig() {
+		return procedure(clusterContract.setSwarmConfig).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", clusterContract).setSwarmConfig(input);
+		});
+	}
 }

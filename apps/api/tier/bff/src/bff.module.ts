@@ -27,6 +27,7 @@ import { TraefikCoreModule } from '@/core/modules/traefik/traefik.module'
 
 import { ServiceClientModule } from './clients/service-client.module'
 import { SetupDomainModule } from './domains/setup/setup.module'
+import { AttentionModule } from './modules/attention/attention.module'
 import { PlatformConsoleModule } from './modules/console/platform-console.module'
 import { OrchestrationModule } from './modules/dashboard/orchestration.module'
 import { DelegationModule } from './modules/delegation/delegation.module'
@@ -166,6 +167,9 @@ export class BffModule extends createModuleContext({
         // Front-facing composition. Each screen module owns the shape the front
         // consumes and calls whatever services it needs.
         OrchestrationModule,
+        // The operations inbox: one server-owned queue derived from approvals,
+        // admissions, deployments and the edge/mesh (see `modules/attention/`).
+        AttentionModule,
         PlatformHealthModule,
         PlatformConsoleModule,
 

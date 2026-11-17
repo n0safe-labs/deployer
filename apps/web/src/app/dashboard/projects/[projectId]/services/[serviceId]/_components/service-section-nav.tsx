@@ -5,19 +5,15 @@ import {
     Settings2,
     Layers3,
     ScrollText,
-    GitBranch,
-    Activity,
     type LucideIcon,
 } from 'lucide-react'
 
 import { useProjectCan } from '@/lib/access/project-permissions'
 import {
+    AuthDashboardDeployments,
     AuthDashboardProjectsProjectIdServicesServiceId,
     AuthDashboardProjectsProjectIdServicesServiceIdConfiguration,
-    AuthDashboardProjectsProjectIdServicesServiceIdDeployments,
     AuthDashboardProjectsProjectIdServicesServiceIdLogs,
-    AuthDashboardProjectsProjectIdServicesServiceIdMonitoring,
-    AuthDashboardProjectsProjectIdServicesServiceIdPreviews,
 } from '@/routes'
 
 import {
@@ -41,19 +37,14 @@ const sections: readonly {
 }[] = [
     { key: 'overview', title: 'Overview', icon: LayoutDashboard },
     { key: 'deployments', title: 'Deployments', icon: Layers3 },
-    { key: 'logs', title: 'Activity', icon: ScrollText },
-    { key: 'monitoring', title: 'Monitoring', icon: Activity },
-    { key: 'previews', title: 'Previews', icon: GitBranch },
     { key: 'configuration', title: 'Configuration', icon: Settings2 },
+    { key: 'logs', title: 'Logs', icon: ScrollText },
 ]
 
 const sectionRoute = {
     overview: AuthDashboardProjectsProjectIdServicesServiceId,
     configuration: AuthDashboardProjectsProjectIdServicesServiceIdConfiguration,
-    deployments: AuthDashboardProjectsProjectIdServicesServiceIdDeployments,
     logs: AuthDashboardProjectsProjectIdServicesServiceIdLogs,
-    previews: AuthDashboardProjectsProjectIdServicesServiceIdPreviews,
-    monitoring: AuthDashboardProjectsProjectIdServicesServiceIdMonitoring,
 } as const
 
 /**
@@ -78,18 +69,31 @@ export function ServiceSectionNav({
         : sections.filter((section) => section.key !== 'configuration')
 
     const items: ScopedNavItem[] = visibleSections.map(
-        ({ key, title, icon }) => {
-            const Route = sectionRoute[key]
-            return {
-                key,
-                title,
-                icon,
-                active: active === key,
-                renderLink: ({
-                    className,
-                    children,
-                    'aria-current': ariaCurrent,
-                }) => (
+        ({ key, title, icon }) => ({
+            key,
+            title,
+            icon,
+            active: active === key,
+            renderLink: ({
+                className,
+                children,
+                'aria-current': ariaCurrent,
+            }) => {
+                // Deployments is the global run list scoped by service, not a
+                // service route.
+                if (key === 'deployments') {
+                    return (
+                        <AuthDashboardDeployments.Link
+                            search={{ service: serviceId }}
+                            className={className}
+                            aria-current={ariaCurrent}
+                        >
+                            {children}
+                        </AuthDashboardDeployments.Link>
+                    )
+                }
+                const Route = sectionRoute[key]
+                return (
                     <Route.Link
                         projectId={projectId}
                         serviceId={serviceId}
@@ -99,9 +103,9 @@ export function ServiceSectionNav({
                     >
                         {children}
                     </Route.Link>
-                ),
-            }
-        }
+                )
+            },
+        })
     )
     return <ScopedSectionNav label="Service sections" items={items} />
 }

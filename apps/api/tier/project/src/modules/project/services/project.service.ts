@@ -132,6 +132,8 @@ export class ProjectServiceImpl {
             description?: string | null
             baseDomain?: string | null
             settings?: Record<string, unknown> | null
+            /** `null` restores; a timestamp archives. Stamped here, not by the caller. */
+            archivedAt?: string | null
         }
     ) {
         return Effect.gen(function* () {
@@ -140,11 +142,20 @@ export class ProjectServiceImpl {
             const projects = yield* ProjectStore
             const events = yield* ProjectEventService
 
+            // The client says WHETHER to archive; the server says WHEN.
+            const archivedAt =
+                data.archivedAt === undefined
+                    ? undefined
+                    : data.archivedAt === null
+                      ? null
+                      : new Date().toISOString()
+
             const updated = yield* projects.update(id, {
                 name: data.name,
                 description: data.description,
                 baseDomain: data.baseDomain,
                 settings: data.settings,
+                archivedAt,
             })
             if (!updated) {
                 return yield* Effect.fail(
@@ -154,7 +165,8 @@ export class ProjectServiceImpl {
 
             const changedFields = Object.keys(data).filter((key) => {
                 const value = (data as Record<string, unknown>)[key]
-                return value !== undefined && value !== null
+                // `null` is a real change here (restore clears `archivedAt`).
+                return value !== undefined
             })
             yield* events.emitEffect(
                 'projectUpdated',
@@ -405,6 +417,79 @@ export class ProjectServiceImpl {
         })
     }
 
+    /**
+     * Hand the project to another member (`P10`).
+     *
+     * Owner-only, not `admin`: ownership is the `ownerId` column, and `maintainer`
+     * administers membership without owning the project. The target must already
+     * be a collaborator — a transfer is not an invitation — and the previous owner
+     * is demoted to `maintainer` by the store in the same transaction that moves
+     * `ownerId`, leaving no state where the project has two owners or none.
+     */
+    transferOwnership(
+        projectId: string,
+        requesterId: string,
+        targetUserId: string
+    ) {
+        return Effect.gen(function* () {
+            const project = yield* assertProjectAccess(
+                projectId,
+                requesterId,
+                'admin'
+            )
+            yield* rule(() => {
+                projectRules.assertCanTransfer(project, requesterId)
+            })
+
+            if (targetUserId === requesterId) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: 'The project is already yours',
+                    })
+                )
+            }
+
+            const projects = yield* ProjectStore
+            const events = yield* ProjectEventService
+
+            const target = yield* projects.findCollaboratorByUserAndProject(
+                targetUserId,
+                projectId
+            )
+            if (!target) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'Ownership can only be transferred to an existing member',
+                    })
+                )
+            }
+
+            const updated = yield* projects.transferOwnership(
+                projectId,
+                requesterId,
+                targetUserId
+            )
+            if (!updated) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+
+            yield* events.emitEffect(
+                'projectOwnershipTransferred',
+                { projectId },
+                {
+                    projectId,
+                    previousOwnerId: requesterId,
+                    ownerId: targetUserId,
+                    timestamp: new Date().toISOString(),
+                }
+            )
+
+            return updated
+        })
+    }
+
     // ========================================
     // ENVIRONMENTS
     // ========================================
@@ -507,6 +592,19 @@ export class ProjectServiceImpl {
     ) {
         return Effect.gen(function* () {
             yield* assertProjectAccess(projectId, requesterId, 'admin')
+
+            // Pause/resume is the only boolean patch here; reject a non-boolean
+            // instead of letting SQL store a truthy string ("false" would pause).
+            if (
+                data.isActive !== undefined &&
+                typeof data.isActive !== 'boolean'
+            ) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: 'isActive must be a boolean',
+                    })
+                )
+            }
 
             const projects = yield* ProjectStore
             const env = yield* projects.findEnvironmentById(environmentId)

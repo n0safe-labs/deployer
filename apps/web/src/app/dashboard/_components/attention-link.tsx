@@ -1,13 +1,9 @@
 'use client'
 
 import {
-    AuthDashboardCluster,
     AuthDashboardDeployments,
-    AuthDashboardNetworkIngress,
-    AuthDashboardNetworkMesh,
+    AuthDashboardNetwork,
     AuthDashboardNodes,
-    AuthDashboardNodesCapacity,
-    AuthDashboardProjectsProjectIdServicesServiceIdDeployments,
     DashboardAnalytics,
 } from '@/routes'
 
@@ -17,7 +13,7 @@ import type { ReactNode } from 'react'
 const cls =
     'text-xs font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring'
 
-/** Renders the typed link an attention item points at. */
+/** Renders the typed link an attention item points at, in the wave-2 tree. */
 export function AttentionLink({
     item,
     children,
@@ -28,9 +24,12 @@ export function AttentionLink({
     switch (item.target) {
         case 'cluster':
             return (
-                <AuthDashboardCluster.Link className={cls}>
+                <AuthDashboardNodes.Link
+                    search={{ tab: 'membership' }}
+                    className={cls}
+                >
                     {children}
-                </AuthDashboardCluster.Link>
+                </AuthDashboardNodes.Link>
             )
         case 'nodes':
             return (
@@ -40,21 +39,27 @@ export function AttentionLink({
             )
         case 'nodes-capacity':
             return (
-                <AuthDashboardNodesCapacity.Link className={cls}>
+                <AuthDashboardNodes.Link
+                    search={{ tab: 'capacity' }}
+                    className={cls}
+                >
                     {children}
-                </AuthDashboardNodesCapacity.Link>
+                </AuthDashboardNodes.Link>
             )
         case 'network-mesh':
             return (
-                <AuthDashboardNetworkMesh.Link className={cls}>
+                <AuthDashboardNodes.Link
+                    search={{ tab: 'membership' }}
+                    className={cls}
+                >
                     {children}
-                </AuthDashboardNetworkMesh.Link>
+                </AuthDashboardNodes.Link>
             )
         case 'network-ingress':
             return (
-                <AuthDashboardNetworkIngress.Link className={cls}>
+                <AuthDashboardNetwork.Link className={cls}>
                     {children}
-                </AuthDashboardNetworkIngress.Link>
+                </AuthDashboardNetwork.Link>
             )
         case 'analytics':
             return (
@@ -63,15 +68,16 @@ export function AttentionLink({
                 </DashboardAnalytics.Link>
             )
         case 'deployment':
-            return item.projectId !== undefined &&
-                item.serviceId !== undefined ? (
-                <AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link
-                    projectId={item.projectId}
-                    serviceId={item.serviceId}
+            return item.projectId !== undefined ? (
+                <AuthDashboardDeployments.Link
+                    search={{
+                        project: item.projectId,
+                        service: item.serviceId,
+                    }}
                     className={cls}
                 >
                     {children}
-                </AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link>
+                </AuthDashboardDeployments.Link>
             ) : (
                 <AuthDashboardDeployments.Link className={cls}>
                     {children}

@@ -13,4 +13,6 @@ export const meshInvalidations: ReturnType<
     >
 > = defineInvalidations(meshEndpoints, {
     updateNodeConfig: ({ keys }) => [keys.getNodeConfig(), keys.getLocalNode()],
+    issueJoinToken: ({ keys }) => [keys.listJoinTokens()],
+    revokeJoinToken: ({ keys }) => [keys.listJoinTokens()],
 })

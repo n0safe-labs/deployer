@@ -1,19 +1,18 @@
 /**
- * Service detail sections, resolved from the URL.
+ * Service detail tabs, resolved from the URL.
  *
- * Each section is its own route (`/deployments`, `/logs`, `/configuration/…`),
- * so the URL already carries it: `useSelectedLayoutSegment()` is the state and
- * there is nothing extra to persist. `configuration` covers its sub-pages
- * (general, provider, environment, network, preview) because the segment only
- * names the first level.
+ * `overview`, `configuration` and `logs` are service routes, so
+ * `useSelectedLayoutSegment()` is the state and there is nothing extra to
+ * persist. `configuration` covers its sub-pages (general, provider,
+ * environment, network) because the segment only names the first level.
+ * `deployments` is a tab, not a route: it points at the global run list filtered
+ * by service, so it is never the active segment.
  */
 export const SERVICE_SECTIONS = [
     'overview',
     'configuration',
     'deployments',
     'logs',
-    'previews',
-    'monitoring',
 ] as const
 
 export type ServiceSection = (typeof SERVICE_SECTIONS)[number]

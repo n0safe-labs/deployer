@@ -22,7 +22,13 @@ import {
     type ErrorDefinitionBuilder,
 } from '@deployer/orpc-utils'
 
+import { setupPreflightReportSchema } from './preflight.schema'
+
 const setupStateOps = standard.zod(setupStateSnapshotSchema, 'setupState')
+const setupPreflightOps = standard.zod(
+    setupPreflightReportSchema,
+    'setupPreflight'
+)
 const setupNodeStatusOps = standard.zod(
     nodeConfigStatusSchema,
     'setupNodeStatus'
@@ -94,6 +100,22 @@ export const setupContract = oc
             .path('/node-status')
             .input((b) => b.body(z.object({}).optional()))
             .output((b) => b.body(nodeConfigStatusSchema))
+            .errors((e) => setupDomainErrorContracts(e))
+            .build(),
+
+        /**
+         * The welcome screen's preflight list: Docker version, required ports,
+         * WireGuard, RAM/disk and "already installed".
+         *
+         * Answered even on a configured node (the `already-installed` check is a
+         * FAILED result there), because the operator opening a bookmarked setup
+         * URL deserves the reason they cannot continue — not a bare 409.
+         */
+        getPreflight: setupPreflightOps
+            .list()
+            .path('/preflight')
+            .input((b) => b.body(z.object({}).optional()))
+            .output((b) => b.body(setupPreflightReportSchema))
             .errors((e) => setupDomainErrorContracts(e))
             .build(),
 
@@ -242,3 +264,4 @@ export const setupContract = oc
 // describes a different process: setup answers some reads locally (the API does
 // not exist yet) and orchestrates work the API cannot report on. See the file.
 export * from './app.contract'
+export * from './preflight.schema'

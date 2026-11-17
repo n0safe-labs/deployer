@@ -70,6 +70,18 @@ export const projectEventContracts = {
         )
         .build(),
 
+    projectOwnershipTransferred: contractBuilder()
+        .input(z.object({ projectId: z.string() }))
+        .output(
+            z.object({
+                projectId: z.string(),
+                previousOwnerId: z.string(),
+                ownerId: z.string(),
+                timestamp: z.string(),
+            })
+        )
+        .build(),
+
     projectEnvironmentCreated: contractBuilder()
         .input(z.object({ projectId: z.string() }))
         .output(

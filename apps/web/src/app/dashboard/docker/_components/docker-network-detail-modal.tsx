@@ -22,7 +22,7 @@ import {
 import { useDockerRuntimeEntityDetail } from '@/domains/docker/hooks'
 
 import { shortId } from '../_utils/format'
-import { describeNetwork, isBuiltInNetwork } from '../networks/_utils/networks'
+import { describeNetwork, isBuiltInNetwork } from '../storage/_utils/networks'
 
 import { DockerContainerDetailModalTrigger } from './container-detail-modal'
 import { DockerCopyButton } from './docker-copy-button'

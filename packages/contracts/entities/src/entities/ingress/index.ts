@@ -17,6 +17,7 @@ export {
     enabledLanes,
     lanesForVisibility,
     ingressExposure,
+    publicLaneServing,
 } from './lanes.schema'
 
 export type {

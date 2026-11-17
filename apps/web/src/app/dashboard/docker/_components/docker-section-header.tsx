@@ -7,9 +7,7 @@ import {
     AuthDashboardDockerContainers,
     AuthDashboardDockerImages,
     AuthDashboardDockerLogs,
-    AuthDashboardDockerNetworks,
-    AuthDashboardDockerShell,
-    AuthDashboardDockerVolumes,
+    AuthDashboardDockerStorage,
 } from '@/routes'
 
 import { DockerPageHeader } from './docker-page-header'
@@ -41,28 +39,16 @@ const HEADERS: readonly HeaderCopy[] = [
             "Images stored on this node's engine. Removing an image frees disk space but containers using it keep running until recreated.",
     },
     {
-        href: AuthDashboardDockerNetworks(),
-        title: 'Networks',
+        href: AuthDashboardDockerStorage(),
+        title: 'Storage',
         description:
-            'Docker networks on this node and the containers attached to them. Mesh (WireGuard) networking is under Network.',
-    },
-    {
-        href: AuthDashboardDockerVolumes(),
-        title: 'Volumes',
-        description:
-            'Persistent volumes on this node. Removing a volume permanently deletes the data it holds.',
+            'Docker networks and the containers attached to them, and the persistent volumes on this node. Mesh (WireGuard) networking is under Network; removing a volume deletes the data it holds.',
     },
     {
         href: AuthDashboardDockerActivity(),
         title: 'Engine activity',
         description:
             'Live feed of what the Docker engine on this node is doing: containers starting, dying, images pulled, networks created.',
-    },
-    {
-        href: AuthDashboardDockerShell(),
-        title: 'Container shell',
-        description:
-            "An interactive shell inside a container on this node. Commands run with that container's privileges.",
     },
 ]
 

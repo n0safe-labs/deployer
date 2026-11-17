@@ -54,7 +54,7 @@ import { useSession } from '@/lib/auth'
 import {
     AuthDashboardDeployments,
     AuthDashboardProjectsProjectId,
-    AuthDashboardProjectsProjectIdConfiguration,
+    AuthDashboardProjectsProjectIdSettings,
 } from '@/routes'
 
 import {
@@ -452,7 +452,7 @@ export function DashboardProjectsView() {
                                                                 size="icon"
                                                                 className="size-8"
                                                             >
-                                                                <AuthDashboardProjectsProjectIdConfiguration.Link
+                                                                <AuthDashboardProjectsProjectIdSettings.Link
                                                                     projectId={
                                                                         project.id
                                                                     }
@@ -460,7 +460,7 @@ export function DashboardProjectsView() {
                                                                     title="Settings"
                                                                 >
                                                                     <Settings className="size-4" />
-                                                                </AuthDashboardProjectsProjectIdConfiguration.Link>
+                                                                </AuthDashboardProjectsProjectIdSettings.Link>
                                                             </Button>
                                                             <Button
                                                                 variant="ghost"

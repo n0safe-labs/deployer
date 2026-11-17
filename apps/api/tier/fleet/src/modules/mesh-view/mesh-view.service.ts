@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import { Context, Effect, Schedule, Stream } from 'effect'
 import z from 'zod/v4'
 
@@ -13,6 +15,11 @@ import {
     type NodeAgentNodesResult,
     type NodeAgentSnapshot,
 } from '@deployer/contracts-entities'
+import type {
+    MeshJoinToken,
+    MeshListJoinTokensResult,
+    MeshRevokeJoinTokenResult,
+} from '@deployer/fleet-contracts'
 import { domainError } from '@n0safe-labs/effect-core'
 
 import { FleetInvalid } from '../../core/fleet.errors'
@@ -25,6 +32,29 @@ const CALL = { context: {} } as const
 
 /** How often the topology stream looks again. */
 const TOPOLOGY_POLL_MS = 3_000
+
+/**
+ * How long an expired token stays listed after it can no longer be redeemed.
+ *
+ * The ledger is in memory (the agent has no listing of its own), so it has to be
+ * bounded: after this window a token is dropped and stops being a list entry.
+ */
+const TOKEN_RETENTION_MS = 60 * 60 * 1000
+
+/** One token this process issued. The value never leaves the server again: the list exposes `id`. */
+type IssuedToken = {
+    readonly id: string
+    readonly token: string
+    readonly issuedAt: number
+    readonly expiresAt: number
+    revoked: boolean
+}
+
+const tokenStatus = (
+    entry: IssuedToken,
+    now: number
+): MeshJoinToken['status'] =>
+    entry.revoked ? 'revoked' : entry.expiresAt <= now ? 'expired' : 'active'
 
 /** The agent answered, but with something this service does not understand, or the call failed. */
 export class MeshAgentCallFailed extends domainError(
@@ -180,6 +210,16 @@ export type MeshViewShape = {
         FleetInvalid | MeshAgentCallFailed,
         MeshAgent
     >
+    /** Tokens this node issued, newest first; expired ones are pruned after a retention window. */
+    readonly listJoinTokens: () => Effect.Effect<MeshListJoinTokensResult>
+    /** Revoke a token by the opaque id the list returned. Unknown id = not revoked, never an error. */
+    readonly revokeJoinToken: (
+        id: string
+    ) => Effect.Effect<
+        MeshRevokeJoinTokenResult,
+        FleetInvalid | MeshAgentCallFailed,
+        MeshAgent
+    >
 }
 
 /**
@@ -192,6 +232,17 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
     'fleet/MeshView'
 ) {
     static readonly live = class MeshViewImpl implements MeshViewShape {
+        /**
+         * The tokens this process issued. In memory on purpose: the agent that mints them revokes
+         * by VALUE but cannot list, so this is the only place an id → token mapping can exist
+         * without persisting the swarm credential anywhere else.
+         */
+        private readonly issued: Map<string, IssuedToken>
+
+        constructor(issued: Map<string, IssuedToken> = new Map()) {
+            this.issued = issued
+        }
+
         localNode(): ReturnType<MeshViewShape['localNode']> {
             return Effect.gen(function* () {
                 return yield* localNodeWith(yield* MeshAgent)
@@ -289,7 +340,7 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
         issueToken(
             input: NodeAgentJoinTokenInput
         ): ReturnType<MeshViewShape['issueToken']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const link = (yield* MeshAgent).link()
                 if (link === undefined) {
                     return yield* new FleetInvalid({
@@ -306,7 +357,79 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
                         asCallFailure(error, 'roster.token')
                     )
                 )
+                const id = randomUUID()
+                self.issued.set(id, {
+                    id,
+                    token: token.token,
+                    issuedAt: Date.now(),
+                    expiresAt: token.expiresAt,
+                    revoked: false,
+                })
                 return token
+            })
+        }
+
+        listJoinTokens(): ReturnType<MeshViewShape['listJoinTokens']> {
+            return Effect.sync(() => {
+                const now = Date.now()
+                for (const [id, entry] of this.issued) {
+                    if (entry.expiresAt + TOKEN_RETENTION_MS < now) {
+                        this.issued.delete(id)
+                    }
+                }
+                const items = [...this.issued.values()]
+                    .map(
+                        (entry): MeshJoinToken => ({
+                            id: entry.id,
+                            issuedAt: entry.issuedAt,
+                            expiresAt: entry.expiresAt,
+                            status: tokenStatus(entry, now),
+                        })
+                    )
+                    .sort((a, b) => b.issuedAt - a.issuedAt)
+                return { items } satisfies MeshListJoinTokensResult
+            })
+        }
+
+        revokeJoinToken(
+            id: string
+        ): ReturnType<MeshViewShape['revokeJoinToken']> {
+            return Effect.gen({ self: this }, function* () {
+                const entry = self.issued.get(id)
+                // Revoking what this node never issued is not a failure it can rule on.
+                if (entry === undefined) {
+                    return {
+                        id,
+                        revoked: false,
+                    } satisfies MeshRevokeJoinTokenResult
+                }
+                if (entry.revoked) {
+                    return {
+                        id,
+                        revoked: true,
+                    } satisfies MeshRevokeJoinTokenResult
+                }
+                const link = (yield* MeshAgent).link()
+                if (link === undefined) {
+                    return yield* new FleetInvalid({
+                        reason: 'This node has no mesh agent, so it cannot revoke a join token',
+                    })
+                }
+                yield* ask(
+                    link,
+                    ['roster', 'revoke'],
+                    { token: entry.token },
+                    z.object({ revoked: z.boolean() })
+                ).pipe(
+                    Effect.mapError((error) =>
+                        asCallFailure(error, 'roster.revoke')
+                    )
+                )
+                entry.revoked = true
+                return {
+                    id,
+                    revoked: true,
+                } satisfies MeshRevokeJoinTokenResult
             })
         }
     }

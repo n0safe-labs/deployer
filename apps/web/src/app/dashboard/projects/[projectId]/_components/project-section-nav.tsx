@@ -5,24 +5,18 @@ import {
     Boxes,
     Layers3,
     Rocket,
-    Network,
-    Globe,
     Users,
     Settings2,
-    KeyRound,
     type LucideIcon,
 } from 'lucide-react'
 
 import {
+    AuthDashboardDeployments,
     AuthDashboardProjectsProjectId,
     AuthDashboardProjectsProjectIdServices,
     AuthDashboardProjectsProjectIdEnvironments,
-    AuthDashboardProjectsProjectIdConfiguration,
-    AuthDashboardProjectsProjectIdDependencies,
-    AuthDashboardProjectsProjectIdDeployments,
+    AuthDashboardProjectsProjectIdSettings,
     AuthDashboardProjectsProjectIdTeam,
-    AuthDashboardProjectsProjectIdDomains,
-    AuthDashboardProjectsProjectIdSecrets,
 } from '@/routes'
 
 import {
@@ -33,13 +27,10 @@ import {
 type ProjectSection =
     | 'overview'
     | 'services'
-    | 'environments'
-    | 'configuration'
-    | 'dependencies'
     | 'deployments'
+    | 'environments'
+    | 'settings'
     | 'team'
-    | 'domains'
-    | 'secrets'
 
 interface ProjectSectionNavProps {
     projectId: string
@@ -53,25 +44,18 @@ const sections: readonly {
 }[] = [
     { key: 'overview', title: 'Overview', icon: LayoutDashboard },
     { key: 'services', title: 'Services', icon: Boxes },
-    { key: 'environments', title: 'Environments', icon: Layers3 },
     { key: 'deployments', title: 'Deployments', icon: Rocket },
-    { key: 'dependencies', title: 'Dependencies', icon: Network },
-    { key: 'domains', title: 'Domains', icon: Globe },
-    { key: 'secrets', title: 'Secrets', icon: KeyRound },
+    { key: 'environments', title: 'Environments', icon: Layers3 },
+    { key: 'settings', title: 'Settings', icon: Settings2 },
     { key: 'team', title: 'Team', icon: Users },
-    { key: 'configuration', title: 'Settings', icon: Settings2 },
 ]
 
 const sectionRoute = {
     overview: AuthDashboardProjectsProjectId,
     services: AuthDashboardProjectsProjectIdServices,
     environments: AuthDashboardProjectsProjectIdEnvironments,
-    configuration: AuthDashboardProjectsProjectIdConfiguration,
-    dependencies: AuthDashboardProjectsProjectIdDependencies,
-    deployments: AuthDashboardProjectsProjectIdDeployments,
+    settings: AuthDashboardProjectsProjectIdSettings,
     team: AuthDashboardProjectsProjectIdTeam,
-    domains: AuthDashboardProjectsProjectIdDomains,
-    secrets: AuthDashboardProjectsProjectIdSecrets,
 } as const
 
 /** Project section tabs: same tab strip as every other section, scrolls horizontally at 375 px. */
@@ -79,18 +63,31 @@ export function ProjectSectionNav({
     projectId,
     active,
 }: ProjectSectionNavProps) {
-    const items: ScopedNavItem[] = sections.map(({ key, title, icon }) => {
-        const Route = sectionRoute[key]
-        return {
-            key,
-            title,
-            icon,
-            active: active === key,
-            renderLink: ({
-                className,
-                children,
-                'aria-current': ariaCurrent,
-            }) => (
+    const items: ScopedNavItem[] = sections.map(({ key, title, icon }) => ({
+        key,
+        title,
+        icon,
+        active: active === key,
+        renderLink: ({
+            className,
+            children,
+            'aria-current': ariaCurrent,
+        }) => {
+            // Deployments is the global run list scoped by query, not a project
+            // route.
+            if (key === 'deployments') {
+                return (
+                    <AuthDashboardDeployments.Link
+                        search={{ project: projectId }}
+                        className={className}
+                        aria-current={ariaCurrent}
+                    >
+                        {children}
+                    </AuthDashboardDeployments.Link>
+                )
+            }
+            const Route = sectionRoute[key]
+            return (
                 <Route.Link
                     projectId={projectId}
                     className={className}
@@ -98,8 +95,8 @@ export function ProjectSectionNav({
                 >
                     {children}
                 </Route.Link>
-            ),
-        }
-    })
+            )
+        },
+    }))
     return <ScopedSectionNav label="Project sections" items={items} />
 }

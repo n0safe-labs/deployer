@@ -6,4 +6,7 @@ export const layout = false
 export const Route = {
     name: 'AuthDashboardNodes',
     params: z.object({}),
+    search: z.object({
+        tab: z.enum(['fleet', 'membership', 'capacity']).optional(),
+    }),
 }

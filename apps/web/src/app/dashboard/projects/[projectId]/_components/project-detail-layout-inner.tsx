@@ -21,7 +21,7 @@ import {
 } from '@/lib/orpc/typed-errors'
 import {
     AuthDashboardProjects,
-    AuthDashboardProjectsProjectIdConfiguration,
+    AuthDashboardProjectsProjectIdSettings,
 } from '@/routes'
 
 import { ProjectDetailSkeleton } from './project-detail-skeleton'
@@ -68,19 +68,11 @@ export function ProjectDetailLayoutInner({
               ? 'services'
               : segment === 'environments'
                 ? 'environments'
-                : segment === 'dependencies'
-                  ? 'dependencies'
-                  : segment === 'deployments'
-                    ? 'deployments'
-                    : segment === 'configuration'
-                      ? 'configuration'
-                      : segment === 'team'
-                        ? 'team'
-                        : segment === 'domains'
-                          ? 'domains'
-                          : segment === 'secrets'
-                            ? 'secrets'
-                            : 'overview'
+                : segment === 'settings'
+                  ? 'settings'
+                  : segment === 'team'
+                    ? 'team'
+                    : 'overview'
 
     // Loading state
     if (isLoading) {
@@ -147,14 +139,14 @@ export function ProjectDetailLayoutInner({
                     title={projectName}
                     description={projectDescription ?? undefined}
                     actions={
-                        <AuthDashboardProjectsProjectIdConfiguration.Link
+                        <AuthDashboardProjectsProjectIdSettings.Link
                             projectId={projectId}
                         >
                             <Button variant="outline" size="sm">
                                 <Settings className="mr-1 size-4" />
                                 Settings
                             </Button>
-                        </AuthDashboardProjectsProjectIdConfiguration.Link>
+                        </AuthDashboardProjectsProjectIdSettings.Link>
                     }
                 />
             </div>

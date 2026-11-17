@@ -37,6 +37,8 @@ export interface NodeDetail {
     lastSeenAt: string | null
     /** Null when the Swarm inventory read failed: unavailable, not "unknown". */
     engineState: NodeEngineState | null
+    /** Engine labels; `{}` when the node carries none or the inventory read failed. */
+    labels: Record<string, string>
 }
 
 export interface AllocationRow {
@@ -133,7 +135,7 @@ export function NodeOverviewTab({
                             compact
                             icon={Cpu}
                             title="No allocation for this node"
-                            description="Without an allocation the scheduler does not place services here. Grant one under Nodes → Capacity & admissions."
+                            description="Without an allocation the scheduler does not place services here. Grant one under Nodes → Capacity."
                         />
                     ) : (
                         <Table>

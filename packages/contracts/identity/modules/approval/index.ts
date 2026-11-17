@@ -91,6 +91,8 @@ export const approvalListContract = approvalOps
  *
  * Three refusals the service makes: the requester cannot decide their own request, the caller needs a fresh passkey
  * proof, and a request that expired or was already decided is not reopened.
+ *
+ * `reason` is optional: an approver may say WHY, and it is recorded on the audit row for that decision.
  */
 export const approvalDecideContract = approvalOps
     .create()
@@ -98,7 +100,12 @@ export const approvalDecideContract = approvalOps
     .input((b) =>
         b
             .params(z.object({ id: z.uuid() }))
-            .body(z.object({ decision: z.enum(['approve', 'deny']) }))
+            .body(
+                z.object({
+                    decision: z.enum(['approve', 'deny']),
+                    reason: z.string().min(1).max(500).optional(),
+                })
+            )
     )
     .output(accessRequestSchema)
     .tags('Approvals')

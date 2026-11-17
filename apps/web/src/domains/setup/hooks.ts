@@ -15,6 +15,7 @@ import {
     getErrorMessage,
 } from '@/lib/orpc/typed-errors'
 
+import { readSetupClaim, setupClaimContext } from './claim'
 import { setupEndpoints } from './endpoints'
 
 // ─── Query keys ───────────────────────────────────────────────────────────────
@@ -23,6 +24,7 @@ const setupKeys = {
     all: ['setup'] as const,
     state: () => [...setupKeys.all, 'state'] as const,
     nodeStatus: () => [...setupKeys.all, 'nodeStatus'] as const,
+    preflight: () => [...setupKeys.all, 'preflight'] as const,
 }
 
 // ─── Query hooks ──────────────────────────────────────────────────────────────
@@ -70,13 +72,45 @@ export function useNodeStatus(options?: { enabled?: boolean }) {
 // ─── Pre-flight probes ────────────────────────────────────────────────────────
 
 /**
+ * The welcome screen's preflight list (Docker, ports, WireGuard, RAM/disk,
+ * already-installed).
+ *
+ * Read-only, so `ready: false` is data for the screen, not an error state. The
+ * claim token travels in the header because the setup surface needs proof the
+ * caller opened the installer's URL — and it is read at call time so a token
+ * adopted from `?claim=` on this page is already in `sessionStorage`.
+ */
+export function useSetupPreflight(options?: {
+    claim?: string | null
+    enabled?: boolean
+}) {
+    const claim = options?.claim ?? undefined
+    return useQuery({
+        queryKey: [...setupKeys.preflight(), claim ?? 'stored'],
+        queryFn: () =>
+            setupEndpoints.getPreflight.call(
+                {},
+                {
+                    context: setupClaimContext(claim ?? readSetupClaim()),
+                }
+            ),
+        enabled: options?.enabled ?? true,
+        staleTime: 15_000,
+        gcTime: 60_000,
+    })
+}
+
+/**
  * Test a PostgreSQL connection URL — instant feedback, no side effects.
  * The contract wraps the result in `{ status: 201, body: ... }`, so unwrap `.body`.
  */
 export function useProbeDatabase() {
     return useMutation({
         mutationFn: async (databaseUrl: string) => {
-            const res = await setupEndpoints.probeDatabase.call({ databaseUrl })
+            const res = await setupEndpoints.probeDatabase.call(
+                { databaseUrl },
+                { context: setupClaimContext(readSetupClaim()) }
+            )
             return res.body
         },
     })
@@ -101,7 +135,9 @@ export function useTriggerInitialize() {
 
     return useMutation({
         mutationFn: (input: SetupInitializeInput) =>
-            setupEndpoints.triggerInitialize.call(input),
+            setupEndpoints.triggerInitialize.call(input, {
+                context: setupClaimContext(readSetupClaim()),
+            }),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: setupKeys.state() })
             void queryClient.invalidateQueries({

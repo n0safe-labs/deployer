@@ -33,7 +33,7 @@ import {
     AuthDashboardAdminProvidersDnsCloudflare,
     AuthDashboardAdminProvidersDnsGoogleDns,
     AuthDashboardAdminProvidersDnsRoute53,
-    AuthDashboardNetworkIngress,
+    AuthDashboardNetwork,
 } from '@/routes'
 
 import {
@@ -195,9 +195,9 @@ const DEFS: readonly IntegrationDef[] = [
                 DNS records for your domains and Cloudflare Tunnels. The
                 Cloudflare Tunnel public edge runs on one of these accounts —
                 set that up in{' '}
-                <AuthDashboardNetworkIngress.Link className="text-primary font-medium hover:underline">
+                <AuthDashboardNetwork.Link className="text-primary font-medium hover:underline">
                     Network → Ingress &amp; edge
-                </AuthDashboardNetworkIngress.Link>
+                </AuthDashboardNetwork.Link>
                 .
             </>
         ),

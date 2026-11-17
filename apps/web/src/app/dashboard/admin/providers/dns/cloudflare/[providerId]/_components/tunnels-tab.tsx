@@ -23,7 +23,7 @@ import {
 } from '@/domains/dns-providers/hooks'
 import { useIngress } from '@/domains/reachability/hooks'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
-import { AuthDashboardNetworkIngress } from '@/routes'
+import { AuthDashboardNetwork } from '@/routes'
 
 import { RemoveAccountDialog } from '../../../../_components/remove-account-dialog'
 import { ProviderLoadError } from '../../../../_components/states'
@@ -88,9 +88,9 @@ export function TunnelsTab({ providerId }: { providerId: string }) {
                 <p className="text-muted-foreground text-sm">
                     Tunnels on this account. For the stack&apos;s own public
                     edge, use{' '}
-                    <AuthDashboardNetworkIngress.Link className="text-primary font-medium hover:underline">
+                    <AuthDashboardNetwork.Link className="text-primary font-medium hover:underline">
                         Network → Ingress &amp; edge
-                    </AuthDashboardNetworkIngress.Link>
+                    </AuthDashboardNetwork.Link>
                     , which creates and routes the tunnel for you.
                 </p>
                 <Button
@@ -269,9 +269,9 @@ export function TunnelsTab({ providerId }: { providerId: string }) {
                             This is the stack&apos;s edge tunnel: deleting it
                             cuts every node off at once. Tear the public edge
                             down from{' '}
-                            <AuthDashboardNetworkIngress.Link className="font-medium underline">
+                            <AuthDashboardNetwork.Link className="font-medium underline">
                                 Network → Ingress &amp; edge
-                            </AuthDashboardNetworkIngress.Link>
+                            </AuthDashboardNetwork.Link>
                             , which also removes its DNS record.
                         </>
                     ) : undefined

@@ -27,6 +27,7 @@
 import z from 'zod/v4'
 
 import type { IngressLanes } from './lanes.schema'
+import { publicLaneServing } from './lanes.schema'
 
 /** Least setup / least exposure first — `INGRESS_JOIN_ENTRY_POINTS` is that order. */
 export const joinEntryPointKindSchema = z.enum(['lan', 'public'])
@@ -83,9 +84,10 @@ export interface JoinEntryPointInputs {
     publicPath: PublicJoinPath | null
 }
 
-/** The public hostname the console answers on, when a public lane exists. */
+/** The public hostname the console answers on, when a public lane is serving it. */
 export function publicEntryHost(lanes: IngressLanes): string | null {
-    return lanes.public === null ? null : `web.${lanes.public.domain}`
+    const lane = lanes.public
+    return lane !== null && lane.enabled ? `web.${lane.domain}` : null
 }
 
 const NO_MEMBERS =
@@ -134,9 +136,11 @@ export function joinEntryPoints(
                   target: null,
                   hostHeader: null,
                   sources: 0,
-                  detail: entryable
-                      ? 'No public lane is enabled. Turn one on to let a node join from anywhere.'
-                      : NO_MEMBERS,
+                  detail: !entryable
+                      ? NO_MEMBERS
+                      : lanes.public !== null && !publicLaneServing(lanes)
+                        ? 'The public lane is paused: its edge is kept, but nothing is served until you resume it.'
+                        : 'No public lane is enabled. Turn one on to let a node join from anywhere.',
               }
             : {
                   kind: 'public',

@@ -60,7 +60,7 @@ import {
 } from '@/lib/orpc/typed-errors'
 import {
     AuthDashboardNetworkDns,
-    AuthDashboardNetworkIngress,
+    AuthDashboardNetwork,
     AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwork,
 } from '@/routes'
 import { useParams } from '@/routes/hooks'
@@ -678,12 +678,12 @@ function NetworkForm({
                         Network → DNS.
                     </p>
                     <div className="flex shrink-0 gap-2">
-                        <AuthDashboardNetworkIngress.Link>
+                        <AuthDashboardNetwork.Link>
                             <Button variant="outline" size="sm">
                                 Ingress &amp; edge{' '}
                                 <ArrowRight className="ml-1.5 size-3.5" />
                             </Button>
-                        </AuthDashboardNetworkIngress.Link>
+                        </AuthDashboardNetwork.Link>
                         <AuthDashboardNetworkDns.Link>
                             <Button variant="outline" size="sm">
                                 DNS <ArrowRight className="ml-1.5 size-3.5" />

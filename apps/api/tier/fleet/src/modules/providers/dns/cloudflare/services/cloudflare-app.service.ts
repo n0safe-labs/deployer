@@ -311,6 +311,10 @@ export type CloudflareAppServiceShape = {
     readonly deleteApp: (
         providerId: string
     ) => Effect.Effect<boolean, unknown, AppRequirements>
+    readonly replaceToken: (
+        providerId: string,
+        apiToken: string
+    ) => Effect.Effect<DnsProviderAppView, unknown, AppRequirements>
     readonly getCredentials: (
         providerId: string
     ) => Effect.Effect<CloudflareCredentials, unknown, AppRequirements>
@@ -468,6 +472,67 @@ export class CloudflareAppService extends Context.Service<
                         reason: `DNS provider not found: ${providerId}`,
                     })
                 STATE_CACHE.delete(providerId)
+                const state = yield* liveStateOf(store, providerId, true)
+                return { ...toView(row), state } satisfies DnsProviderAppView
+            })
+        }
+
+        /**
+         * Swap the stored token for a new one, in place.
+         *
+         * The new token is verified against Cloudflare BEFORE the row is written, and the write is a
+         * single update: a rejected token leaves the old, possibly working, credential untouched.
+         * When the edge runs on this account that is the difference between "rotated" and "the stack
+         * has no DNS credentials".
+         */
+        replaceToken(
+            providerId: string,
+            apiToken: string
+        ): ReturnType<CloudflareAppServiceShape['replaceToken']> {
+            return Effect.gen(function* () {
+                const store = yield* DnsProvidersStore
+                const existing = yield* store.findById(providerId)
+                if (!existing)
+                    return yield* new FleetNotFound({
+                        reason: `DNS provider not found: ${providerId}`,
+                    })
+
+                const client = new Cloudflare({ apiToken })
+                const verify = yield* attempt(() =>
+                    client.user.tokens.verify()
+                ).pipe(
+                    Effect.mapError(
+                        (err) =>
+                            new FleetInvalid({
+                                reason: `Invalid Cloudflare API token: ${err instanceof Error ? err.message : 'verification failed'}`,
+                            })
+                    )
+                )
+                if (verify.status !== 'active') {
+                    return yield* new FleetInvalid({
+                        reason: `Token status is "${verify.status}" — expected "active". The existing token was kept.`,
+                    })
+                }
+
+                const previous = parseCredentials(existing.credentials)
+                const accountId = yield* resolveAccountId(client)
+                const row = yield* store.updateById(providerId, {
+                    credentials: JSON.stringify({
+                        apiToken,
+                        ...(previous?.accountEmail
+                            ? { accountEmail: previous.accountEmail }
+                            : {}),
+                    }),
+                    config: { ...existing.config, accountId },
+                })
+                if (!row)
+                    return yield* new FleetNotFound({
+                        reason: `DNS provider not found: ${providerId}`,
+                    })
+                STATE_CACHE.delete(providerId)
+                yield* Effect.logInfo(
+                    `DNS provider ${providerId} token replaced`
+                )
                 const state = yield* liveStateOf(store, providerId, true)
                 return { ...toView(row), state } satisfies DnsProviderAppView
             })

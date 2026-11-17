@@ -188,6 +188,67 @@ export const meshIssueJoinTokenContract = nodeAgentJoinTokenOps
     .errors((e) => meshDomainErrorContracts(e))
     .build()
 
+// ─── Join token manager ─────────────────────────────────────────────────────
+// The agent issues and revokes a token BY VALUE and has no listing of its own.
+// This node's API therefore keeps the ledger of what it issued, so a token can
+// be listed under an opaque id and revoked without printing the credential a
+// second time. `scope` is absent because the agent has no scoped tokens yet: a
+// token is swarm-wide until it expires or is revoked.
+
+export const meshJoinTokenSchema = z.object({
+    id: z.string().min(1),
+    /** Epoch milliseconds. */
+    issuedAt: z.number().int().nonnegative(),
+    /** Epoch milliseconds; the agent refuses the token after this. */
+    expiresAt: z.number().int().nonnegative(),
+    status: z.enum(['active', 'expired', 'revoked']),
+})
+export type MeshJoinToken = z.infer<typeof meshJoinTokenSchema>
+
+export const meshListJoinTokensResultSchema = z.object({
+    items: z.array(meshJoinTokenSchema),
+})
+export type MeshListJoinTokensResult = z.infer<
+    typeof meshListJoinTokensResultSchema
+>
+
+export const meshRevokeJoinTokenResultSchema = z.object({
+    id: z.string().min(1),
+    /** False when this node never issued that id: revoked is not claimed for a token it cannot see. */
+    revoked: z.boolean(),
+})
+export type MeshRevokeJoinTokenResult = z.infer<
+    typeof meshRevokeJoinTokenResultSchema
+>
+
+const meshJoinTokensOps = standard.zod(
+    meshListJoinTokensResultSchema,
+    'meshJoinTokens'
+)
+const meshRevokeJoinTokenOps = standard.zod(
+    meshRevokeJoinTokenResultSchema,
+    'meshRevokeJoinToken'
+)
+
+/** Tokens this node issued, newest first. Expired ones are pruned, revoked ones kept for the session. */
+export const meshListJoinTokensContract = meshJoinTokensOps
+    .list()
+    .path('/enrollment/tokens')
+    .input(z.object({}))
+    .output(meshListJoinTokensResultSchema)
+    .errors((e) => meshDomainErrorContracts(e))
+    .build()
+
+/** Revoke a token by its opaque id; the agent refuses it from then on. Idempotent. */
+export const meshRevokeJoinTokenContract = meshRevokeJoinTokenOps
+    .delete()
+    .input((b) =>
+        b.params((p) => p`/enrollment/tokens/${p('id', z.string().min(1))}`)
+    )
+    .output(meshRevokeJoinTokenResultSchema)
+    .errors((e) => meshDomainErrorContracts(e))
+    .build()
+
 export const meshGetNodeConfigContract = meshNodeConfigOps
     .list()
     .path('/node/config')
@@ -226,6 +287,8 @@ export const meshContract = oc
         streamTopology: meshTopologyStreamContract,
         lookupResource: meshLookupResourceContract,
         issueJoinToken: meshIssueJoinTokenContract,
+        listJoinTokens: meshListJoinTokensContract,
+        revokeJoinToken: meshRevokeJoinTokenContract,
         getNodeConfig: meshGetNodeConfigContract,
         updateNodeConfig: meshUpdateNodeConfigContract,
         testNodeConfigDb: meshTestNodeConfigDbContract,

@@ -49,7 +49,7 @@ describe('project authz declarations', () => {
             [...audited].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
             ['domain', 13],
-            ['project', 44],
+            ['project', 45],
             ['service', 16],
         ])
     })

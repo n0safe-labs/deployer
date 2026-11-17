@@ -6,6 +6,7 @@ import {
     projectInviteCollaboratorContract,
     projectUpdateCollaboratorContract,
     projectRemoveCollaboratorContract,
+    projectTransferOwnershipContract,
 } from './collaborators'
 import {
     projectGetDeploymentConfigContract,
@@ -76,6 +77,7 @@ export const projectContract = oc
         inviteCollaborator: projectInviteCollaboratorContract,
         updateCollaborator: projectUpdateCollaboratorContract,
         removeCollaborator: projectRemoveCollaboratorContract,
+        transferOwnership: projectTransferOwnershipContract,
         // Environment management
         listEnvironments: projectListEnvironmentsContract,
         getEnvironment: projectGetEnvironmentContract,

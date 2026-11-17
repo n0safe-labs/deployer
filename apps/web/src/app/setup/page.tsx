@@ -2,17 +2,16 @@ import { safe } from '@orpc/client'
 import { redirect } from 'next/navigation'
 import React from 'react'
 
-import { SetupWizard } from '@deployer/ui/components/setup/setup-wizard'
-
-import { setupApi } from '@/domains/setup/api'
 import { setupEndpoints } from '@/domains/setup/endpoints'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import { Setup, AuthSignin } from '@/routes'
 
 // ONE wizard implementation, shared with the API's own setup page. This page
-// only supplies the web app's data access (the adapter).
+// only supplies the web app's data access (the adapter) and the welcome
+// preflight, which reads the claim the operator arrived with.
 
 import { ErrorScreen } from './_component/ErrorScreen'
+import { SetupWelcome } from './_component/SetupWelcome'
 
 import type { Metadata } from 'next'
 
@@ -35,11 +34,13 @@ export default Setup.Route(async ({ searchParams }) => {
         )
     }
 
-    // Needs setup — render the wizard in the page's own shell.
+    // The preflight and the wizard live in one client component: both need the
+    // claim token, which only the browser can read from `?claim=` /
+    // `sessionStorage`. The server still answers whether setup is needed.
     return (
         <main className="flex min-h-screen items-center justify-center p-4">
             <div className="w-full max-w-2xl">
-                <SetupWizard api={setupApi} />
+                <SetupWelcome />
             </div>
         </main>
     )

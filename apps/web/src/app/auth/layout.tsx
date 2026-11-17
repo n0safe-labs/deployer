@@ -11,10 +11,9 @@ export const metadata: Metadata = pageMetadata(
 )
 
 /**
- * The auth pages render outside the dashboard shell, so this layout is the one
+ * The auth pages render outside the console shell, so this layout is the one
  * place they get a `<main>` landmark and a focusable skip target. Centering
- * stays with each card page (`flex-1` here gives it the full viewport height);
- * `/auth/me` is a tall console page and must not be vertically centered.
+ * stays with each card page (`flex-1` here gives it the full viewport height).
  */
 export default function AuthLayout({ children }: { children: ReactNode }) {
     return (

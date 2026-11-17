@@ -77,4 +77,26 @@ export class MeshViewController {
                 return yield* view.issueToken(input)
             })
     }
+
+    @Implement(meshContract.listJoinTokens)
+    listJoinTokens() {
+        return procedure(meshContract.listJoinTokens)
+            .use(requireAuth())
+            .use(accessRequired(Cluster.can('join-token:reveal')))
+            .effect(function* () {
+                const view = yield* MeshView
+                return yield* view.listJoinTokens()
+            })
+    }
+
+    @Implement(meshContract.revokeJoinToken)
+    revokeJoinToken() {
+        return procedure(meshContract.revokeJoinToken)
+            .use(requireAuth())
+            .use(accessRequired(Cluster.can('join-token:reveal')))
+            .effect(function* ({ input }) {
+                const view = yield* MeshView
+                return yield* view.revokeJoinToken(input.params.id)
+            })
+    }
 }

@@ -12,7 +12,7 @@ import { useIngress } from '@/domains/reachability/hooks'
 import { cn } from '@/lib/utils'
 import {
     AuthDashboardAdminProvidersCodeGithub,
-    AuthDashboardNetworkDomains,
+    AuthDashboardNetworkDns,
     AuthDashboardProjects,
 } from '@/routes'
 
@@ -56,9 +56,9 @@ function StepLink({ step }: { step: OnboardingStep }) {
     }
     if (step.id === 'domain') {
         return (
-            <AuthDashboardNetworkDomains.Link className="text-primary text-xs font-medium hover:underline">
+            <AuthDashboardNetworkDns.Link className="text-primary text-xs font-medium hover:underline">
                 Open domains
-            </AuthDashboardNetworkDomains.Link>
+            </AuthDashboardNetworkDns.Link>
         )
     }
     return (

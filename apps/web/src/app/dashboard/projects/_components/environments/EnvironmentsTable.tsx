@@ -1,6 +1,14 @@
 'use client'
 
-import { Copy, Layers, Pencil, RefreshCw, Trash2 } from 'lucide-react'
+import {
+    Copy,
+    Layers,
+    Pause,
+    Pencil,
+    Play,
+    RefreshCw,
+    Trash2,
+} from 'lucide-react'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -27,6 +35,8 @@ export function EnvironmentsTable({
     statusById,
     refreshing,
     onRefreshStatus,
+    onToggleActive,
+    pausingId,
     onEdit,
     onClone,
     onDelete,
@@ -36,6 +46,9 @@ export function EnvironmentsTable({
     statusById: ReadonlyMap<string, string>
     refreshing: boolean
     onRefreshStatus: (env: ProjectEnvironment) => void
+    onToggleActive: (env: ProjectEnvironment, isActive: boolean) => void
+    /** Id of the environment whose pause/resume is in flight. */
+    pausingId: string | null
     onEdit: (env: ProjectEnvironment) => void
     onClone: (env: ProjectEnvironment) => void
     onDelete: (env: ProjectEnvironment) => void
@@ -116,6 +129,34 @@ export function EnvironmentsTable({
                                 </TableCell>
                                 <TableCell>
                                     <div className="flex justify-end gap-1">
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="size-8"
+                                            disabled={pausingId === env.id}
+                                            onClick={() => {
+                                                onToggleActive(
+                                                    env,
+                                                    !env.isActive
+                                                )
+                                            }}
+                                            title={
+                                                env.isActive
+                                                    ? 'Pause deployments — deploys stop; running services keep running'
+                                                    : 'Resume deployments'
+                                            }
+                                            aria-label={
+                                                env.isActive
+                                                    ? `Pause ${env.name}`
+                                                    : `Resume ${env.name}`
+                                            }
+                                        >
+                                            {env.isActive ? (
+                                                <Pause className="size-4" />
+                                            ) : (
+                                                <Play className="size-4" />
+                                            )}
+                                        </Button>
                                         <Button
                                             variant="ghost"
                                             size="icon"

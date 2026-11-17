@@ -6,9 +6,8 @@ import { ContainersView } from './containers/containers-view'
 import { DockerView } from './docker-view'
 import { ImagesView } from './images/images-view'
 import { DockerLogsView } from './logs/logs-view'
-import { DockerNetworksView } from './networks/networks-view'
-import { DockerShellView } from './shell/shell-view'
-import { DockerVolumesView } from './volumes/volumes-view'
+import { DockerNetworksView } from './storage/networks-view'
+import { DockerVolumesView } from './storage/volumes-view'
 
 describePageStates('Docker overview', {
     page: () => <DockerView />,
@@ -41,8 +40,4 @@ describePageStates('Docker logs', {
 describePageStates('Docker activity', {
     page: () => <DockerActivityView />,
     empty: { action: /.+/ },
-})
-describePageStates('Docker shell', {
-    page: () => <DockerShellView />,
-    empty: { action: /containers|deploy|projects/i },
 })

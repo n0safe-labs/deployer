@@ -31,175 +31,142 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { meshContract } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { meshContract } from "@deployer/fleet-contracts";
+import { procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class MeshDelegationController {
-    @Implement(meshContract.ping)
-    ping() {
-        return procedure(meshContract.ping).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients.effectFor('fleet', meshContract).ping(input)
-        })
-    }
 
-    @Implement(meshContract.getLocalNode)
-    getLocalNode() {
-        return procedure(meshContract.getLocalNode).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', meshContract)
-                .getLocalNode(input)
-        })
-    }
+	@Implement(meshContract.ping)
+	ping() {
+		return procedure(meshContract.ping).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).ping(input);
+		});
+	}
 
-    @Implement(meshContract.getNodeMetrics)
-    getNodeMetrics() {
-        return procedure(meshContract.getNodeMetrics).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', meshContract)
-                .getNodeMetrics(input)
-        })
-    }
+	@Implement(meshContract.getLocalNode)
+	getLocalNode() {
+		return procedure(meshContract.getLocalNode).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).getLocalNode(input);
+		});
+	}
 
-    @Implement(meshContract.listPeers)
-    listPeers() {
-        return procedure(meshContract.listPeers).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', meshContract)
-                .listPeers(input)
-        })
-    }
+	@Implement(meshContract.getNodeMetrics)
+	getNodeMetrics() {
+		return procedure(meshContract.getNodeMetrics).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).getNodeMetrics(input);
+		});
+	}
 
-    @Implement(meshContract.listEventStreams)
-    listEventStreams() {
-        return procedure(meshContract.listEventStreams).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', meshContract)
-                .listEventStreams(input)
-        })
-    }
+	@Implement(meshContract.listPeers)
+	listPeers() {
+		return procedure(meshContract.listPeers).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).listPeers(input);
+		});
+	}
 
-    @Implement(meshContract.findEventStreamById)
-    findEventStreamById() {
-        return procedure(meshContract.findEventStreamById).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', meshContract)
-                .findEventStreamById(input)
-        })
-    }
+	@Implement(meshContract.listEventStreams)
+	listEventStreams() {
+		return procedure(meshContract.listEventStreams).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).listEventStreams(input);
+		});
+	}
 
-    @Implement(meshContract.subscribeEventStream)
-    subscribeEventStream() {
-        return procedure(meshContract.subscribeEventStream).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', meshContract)
-                .subscribeEventStream(input)
-        })
-    }
+	@Implement(meshContract.findEventStreamById)
+	findEventStreamById() {
+		return procedure(meshContract.findEventStreamById).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).findEventStreamById(input);
+		});
+	}
 
-    @Implement(meshContract.membershipSnapshot)
-    membershipSnapshot() {
-        return procedure(meshContract.membershipSnapshot).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', meshContract)
-                .membershipSnapshot(input)
-        })
-    }
+	@Implement(meshContract.subscribeEventStream)
+	subscribeEventStream() {
+		return procedure(meshContract.subscribeEventStream).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).subscribeEventStream(input);
+		});
+	}
 
-    @Implement(meshContract.streamTopology)
-    streamTopology() {
-        return procedure(meshContract.streamTopology).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', meshContract)
-                .streamTopology(input)
-        })
-    }
+	@Implement(meshContract.membershipSnapshot)
+	membershipSnapshot() {
+		return procedure(meshContract.membershipSnapshot).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).membershipSnapshot(input);
+		});
+	}
 
-    @Implement(meshContract.lookupResource)
-    lookupResource() {
-        return procedure(meshContract.lookupResource).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', meshContract)
-                .lookupResource(input)
-        })
-    }
+	@Implement(meshContract.streamTopology)
+	streamTopology() {
+		return procedure(meshContract.streamTopology).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).streamTopology(input);
+		});
+	}
 
-    @Implement(meshContract.issueJoinToken)
-    issueJoinToken() {
-        return procedure(meshContract.issueJoinToken).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', meshContract)
-                .issueJoinToken(input)
-        })
-    }
+	@Implement(meshContract.lookupResource)
+	lookupResource() {
+		return procedure(meshContract.lookupResource).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).lookupResource(input);
+		});
+	}
 
-    @Implement(meshContract.getNodeConfig)
-    getNodeConfig() {
-        return procedure(meshContract.getNodeConfig).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', meshContract)
-                .getNodeConfig(input)
-        })
-    }
+	@Implement(meshContract.issueJoinToken)
+	issueJoinToken() {
+		return procedure(meshContract.issueJoinToken).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).issueJoinToken(input);
+		});
+	}
 
-    @Implement(meshContract.updateNodeConfig)
-    updateNodeConfig() {
-        return procedure(meshContract.updateNodeConfig).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', meshContract)
-                .updateNodeConfig(input)
-        })
-    }
+	@Implement(meshContract.listJoinTokens)
+	listJoinTokens() {
+		return procedure(meshContract.listJoinTokens).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).listJoinTokens(input);
+		});
+	}
 
-    @Implement(meshContract.testNodeConfigDb)
-    testNodeConfigDb() {
-        return procedure(meshContract.testNodeConfigDb).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', meshContract)
-                .testNodeConfigDb(input)
-        })
-    }
+	@Implement(meshContract.revokeJoinToken)
+	revokeJoinToken() {
+		return procedure(meshContract.revokeJoinToken).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).revokeJoinToken(input);
+		});
+	}
+
+	@Implement(meshContract.getNodeConfig)
+	getNodeConfig() {
+		return procedure(meshContract.getNodeConfig).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).getNodeConfig(input);
+		});
+	}
+
+	@Implement(meshContract.updateNodeConfig)
+	updateNodeConfig() {
+		return procedure(meshContract.updateNodeConfig).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).updateNodeConfig(input);
+		});
+	}
+
+	@Implement(meshContract.testNodeConfigDb)
+	testNodeConfigDb() {
+		return procedure(meshContract.testNodeConfigDb).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", meshContract).testNodeConfigDb(input);
+		});
+	}
 }

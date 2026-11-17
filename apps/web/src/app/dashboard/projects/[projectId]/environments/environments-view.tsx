@@ -94,6 +94,7 @@ export function DashboardProjectEnvironmentsView() {
     const [pendingLinkKeys, setPendingLinkKeys] = useState<ReadonlySet<string>>(
         new Set()
     )
+    const [pausingId, setPausingId] = useState<string | null>(null)
 
     const environments = useMemo(
         () => envsQuery.data?.environments ?? [],
@@ -199,6 +200,36 @@ export function DashboardProjectEnvironmentsView() {
         }
     }
 
+    const toggleActive = async (
+        env: ProjectEnvironment,
+        isActive: boolean
+    ) => {
+        setPausingId(env.id)
+        try {
+            await updateEnvironment.mutateAsync({
+                params: { id: projectId, environmentId: env.id },
+                body: { isActive },
+            })
+            toast.success(
+                isActive ? 'Environment resumed' : 'Environment paused',
+                {
+                    description: isActive
+                        ? 'Deployments to this environment are allowed again.'
+                        : 'Deploys stop; running services keep running.',
+                }
+            )
+        } catch (err) {
+            toast.error(
+                isActive
+                    ? 'Failed to resume environment'
+                    : 'Failed to pause environment',
+                { description: errDescription(err) }
+            )
+        } finally {
+            setPausingId(null)
+        }
+    }
+
     const confirmDelete = async (env: ProjectEnvironment) => {
         try {
             await deleteEnvironment.mutateAsync({
@@ -289,6 +320,10 @@ export function DashboardProjectEnvironmentsView() {
                                     })
                                 })
                         }}
+                        onToggleActive={(env, isActive) => {
+                            void toggleActive(env, isActive)
+                        }}
+                        pausingId={pausingId}
                         onEdit={(env) => {
                             setDialog({ kind: 'edit', env })
                         }}

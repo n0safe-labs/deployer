@@ -21,7 +21,7 @@ import { useIngress } from '@/domains/reachability/hooks'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import {
     AuthDashboardAdminProvidersDnsCloudflare,
-    AuthDashboardNetworkIngress,
+    AuthDashboardNetwork,
 } from '@/routes'
 
 import { RemoveAccountDialog } from '../../_components/remove-account-dialog'
@@ -176,9 +176,9 @@ function CloudflareIntegrationPage() {
                                     it in{' '}
                                 </>
                             )}
-                            <AuthDashboardNetworkIngress.Link className="text-primary font-medium hover:underline">
+                            <AuthDashboardNetwork.Link className="text-primary font-medium hover:underline">
                                 Network → Ingress &amp; edge
-                            </AuthDashboardNetworkIngress.Link>
+                            </AuthDashboardNetwork.Link>
                             .
                         </AlertDescription>
                     </Alert>
@@ -231,9 +231,9 @@ function CloudflareIntegrationPage() {
                         <>
                             The stack&apos;s public edge runs on this account.
                             Switch or tear down the public edge in{' '}
-                            <AuthDashboardNetworkIngress.Link className="font-medium underline">
+                            <AuthDashboardNetwork.Link className="font-medium underline">
                                 Network → Ingress &amp; edge
-                            </AuthDashboardNetworkIngress.Link>{' '}
+                            </AuthDashboardNetwork.Link>{' '}
                             first.
                         </>
                     ) : undefined

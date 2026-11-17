@@ -154,6 +154,7 @@ describe('ProjectService', () => {
             createCollaborator: vi.fn(() => Effect.succeed(mockCollaborator)),
             updateCollaborator: vi.fn(() => Effect.succeed(null)),
             deleteCollaboratorByUserAndProject: vi.fn(() => Effect.void),
+            transferOwnership: vi.fn(() => Effect.succeed(null)),
             findEnvironmentsByProject: vi.fn(() => Effect.succeed([])),
             findEnvironmentById: vi.fn(() => Effect.succeed(null)),
             countEnabledServicesForEnvironment: vi.fn(() => Effect.succeed(0)),

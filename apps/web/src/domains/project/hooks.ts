@@ -300,6 +300,34 @@ export function useRemoveProjectCollaborator() {
     )
 }
 
+/**
+ * Hand the project to another member (owner-only). The previous owner is demoted
+ * to `maintainer` server-side, so the team list and the project row both refresh.
+ */
+export function useTransferProjectOwnership() {
+    return useMutation(
+        projectEndpoints.transferOwnership.mutationOptions({
+            onSuccess:
+                enhancedProject.transferOwnership.withInvalidationOnSuccess(),
+        })
+    )
+}
+
+/**
+ * Archive (`archivedAt: new Date().toISOString()`) or restore (`archivedAt: null`).
+ *
+ * Rides the update contract: the server stamps the time, the client only says
+ * whether. Archived projects drop out of `useProjectList` unless the list input
+ * carries `archived: true` (`?archived=1`).
+ */
+export function useSetProjectArchived() {
+    return useMutation(
+        projectEndpoints.update.mutationOptions({
+            onSuccess: enhancedProject.update.withInvalidationOnSuccess(),
+        })
+    )
+}
+
 export function useCreateProjectEnvironment() {
     return useMutation(
         projectEndpoints.createEnvironment.mutationOptions({

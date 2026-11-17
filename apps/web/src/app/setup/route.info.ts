@@ -10,5 +10,10 @@ export const Route = {
         callbackUrl: z.string().optional(),
         meshSetupReturn: z.string().optional(),
         meshServer: z.string().optional(),
+        /** The installer's claim token;
+// Auto-generated flags - DO NOT EDIT manually, these are synced by dr:build
+export const page = true;
+ adopted into `sessionStorage` on load. */
+        claim: z.string().optional(),
     }),
 }

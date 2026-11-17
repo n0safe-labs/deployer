@@ -50,6 +50,19 @@ export function useCheckProviderState() {
     return useMutation(dnsProviderEndpoints.checkState.mutationOptions())
 }
 
+/**
+ * Swap the stored token for a working one. The API verifies the new token before writing, so a
+ * rejection leaves the old credential (and the edge) working.
+ */
+export function useReplaceDNSProviderToken() {
+    return useMutation(
+        dnsProviderEndpoints.replaceToken.mutationOptions({
+            onSuccess:
+                enhancedDnsProviders.replaceToken.withInvalidationOnSuccess(),
+        })
+    )
+}
+
 // ─── Cloudflare Zones / Records ─────────────────────────────────────────
 
 /** Query the zones a provider token can manage. Enabled only when a provider is selected. */
@@ -130,6 +143,16 @@ export function useCloudflareCreateRecord() {
         dnsProviderEndpoints.cloudflareCreateRecord.mutationOptions({
             onSuccess:
                 enhancedDnsProviders.cloudflareCreateRecord.withInvalidationOnSuccess(),
+        })
+    )
+}
+
+/** Edit a DNS record in place; invalidates the zone's record list. */
+export function useCloudflareUpdateRecord() {
+    return useMutation(
+        dnsProviderEndpoints.cloudflareUpdateRecord.mutationOptions({
+            onSuccess:
+                enhancedDnsProviders.cloudflareUpdateRecord.withInvalidationOnSuccess(),
         })
     )
 }

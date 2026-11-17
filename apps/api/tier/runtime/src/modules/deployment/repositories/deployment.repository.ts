@@ -573,6 +573,42 @@ export class DeploymentRepository {
         return row?.envId ?? null
     }
 
+    /**
+     * The environment row a deploy targets, by id.
+     *
+     * `deployment.trigger` accepts `environmentId` because the legacy `environment`
+     * name enum cannot name a project's custom environment (`qa`, `feature-x`).
+     * The caller checks `projectId` against the service before using the row.
+     */
+    async findEnvironmentById(environmentId: string): Promise<{
+        id: string
+        projectId: string
+        name: string
+        kind: 'stable' | 'preview' | 'ephemeral'
+        /** The environment's own approval rule, where it states one. */
+        requireApproval: boolean
+    } | null> {
+        const [row] = await this.databaseService.db
+            .select({
+                id: environments.id,
+                projectId: environments.projectId,
+                name: environments.name,
+                kind: environments.kind,
+                securitySettings: environments.securitySettings,
+            })
+            .from(environments)
+            .where(eq(environments.id, environmentId))
+            .limit(1)
+        if (!row) return null
+        return {
+            id: row.id,
+            projectId: row.projectId,
+            name: row.name,
+            kind: row.kind,
+            requireApproval: row.securitySettings?.requireApproval === true,
+        }
+    }
+
     async create(data: DeploymentCreateInput) {
         const [row] = await this.inTransaction(async (tx: GlobalDatabase) => {
             const [created] = await tx

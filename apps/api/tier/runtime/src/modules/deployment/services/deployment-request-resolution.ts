@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto'
 
 import type {
+    DeploymentEnvironment,
     RuntimeRunnerOptions,
     RuntimeRunnerKind,
 } from '@deployer/contracts-entities'
-import { runtimeRunnerOptionsSchema } from '@deployer/contracts-entities'
+import {
+    deploymentEnvironmentSchema,
+    runtimeRunnerOptionsSchema,
+} from '@deployer/contracts-entities'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
 import { isRecord } from '@n0safe-labs/type-guards'
 
@@ -33,6 +37,23 @@ export type SavedServiceConfig = {
         readonly cpu?: string | null
     } | null
     readonly metadata?: Record<string, unknown> | null
+}
+
+/**
+ * The legacy `deployments.environment` column is a strict Postgres enum
+ * (`production|staging|preview|development`) and cannot hold a project's own
+ * environment name (`qa`, `feature-x`). The environment ROW is the authoritative
+ * target (`deployments.environment_id`); this bucket is only the denormalised
+ * column, derived by KIND so a custom environment is never recorded as
+ * `production`: preview/ephemeral are `preview`, any other custom name `staging`.
+ */
+export function toLegacyDeploymentEnvironment(
+    name: string,
+    kind: 'stable' | 'preview' | 'ephemeral'
+): DeploymentEnvironment {
+    const canonical = deploymentEnvironmentSchema.safeParse(name)
+    if (canonical.success) return canonical.data
+    return kind === 'preview' || kind === 'ephemeral' ? 'preview' : 'staging'
 }
 
 export type ResolvedDeploymentSettings = {

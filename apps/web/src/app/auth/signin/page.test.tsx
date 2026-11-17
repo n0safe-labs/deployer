@@ -116,14 +116,6 @@ vi.mock('@/routes', () => ({
             ),
         }
     ),
-    AuthSignup: Object.assign(
-        vi.fn(() => '/auth/signup'),
-        {
-            Link: ({ children }: { children: React.ReactNode }) => (
-                <a href="/auth/signup">{children}</a>
-            ),
-        }
-    ),
     AuthForgotPassword: Object.assign(
         vi.fn(() => '/auth/forgot-password'),
         {

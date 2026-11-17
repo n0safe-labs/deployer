@@ -162,6 +162,7 @@ export class ClusterController {
                 return yield* cluster.updateNodeLabels(input.params.nodeId, {
                     platformRole: input.body?.platformRole,
                     ingress: input.body?.ingress,
+                    labels: input.body?.labels,
                 })
             })
     }

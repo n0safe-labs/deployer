@@ -24,6 +24,8 @@ export const projectUpdateEnvironmentContract = projectEnvironmentOps
                     rules: environmentRulesSchema.optional(),
                     trigger: environmentTriggerSchema.nullable().optional(),
                     description: z.string().optional(),
+                    /** Pause/resume: false stops new deploys here; running services keep running. */
+                    isActive: z.boolean().optional(),
                     domainConfig: b.entitySchema.shape.domainConfig.optional(),
                     deploymentConfig:
                         b.entitySchema.shape.deploymentConfig.optional(),

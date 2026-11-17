@@ -17,6 +17,10 @@ export * from './modules/template'
 // itself (setup/test/template) rather than composing from services.
 export * from './modules/orchestration'
 
+// The operations inbox: the one server-owned queue of things waiting on a human,
+// derived from approvals, admissions, deployments and the edge/mesh.
+export * from './modules/attention'
+
 // NOTE: the SERVICE SURFACE is deliberately NOT exported from this package.
 // A function returning a 315-procedure router has an inferred type that exceeds
 // TypeScript's declaration serialization limit (TS7056), and this package emits

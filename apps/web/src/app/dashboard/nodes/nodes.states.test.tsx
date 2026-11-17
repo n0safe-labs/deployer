@@ -11,8 +11,6 @@ import {
 import { NODE_A } from '@/test-support/fixtures/fleet'
 
 import { NodeDetailView } from './[nodeId]/node-detail-view'
-import { CapacityView } from './capacity/capacity-view'
-import { DiagnosticsView } from './diagnostics/diagnostics-view'
 import { NodesView } from './nodes-view'
 
 describePageStates('Nodes list', {
@@ -20,21 +18,6 @@ describePageStates('Nodes list', {
     empty: { action: /add|connect|join|node/i },
     statesHandledByBoundary:
         'the registry read suspends: page.tsx owns the fallback and the error boundary',
-})
-
-describePageStates('Nodes capacity & admissions', {
-    page: () => <CapacityView />,
-    empty: { action: /add|reserve|allocate|create|node/i },
-    adminOnly: /edit limits|save allocation|approve/i,
-    statesHandledByBoundary:
-        'the fleet registry suspends: page.tsx owns the fallback and the error boundary',
-})
-
-describePageStates('Nodes diagnostics', {
-    page: () => <DiagnosticsView />,
-    empty: { action: /issue|look/i },
-    retryIsNotRefetch: true,
-    adminOnly: /issue a join token/i,
 })
 
 describePageStates('Node detail', {

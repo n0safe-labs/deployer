@@ -34,6 +34,7 @@ import {
     useRollbackDeployment,
     useTriggerDeployment,
 } from '@/domains/deployment/hooks'
+import { useProjectServiceEnvironmentLinks } from '@/domains/project/hooks'
 import { useProjectCan } from '@/lib/access/project-permissions'
 import { formatDateTime } from '@/lib/format/date'
 import {
@@ -89,26 +90,37 @@ export function ServiceActions({
     const [cancelOpen, setCancelOpen] = React.useState(false)
     const [rollbackOpen, setRollbackOpen] = React.useState(false)
 
+    const { data: envLinksData } = useProjectServiceEnvironmentLinks(projectId)
+
     const running = cancellableDeployment(deployments)
     const restore = rollbackPair(deployments)
-    const { environment: targetEnvironment, blockedReason } =
-        resolveDeployTarget(selectedEnv)
-    const targetLabel =
-        selectedEnv.trim() !== '' && selectedEnv.trim() !== 'all'
-            ? selectedEnv.trim()
-            : null
+    // The switcher names an environment; its ROW is what the trigger sends, so a
+    // custom `qa` is deployable. A selection with no row and no legacy name (or
+    // `all`) has no target: never substitute a default environment.
+    const target = resolveDeployTarget(
+        selectedEnv,
+        envLinksData?.links ?? [],
+        serviceId
+    )
+    const blockedReason = target.blockedReason
+    const targetLabel = target.name
 
     const deploy = async () => {
-        // `null` means the switcher selection has no representation in the
-        // trigger contract: never substitute a default environment.
-        if (targetEnvironment === null) return
+        if (target.name === null) return
+        const request =
+            target.environmentId !== null
+                ? { environmentId: target.environmentId }
+                : target.environment !== null
+                  ? { environment: target.environment }
+                  : null
+        if (request === null) return
         try {
             await trigger.mutateAsync({
                 serviceId,
-                environment: targetEnvironment,
+                ...request,
                 source: buildTriggerSource(providerId, providerConfig),
             })
-            toast.success(`Deployment queued for ${targetEnvironment}`)
+            toast.success(`Deployment queued for ${target.name}`)
         } catch (err) {
             toast.error('Could not start a deployment', {
                 description: isDefinedORPCError(err)
@@ -169,7 +181,7 @@ export function ServiceActions({
                 <Button
                     size="sm"
                     onClick={() => void deploy()}
-                    disabled={trigger.isPending || targetEnvironment === null}
+                    disabled={trigger.isPending || target.name === null}
                     title={blockedReason ?? undefined}
                 >
                     {trigger.isPending ? (
@@ -200,8 +212,7 @@ export function ServiceActions({
                         {canDeploy ? (
                             <DropdownMenuItem
                                 disabled={
-                                    trigger.isPending ||
-                                    targetEnvironment === null
+                                    trigger.isPending || target.name === null
                                 }
                                 onSelect={() => void deploy()}
                             >

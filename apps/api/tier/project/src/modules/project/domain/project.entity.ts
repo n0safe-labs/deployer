@@ -216,14 +216,35 @@ export const projectRules = {
     },
 
     /**
+     * Transferring ownership is the OWNER's alone.
+     *
+     * Same reason as {@link projectRules.assertCanDelete}: `maintainer` administers
+     * membership but does not own the project, and hand-over moves the `ownerId`
+     * column itself. The target must already be a member, so a transfer never adds
+     * an unrelated account to the project.
+     */
+    assertCanTransfer(
+        project: Pick<Project, 'ownerId' | 'id'>,
+        actorId: string
+    ): void {
+        if (project.ownerId !== actorId) {
+            throw new ForbiddenError(
+                'Only the project owner can transfer ownership',
+                'transfer',
+                `project:${project.id}`
+            )
+        }
+    },
+
+    /**
      * The project's owner membership is immutable through the collaborator API.
      *
      * ── WHY ─────────────────────────────────────────────────────────────────
      * Ownership is a property of the PROJECT row, so editing a collaborator record
      * with `role: "owner"` would create a second, contradictory source of truth —
      * and demoting the owner's record would leave the project owned by somebody
-     * with no member entry. Transferring ownership is a separate operation that
-     * must move both facts together; until it exists, the honest answer is refusal.
+     * with no member entry. Transferring ownership moves both facts together
+     * ({@link projectRules.assertCanTransfer}); a collaborator PATCH never does.
      */
     assertNotOwnerMembership(
         target: Pick<Collaborator, 'role'>,

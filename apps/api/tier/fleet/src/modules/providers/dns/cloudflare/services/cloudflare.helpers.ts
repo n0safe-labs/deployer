@@ -5,10 +5,7 @@
  */
 import z from 'zod/v4'
 
-import type {
-    RecordCreateParams,
-    RecordResponse,
-} from 'cloudflare/resources/dns/records'
+import type { RecordResponse } from 'cloudflare/resources/dns/records'
 
 export type SupportedRecordType = 'A' | 'AAAA' | 'CNAME' | 'TXT'
 export type RecordListType = NonNullable<
@@ -65,33 +62,50 @@ export function toDnsRecordShape(r: RecordResponse): NormalizedDnsRecord {
     }
 }
 
+/** The four editable record types, in the shape both the create and update SDK calls accept. */
+type EditableRecordParams = {
+    zone_id: string
+    name: string
+    ttl: number
+    proxied: boolean
+    content: string
+} & (
+    | { type: 'A' }
+    | { type: 'AAAA' }
+    | { type: 'CNAME' }
+    | { type: 'TXT' }
+)
+
 /**
- * Build a type-safe Cloudflare create-record param object for the supported
- * record types. Returns null for unsupported types.
+ * Build the Cloudflare record fields for the four editable types. One builder serves create and
+ * update: the fields are the same, and update requires `ttl`/`name`/`type` while create accepts
+ * them. `proxied` is never sent as true for TXT — Cloudflare cannot proxy it (N-07).
+ * Returns null for unsupported types.
  */
-export function buildRecordCreateParams(input: {
+export function buildEditableRecordParams(input: {
     zoneId: string
     type: SupportedRecordType
     name: string
     content: string
     ttl?: number
     proxied?: boolean
-}): RecordCreateParams | null {
+}): EditableRecordParams | null {
     const common = {
         zone_id: input.zoneId,
         name: input.name,
         ttl: input.ttl ?? 1,
-        ...(input.proxied != null ? { proxied: input.proxied } : {}),
+        proxied: input.type === 'TXT' ? false : (input.proxied ?? false),
+        content: input.content,
     } as const
     switch (input.type) {
         case 'A':
-            return { ...common, type: 'A', content: input.content }
+            return { ...common, type: 'A' }
         case 'AAAA':
-            return { ...common, type: 'AAAA', content: input.content }
+            return { ...common, type: 'AAAA' }
         case 'CNAME':
-            return { ...common, type: 'CNAME', content: input.content }
+            return { ...common, type: 'CNAME' }
         case 'TXT':
-            return { ...common, type: 'TXT', content: input.content }
+            return { ...common, type: 'TXT' }
         default:
             return null
     }

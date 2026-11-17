@@ -31,6 +31,8 @@ import {
     isDefinedORPCError,
 } from '@/lib/orpc/typed-errors'
 
+import { JoinTokensList } from './join-tokens-list'
+
 const GRANT_TTL_MS = 15 * 60 * 1000
 
 export interface AddNodeDialogProps {
@@ -278,9 +280,8 @@ function AddNodeDialogBody({
                                 </Button>
                             </div>
                             <p className="text-muted-foreground text-xs">
-                                Single use. Revoking it before it expires is not
-                                exposed by the API yet, so it lives until the
-                                countdown ends.
+                                Single use. If it leaks, revoke it from Join
+                                tokens below before the countdown ends.
                             </p>
                         </div>
 
@@ -329,6 +330,15 @@ function AddNodeDialogBody({
                         </div>
                     </div>
                 )}
+
+                {canManage ? (
+                    <div className="space-y-2 border-t pt-3">
+                        <p className="text-sm font-medium">
+                            Join tokens from this node
+                        </p>
+                        <JoinTokensList />
+                    </div>
+                ) : null}
 
                 <DialogFooter>
                     <Button type="button" variant="outline" onClick={onClose}>

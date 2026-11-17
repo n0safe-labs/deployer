@@ -12,10 +12,8 @@ export const metadata = pageMetadata(
 )
 
 /**
- * Every networking page shares one section nav, so the planes read as ONE system
- * — lanes and edge (how clients reach Traefik), the mesh (how nodes reach each
- * other), DNS (where names point) and the domains riding on top — instead of
- * pages scattered across the dashboard.
+ * Both networking pages share one section nav: Reachability (how clients reach
+ * the stack) and DNS (where the names point).
  */
 export default function NetworkLayout({ children }: { children: ReactNode }) {
     return (

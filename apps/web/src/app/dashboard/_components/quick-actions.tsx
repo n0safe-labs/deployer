@@ -6,7 +6,7 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import {
     AuthDashboardNetwork,
-    AuthDashboardNetworkMesh,
+    AuthDashboardNodes,
     AuthDashboardProjects,
 } from '@/routes'
 
@@ -21,10 +21,10 @@ export function QuickActions() {
                 </AuthDashboardProjects.Link>
             </Button>
             <Button asChild size="sm" variant="outline">
-                <AuthDashboardNetworkMesh.Link>
+                <AuthDashboardNodes.Link>
                     <Server className="mr-1.5 size-4" />
                     Add a node
-                </AuthDashboardNetworkMesh.Link>
+                </AuthDashboardNodes.Link>
             </Button>
             <Button asChild size="sm" variant="outline">
                 <AuthDashboardNetwork.Link>

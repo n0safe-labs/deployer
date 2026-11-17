@@ -31,635 +31,430 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { procedure } from '@deployer/nest-effect'
-import { deploymentContract } from '@deployer/runtime-contracts'
+import { procedure } from "@deployer/nest-effect";
+import { deploymentContract } from "@deployer/runtime-contracts";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class DeploymentDelegationController {
-    @Implement(deploymentContract.list)
-    list() {
-        return procedure(deploymentContract.list).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .list(input)
-        })
-    }
 
-    @Implement(deploymentContract.findById)
-    findById() {
-        return procedure(deploymentContract.findById).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .findById(input)
-        })
-    }
+	@Implement(deploymentContract.list)
+	list() {
+		return procedure(deploymentContract.list).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).list(input);
+		});
+	}
 
-    @Implement(deploymentContract.listServicePreviews)
-    listServicePreviews() {
-        return procedure(deploymentContract.listServicePreviews).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .listServicePreviews(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.findById)
+	findById() {
+		return procedure(deploymentContract.findById).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).findById(input);
+		});
+	}
 
-    @Implement(deploymentContract.promoteServicePreview)
-    promoteServicePreview() {
-        return procedure(deploymentContract.promoteServicePreview).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .promoteServicePreview(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.listServicePreviews)
+	listServicePreviews() {
+		return procedure(deploymentContract.listServicePreviews).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).listServicePreviews(input);
+		});
+	}
 
-    @Implement(deploymentContract.reconcileOrphans)
-    reconcileOrphans() {
-        return procedure(deploymentContract.reconcileOrphans).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .reconcileOrphans(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.promoteServicePreview)
+	promoteServicePreview() {
+		return procedure(deploymentContract.promoteServicePreview).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).promoteServicePreview(input);
+		});
+	}
 
-    @Implement(deploymentContract.scale)
-    scale() {
-        return procedure(deploymentContract.scale).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .scale(input)
-        })
-    }
+	@Implement(deploymentContract.reconcileOrphans)
+	reconcileOrphans() {
+		return procedure(deploymentContract.reconcileOrphans).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).reconcileOrphans(input);
+		});
+	}
 
-    @Implement(deploymentContract.trigger)
-    trigger() {
-        return procedure(deploymentContract.trigger).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .trigger(input)
-        })
-    }
+	@Implement(deploymentContract.scale)
+	scale() {
+		return procedure(deploymentContract.scale).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).scale(input);
+		});
+	}
 
-    @Implement(deploymentContract.triggerFromEvent)
-    triggerFromEvent() {
-        return procedure(deploymentContract.triggerFromEvent).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .triggerFromEvent(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.trigger)
+	trigger() {
+		return procedure(deploymentContract.trigger).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).trigger(input);
+		});
+	}
 
-    @Implement(deploymentContract.uploadBundle)
-    uploadBundle() {
-        return procedure(deploymentContract.uploadBundle).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .uploadBundle(input)
-        })
-    }
+	@Implement(deploymentContract.triggerFromEvent)
+	triggerFromEvent() {
+		return procedure(deploymentContract.triggerFromEvent).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).triggerFromEvent(input);
+		});
+	}
 
-    @Implement(deploymentContract.cancel)
-    cancel() {
-        return procedure(deploymentContract.cancel).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .cancel(input)
-        })
-    }
+	@Implement(deploymentContract.uploadBundle)
+	uploadBundle() {
+		return procedure(deploymentContract.uploadBundle).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).uploadBundle(input);
+		});
+	}
 
-    @Implement(deploymentContract.rollback)
-    rollback() {
-        return procedure(deploymentContract.rollback).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .rollback(input)
-        })
-    }
+	@Implement(deploymentContract.cancel)
+	cancel() {
+		return procedure(deploymentContract.cancel).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).cancel(input);
+		});
+	}
 
-    @Implement(deploymentContract.getLogs)
-    getLogs() {
-        return procedure(deploymentContract.getLogs).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .getLogs(input)
-        })
-    }
+	@Implement(deploymentContract.rollback)
+	rollback() {
+		return procedure(deploymentContract.rollback).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).rollback(input);
+		});
+	}
 
-    @Implement(deploymentContract.delete)
-    delete() {
-        return procedure(deploymentContract.delete).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .delete(input)
-        })
-    }
+	@Implement(deploymentContract.getLogs)
+	getLogs() {
+		return procedure(deploymentContract.getLogs).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).getLogs(input);
+		});
+	}
 
-    @Implement(deploymentContract.stream)
-    stream() {
-        return procedure(deploymentContract.stream).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .stream(input)
-        })
-    }
+	@Implement(deploymentContract.delete)
+	delete() {
+		return procedure(deploymentContract.delete).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).delete(input);
+		});
+	}
 
-    @Implement(deploymentContract.streamService)
-    streamService() {
-        return procedure(deploymentContract.streamService).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .streamService(input)
-        })
-    }
+	@Implement(deploymentContract.stream)
+	stream() {
+		return procedure(deploymentContract.stream).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).stream(input);
+		});
+	}
 
-    @Implement(deploymentContract.streamQuery)
-    streamQuery() {
-        return procedure(deploymentContract.streamQuery).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .streamQuery(input)
-        })
-    }
+	@Implement(deploymentContract.streamService)
+	streamService() {
+		return procedure(deploymentContract.streamService).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).streamService(input);
+		});
+	}
 
-    @Implement(deploymentContract.streamsList)
-    streamsList() {
-        return procedure(deploymentContract.streamsList).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .streamsList(input)
-        })
-    }
+	@Implement(deploymentContract.streamQuery)
+	streamQuery() {
+		return procedure(deploymentContract.streamQuery).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).streamQuery(input);
+		});
+	}
 
-    @Implement(deploymentContract.streamFindById)
-    streamFindById() {
-        return procedure(deploymentContract.streamFindById).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .streamFindById(input)
-        })
-    }
+	@Implement(deploymentContract.streamsList)
+	streamsList() {
+		return procedure(deploymentContract.streamsList).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).streamsList(input);
+		});
+	}
 
-    @Implement(deploymentContract.retry)
-    retry() {
-        return procedure(deploymentContract.retry).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .retry(input)
-        })
-    }
+	@Implement(deploymentContract.streamFindById)
+	streamFindById() {
+		return procedure(deploymentContract.streamFindById).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).streamFindById(input);
+		});
+	}
 
-    @Implement(deploymentContract.getRollbackHistory)
-    getRollbackHistory() {
-        return procedure(deploymentContract.getRollbackHistory).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .getRollbackHistory(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.retry)
+	retry() {
+		return procedure(deploymentContract.retry).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).retry(input);
+		});
+	}
 
-    @Implement(deploymentContract.getTemplateProvenance)
-    getTemplateProvenance() {
-        return procedure(deploymentContract.getTemplateProvenance).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .getTemplateProvenance(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.getRollbackHistory)
+	getRollbackHistory() {
+		return procedure(deploymentContract.getRollbackHistory).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).getRollbackHistory(input);
+		});
+	}
 
-    @Implement(deploymentContract.upsertTemplateProvenance)
-    upsertTemplateProvenance() {
-        return procedure(deploymentContract.upsertTemplateProvenance).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .upsertTemplateProvenance(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.getTemplateProvenance)
+	getTemplateProvenance() {
+		return procedure(deploymentContract.getTemplateProvenance).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).getTemplateProvenance(input);
+		});
+	}
 
-    @Implement(deploymentContract.getTemplateProvenanceByRun)
-    getTemplateProvenanceByRun() {
-        return procedure(deploymentContract.getTemplateProvenanceByRun).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .getTemplateProvenanceByRun(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.upsertTemplateProvenance)
+	upsertTemplateProvenance() {
+		return procedure(deploymentContract.upsertTemplateProvenance).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).upsertTemplateProvenance(input);
+		});
+	}
 
-    @Implement(deploymentContract.createCompiledPlanSnapshot)
-    createCompiledPlanSnapshot() {
-        return procedure(deploymentContract.createCompiledPlanSnapshot).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .createCompiledPlanSnapshot(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.getTemplateProvenanceByRun)
+	getTemplateProvenanceByRun() {
+		return procedure(deploymentContract.getTemplateProvenanceByRun).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).getTemplateProvenanceByRun(input);
+		});
+	}
 
-    @Implement(deploymentContract.listCompiledPlanSnapshots)
-    listCompiledPlanSnapshots() {
-        return procedure(deploymentContract.listCompiledPlanSnapshots).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .listCompiledPlanSnapshots(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.createCompiledPlanSnapshot)
+	createCompiledPlanSnapshot() {
+		return procedure(deploymentContract.createCompiledPlanSnapshot).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).createCompiledPlanSnapshot(input);
+		});
+	}
 
-    @Implement(deploymentContract.getCompiledPlanSnapshot)
-    getCompiledPlanSnapshot() {
-        return procedure(deploymentContract.getCompiledPlanSnapshot).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .getCompiledPlanSnapshot(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.listCompiledPlanSnapshots)
+	listCompiledPlanSnapshots() {
+		return procedure(deploymentContract.listCompiledPlanSnapshots).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).listCompiledPlanSnapshots(input);
+		});
+	}
 
-    @Implement(deploymentContract.getCompiledPlanSnapshotByRun)
-    getCompiledPlanSnapshotByRun() {
-        return procedure(
-            deploymentContract.getCompiledPlanSnapshotByRun
-        ).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .getCompiledPlanSnapshotByRun(input)
-        })
-    }
+	@Implement(deploymentContract.getCompiledPlanSnapshot)
+	getCompiledPlanSnapshot() {
+		return procedure(deploymentContract.getCompiledPlanSnapshot).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).getCompiledPlanSnapshot(input);
+		});
+	}
 
-    @Implement(deploymentContract.compilePlan)
-    compilePlan() {
-        return procedure(deploymentContract.compilePlan).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .compilePlan(input)
-        })
-    }
+	@Implement(deploymentContract.getCompiledPlanSnapshotByRun)
+	getCompiledPlanSnapshotByRun() {
+		return procedure(deploymentContract.getCompiledPlanSnapshotByRun).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).getCompiledPlanSnapshotByRun(input);
+		});
+	}
 
-    @Implement(deploymentContract.compilePlanPreview)
-    compilePlanPreview() {
-        return procedure(deploymentContract.compilePlanPreview).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .compilePlanPreview(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.compilePlan)
+	compilePlan() {
+		return procedure(deploymentContract.compilePlan).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).compilePlan(input);
+		});
+	}
 
-    @Implement(deploymentContract.compileRollbackEdges)
-    compileRollbackEdges() {
-        return procedure(deploymentContract.compileRollbackEdges).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .compileRollbackEdges(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.compilePlanPreview)
+	compilePlanPreview() {
+		return procedure(deploymentContract.compilePlanPreview).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).compilePlanPreview(input);
+		});
+	}
 
-    @Implement(deploymentContract.queueEnqueueJob)
-    queueEnqueueJob() {
-        return procedure(deploymentContract.queueEnqueueJob).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .queueEnqueueJob(input)
-        })
-    }
+	@Implement(deploymentContract.compileRollbackEdges)
+	compileRollbackEdges() {
+		return procedure(deploymentContract.compileRollbackEdges).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).compileRollbackEdges(input);
+		});
+	}
 
-    @Implement(deploymentContract.queueClaimJobs)
-    queueClaimJobs() {
-        return procedure(deploymentContract.queueClaimJobs).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .queueClaimJobs(input)
-        })
-    }
+	@Implement(deploymentContract.queueEnqueueJob)
+	queueEnqueueJob() {
+		return procedure(deploymentContract.queueEnqueueJob).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).queueEnqueueJob(input);
+		});
+	}
 
-    @Implement(deploymentContract.queueHeartbeatJob)
-    queueHeartbeatJob() {
-        return procedure(deploymentContract.queueHeartbeatJob).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .queueHeartbeatJob(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.queueClaimJobs)
+	queueClaimJobs() {
+		return procedure(deploymentContract.queueClaimJobs).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).queueClaimJobs(input);
+		});
+	}
 
-    @Implement(deploymentContract.queueCompleteJob)
-    queueCompleteJob() {
-        return procedure(deploymentContract.queueCompleteJob).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .queueCompleteJob(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.queueHeartbeatJob)
+	queueHeartbeatJob() {
+		return procedure(deploymentContract.queueHeartbeatJob).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).queueHeartbeatJob(input);
+		});
+	}
 
-    @Implement(deploymentContract.queueFailJob)
-    queueFailJob() {
-        return procedure(deploymentContract.queueFailJob).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .queueFailJob(input)
-        })
-    }
+	@Implement(deploymentContract.queueCompleteJob)
+	queueCompleteJob() {
+		return procedure(deploymentContract.queueCompleteJob).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).queueCompleteJob(input);
+		});
+	}
 
-    @Implement(deploymentContract.queueFindJobById)
-    queueFindJobById() {
-        return procedure(deploymentContract.queueFindJobById).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .queueFindJobById(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.queueFailJob)
+	queueFailJob() {
+		return procedure(deploymentContract.queueFailJob).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).queueFailJob(input);
+		});
+	}
 
-    @Implement(deploymentContract.queueListJobs)
-    queueListJobs() {
-        return procedure(deploymentContract.queueListJobs).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .queueListJobs(input)
-        })
-    }
+	@Implement(deploymentContract.queueFindJobById)
+	queueFindJobById() {
+		return procedure(deploymentContract.queueFindJobById).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).queueFindJobById(input);
+		});
+	}
 
-    @Implement(deploymentContract.queueListDeadLetterJobs)
-    queueListDeadLetterJobs() {
-        return procedure(deploymentContract.queueListDeadLetterJobs).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .queueListDeadLetterJobs(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.queueListJobs)
+	queueListJobs() {
+		return procedure(deploymentContract.queueListJobs).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).queueListJobs(input);
+		});
+	}
 
-    @Implement(deploymentContract.queueFindDeadLetterJobById)
-    queueFindDeadLetterJobById() {
-        return procedure(deploymentContract.queueFindDeadLetterJobById).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .queueFindDeadLetterJobById(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.queueListDeadLetterJobs)
+	queueListDeadLetterJobs() {
+		return procedure(deploymentContract.queueListDeadLetterJobs).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).queueListDeadLetterJobs(input);
+		});
+	}
 
-    @Implement(deploymentContract.queueReplayDeadLetterJob)
-    queueReplayDeadLetterJob() {
-        return procedure(deploymentContract.queueReplayDeadLetterJob).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .queueReplayDeadLetterJob(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.queueFindDeadLetterJobById)
+	queueFindDeadLetterJobById() {
+		return procedure(deploymentContract.queueFindDeadLetterJobById).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).queueFindDeadLetterJobById(input);
+		});
+	}
 
-    @Implement(deploymentContract.listRetryPolicies)
-    listRetryPolicies() {
-        return procedure(deploymentContract.listRetryPolicies).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .listRetryPolicies(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.queueReplayDeadLetterJob)
+	queueReplayDeadLetterJob() {
+		return procedure(deploymentContract.queueReplayDeadLetterJob).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).queueReplayDeadLetterJob(input);
+		});
+	}
 
-    @Implement(deploymentContract.resolveRetryPolicy)
-    resolveRetryPolicy() {
-        return procedure(deploymentContract.resolveRetryPolicy).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .resolveRetryPolicy(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.listRetryPolicies)
+	listRetryPolicies() {
+		return procedure(deploymentContract.listRetryPolicies).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).listRetryPolicies(input);
+		});
+	}
 
-    @Implement(deploymentContract.cancelExecution)
-    cancelExecution() {
-        return procedure(deploymentContract.cancelExecution).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .cancelExecution(input)
-        })
-    }
+	@Implement(deploymentContract.resolveRetryPolicy)
+	resolveRetryPolicy() {
+		return procedure(deploymentContract.resolveRetryPolicy).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).resolveRetryPolicy(input);
+		});
+	}
 
-    @Implement(deploymentContract.resumeExecution)
-    resumeExecution() {
-        return procedure(deploymentContract.resumeExecution).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('runtime', deploymentContract)
-                .resumeExecution(input)
-        })
-    }
+	@Implement(deploymentContract.cancelExecution)
+	cancelExecution() {
+		return procedure(deploymentContract.cancelExecution).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).cancelExecution(input);
+		});
+	}
 
-    @Implement(deploymentContract.getExecutionCheckpoint)
-    getExecutionCheckpoint() {
-        return procedure(deploymentContract.getExecutionCheckpoint).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .getExecutionCheckpoint(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.resumeExecution)
+	resumeExecution() {
+		return procedure(deploymentContract.resumeExecution).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).resumeExecution(input);
+		});
+	}
 
-    @Implement(deploymentContract.getExecutionCheckpointByRun)
-    getExecutionCheckpointByRun() {
-        return procedure(deploymentContract.getExecutionCheckpointByRun).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .getExecutionCheckpointByRun(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.getExecutionCheckpoint)
+	getExecutionCheckpoint() {
+		return procedure(deploymentContract.getExecutionCheckpoint).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).getExecutionCheckpoint(input);
+		});
+	}
 
-    @Implement(deploymentContract.emitNodeLifecycleEvent)
-    emitNodeLifecycleEvent() {
-        return procedure(deploymentContract.emitNodeLifecycleEvent).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .emitNodeLifecycleEvent(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.getExecutionCheckpointByRun)
+	getExecutionCheckpointByRun() {
+		return procedure(deploymentContract.getExecutionCheckpointByRun).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).getExecutionCheckpointByRun(input);
+		});
+	}
 
-    @Implement(deploymentContract.listNodeLifecycleEvents)
-    listNodeLifecycleEvents() {
-        return procedure(deploymentContract.listNodeLifecycleEvents).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .listNodeLifecycleEvents(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.emitNodeLifecycleEvent)
+	emitNodeLifecycleEvent() {
+		return procedure(deploymentContract.emitNodeLifecycleEvent).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).emitNodeLifecycleEvent(input);
+		});
+	}
 
-    @Implement(deploymentContract.streamNodeLifecycleEvents)
-    streamNodeLifecycleEvents() {
-        return procedure(deploymentContract.streamNodeLifecycleEvents).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .streamNodeLifecycleEvents(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.listNodeLifecycleEvents)
+	listNodeLifecycleEvents() {
+		return procedure(deploymentContract.listNodeLifecycleEvents).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).listNodeLifecycleEvents(input);
+		});
+	}
 
-    @Implement(deploymentContract.listPhaseTransitions)
-    listPhaseTransitions() {
-        return procedure(deploymentContract.listPhaseTransitions).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .listPhaseTransitions(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.streamNodeLifecycleEvents)
+	streamNodeLifecycleEvents() {
+		return procedure(deploymentContract.streamNodeLifecycleEvents).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).streamNodeLifecycleEvents(input);
+		});
+	}
 
-    @Implement(deploymentContract.validatePhaseTransition)
-    validatePhaseTransition() {
-        return procedure(deploymentContract.validatePhaseTransition).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .validatePhaseTransition(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.listPhaseTransitions)
+	listPhaseTransitions() {
+		return procedure(deploymentContract.listPhaseTransitions).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).listPhaseTransitions(input);
+		});
+	}
 
-    @Implement(deploymentContract.applyPhaseTransition)
-    applyPhaseTransition() {
-        return procedure(deploymentContract.applyPhaseTransition).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('runtime', deploymentContract)
-                    .applyPhaseTransition(input)
-            }
-        )
-    }
+	@Implement(deploymentContract.validatePhaseTransition)
+	validatePhaseTransition() {
+		return procedure(deploymentContract.validatePhaseTransition).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).validatePhaseTransition(input);
+		});
+	}
+
+	@Implement(deploymentContract.applyPhaseTransition)
+	applyPhaseTransition() {
+		return procedure(deploymentContract.applyPhaseTransition).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).applyPhaseTransition(input);
+		});
+	}
 }

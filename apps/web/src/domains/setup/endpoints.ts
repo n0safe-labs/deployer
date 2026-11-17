@@ -14,6 +14,7 @@ import { orpc } from '@/lib/orpc'
 export const setupEndpoints = {
     getState: orpc.setup.getState,
     getNodeStatus: orpc.setup.getNodeStatus,
+    getPreflight: orpc.setup.getPreflight,
     probeDatabase: orpc.setup.probeDatabase,
     triggerInitialize: orpc.setup.triggerInitialize,
     getInitializeStream: orpc.setup.getInitializeStream,

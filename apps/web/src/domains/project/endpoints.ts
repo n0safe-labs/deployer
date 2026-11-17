@@ -18,6 +18,7 @@ export const projectEndpoints = {
     inviteCollaborator: orpc.project.inviteCollaborator,
     updateCollaborator: orpc.project.updateCollaborator,
     removeCollaborator: orpc.project.removeCollaborator,
+    transferOwnership: orpc.project.transferOwnership,
 
     // Environments
     listEnvironments: orpc.project.listEnvironments,

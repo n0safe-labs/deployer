@@ -38,7 +38,10 @@ export type ProjectUpdateInput = Partial<
         ProjectRow,
         'name' | 'description' | 'baseDomain' | 'network' | 'settings'
     >
->
+> & {
+    /** `null` restores; any string archives. Stored in the `metadata` JSONB. */
+    archivedAt?: string | null
+}
 
 export type CollaboratorCreateInput = {
     projectId: string
@@ -78,6 +81,7 @@ export type EnvironmentUpdateInput = Partial<{
     rules: EnvironmentRow['rules']
     trigger: EnvironmentRow['trigger']
     description: string | null
+    isActive: boolean
     domainConfig: EnvironmentRow['domainConfig']
     deploymentConfig: EnvironmentRow['deploymentConfig']
     metadata: EnvironmentRow['metadata']

@@ -5,6 +5,7 @@ import * as AuthMiddleware from './middlewares/WithAuth'
 import * as EnvMiddleware from './middlewares/WithEnv'
 import { withHeaders } from './middlewares/WithHeaders'
 import * as HealthCheckMiddleware from './middlewares/WithHealthCheck'
+import LegacyRedirectsMiddleware from './middlewares/WithLegacyRedirects'
 import * as SetupMiddleware from './middlewares/WithSetup'
 
 // import * as WithTiming from './middlewares/WithTiming'
@@ -12,6 +13,8 @@ import type { Middleware } from './middlewares/utils/types'
 
 const middlewares = [
     // WithTiming, // use this to know the timing of each request in the middleware stack
+    // One-hop 308s for the wave-2 route cut; must run before auth/setup gates.
+    LegacyRedirectsMiddleware,
     EnvMiddleware,
     HealthCheckMiddleware,
     SetupMiddleware,

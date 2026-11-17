@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowRight, Waypoints } from 'lucide-react'
+import { Waypoints } from 'lucide-react'
 
 import {
     Card,
@@ -14,7 +14,6 @@ import {
     useIngress,
     useListNodeNetworkConfigs,
 } from '@/domains/reachability/hooks'
-import { AuthDashboardNetworkMesh } from '@/routes'
 
 import { Age, LinkPathBadge, Mono } from './network-copy'
 
@@ -40,14 +39,9 @@ export function NodeNetworkCard({ nodeId }: { nodeId: string }) {
     return (
         <Card>
             <CardHeader>
-                <CardTitle className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2">
-                        <Waypoints className="size-4" />
-                        Network
-                    </span>
-                    <AuthDashboardNetworkMesh.Link className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm font-normal">
-                        Mesh <ArrowRight className="size-4" />
-                    </AuthDashboardNetworkMesh.Link>
+                <CardTitle className="flex items-center gap-2">
+                    <Waypoints className="size-4" />
+                    Network
                 </CardTitle>
                 <CardDescription>
                     This node in the WireGuard mesh, as the node serving this

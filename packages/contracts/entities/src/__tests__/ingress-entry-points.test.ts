@@ -23,6 +23,7 @@ function lanes(overrides: Partial<IngressLanes> = {}): IngressLanes {
 }
 
 const publicLane = {
+    enabled: true,
     provider: 'some-tunnel',
     domain: 'apps.example.com',
     acknowledgedInboundPorts: false,

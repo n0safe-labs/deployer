@@ -90,6 +90,20 @@ const projectInvalidationsConfig: InvalidationConfig<ProjectEndpoints> = {
             : []
     },
 
+    // Ownership transfer moves the project row AND the membership rows.
+    transferOwnership: ({ input, keys }) => {
+        const projectId = resolveProjectId(input)
+        return projectId
+            ? [
+                  keys.findById({ input: { params: { id: projectId } } }),
+                  keys.list(),
+                  keys.getCollaborators({
+                      input: { params: { id: projectId } },
+                  }),
+              ]
+            : [keys.list()]
+    },
+
     // Environment mutations
     createEnvironment: ({ input, keys }) => {
         const projectId = resolveProjectId(input)

@@ -31,193 +31,134 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { procedure } from '@deployer/nest-effect'
-import { serviceContract } from '@deployer/project-contracts'
+import { procedure } from "@deployer/nest-effect";
+import { serviceContract } from "@deployer/project-contracts";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class ServiceDelegationController {
-    @Implement(serviceContract.crud.list)
-    crud_list() {
-        return procedure(serviceContract.crud.list).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', serviceContract)
-                .crud.list(input)
-        })
-    }
 
-    @Implement(serviceContract.crud.findById)
-    crud_findById() {
-        return procedure(serviceContract.crud.findById).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', serviceContract)
-                .crud.findById(input)
-        })
-    }
+	@Implement(serviceContract.crud.list)
+	crud_list() {
+		return procedure(serviceContract.crud.list).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).crud.list(input);
+		});
+	}
 
-    @Implement(serviceContract.crud.create)
-    crud_create() {
-        return procedure(serviceContract.crud.create).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', serviceContract)
-                .crud.create(input)
-        })
-    }
+	@Implement(serviceContract.crud.findById)
+	crud_findById() {
+		return procedure(serviceContract.crud.findById).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).crud.findById(input);
+		});
+	}
 
-    @Implement(serviceContract.crud.update)
-    crud_update() {
-        return procedure(serviceContract.crud.update).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', serviceContract)
-                .crud.update(input)
-        })
-    }
+	@Implement(serviceContract.crud.create)
+	crud_create() {
+		return procedure(serviceContract.crud.create).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).crud.create(input);
+		});
+	}
 
-    @Implement(serviceContract.crud.delete)
-    crud_delete() {
-        return procedure(serviceContract.crud.delete).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', serviceContract)
-                .crud.delete(input)
-        })
-    }
+	@Implement(serviceContract.crud.update)
+	crud_update() {
+		return procedure(serviceContract.crud.update).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).crud.update(input);
+		});
+	}
 
-    @Implement(serviceContract.crud.children)
-    crud_children() {
-        return procedure(serviceContract.crud.children).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', serviceContract)
-                .crud.children(input)
-        })
-    }
+	@Implement(serviceContract.crud.delete)
+	crud_delete() {
+		return procedure(serviceContract.crud.delete).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).crud.delete(input);
+		});
+	}
 
-    @Implement(serviceContract.crud.subtree)
-    crud_subtree() {
-        return procedure(serviceContract.crud.subtree).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', serviceContract)
-                .crud.subtree(input)
-        })
-    }
+	@Implement(serviceContract.crud.children)
+	crud_children() {
+		return procedure(serviceContract.crud.children).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).crud.children(input);
+		});
+	}
 
-    @Implement(serviceContract.lifecycle.toggleActive)
-    lifecycle_toggleActive() {
-        return procedure(serviceContract.lifecycle.toggleActive).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', serviceContract)
-                    .lifecycle.toggleActive(input)
-            }
-        )
-    }
+	@Implement(serviceContract.crud.subtree)
+	crud_subtree() {
+		return procedure(serviceContract.crud.subtree).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).crud.subtree(input);
+		});
+	}
 
-    @Implement(serviceContract.dependencies.list)
-    dependencies_list() {
-        return procedure(serviceContract.dependencies.list).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', serviceContract)
-                .dependencies.list(input)
-        })
-    }
+	@Implement(serviceContract.lifecycle.toggleActive)
+	lifecycle_toggleActive() {
+		return procedure(serviceContract.lifecycle.toggleActive).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).lifecycle.toggleActive(input);
+		});
+	}
 
-    @Implement(serviceContract.dependencies.add)
-    dependencies_add() {
-        return procedure(serviceContract.dependencies.add).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', serviceContract)
-                .dependencies.add(input)
-        })
-    }
+	@Implement(serviceContract.dependencies.list)
+	dependencies_list() {
+		return procedure(serviceContract.dependencies.list).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).dependencies.list(input);
+		});
+	}
 
-    @Implement(serviceContract.dependencies.remove)
-    dependencies_remove() {
-        return procedure(serviceContract.dependencies.remove).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', serviceContract)
-                    .dependencies.remove(input)
-            }
-        )
-    }
+	@Implement(serviceContract.dependencies.add)
+	dependencies_add() {
+		return procedure(serviceContract.dependencies.add).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).dependencies.add(input);
+		});
+	}
 
-    @Implement(serviceContract.streams.query)
-    streams_query() {
-        return procedure(serviceContract.streams.query).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', serviceContract)
-                .streams.query(input)
-        })
-    }
+	@Implement(serviceContract.dependencies.remove)
+	dependencies_remove() {
+		return procedure(serviceContract.dependencies.remove).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).dependencies.remove(input);
+		});
+	}
 
-    @Implement(serviceContract.network.get)
-    network_get() {
-        return procedure(serviceContract.network.get).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', serviceContract)
-                .network.get(input)
-        })
-    }
+	@Implement(serviceContract.streams.query)
+	streams_query() {
+		return procedure(serviceContract.streams.query).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).streams.query(input);
+		});
+	}
 
-    @Implement(serviceContract.network.update)
-    network_update() {
-        return procedure(serviceContract.network.update).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', serviceContract)
-                .network.update(input)
-        })
-    }
+	@Implement(serviceContract.network.get)
+	network_get() {
+		return procedure(serviceContract.network.get).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).network.get(input);
+		});
+	}
 
-    @Implement(serviceContract.network.provisionRecord)
-    network_provisionRecord() {
-        return procedure(serviceContract.network.provisionRecord).effect(
-            function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', serviceContract)
-                    .network.provisionRecord(input)
-            }
-        )
-    }
+	@Implement(serviceContract.network.update)
+	network_update() {
+		return procedure(serviceContract.network.update).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).network.update(input);
+		});
+	}
+
+	@Implement(serviceContract.network.provisionRecord)
+	network_provisionRecord() {
+		return procedure(serviceContract.network.provisionRecord).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", serviceContract).network.provisionRecord(input);
+		});
+	}
 }

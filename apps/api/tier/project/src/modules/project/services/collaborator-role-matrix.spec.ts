@@ -171,6 +171,7 @@ describe('collaborator role matrix (PROJ-155)', () => {
                     })
             ),
             deleteCollaboratorByUserAndProject: vi.fn(() => Effect.void),
+            transferOwnership: vi.fn(() => Effect.succeed(null)),
             findCollaboratorsByProject: vi.fn(() => Effect.succeed([])),
         } as unknown as Fakes<ProjectStoreShape>
 

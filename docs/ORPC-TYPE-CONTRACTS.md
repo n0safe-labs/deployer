@@ -150,3 +150,17 @@ Validation status:
 - Full app contract metadata scan reports `duplicates=0` across method/path pairs.
 - `@deployer/contracts-entities` type-check passes.
 - Focused API tests for impacted modules pass (`docker`, `organization`, `deployment`).
+
+## DNS records & provider tokens (Wave-2 C3)
+
+### Added: 2026-10-25
+
+`packages/contracts/fleet/modules/providers/dns`:
+
+- `providers.dns.cloudflare.updateRecord` — `PATCH /dns/cloudflare/{providerId}/zones/{zoneId}/records/{id}`.
+  Body reuses the create schema (A/AAAA/CNAME/TXT); the service refuses a type change, so editing an
+  MX/SRV/CAA record is impossible rather than silently rewriting it as an A record.
+- `providers.dns.replaceToken` — `POST /dns/providers/{id}/token`, body `{ apiToken }`. The token is verified
+  before the row is written, so a rejected token leaves the stored one in place.
+- Both are registered on `dnsProvidersContract` (the router), not only on the aggregated
+  `dnsProviderAppContract` map — the map is a type convenience and does not expose procedures.

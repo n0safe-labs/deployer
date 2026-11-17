@@ -7,7 +7,6 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     AuthDashboardDeployments,
     AuthDashboardDockerActivity,
-    AuthDashboardDockerShell,
 } from '@/routes'
 
 import { useDockerNode } from '../../_components/docker-node-context'
@@ -144,11 +143,6 @@ export function LogsWorkspace({ containers }: { containers: LogsContainer[] }) {
                     <AuthDashboardDockerActivity.Link>
                         Activity stream
                     </AuthDashboardDockerActivity.Link>
-                </Button>
-                <Button asChild variant="outline" size="sm">
-                    <AuthDashboardDockerShell.Link>
-                        Shell
-                    </AuthDashboardDockerShell.Link>
                 </Button>
                 <Button asChild variant="outline" size="sm">
                     <AuthDashboardDeployments.Link>

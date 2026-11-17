@@ -15,6 +15,7 @@ import {
     dnsProviderUpdateContract,
     dnsProviderDeleteContract,
     dnsProviderCheckStateContract,
+    dnsProviderReplaceTokenContract,
 } from './shared'
 
 export const dnsProvidersContract = oc.router({
@@ -24,6 +25,7 @@ export const dnsProvidersContract = oc.router({
     update: dnsProviderUpdateContract,
     delete: dnsProviderDeleteContract,
     checkState: dnsProviderCheckStateContract,
+    replaceToken: dnsProviderReplaceTokenContract,
     // Provider variants
     cloudflare: cloudflareProviderContract,
 })

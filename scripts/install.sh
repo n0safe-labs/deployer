@@ -164,6 +164,23 @@ random_secret() {
     fi
 }
 
+# The onboarding claim: proof the caller opened the URL this script printed.
+# Derived from AUTH_SECRET (a per-install secret) so it needs no extra `.env`
+# key and no plaintext row. Must match `deriveSetupClaimToken` in
+# apps/api/shared/src/core/modules/setup/setup-claim.ts — same context string,
+# same first 32 hex characters.
+setup_claim_token() {
+    local auth
+    auth=$(env_get AUTH_SECRET)
+    [ -n "$auth" ] ||
+        die "AUTH_SECRET is missing from ${ENV_FILE}; it is what the setup claim is derived from"
+    command -v openssl >/dev/null 2>&1 ||
+        die "openssl is required to print the setup claim URL (install openssl and re-run)"
+    printf '%s' 'deployer/setup-claim/v1' |
+        openssl dgst -sha256 -hmac "$auth" -hex 2>/dev/null |
+        awk '{print substr($NF, 1, 32)}'
+}
+
 append_env() {
     local key=$1 value=$2
     if [ "$DRY_RUN" -eq 1 ]; then
@@ -340,6 +357,8 @@ prefix=$(env_get DEPLOYER_PREFIX)
 wizard_host="setup.deployer.localhost"
 [ -z "$prefix" ] || wizard_host="setup.${prefix}.deployer.localhost"
 
+claim_token=$(setup_claim_token)
+
 compose ps || true
 cat <<EOF
 
@@ -348,7 +367,13 @@ From your workstation:
 
     sudo ssh -N -L 80:127.0.0.1:80 <user>@<this-host>
 
-then open http://${wizard_host}/ in the browser.
+then open this URL (the claim token proves you ran this installer):
+
+    http://${wizard_host}/?claim=${claim_token}
+
+The token is required by the setup mutations and probes, and every /setup/*
+mutation returns 409 once setup is complete. Open the URL above rather than
+bookmarking the bare hostname.
 
 Watch the run:
     docker compose --env-file ${ENV_FILE} -f ${COMPOSE_FILE} logs -f setup-prod

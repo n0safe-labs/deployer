@@ -71,7 +71,7 @@ import {
     getErrorMessage,
 } from '@/lib/orpc/typed-errors'
 import { cn } from '@/lib/utils'
-import { AuthDashboardNetworkIngress } from '@/routes'
+import { AuthDashboardNetwork } from '@/routes'
 
 /** The one `<main>` for every state of this page, so the landmark never nests. */
 function ConsoleShell({
@@ -583,10 +583,10 @@ function Console() {
                         The ingress lanes and the public edge (Network → Ingress
                         &amp; edge) serve the API via Traefik — this console is
                         the web app&apos;s own surface.
-                        <AuthDashboardNetworkIngress.Link className="text-primary inline-flex items-center gap-0.5 hover:underline">
+                        <AuthDashboardNetwork.Link className="text-primary inline-flex items-center gap-0.5 hover:underline">
                             Ingress &amp; edge{' '}
                             <ArrowUpRight className="size-3" />
-                        </AuthDashboardNetworkIngress.Link>
+                        </AuthDashboardNetwork.Link>
                     </p>
                 </>
             )}

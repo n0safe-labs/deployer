@@ -17,7 +17,6 @@ import { cn } from '@/lib/utils'
 import {
     AuthDashboardDeployments,
     AuthDashboardProjects,
-    AuthDashboardProjectsProjectIdServicesServiceIdDeployments,
 } from '@/routes'
 
 import { Panel, PanelHeader } from './panel'
@@ -70,13 +69,15 @@ function DeploymentRow({ dep }: { dep: RecentDeployment }) {
         )
     }
     return (
-        <AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link
-            projectId={dep.projectId}
-            serviceId={dep.serviceId}
+        <AuthDashboardDeployments.Link
+            search={{
+                project: dep.projectId,
+                service: dep.serviceId,
+            }}
             className="hover:bg-accent/25 focus-visible:bg-accent/25 focus-visible:outline-ring flex items-center gap-3 px-4 py-2.5 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2"
         >
             {body}
-        </AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link>
+        </AuthDashboardDeployments.Link>
     )
 }
 

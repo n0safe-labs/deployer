@@ -31,141 +31,102 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { pushContract } from '@deployer/identity-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { pushContract } from "@deployer/identity-contracts";
+import { procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class PushDelegationController {
-    @Implement(pushContract.subscribe)
-    subscribe() {
-        return procedure(pushContract.subscribe).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', pushContract)
-                .subscribe(input)
-        })
-    }
 
-    @Implement(pushContract.unsubscribe)
-    unsubscribe() {
-        return procedure(pushContract.unsubscribe).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', pushContract)
-                .unsubscribe(input)
-        })
-    }
+	@Implement(pushContract.subscribe)
+	subscribe() {
+		return procedure(pushContract.subscribe).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).subscribe(input);
+		});
+	}
 
-    @Implement(pushContract.getPublicKey)
-    getPublicKey() {
-        return procedure(pushContract.getPublicKey).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', pushContract)
-                .getPublicKey(input)
-        })
-    }
+	@Implement(pushContract.unsubscribe)
+	unsubscribe() {
+		return procedure(pushContract.unsubscribe).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).unsubscribe(input);
+		});
+	}
 
-    @Implement(pushContract.getSubscriptions)
-    getSubscriptions() {
-        return procedure(pushContract.getSubscriptions).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', pushContract)
-                .getSubscriptions(input)
-        })
-    }
+	@Implement(pushContract.getPublicKey)
+	getPublicKey() {
+		return procedure(pushContract.getPublicKey).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).getPublicKey(input);
+		});
+	}
 
-    @Implement(pushContract.sendTestNotification)
-    sendTestNotification() {
-        return procedure(pushContract.sendTestNotification).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', pushContract)
-                .sendTestNotification(input)
-        })
-    }
+	@Implement(pushContract.getSubscriptions)
+	getSubscriptions() {
+		return procedure(pushContract.getSubscriptions).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).getSubscriptions(input);
+		});
+	}
 
-    @Implement(pushContract.getStats)
-    getStats() {
-        return procedure(pushContract.getStats).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', pushContract)
-                .getStats(input)
-        })
-    }
+	@Implement(pushContract.sendTestNotification)
+	sendTestNotification() {
+		return procedure(pushContract.sendTestNotification).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).sendTestNotification(input);
+		});
+	}
 
-    @Implement(pushContract.channels.list)
-    channels_list() {
-        return procedure(pushContract.channels.list).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', pushContract)
-                .channels.list(input)
-        })
-    }
+	@Implement(pushContract.getStats)
+	getStats() {
+		return procedure(pushContract.getStats).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).getStats(input);
+		});
+	}
 
-    @Implement(pushContract.channels.create)
-    channels_create() {
-        return procedure(pushContract.channels.create).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', pushContract)
-                .channels.create(input)
-        })
-    }
+	@Implement(pushContract.channels.list)
+	channels_list() {
+		return procedure(pushContract.channels.list).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).channels.list(input);
+		});
+	}
 
-    @Implement(pushContract.channels.update)
-    channels_update() {
-        return procedure(pushContract.channels.update).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', pushContract)
-                .channels.update(input)
-        })
-    }
+	@Implement(pushContract.channels.create)
+	channels_create() {
+		return procedure(pushContract.channels.create).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).channels.create(input);
+		});
+	}
 
-    @Implement(pushContract.channels.delete)
-    channels_delete() {
-        return procedure(pushContract.channels.delete).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', pushContract)
-                .channels.delete(input)
-        })
-    }
+	@Implement(pushContract.channels.update)
+	channels_update() {
+		return procedure(pushContract.channels.update).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).channels.update(input);
+		});
+	}
 
-    @Implement(pushContract.channels.test)
-    channels_test() {
-        return procedure(pushContract.channels.test).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('identity', pushContract)
-                .channels.test(input)
-        })
-    }
+	@Implement(pushContract.channels.delete)
+	channels_delete() {
+		return procedure(pushContract.channels.delete).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).channels.delete(input);
+		});
+	}
+
+	@Implement(pushContract.channels.test)
+	channels_test() {
+		return procedure(pushContract.channels.test).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).channels.test(input);
+		});
+	}
 }

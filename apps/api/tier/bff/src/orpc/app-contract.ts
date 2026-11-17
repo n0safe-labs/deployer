@@ -24,6 +24,7 @@
 import { oc } from '@orpc/contract'
 
 import {
+    bffAttentionContract,
     bffConsoleContract,
     bffOrchestrationContract,
     setupContract,
@@ -36,6 +37,10 @@ export const appContract = oc.router({
     // The composition surface. `dashboardOverview` answers a SCREEN, not a table: it
     // fans out to identity, project and runtime and joins the answers.
     bff: bffOrchestrationContract,
+
+    // The operations inbox: one derived queue across approvals, admissions,
+    // deployments and the edge/mesh, plus the caller's per-user state.
+    attention: bffAttentionContract,
 
     // The management console's control panel. Separate from the screens above: those
     // JOIN several services, these expose one and exist because the BFF owns the page.

@@ -25,7 +25,7 @@ import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
 
 import {
     useCloudflareCreateRecord,
-    useCloudflareDeleteRecord,
+    useCloudflareUpdateRecord,
 } from '@/domains/dns-providers/hooks'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 
@@ -46,7 +46,7 @@ function isEditableType(value: string): value is EditableType {
     return EDITABLE_TYPES.some((t) => t === value)
 }
 
-/** Only these types can be recreated within the create contract; everything else has no Edit action. */
+/** Only these types can be edited through the update contract; everything else has no Edit action. */
 export function isEditableRecord(
     record: DnsRecordRow
 ): record is EditableDnsRecord {
@@ -69,7 +69,7 @@ export function RecordDialog({
     onClose: () => void
 }) {
     const createRecord = useCloudflareCreateRecord()
-    const deleteRecord = useCloudflareDeleteRecord()
+    const updateRecord = useCloudflareUpdateRecord()
     const [type, setType] = useState<EditableType>(record?.type ?? 'A')
     const [name, setName] = useState(record?.name ?? '')
     const [content, setContent] = useState(record?.content ?? '')
@@ -93,35 +93,38 @@ export function RecordDialog({
                 : 'Use a whole number of seconds, or leave empty for Auto',
     }
     const invalid = Object.values(errors).some(Boolean)
-    const pending = createRecord.isPending || deleteRecord.isPending
+    const pending = createRecord.isPending || updateRecord.isPending
 
     const save = async () => {
         setSubmitted(true)
         if (invalid) return
         setFailure(null)
         try {
-            // The API has no update call: an edit deletes the old record then creates the replacement.
-            if (record)
-                await deleteRecord.mutateAsync({
+            const body = {
+                type,
+                name: name.trim(),
+                content: content.trim(),
+                ttl: ttlNumber,
+                proxied: proxyable ? proxied : false,
+            }
+            if (record) {
+                // Edit in place: the API patches the record with its own type, so a rejected
+                // change leaves the record exactly as it was.
+                await updateRecord.mutateAsync({
                     params: { providerId, zoneId, id: record.id },
+                    body,
                 })
-            await createRecord.mutateAsync({
-                params: { providerId, zoneId },
-                body: {
-                    type,
-                    name: name.trim(),
-                    content: content.trim(),
-                    ttl: ttlNumber,
-                    proxied: proxyable ? proxied : false,
-                },
-            })
-            toast.success(record ? 'Record replaced' : 'Record created')
+            } else {
+                await createRecord.mutateAsync({
+                    params: { providerId, zoneId },
+                    body,
+                })
+            }
+            toast.success(record ? 'Record updated' : 'Record created')
             onClose()
         } catch (err) {
             setFailure(
-                record
-                    ? `${getErrorMessage(err, 'Cloudflare refused the change.')} The original record may have been removed — reload the list to check.`
-                    : getErrorMessage(err, 'Cloudflare refused the record.')
+                getErrorMessage(err, 'Cloudflare refused the record.')
             )
         }
     }
@@ -140,7 +143,7 @@ export function RecordDialog({
                     </DialogTitle>
                     <DialogDescription>
                         {record
-                            ? 'This deletes the record on Cloudflare, then creates the replacement with the values below — there is no update call yet. If the create fails, the record is gone until you recreate it.'
+                            ? 'Updates this record on Cloudflare. The type cannot change; a rejected change leaves the record as it was.'
                             : `Adds a record to ${zoneName ?? 'the selected zone'}.`}
                     </DialogDescription>
                 </DialogHeader>
@@ -149,6 +152,7 @@ export function RecordDialog({
                         <Label htmlFor="rec-type">Type</Label>
                         <Select
                             value={type}
+                            disabled={!!record}
                             onValueChange={(v) => {
                                 if (isEditableType(v)) setType(v)
                             }}
@@ -164,6 +168,12 @@ export function RecordDialog({
                                 ))}
                             </SelectContent>
                         </Select>
+                        {record ? (
+                            <p className="text-muted-foreground text-sm">
+                                An edit cannot change the record type. Delete
+                                and recreate it to convert it.
+                            </p>
+                        ) : null}
                     </div>
                     <div className="space-y-1.5">
                         <Label htmlFor="rec-name">Name</Label>
@@ -265,7 +275,7 @@ export function RecordDialog({
                         {pending
                             ? 'Saving…'
                             : record
-                              ? 'Delete and recreate'
+                              ? 'Save changes'
                               : 'Create record'}
                     </Button>
                 </DialogFooter>

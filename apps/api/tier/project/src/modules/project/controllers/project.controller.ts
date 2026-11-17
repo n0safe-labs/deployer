@@ -220,6 +220,25 @@ export class ProjectController {
             })
     }
 
+    @Implement(projectContract.transferOwnership)
+    transferOwnership() {
+        return procedure(projectContract.transferOwnership)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Member.can('role:write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.transferOwnership(
+                    input.params.id,
+                    actorFromContext(context).userId,
+                    input.body.userId
+                )
+            })
+    }
+
     // ========================================
     // ENVIRONMENTS
     // ========================================

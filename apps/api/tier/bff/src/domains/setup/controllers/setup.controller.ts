@@ -6,6 +6,7 @@ import { Pool } from 'pg'
 import { setupContract } from '@deployer/bff-contracts'
 import { inBoundary, procedure } from '@deployer/nest-effect'
 import { NodeConfigRepository } from '@deployer/node-state'
+import { SetupClaimService } from '@deployer/shared/core/modules/setup/setup-claim.service'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
 
 import { publicAccess } from '@/core/modules/auth/orpc/middlewares'
@@ -13,6 +14,7 @@ import { InitializationService } from '@/core/modules/setup/services/initializat
 import { NodeConfigNotFound } from '@/core/modules/setup/setup.errors'
 
 import { PostSetupDestinationService } from '../services/post-setup-destination.service'
+import { SetupPreflightService } from '../services/setup-preflight.service'
 import {
     PostSetupVerificationService,
     type PostSetupVerificationPorts,
@@ -54,6 +56,24 @@ export class SetupController {
             })
     }
 
+    /**
+     * The welcome screen's preflight list.
+     *
+     * Read-only and answered on a configured node too: there the
+     * `already-installed` row is the explanation for why setup is closed.
+     */
+    @Implement(setupContract.getPreflight)
+    getPreflight() {
+        return procedure(setupContract.getPreflight)
+            .use(publicAccess())
+            .effect(function* ({ context }) {
+                const claim = yield* SetupClaimService
+                yield* claim.assert(Reflect.get(context, 'request'))
+                const preflight = yield* SetupPreflightService
+                return yield* Effect.promise(() => preflight.run())
+            })
+    }
+
     // ─── Pre-flight probes ────────────────────────────────────────────────────
 
     /**
@@ -64,7 +84,9 @@ export class SetupController {
     probeDatabase() {
         return procedure(setupContract.probeDatabase)
             .use(publicAccess())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
+                const claim = yield* SetupClaimService
+                yield* claim.assert(Reflect.get(context, 'request'))
                 const initialization = yield* InitializationService
                 yield* initialization.assertSetupMutable()
                 yield* initialization.assertDatabaseProbeAllowed(
@@ -115,7 +137,9 @@ export class SetupController {
     triggerInitialize() {
         return procedure(setupContract.triggerInitialize)
             .use(publicAccess())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
+                const claim = yield* SetupClaimService
+                yield* claim.assert(Reflect.get(context, 'request'))
                 const initialization = yield* InitializationService
                 yield* initialization.assertSetupMutable()
                 // Credentials are stored inside initializationService.triggerInitialize()

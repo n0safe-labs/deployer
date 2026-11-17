@@ -11,9 +11,7 @@ import {
     AuthDashboardDockerContainers,
     AuthDashboardDockerImages,
     AuthDashboardDockerLogs,
-    AuthDashboardDockerNetworks,
-    AuthDashboardDockerShell,
-    AuthDashboardDockerVolumes,
+    AuthDashboardDockerStorage,
 } from '@/routes'
 
 const TABS: { label: string; href: string; exact?: boolean }[] = [
@@ -21,10 +19,8 @@ const TABS: { label: string; href: string; exact?: boolean }[] = [
     { label: 'Containers', href: AuthDashboardDockerContainers() },
     { label: 'Logs', href: AuthDashboardDockerLogs() },
     { label: 'Images', href: AuthDashboardDockerImages() },
-    { label: 'Networks', href: AuthDashboardDockerNetworks() },
-    { label: 'Volumes', href: AuthDashboardDockerVolumes() },
+    { label: 'Storage', href: AuthDashboardDockerStorage() },
     { label: 'Activity', href: AuthDashboardDockerActivity() },
-    { label: 'Shell', href: AuthDashboardDockerShell() },
 ]
 
 /**
