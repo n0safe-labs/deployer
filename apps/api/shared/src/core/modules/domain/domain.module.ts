@@ -1,7 +1,6 @@
 import {
     createGlobalModule,
     effectHostProvider,
-    serviceLifecycle,
 } from '@deployer/nest-effect'
 
 import { DatabaseModule } from '../database/database.module'
@@ -30,8 +29,15 @@ import type { Context } from 'effect'
  * ServiceDomainMappingService (service ↔ domain mappings), DomainRoutingService (mappings → Traefik routes).
  * Repositories: ProjectDomainRepository, ServiceDomainMappingRepository.
  *
- * The stateless ones are constants (`X.live`) that read their ports per call; the verification service owns a timer,
- * so it is built once and declares its lifetime (`serviceLifecycle`).
+ * The stateless ones are constants (`X.live`) that read their ports per call.
+ *
+ * ── THE SWEEP IS NOT STARTED HERE ───────────────────────────────────────────
+ * `DomainVerificationService` owns the hourly DNS sweep, and this module is imported
+ * by project, fleet AND runtime. Binding its lifecycle here ran the sweep three
+ * times — three "Auto-verification for pending domains…" lines per interval and
+ * three DNS queries per pending domain. Domains are PROJECT data, so only
+ * `svc-project` registers the lifecycle; every other app gets the service (it
+ * serves read paths) without the timer.
  */
 export const CoreDomainModule = createGlobalModule({
     imports: [DatabaseModule, TraefikCoreModule],
@@ -61,7 +67,6 @@ export const CoreDomainModule = createGlobalModule({
             ) => makeDomainVerificationService(projectDomains, database),
             inject: [ProjectDomainRepository, DatabasePort],
         },
-        serviceLifecycle(DomainVerificationService),
     ],
     exports: [
         DomainVerificationService,

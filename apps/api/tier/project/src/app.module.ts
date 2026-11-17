@@ -3,11 +3,13 @@ import {
     EffectRuntimeModule,
     EffectHost,
     EffectHostModule,
+    serviceLifecycle,
 } from '@deployer/nest-effect'
 import { registerSchemaCodecs } from '@deployer/shared/config/drizzle/schema-codecs'
 import { EnvModule } from '@deployer/shared/config/env/env.module'
 import { RoleCatalogueModule } from '@deployer/shared/core/authz/role-catalogue.module'
 import { AuthModule } from '@deployer/shared/core/modules/auth/auth.module'
+import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification.service'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
 import {
@@ -100,5 +102,13 @@ export class ProjectServiceModule extends createModuleContext({
         ServiceDomainModule,
         DomainModule,
         DatabasePortModule,
+    ],
+    providers: [
+        // ── THE DNS SWEEP RUNS HERE, AND ONLY HERE ──────────────────────────
+        // `CoreDomainModule` is imported by project, fleet and runtime, so binding
+        // the lifecycle inside it ran the hourly verification three times. Domains
+        // are project data: the owner starts the sweep, everyone else imports the
+        // service for its read paths without the timer.
+        serviceLifecycle(DomainVerificationService),
     ],
 }) {}

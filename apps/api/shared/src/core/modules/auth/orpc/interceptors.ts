@@ -135,6 +135,17 @@ export function logOrpcErrors(
                 : undefined
 
             switch (error.code) {
+                // ── THE CALLER'S CONDITION, NOT A SERVER FAULT ─────────────
+                // A missing/expired session is normal traffic (a tab opened after
+                // logout, a probe, a client retry). Logging it at ERROR drowned the
+                // real faults in the console, in every service at once.
+                case 'UNAUTHORIZED':
+                case 'FORBIDDEN': {
+                    logger.warn(
+                        `Refused [${String(error.code)}]: ${error.message}`
+                    )
+                    break
+                }
                 case 'BAD_REQUEST':
                 case 'INTERNAL_SERVER_ERROR': {
                     if (error.cause instanceof ValidationError) {

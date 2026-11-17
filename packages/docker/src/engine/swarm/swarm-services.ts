@@ -136,12 +136,22 @@ export function makeSwarmServices(client: Docker): SwarmServicesShape {
     const remove: SwarmServicesShape['remove'] = Effect.fn(
         'DockerSwarmServices.remove'
     )(function* (idOrName) {
-        yield* engineCall(
+        // ── LOG ONLY WHAT ACTUALLY HAPPENED ────────────────────────────────
+        // A supervisor converges on a timer, so "remove" is called on every pass
+        // even when the service is already gone. Logging unconditionally printed
+        // "Removed Swarm service X" every interval, which reads as a service that
+        // keeps being recreated and removed — it was neither.
+        const removed = yield* engineCall(
             `remove Swarm service ${idOrName}`,
             () => client.getService(idOrName).remove(),
             resource(idOrName)
-        ).pipe(Effect.catchTag('DockerNotFound', () => Effect.void))
-        yield* Effect.logInfo(`Removed Swarm service ${idOrName}`)
+        ).pipe(
+            Effect.as(true),
+            Effect.catchTag('DockerNotFound', () => Effect.succeed(false))
+        )
+        if (removed) {
+            yield* Effect.logInfo(`Removed Swarm service ${idOrName}`)
+        }
     })
 
     const scale: SwarmServicesShape['scale'] = Effect.fn(
