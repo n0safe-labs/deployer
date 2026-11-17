@@ -50,16 +50,6 @@ export function createQueryClient(): QueryClient {
             queries: {
                 staleTime: QUERY_STALE_TIME_MS,
                 retry: shouldRetry,
-                // ── NEVER FETCH DURING SSR OF A CLIENT COMPONENT ───────────────
-                // Client components are server-rendered too, and their `useQuery`
-                // calls would fire from the server: the oRPC client then targets
-                // the internal API origin without the caller's cookie (the request
-                // scope is already closing), and every service answers 401. The
-                // server's own reads belong to `page()`'s loader, which carries the
-                // cookie; the client fetches after hydration, where the browser
-                // sends it. A query that was hydrated is `success` anyway, so this
-                // only cancels reads that would have been duplicates.
-                enabled: typeof window !== 'undefined',
                 refetchOnWindowFocus: true,
                 refetchOnReconnect: true,
                 // ── SUSPENSE IS PER QUERY, NOT A DEFAULT ───────────────────────

@@ -9,7 +9,6 @@ import { cookies } from 'next/headers'
 import { connection } from 'next/server'
 import { Suspense, type ComponentType, type ReactNode } from 'react'
 
-import { hasSessionCookie } from '@/lib/auth/cookie-session'
 
 /**
  * The server-side loader for a page.
@@ -160,21 +159,12 @@ export function page<Props extends object>(
             // render returns. Always attach, empty included: an anonymous request
             // must send no cookie AND must not make the plugin reach for
             // `next/headers` after the render has finished.
-            // A cookie jar is not a session: theme, nuqs and devtools cookies are
-            // always present, so the emptiness check below has to look for the
-            // SESSION cookie specifically.
-            const signedIn = await hasSessionCookie()
+            // The header is forwarded whether or not it carries a session: a
+            // public read must still be fetched (anonymously), and the API decides
+            // what it will serve. A cookie jar is not a session — theme/nuqs/devtools
+            // cookies are always present — so nothing here tries to guess.
             const cookie = (await cookies()).toString()
             attachRequestCookie(queryClient, cookie)
-            // ── NO SESSION, NO READS ────────────────────────────────────────
-            // Every read behind this loader requires the caller's cookie. Without
-            // one the request is a redirect (or an RSC prefetch ahead of it) and
-            // the only thing the loader could produce is a 401 per query. The
-            // client will fetch once there is a session.
-            if (!signedIn) {
-                return <Component {...props} />
-            }
-
             // Started, deliberately not awaited: the pending query's promise is
             // what the client resolves. `prefetch` already removes a failed read and
             // warns, so a streamed failure degrades to a client fetch.
