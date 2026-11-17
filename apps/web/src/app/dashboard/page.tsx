@@ -27,9 +27,8 @@ import type { Metadata } from 'next'
  * The live metrics stream and the cluster/node SSE streams are left to the
  * client: they are long-lived subscriptions, not first-paint reads.
  *
- * The session is NOT prefetched here: `dashboard/layout.tsx` already hydrates it
- * per request for the whole subtree, and doing it again would hit the auth API
- * twice.
+ * The page reads no session: the greeting is gone and every control that needs
+ * a role reads it itself.
  */
 export default AuthDashboard.Route(
     page(

@@ -83,21 +83,26 @@ export interface PlatformVerdict {
     nodeSummary: NodeSummary
 }
 
+/** Per-node evidence, the same rule `summarizeNodes` counts. */
+export function nodeEvidence(
+    row: NodeEvidence,
+    now: number
+): 'live' | 'stale' | 'down' {
+    if (row.state === 'down') return 'down'
+    const seen =
+        row.lastSeenAt === null ? Number.NaN : new Date(row.lastSeenAt).getTime()
+    // No timestamp = no staleness evidence; the swarm state is all we have.
+    return !Number.isNaN(seen) && now - seen > NODE_STALE_MS ? 'stale' : 'live'
+}
+
 export function summarizeNodes(rows: NodeEvidence[], now: number): NodeSummary {
     let live = 0
     let stale = 0
     let down = 0
     for (const row of rows) {
-        if (row.state === 'down') {
-            down += 1
-            continue
-        }
-        const seen =
-            row.lastSeenAt === null
-                ? Number.NaN
-                : new Date(row.lastSeenAt).getTime()
-        // No timestamp = no staleness evidence; the swarm state is all we have.
-        if (!Number.isNaN(seen) && now - seen > NODE_STALE_MS) stale += 1
+        const evidence = nodeEvidence(row, now)
+        if (evidence === 'down') down += 1
+        else if (evidence === 'stale') stale += 1
         else live += 1
     }
     return { total: rows.length, live, stale, down }

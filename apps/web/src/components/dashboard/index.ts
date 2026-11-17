@@ -25,6 +25,7 @@ export {
     StatusBadge,
     StatusMetric,
     statusToneFrom,
+    statusToneClasses,
     statusMeta,
     statusLabel,
     type StatusTone,

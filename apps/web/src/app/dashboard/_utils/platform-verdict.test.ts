@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
     derivePlatformVerdict,
     latestPerService,
+    nodeEvidence,
     summarizeNodes,
     type VerdictInput,
 } from './platform-verdict'
@@ -108,6 +109,20 @@ describe('helpers', () => {
         expect(
             summarizeNodes([{ state: 'active', lastSeenAt: null }], NOW).live
         ).toBe(1)
+    })
+    it('nodeEvidence separates live, stale and down', () => {
+        expect(nodeEvidence({ state: 'active', lastSeenAt: fresh }, NOW)).toBe(
+            'live'
+        )
+        expect(nodeEvidence({ state: 'active', lastSeenAt: old }, NOW)).toBe(
+            'stale'
+        )
+        expect(nodeEvidence({ state: 'down', lastSeenAt: fresh }, NOW)).toBe(
+            'down'
+        )
+        expect(nodeEvidence({ state: 'active', lastSeenAt: null }, NOW)).toBe(
+            'live'
+        )
     })
     it('latestPerService keeps the newest', () => {
         const r = latestPerService([
