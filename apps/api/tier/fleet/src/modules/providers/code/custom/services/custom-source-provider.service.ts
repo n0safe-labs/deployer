@@ -83,9 +83,10 @@ export class CustomSourceProviderService extends Context.Service<
             CustomSourceProviderServiceShape['resolveSourceCheckout']
         > {
             return Effect.gen(function* () {
-                if (input.source.sourceType !== 'custom') return null
+                const source = input.source
+                if (!source || source.sourceType !== 'custom') return null
 
-                const parsed = customSourceContextSchema.safeParse(input.source)
+                const parsed = customSourceContextSchema.safeParse(source)
                 if (!parsed.success) {
                     return yield* new FleetInvalid({
                         reason: 'Custom/manual source requires source.customData.containerImage',

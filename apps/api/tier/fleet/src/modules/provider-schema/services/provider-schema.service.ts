@@ -43,6 +43,9 @@ const validate = (
     }
 }
 
+const notFound = (what: string, id: string) =>
+    new FleetNotFound({ reason: `${what} '${id}' not found` })
+
 /**
  * Read-only access to the provider and builder catalogs. Nothing here touches I/O, so no method
  * needs a requirement: an unknown id is a typed `FleetNotFound`, not a throw.
@@ -72,79 +75,93 @@ export type ProviderSchemaServiceShape = {
     ) => Effect.Effect<ConfigValidation, FleetNotFound>
 }
 
-/** Tag and implementation together: the tag is the contract, `Live` the one implementation. */
+/** Tag and implementation together: the tag is the contract, `live` the one implementation. */
 export class ProviderSchemaService extends Context.Service<
     ProviderSchemaService,
     ProviderSchemaServiceShape
 >()('fleet/ProviderSchemaService') {
-    static readonly live: ProviderSchemaServiceShape =
-        makeProviderSchemaService()
-}
+    /** The service over the shipped catalogs; no collaborators, so nothing is wired. */
+    static readonly live = class ProviderSchemaServiceImpl implements ProviderSchemaServiceShape {
+        getAllProviders(): ReturnType<
+            ProviderSchemaServiceShape['getAllProviders']
+        > {
+            return Effect.succeed(providersCatalog)
+        }
 
-/** The service over the shipped catalogs; a plain record, so it needs no Nest to exist. */
-function makeProviderSchemaService(): ProviderSchemaServiceShape {
-    const notFound = (what: string, id: string) =>
-        new FleetNotFound({ reason: `${what} '${id}' not found` })
-
-    return {
-        getAllProviders: () => Effect.succeed(providersCatalog),
-
-        getProviderSchema: Effect.fn('ProviderSchemaService.getProviderSchema')(
-            function* (id) {
+        getProviderSchema(
+            id: string
+        ): ReturnType<ProviderSchemaServiceShape['getProviderSchema']> {
+            return Effect.gen(function* () {
                 const schema = providerSchemasCatalog[id]
                 if (!schema) return yield* notFound('Provider schema', id)
                 return schema
-            }
-        ),
+            })
+        }
 
-        getCompatibleBuilders: Effect.fn(
-            'ProviderSchemaService.getCompatibleBuilders'
-        )(function* (providerId) {
-            const provider = providersCatalog.find(
-                (item) => item.id === providerId
-            )
-            if (!provider) return yield* notFound('Provider', providerId)
-            return buildersCatalog.filter((builder) =>
-                provider.supportedBuilders.includes(builder.id)
-            )
-        }),
+        getCompatibleBuilders(
+            providerId: string
+        ): ReturnType<ProviderSchemaServiceShape['getCompatibleBuilders']> {
+            return Effect.gen(function* () {
+                const provider = providersCatalog.find(
+                    (item) => item.id === providerId
+                )
+                if (!provider) return yield* notFound('Provider', providerId)
+                return buildersCatalog.filter((builder) =>
+                    provider.supportedBuilders.includes(builder.id)
+                )
+            })
+        }
 
-        getAllBuilders: () => Effect.succeed(buildersCatalog),
+        getAllBuilders(): ReturnType<
+            ProviderSchemaServiceShape['getAllBuilders']
+        > {
+            return Effect.succeed(buildersCatalog)
+        }
 
-        getBuilderSchema: Effect.fn('ProviderSchemaService.getBuilderSchema')(
-            function* (id) {
+        getBuilderSchema(
+            id: string
+        ): ReturnType<ProviderSchemaServiceShape['getBuilderSchema']> {
+            return Effect.gen(function* () {
                 const schema = builderSchemasCatalog[id]
                 if (!schema) return yield* notFound('Builder schema', id)
                 return schema
-            }
-        ),
+            })
+        }
 
-        getCompatibleProviders: Effect.fn(
-            'ProviderSchemaService.getCompatibleProviders'
-        )(function* (builderId) {
-            const builder = buildersCatalog.find(
-                (item) => item.id === builderId
-            )
-            if (!builder) return yield* notFound('Builder', builderId)
-            return providersCatalog.filter((provider) =>
-                builder.compatibleProviders.includes(provider.id)
-            )
-        }),
+        getCompatibleProviders(
+            builderId: string
+        ): ReturnType<ProviderSchemaServiceShape['getCompatibleProviders']> {
+            return Effect.gen(function* () {
+                const builder = buildersCatalog.find(
+                    (item) => item.id === builderId
+                )
+                if (!builder) return yield* notFound('Builder', builderId)
+                return providersCatalog.filter((provider) =>
+                    builder.compatibleProviders.includes(provider.id)
+                )
+            })
+        }
 
-        validateProviderConfig: Effect.fn(
-            'ProviderSchemaService.validateProviderConfig'
-        )(function* (providerId, config) {
-            const validator = providerConfigValidators[providerId]
-            if (!validator) return yield* notFound('Provider', providerId)
-            return validate(validator, config)
-        }),
+        validateProviderConfig(
+            providerId: string,
+            config: Record<string, unknown>
+        ): ReturnType<ProviderSchemaServiceShape['validateProviderConfig']> {
+            return Effect.gen(function* () {
+                const validator = providerConfigValidators[providerId]
+                if (!validator) return yield* notFound('Provider', providerId)
+                return validate(validator, config)
+            })
+        }
 
-        validateBuilderConfig: Effect.fn(
-            'ProviderSchemaService.validateBuilderConfig'
-        )(function* (builderId, config) {
-            const validator = builderConfigValidators[builderId]
-            if (!validator) return yield* notFound('Builder', builderId)
-            return validate(validator, config)
-        }),
+        validateBuilderConfig(
+            builderId: string,
+            config: Record<string, unknown>
+        ): ReturnType<ProviderSchemaServiceShape['validateBuilderConfig']> {
+            return Effect.gen(function* () {
+                const validator = builderConfigValidators[builderId]
+                if (!validator) return yield* notFound('Builder', builderId)
+                return validate(validator, config)
+            })
+        }
     }
 }

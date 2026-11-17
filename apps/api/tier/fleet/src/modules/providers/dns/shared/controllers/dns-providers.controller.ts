@@ -12,12 +12,13 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { providersContract } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessRequired, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
+import { DnsProvider } from '@/core/access/fleet.resources'
 import { CloudflareAppService } from '@/modules/providers/dns/cloudflare/services/cloudflare-app.service'
 
 /** A provider carries an API token: creating, patching or deleting one is an operational act. */
@@ -31,6 +32,7 @@ export class DnsProvidersController {
     list() {
         return procedure(providersContract.dns.list)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('read')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* () {
                 const apps = yield* CloudflareAppService
@@ -43,6 +45,7 @@ export class DnsProvidersController {
     create() {
         return procedure(providersContract.dns.create)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('write')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* CloudflareAppService
@@ -60,6 +63,7 @@ export class DnsProvidersController {
     update() {
         return procedure(providersContract.dns.update)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('write')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* CloudflareAppService
@@ -71,6 +75,7 @@ export class DnsProvidersController {
     delete() {
         return procedure(providersContract.dns.delete)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('write')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* CloudflareAppService
@@ -83,6 +88,7 @@ export class DnsProvidersController {
     checkState() {
         return procedure(providersContract.dns.checkState)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('read')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* CloudflareAppService

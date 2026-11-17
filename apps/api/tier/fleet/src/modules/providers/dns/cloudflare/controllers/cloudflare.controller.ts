@@ -10,12 +10,13 @@ import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
 import { providersContract } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessRequired, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
+import { DnsProvider } from '@/core/access/fleet.resources'
 import { attempt } from '@/core/effects'
 
 import { CloudflareTunnelEdge } from '../../../edge/cloudflare-tunnel/cloudflare-tunnel.edge-provider'
@@ -46,6 +47,7 @@ export class CloudflareController {
     listZones() {
         return procedure(providersContract.dns.cloudflare.listZones)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('read')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const dns = yield* CloudflareDnsProviderService
@@ -80,6 +82,7 @@ export class CloudflareController {
     listRecords() {
         return procedure(providersContract.dns.cloudflare.listRecords)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('read')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const dns = yield* CloudflareDnsProviderService
@@ -138,6 +141,7 @@ export class CloudflareController {
     checkRecord() {
         return procedure(providersContract.dns.cloudflare.checkRecord)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('read')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* CloudflareAppService
@@ -209,6 +213,7 @@ export class CloudflareController {
     createRecord() {
         return procedure(providersContract.dns.cloudflare.createRecord)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('write')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const dns = yield* CloudflareDnsProviderService
@@ -242,6 +247,7 @@ export class CloudflareController {
     deleteRecord() {
         return procedure(providersContract.dns.cloudflare.deleteRecord)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('write')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const dns = yield* CloudflareDnsProviderService
@@ -263,6 +269,7 @@ export class CloudflareController {
     listTunnels() {
         return procedure(providersContract.dns.cloudflare.listTunnels)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('read')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const tunnels = yield* CloudflareTunnelService
@@ -274,6 +281,7 @@ export class CloudflareController {
     getTunnel() {
         return procedure(providersContract.dns.cloudflare.getTunnel)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('read')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const tunnels = yield* CloudflareTunnelService
@@ -288,13 +296,22 @@ export class CloudflareController {
     createTunnel() {
         return procedure(providersContract.dns.cloudflare.createTunnel)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('write')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const tunnels = yield* CloudflareTunnelService
-                return yield* tunnels.createTunnel(
+                const created = yield* tunnels.createTunnel(
                     input.params.providerId,
                     input.body
                 )
+                // NET-002 — the run token stays server-side (the edge keeps it in its state store);
+                // no contract output carries it to a browser.
+                return {
+                    tunnel: created.tunnel,
+                    dnsRecord: created.dnsRecord,
+                    hostname: created.hostname,
+                    error: created.error,
+                }
             })
     }
 
@@ -302,6 +319,7 @@ export class CloudflareController {
     deleteTunnel() {
         return procedure(providersContract.dns.cloudflare.deleteTunnel)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('write')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const tunnels = yield* CloudflareTunnelService
@@ -347,6 +365,7 @@ export class CloudflareController {
     getTunnelToken() {
         return procedure(providersContract.dns.cloudflare.getTunnelToken)
             .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('read')))
             .use(requirePlatformRole(DNS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const tunnels = yield* CloudflareTunnelService

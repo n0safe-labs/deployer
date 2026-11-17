@@ -51,9 +51,12 @@ const cloudflareCreateTunnelInputSchema = z.object({
     hostname: z.string().min(1).optional(),
 })
 
+/**
+ * NET-002 — no run token on the wire. The connector reads it from the edge's server-side state;
+ * a client only ever learns that the tunnel exists.
+ */
 const cloudflareCreateTunnelOutputSchema = z.object({
     tunnel: cloudflareTunnelSchema,
-    token: z.string(),
     /** DNS record created for `hostname` (CNAME → tunnel), when requested. */
     dnsRecord: z.string().nullable(),
     hostname: z.string().nullable(),

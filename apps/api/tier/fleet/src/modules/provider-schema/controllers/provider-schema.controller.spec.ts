@@ -3,6 +3,8 @@ import '@orpc/effect/extensions/effect'
 import { Context } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
+import { AccessPolicy } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
@@ -17,9 +19,22 @@ vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares', async () => {
     return { requireAuth: () => os.$context().middleware(({ next }) => next()) }
 })
 
+/** The access middleware needs the resolved actor and a policy; `off` records the declaration without enforcing it. */
 const context = {
     ...effectContext(
-        Context.make(ProviderSchemaService, ProviderSchemaService.live)
+        Context.make(
+            ProviderSchemaService,
+            new ProviderSchemaService.live()
+        ).pipe(
+            Context.add(AccessPolicy, {
+                store: {
+                    capabilities: () =>
+                        Promise.resolve({ permissions: [], sources: [] }),
+                },
+                mode: 'off' as const,
+            }),
+            Context.add(CurrentActor, Actor.user('u1', 'admin'))
+        )
     ),
     auth: { user: { id: 'u1', role: 'admin' } },
     request: { headers: { 'x-correlation-id': 'c-1' } },

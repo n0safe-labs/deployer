@@ -16,7 +16,7 @@ export class ProviderSchemaModule extends createModuleContext({
     providers: [
         {
             provide: ProviderSchemaService,
-            useValue: ProviderSchemaService.live,
+            useClass: ProviderSchemaService.live,
         },
     ],
 }) {}

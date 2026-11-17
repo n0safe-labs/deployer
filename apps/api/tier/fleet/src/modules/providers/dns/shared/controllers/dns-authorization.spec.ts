@@ -3,6 +3,9 @@ import '@orpc/effect/extensions/effect'
 import { Context } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
+
+import { AccessPolicy } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
@@ -26,8 +29,20 @@ vi.mock(
     }
 )
 
+/**
+ * The access middleware needs the resolved actor and a policy; `off` is the production default today, so the
+ * declaration records the decision without deciding it and the interim role gate stays the enforcement under test.
+ */
 const asRole = (role: string) => ({
-    ...effectContext(Context.empty()),
+    ...effectContext(
+        Context.make(AccessPolicy, {
+            store: {
+                capabilities: () =>
+                    Promise.resolve({ permissions: [], sources: [] }),
+            },
+            mode: 'off' as const,
+        }).pipe(Context.add(CurrentActor, Actor.user('u1', role)))
+    ),
     auth: {
         isLoggedIn: true,
         session: { id: 's1' },

@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest'
 
 import { fleetServiceContract } from '@deployer/fleet-contracts'
-import { auditController } from '@deployer/nest-effect'
+import { auditController, type AccessAudit } from '@deployer/nest-effect'
 
 import { ClusterController } from './modules/cluster/controllers/cluster.controller'
 import { FleetController } from './modules/fleet/controllers/fleet.controller'
 import { MeshViewController } from './modules/mesh-view/mesh-view.controller'
+import { PlatformManagedWebController } from './modules/platform/controllers/platform-managed-web.controller'
+import { PlatformController } from './modules/platform/controllers/platform.controller'
+import { ProviderSchemaController } from './modules/provider-schema/controllers/provider-schema.controller'
+import { GitHubAppsController } from './modules/providers/code/github/controllers/github-account.controller'
+import { GithubWebhooksController } from './modules/providers/code/github/controllers/github.webhooks.controller'
+import { GitlabAppsController } from './modules/providers/code/gitlab/controllers/gitlab-account.controller'
+import { CloudflareController } from './modules/providers/dns/cloudflare/controllers/cloudflare.controller'
+import { DnsProvidersController } from './modules/providers/dns/shared/controllers/dns-providers.controller'
+import { ReachabilityController } from './modules/reachability/controllers/reachability.controller'
 import { SecretInventoryController } from './modules/secrets/secret-inventory.controller'
 
 /**
@@ -16,35 +25,53 @@ import { SecretInventoryController } from './modules/secrets/secret-inventory.co
  * audit here is about the *presence* of a decision, which is what a new route silently drops.
  */
 
+/** A namespace served by more than one controller (providers) audits the controllers as one surface. */
+function merge(...audits: AccessAudit[]): AccessAudit {
+    return {
+        declared: audits.flatMap((audit) => audit.declared),
+        undeclared: audits.flatMap((audit) => audit.undeclared),
+        publicSurface: audits.flatMap((audit) => audit.publicSurface),
+        deferred: audits.flatMap((audit) => audit.deferred),
+    }
+}
+
 /**
  * Namespaces already converted: the declaration is in the controller and the contract carries none.
  * `mesh` is not part of `fleetServiceContract` (it is a separate router), so it is audited but not counted there.
  */
-const converted = new Map<string, ReturnType<typeof auditController>>([
+const converted = new Map<string, AccessAudit>([
     ['cluster', auditController(new ClusterController(), 'cluster')],
     ['nodes', auditController(new FleetController(), 'nodes')],
+    [
+        'platform',
+        merge(
+            auditController(new PlatformController(), 'platform'),
+            auditController(new PlatformManagedWebController(), 'platform')
+        ),
+    ],
+    [
+        'providerSchema',
+        auditController(new ProviderSchemaController(), 'providerSchema'),
+    ],
+    [
+        'providers',
+        merge(
+            auditController(new GitHubAppsController(), 'providers'),
+            auditController(new GithubWebhooksController(), 'providers'),
+            auditController(new GitlabAppsController(), 'providers'),
+            auditController(new DnsProvidersController(), 'providers'),
+            auditController(new CloudflareController(), 'providers')
+        ),
+    ],
+    [
+        'reachability',
+        auditController(new ReachabilityController(), 'reachability'),
+    ],
     ['secrets', auditController(new SecretInventoryController(), 'secrets')],
 ])
 
 /** Namespaces still undeclared, with why. Closing one means auditing its controller here and deleting the entry. */
-const PENDING = new Map<string, string>([
-    [
-        'platform',
-        'app instances: register/heartbeat are credential-gated, the console routes need a mapping decision',
-    ],
-    [
-        'providerSchema',
-        'static provider/builder schemas the UI renders from; `registry:read` is the likely answer',
-    ],
-    [
-        'providers',
-        'code + DNS + GitHub app providers: `registry:*` for code, `dns.provider:*` for DNS, GitHub apps unclassified',
-    ],
-    [
-        'reachability',
-        'edge/network configuration: `edge:read`/`edge:manage` is the likely answer, plus `mesh:operate` for revoke',
-    ],
-])
+const PENDING = new Map<string, string>()
 
 const mesh = auditController(new MeshViewController(), 'mesh')
 
@@ -59,11 +86,28 @@ describe('fleet authz declarations', () => {
     it('covers every converted namespace with a real declaration', () => {
         for (const [name, audit] of converted) {
             expect(audit.declared.length, name).toBeGreaterThan(0)
-            expect(audit.publicSurface, name).toEqual([])
             expect(audit.deferred, name).toEqual([])
+            for (const entry of audit.publicSurface) {
+                expect(entry.reason.trim(), `${name}:${entry.path}`).not.toBe(
+                    ''
+                )
+            }
         }
-        // `mesh` is the separate router; its six procedures all declare too.
+        // The surface that is deliberately open: each entry names the credential or status it answers for.
+        expect(
+            [...converted].flatMap(([name, audit]) =>
+                audit.publicSurface.map((entry) => `${name}:${entry.path}`)
+            )
+        ).toEqual([
+            'platform:platform.register',
+            'platform:platform.heartbeat',
+            'platform:platform.state',
+            'providers:providers.receive',
+        ])
+        // `mesh` is the separate router; its six procedures all declare too (`ping`, in the shared
+        // controller, is the only public one and is audited by its own spec).
         expect(mesh.declared).toHaveLength(6)
+        expect(mesh.publicSurface).toEqual([])
     })
 
     it('keeps the converted surface whole: a dropped method fails here before the boot does', () => {
@@ -72,6 +116,10 @@ describe('fleet authz declarations', () => {
         ).toEqual([
             ['cluster', 27],
             ['nodes', 11],
+            ['platform', 10],
+            ['providerSchema', 8],
+            ['providers', 33],
+            ['reachability', 15],
             ['secrets', 4],
         ])
     })

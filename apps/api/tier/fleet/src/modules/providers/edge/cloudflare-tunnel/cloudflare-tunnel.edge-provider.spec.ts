@@ -5,7 +5,7 @@ import type { PublicLane } from '@deployer/contracts-entities/entities/ingress/i
 import { provideTo } from '@n0safe-labs/effect-core'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import type { EdgeContext } from '@deployer/shared/core/modules/edge/edge-provider'
-import { makeEdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
+import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
 import {
     EdgeStateStore,
     type EdgeStateStoreShape,
@@ -98,7 +98,7 @@ function setup(initial: unknown = null) {
     const host = {
         context: () => Promise.resolve(appContext),
     } as unknown as EffectHostShape
-    const registry = makeEdgeProviderRegistry()
+    const registry = new EdgeProviderRegistry.live()
     Effect.runSync(registry.register(edgeProviderOver(host)))
     return {
         edge,

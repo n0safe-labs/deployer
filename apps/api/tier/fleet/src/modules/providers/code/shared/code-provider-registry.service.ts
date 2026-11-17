@@ -86,7 +86,9 @@ export class CodeProviderRegistryService extends Context.Service<
             CodeProviderRegistryServiceShape['resolveSourceCheckout']
         > {
             return Effect.gen(function* () {
-                switch (input.source.sourceType) {
+                const source = input.source
+                if (!source) return null
+                switch (source.sourceType) {
                     case 'github':
                         return yield* (yield* GithubSourceProviderService).resolveSourceCheckout(
                             input

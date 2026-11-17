@@ -33,13 +33,14 @@ export class GithubSourceProviderService extends Context.Service<
             GithubSourceProviderServiceShape['resolveSourceCheckout']
         > {
             return Effect.gen(function* () {
-                if (input.source.sourceType !== 'github') return null
+                const source = input.source
+                if (!source || source.sourceType !== 'github') return null
 
                 const parsed = githubSourceContextSchema.safeParse({
-                    repositoryUrl: input.source.repositoryUrl,
-                    branch: input.source.branch,
-                    commitSha: input.source.commitSha,
-                    pullRequestNumber: input.source.pullRequestNumber,
+                    repositoryUrl: source.repositoryUrl,
+                    branch: source.branch,
+                    commitSha: source.commitSha,
+                    pullRequestNumber: source.pullRequestNumber,
                 })
                 if (!parsed.success) {
                     return yield* new FleetInvalid({

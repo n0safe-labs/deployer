@@ -10,11 +10,13 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { reachabilityContract } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessRequired, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+
+import { Edge, Mesh, Node } from '@/core/access/fleet.resources'
 
 import { IngressEdgeService } from '../services/ingress-edge.service'
 import { NodeReachabilityService } from '../services/node-reachability.service'
@@ -31,6 +33,7 @@ export class ReachabilityController {
     check() {
         return procedure(reachabilityContract.check)
             .use(requireAuth())
+            .use(accessRequired(Edge.can('read')))
             .use(requirePlatformRole(PROBE_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const reachability = yield* NodeReachabilityService
@@ -42,6 +45,7 @@ export class ReachabilityController {
     getConfig() {
         return procedure(reachabilityContract.getConfig)
             .use(requireAuth())
+            .use(accessRequired(Edge.can('read')))
             .effect(function* () {
                 const reachability = yield* NodeReachabilityService
                 return yield* reachability.probePublicUrl()
@@ -52,6 +56,7 @@ export class ReachabilityController {
     updateConfig() {
         return procedure(reachabilityContract.updateConfig)
             .use(requireAuth())
+            .use(accessRequired(Edge.can('manage')))
             .use(requirePlatformRole(PROBE_OPERATOR_ROLES))
             .effect(function* () {
                 const reachability = yield* NodeReachabilityService
@@ -63,6 +68,7 @@ export class ReachabilityController {
     checkDomain() {
         return procedure(reachabilityContract.checkDomain)
             .use(requireAuth())
+            .use(accessRequired(Edge.can('read')))
             .effect(function* ({ input }) {
                 const reachability = yield* NodeReachabilityService
                 return yield* reachability.checkDomain(
@@ -76,6 +82,7 @@ export class ReachabilityController {
     getPublicIp() {
         return procedure(reachabilityContract.getPublicIp)
             .use(requireAuth())
+            .use(accessRequired(Node.can('read')))
             .effect(function* () {
                 const reachability = yield* NodeReachabilityService
                 return yield* reachability.getPublicIp()
@@ -86,6 +93,7 @@ export class ReachabilityController {
     getNodeNetworkConfig() {
         return procedure(reachabilityContract.getNodeNetworkConfig)
             .use(requireAuth())
+            .use(accessRequired(Node.can('read')))
             .effect(function* ({ input }) {
                 const reachability = yield* NodeReachabilityService
                 return yield* reachability.getNodeNetworkConfig(input.nodeId)
@@ -96,6 +104,7 @@ export class ReachabilityController {
     listNodeNetworkConfigs() {
         return procedure(reachabilityContract.listNodeNetworkConfigs)
             .use(requireAuth())
+            .use(accessRequired(Node.can('read')))
             .effect(function* () {
                 const reachability = yield* NodeReachabilityService
                 return yield* reachability.listNodeNetworkConfigs()
@@ -106,7 +115,8 @@ export class ReachabilityController {
     updateNodeNetworkConfig() {
         return procedure(reachabilityContract.updateNodeNetworkConfig)
             .use(requireAuth())
-            .use(requirePlatformRole(PROBE_OPERATOR_ROLES))
+            .use(accessRequired(Node.can('operate')))
+            .use(requirePlatformRole(EDGE_ADMIN_ROLES))
             .effect(function* ({ input }) {
                 const reachability = yield* NodeReachabilityService
                 return yield* reachability.updateNodeNetworkConfig({
@@ -120,6 +130,7 @@ export class ReachabilityController {
     checkDomainGate() {
         return procedure(reachabilityContract.checkDomainGate)
             .use(requireAuth())
+            .use(accessRequired(Node.can('read')))
             .effect(function* () {
                 const reachability = yield* NodeReachabilityService
                 return yield* reachability.checkDomainGate()
@@ -130,6 +141,7 @@ export class ReachabilityController {
     getIngress() {
         return procedure(reachabilityContract.getIngress)
             .use(requireAuth())
+            .use(accessRequired(Edge.can('read')))
             .effect(function* () {
                 const ingress = yield* IngressEdgeService
                 return yield* ingress.getState()
@@ -140,6 +152,7 @@ export class ReachabilityController {
     updateIngress() {
         return procedure(reachabilityContract.updateIngress)
             .use(requireAuth())
+            .use(accessRequired(Edge.can('manage')))
             .use(requirePlatformRole(EDGE_ADMIN_ROLES))
             .effect(function* ({ input }) {
                 const ingress = yield* IngressEdgeService
@@ -151,6 +164,7 @@ export class ReachabilityController {
     teardownPublicEdge() {
         return procedure(reachabilityContract.teardownPublicEdge)
             .use(requireAuth())
+            .use(accessRequired(Edge.can('manage')))
             .use(requirePlatformRole(EDGE_ADMIN_ROLES))
             .effect(function* () {
                 const ingress = yield* IngressEdgeService
@@ -162,6 +176,7 @@ export class ReachabilityController {
     revokeMeshMember() {
         return procedure(reachabilityContract.revokeMeshMember)
             .use(requireAuth())
+            .use(accessRequired(Mesh.can('operate')))
             .use(requirePlatformRole(EDGE_ADMIN_ROLES))
             .effect(function* ({ input }) {
                 const ingress = yield* IngressEdgeService
@@ -176,6 +191,7 @@ export class ReachabilityController {
     getPublicAccessPoint() {
         return procedure(reachabilityContract.getPublicAccessPoint)
             .use(requireAuth())
+            .use(accessRequired(Edge.can('read')))
             .effect(function* () {
                 const reachability = yield* NodeReachabilityService
                 return yield* reachability.getPublicAccessPoint()
@@ -186,6 +202,7 @@ export class ReachabilityController {
     watchPublicAccessPoint() {
         return procedure(reachabilityContract.watchPublicAccessPoint)
             .use(requireAuth())
+            .use(accessRequired(Edge.can('read')))
             .effect(function* () {
                 const reachability = yield* NodeReachabilityService
                 return yield* reachability.watchPublicAccessPoint()

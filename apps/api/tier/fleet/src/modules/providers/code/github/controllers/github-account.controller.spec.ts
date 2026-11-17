@@ -3,6 +3,8 @@ import '@orpc/effect/extensions/effect'
 import { Context, Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
+import { AccessPolicy } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
@@ -89,7 +91,16 @@ describe('GitHubAppsController', () => {
                 Context.add(
                     PublicAccessPoint,
                     accessPoint as unknown as PublicAccessPointShape
-                )
+                ),
+                // The access middleware needs the resolved actor and a policy; `off` is the default.
+                Context.add(AccessPolicy, {
+                    store: {
+                        capabilities: () =>
+                            Promise.resolve({ permissions: [], sources: [] }),
+                    },
+                    mode: 'off' as const,
+                }),
+                Context.add(CurrentActor, Actor.user('u1', 'admin'))
             )
         ),
         auth: { user: { id: 'u1', role: 'admin' } },

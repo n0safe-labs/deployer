@@ -19,7 +19,7 @@ import {
     registerAppInstanceContract,
     revokeAppInstanceContract,
 } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessPublic, accessRequired, procedure } from '@deployer/nest-effect'
 import { standardErrorOptions } from '@deployer/orpc-utils'
 import { rateLimit } from '@deployer/rate-limit'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
@@ -28,6 +28,8 @@ import {
     AppInstanceService,
     STALE_AFTER_MS,
 } from '@deployer/shared/core/modules/platform-ingress/services/app-instance.service'
+
+import { Settings } from '@/core/access/fleet.resources'
 
 import { requireAppInstance } from '../orpc/middlewares'
 
@@ -39,6 +41,11 @@ export class PlatformController {
     @Implement(registerAppInstanceContract)
     register() {
         return procedure(registerAppInstanceContract)
+            .use(
+                accessPublic(
+                    'a web instance has no session yet: it proves an existing account with email + password and is rate-limited before a token is minted'
+                )
+            )
             .use(
                 rateLimit({
                     ...REGISTER_RATE_LIMIT,
@@ -97,6 +104,11 @@ export class PlatformController {
         // null-checked in the handler.
         return procedure(heartbeatAppInstanceContract)
             .use(requireAppInstance())
+            .use(
+                accessPublic(
+                    'an app instance authenticates with its X-App-Instance-Token, never a user session'
+                )
+            )
             .effect(function* () {
                 // The clock is read inside the Effect, so a spec that substitutes time sees it.
                 const now = yield* Effect.clockWith((clock) =>
@@ -113,6 +125,7 @@ export class PlatformController {
     list() {
         return procedure(listAppInstancesContract)
             .use(requireAuth())
+            .use(accessRequired(Settings.can('read')))
             .effect(function* () {
                 const appInstances = yield* AppInstanceService
                 yield* appInstances.sweepStale()
@@ -134,6 +147,7 @@ export class PlatformController {
     revoke() {
         return procedure(revokeAppInstanceContract)
             .use(requireAuth())
+            .use(accessRequired(Settings.can('manage')))
             .effect(function* ({ input }) {
                 const appInstances = yield* AppInstanceService
                 // Delete verbs envelope the input: body + default params.

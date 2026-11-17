@@ -2,8 +2,10 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { providerSchemaContract } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessRequired, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+
+import { Registry } from '@/core/access/fleet.resources'
 
 import { ProviderSchemaService } from '../services/provider-schema.service'
 
@@ -20,6 +22,7 @@ export class ProviderSchemaController {
     getAllProviders() {
         return procedure(providerSchemaContract.getAllProviders)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
             .effect(function* () {
                 const schemas = yield* ProviderSchemaService
                 const providers = yield* schemas.getAllProviders()
@@ -31,6 +34,7 @@ export class ProviderSchemaController {
     getProviderSchema() {
         return procedure(providerSchemaContract.getProviderSchema)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
             .effect(function* ({ input }) {
                 const schemas = yield* ProviderSchemaService
                 return yield* schemas.getProviderSchema(input.params.id)
@@ -41,6 +45,7 @@ export class ProviderSchemaController {
     getCompatibleBuilders() {
         return procedure(providerSchemaContract.getCompatibleBuilders)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
             .effect(function* ({ input }) {
                 const schemas = yield* ProviderSchemaService
                 const builders = yield* schemas.getCompatibleBuilders(
@@ -54,6 +59,7 @@ export class ProviderSchemaController {
     getAllBuilders() {
         return procedure(providerSchemaContract.getAllBuilders)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
             .effect(function* () {
                 const schemas = yield* ProviderSchemaService
                 const builders = yield* schemas.getAllBuilders()
@@ -65,6 +71,7 @@ export class ProviderSchemaController {
     getBuilderSchema() {
         return procedure(providerSchemaContract.getBuilderSchema)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
             .effect(function* ({ input }) {
                 const schemas = yield* ProviderSchemaService
                 return yield* schemas.getBuilderSchema(input.params.id)
@@ -75,6 +82,7 @@ export class ProviderSchemaController {
     getCompatibleProviders() {
         return procedure(providerSchemaContract.getCompatibleProviders)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
             .effect(function* ({ input }) {
                 const schemas = yield* ProviderSchemaService
                 const providers = yield* schemas.getCompatibleProviders(
@@ -88,6 +96,7 @@ export class ProviderSchemaController {
     validateProviderConfig() {
         return procedure(providerSchemaContract.validateProviderConfig)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
             .effect(function* ({ input }) {
                 const schemas = yield* ProviderSchemaService
                 return yield* schemas.validateProviderConfig(
@@ -101,6 +110,7 @@ export class ProviderSchemaController {
     validateBuilderConfig() {
         return procedure(providerSchemaContract.validateBuilderConfig)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
             .effect(function* ({ input }) {
                 const schemas = yield* ProviderSchemaService
                 return yield* schemas.validateBuilderConfig(

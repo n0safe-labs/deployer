@@ -11,9 +11,13 @@ import { Effect } from 'effect'
 import z from 'zod/v4'
 
 import { providersContract } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { accessRequired, procedure } from '@deployer/nest-effect'
+import {
+    requireAuth,
+    requirePlatformRole,
+} from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
+import { Registry } from '@/core/access/fleet.resources'
 import { FleetConflict, FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 
 import { GitlabAppsStore } from '../repositories/gitlab-apps.repository'
@@ -21,12 +25,18 @@ import { GitlabAppsStore } from '../repositories/gitlab-apps.repository'
 /** GitLab instance URL must be an http(s) URL. */
 const URL_SCHEMA = z.string().url()
 
+/** An account stores an access token: changing one is platform-admin work, reading the catalog is operational. */
+const CODE_READ_ROLES = ['superAdmin', 'admin', 'operator']
+const CODE_ADMIN_ROLES = ['superAdmin', 'admin']
+
 @Controller()
 export class GitlabAppsController {
     @Implement(providersContract.code.gitlab.list)
     list() {
         return procedure(providersContract.code.gitlab.list)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
+            .use(requirePlatformRole(CODE_READ_ROLES))
             .effect(function* () {
                 const apps = yield* GitlabAppsStore
                 const rows = yield* apps.list()
@@ -49,6 +59,8 @@ export class GitlabAppsController {
     create() {
         return procedure(providersContract.code.gitlab.create)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('write')))
+            .use(requirePlatformRole(CODE_ADMIN_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* GitlabAppsStore
                 const row = yield* Effect.gen(function* () {
@@ -95,6 +107,8 @@ export class GitlabAppsController {
     delete() {
         return procedure(providersContract.code.gitlab.delete)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('write')))
+            .use(requirePlatformRole(CODE_ADMIN_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* GitlabAppsStore
                 const id = input.params.id

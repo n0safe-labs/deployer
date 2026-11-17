@@ -33,13 +33,14 @@ export class GitlabSourceProviderService extends Context.Service<
             GitlabSourceProviderServiceShape['resolveSourceCheckout']
         > {
             return Effect.gen(function* () {
-                if (input.source.sourceType !== 'gitlab') return null
+                const source = input.source
+                if (!source || source.sourceType !== 'gitlab') return null
 
                 const parsed = gitlabSourceContextSchema.safeParse({
-                    repositoryUrl: input.source.repositoryUrl,
-                    branch: input.source.branch,
-                    commitSha: input.source.commitSha,
-                    mergeRequestIid: input.source.mergeRequestIid,
+                    repositoryUrl: source.repositoryUrl,
+                    branch: source.branch,
+                    commitSha: source.commitSha,
+                    mergeRequestIid: source.mergeRequestIid,
                 })
                 if (!parsed.success) {
                     return yield* new FleetInvalid({

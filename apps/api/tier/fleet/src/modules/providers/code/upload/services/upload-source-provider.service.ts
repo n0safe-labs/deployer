@@ -90,9 +90,10 @@ export class UploadSourceProviderService extends Context.Service<
             UploadSourceProviderServiceShape['resolveSourceCheckout']
         > {
             return Effect.gen(function* () {
-                if (input.source.sourceType !== 'upload') return null
+                const source = input.source
+                if (!source || source.sourceType !== 'upload') return null
 
-                const parsed = uploadSourceContextSchema.safeParse(input.source)
+                const parsed = uploadSourceContextSchema.safeParse(source)
                 if (!parsed.success) {
                     return yield* new FleetInvalid({
                         reason: 'Upload source requires valid source with customData.uploadId',

@@ -22,7 +22,7 @@ import {
     type InstallationEvent,
     type InstallationRepositoriesEvent,
 } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessPublic, procedure } from '@deployer/nest-effect'
 
 import { FleetInvalid } from '@/core/fleet.errors'
 import { guardGithubWebhook } from '@/modules/providers/middleware/github-webhook-auth.middleware'
@@ -176,8 +176,13 @@ const handlePullRequest = Effect.fn(
 export class GithubWebhooksController {
     @Implement(providersContract.code.github.webhook)
     receive() {
-        return procedure(providersContract.code.github.webhook).effect(
-            function* ({ input, context }) {
+        return procedure(providersContract.code.github.webhook)
+            .use(
+                accessPublic(
+                    'GitHub calls this route with no session; guardGithubWebhook verifies the HMAC over the raw body before anything is dispatched'
+                )
+            )
+            .effect(function* ({ input, context }) {
                 return yield* Effect.gen(function* () {
                     // The body parser kept the signed bytes on the request; the
                     // HMAC is computed over exactly those.
@@ -257,7 +262,6 @@ export class GithubWebhooksController {
                         reason: `trigger:${relayed.sourceId ?? 'unknown'}:${relayed.deploymentId ?? ''}`,
                     } satisfies WebhookAck
                 })
-            }
-        )
+            })
     }
 }

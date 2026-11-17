@@ -11,10 +11,14 @@ import z from 'zod/v4'
 
 import { providersContract } from '@deployer/fleet-contracts'
 import { type RunnerDetectionHints } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { accessRequired, procedure } from '@deployer/nest-effect'
+import {
+    requireAuth,
+    requirePlatformRole,
+} from '@deployer/shared/core/modules/auth/orpc/middlewares'
 import { parseComposeServices } from '@deployer/shared/core/modules/git/github/services/compose-parser'
 
+import { Registry } from '@/core/access/fleet.resources'
 import { attempt, describeFailure, recover } from '@/core/effects'
 import { FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 import { GitHub } from '@/core/ports/github.port'
@@ -111,6 +115,13 @@ const resolveInstallationId = (
 const isInstalled = (installationId: number) =>
     Number.isFinite(installationId) && installationId > 0
 
+/**
+ * A provider app holds credentials (private key, client/webhook secret): changing one is platform-admin work.
+ * Reading the app, or the repos behind it, is operational — the deploy wizard needs it for every project member.
+ */
+const CODE_READ_ROLES = ['superAdmin', 'admin', 'operator']
+const CODE_ADMIN_ROLES = ['superAdmin', 'admin']
+
 /** The wire view of an app row: never the secrets. */
 const toAppView = (row: {
     id: string
@@ -136,6 +147,8 @@ export class GitHubAppsController {
     list() {
         return procedure(providersContract.code.github.list)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
+            .use(requirePlatformRole(CODE_READ_ROLES))
             .effect(function* () {
                 const apps = yield* GithubAppsStore
                 const rows = yield* apps.list()
@@ -151,6 +164,8 @@ export class GitHubAppsController {
     create() {
         return procedure(providersContract.code.github.create)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('write')))
+            .use(requirePlatformRole(CODE_ADMIN_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* GithubAppsStore
                 const row = yield* Effect.gen(function* () {
@@ -180,6 +195,8 @@ export class GitHubAppsController {
     update() {
         return procedure(providersContract.code.github.update)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('write')))
+            .use(requirePlatformRole(CODE_ADMIN_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* GithubAppsStore
                 const body = input.body
@@ -214,6 +231,8 @@ export class GitHubAppsController {
     delete() {
         return procedure(providersContract.code.github.delete)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('write')))
+            .use(requirePlatformRole(CODE_ADMIN_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* GithubAppsStore
                 yield* apps.deleteById(input.params.id)
@@ -227,6 +246,8 @@ export class GitHubAppsController {
     selfCheck() {
         return procedure(providersContract.code.github.selfCheck)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
+            .use(requirePlatformRole(CODE_READ_ROLES))
             .effect(function* () {
                 const accessPoint = yield* PublicAccessPoint
                 // The public access point comes from the CORE service (global
@@ -263,6 +284,8 @@ export class GitHubAppsController {
     manifestInit() {
         return procedure(providersContract.code.github.manifestInit)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
+            .use(requirePlatformRole(CODE_READ_ROLES))
             .effect(function* ({ input }) {
                 const accessPoint = yield* PublicAccessPoint
                 // The GitHub App manifest flow registers a callback URL on this
@@ -356,6 +379,8 @@ export class GitHubAppsController {
     manifestCallback() {
         return procedure(providersContract.code.github.manifestCallback)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('write')))
+            .use(requirePlatformRole(CODE_ADMIN_ROLES))
             .effect(function* ({ input }) {
                 const gitHub = yield* GitHub
                 const apps = yield* GithubAppsStore
@@ -394,6 +419,8 @@ export class GitHubAppsController {
     installCallback() {
         return procedure(providersContract.code.github.installCallback)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('write')))
+            .use(requirePlatformRole(CODE_ADMIN_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* GithubAppsStore
                 return yield* Effect.gen(function* () {
@@ -432,6 +459,8 @@ export class GitHubAppsController {
     createFromPat() {
         return procedure(providersContract.code.github.createFromPat)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('write')))
+            .use(requirePlatformRole(CODE_ADMIN_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* GithubAppsStore
                 const row = yield* Effect.gen(function* () {
@@ -462,6 +491,8 @@ export class GitHubAppsController {
     oauthInit() {
         return procedure(providersContract.code.github.oauthInit)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
+            .use(requirePlatformRole(CODE_READ_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* GithubAppsStore
                 const accessPoint = yield* PublicAccessPoint
@@ -500,6 +531,8 @@ export class GitHubAppsController {
     oauthCallback() {
         return procedure(providersContract.code.github.oauthCallback)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
+            .use(requirePlatformRole(CODE_READ_ROLES))
             .effect(function* ({ input }) {
                 const apps = yield* GithubAppsStore
                 const gitHub = yield* GitHub
@@ -538,6 +571,7 @@ export class GitHubAppsController {
     listRepos() {
         return procedure(providersContract.code.github.listRepos)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
             .effect(function* ({ input }) {
                 const gitHub = yield* GitHub
                 return yield* Effect.gen(function* () {
@@ -599,6 +633,7 @@ export class GitHubAppsController {
     listBranches() {
         return procedure(providersContract.code.github.listBranches)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
             .effect(function* ({ input }) {
                 const gitHub = yield* GitHub
                 return yield* Effect.gen(function* () {
@@ -649,6 +684,7 @@ export class GitHubAppsController {
     detectRunner() {
         return procedure(providersContract.code.github.detectRunner)
             .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
             .effect(function* ({ input }) {
                 const gitHub = yield* GitHub
                 return yield* Effect.gen(function* () {

@@ -5,7 +5,7 @@ import { FleetNotFound } from '@/core/fleet.errors'
 
 import { ProviderSchemaService } from './provider-schema.service'
 
-const service = ProviderSchemaService.live
+const service = new ProviderSchemaService.live()
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect)
 const failure = <A, E>(effect: Effect.Effect<A, E>) =>
     Effect.runPromise(Effect.flip(effect))
