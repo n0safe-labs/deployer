@@ -2,10 +2,11 @@
 
 import { Crown, Globe, Network, Server, ShieldCheck } from 'lucide-react'
 
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
+
 import {
     Freshness,
     PageHeader,
-    PageLoadingState,
     StatStrip,
     StatStripItem,
     StatusBadge,
@@ -23,7 +24,21 @@ import { SwarmConfigPanel } from './_components/swarm-config-panel'
 import { SwarmEventFeedPanel } from './_components/swarm-event-feed-panel'
 
 export function ClusterSkeleton() {
-    return <PageLoadingState label="Loading cluster state…" />
+    return (
+        <div
+            className="flex flex-col gap-6"
+            aria-busy="true"
+            aria-label="Loading cluster"
+        >
+            {/* The FRAME is static: the shell says which page this is instead of
+                showing an anonymous grey block. */}
+            <PageHeader
+                title="Cluster"
+                description="The Swarm command surface — live fleet spine, controlling master, and node inventory."
+            />
+            <Skeleton className="h-96 w-full rounded-xl" />
+        </div>
+    )
 }
 
 /**

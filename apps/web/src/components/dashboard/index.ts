@@ -1,4 +1,4 @@
-export { DashboardSidebar } from './DashboardSidebar'
+export { DashboardSidebar, DashboardSidebarShell } from './DashboardSidebar'
 export { DashboardSidebarSkeleton } from './DashboardSidebarSkeleton'
 export { DashboardBreadcrumbs } from './DashboardBreadcrumbs'
 export {
@@ -6,7 +6,7 @@ export {
     DashboardLoadingSpinner,
     DashboardLoadingBranded,
 } from './DashboardLoadingSkeleton'
-export { PageHeader } from './PageHeader'
+export { PageHeader, PageFrame } from './PageHeader'
 export { PageLoadingState, PageErrorState } from './PageStates'
 export { PageSkeleton, TableSkeleton, LineSkeleton } from './Skeletons'
 export {

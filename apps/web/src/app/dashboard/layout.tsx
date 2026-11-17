@@ -1,6 +1,3 @@
-import { Suspense } from 'react'
-
-import { createSessionLayout } from '@deployer/declarative-routing/layout-wrappers/server'
 import { Separator } from '@n0safe-labs/ui/components/shadcn/separator'
 import {
     SidebarProvider,
@@ -9,119 +6,101 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/sidebar'
 
 import {
-    DashboardSidebar,
-    DashboardLoadingSkeleton,
     SearchTrigger,
     HeaderLiveStatus,
     CommandPalette,
     KeyboardShortcutsProvider,
 } from '@/components/dashboard'
-import { DashboardBreadcrumbs } from '@/components/dashboard/DashboardBreadcrumbs'
-import { PageSkeleton } from '@/components/dashboard/Skeletons'
+import { DashboardBreadcrumbsLive } from '@/components/dashboard/DashboardBreadcrumbsLive'
+import { DashboardSidebarLive } from '@/components/dashboard/DashboardSidebarLive'
 import { ImpersonationBanner } from '@/components/dashboard/impersonation-banner'
 import { NodeScopePicker } from '@/components/dashboard/node-scope-picker'
 import { QueryErrorBoundary } from '@/components/error'
 import { NodeScopeProvider } from '@/domains/node/node-context'
-import { SessionHydrationProvider } from '@/utils/providers/SessionHydrationProvider'
 
-// Import to trigger server-side auth configuration (including layout auth)
+// Import to trigger server-side auth configuration
 import '@/routes/configure-auth'
 
 /**
- * Dashboard Layout with Session Hydration and Error Boundaries
+ * Dashboard Layout — chrome only, no blocking read above `children`.
  *
- * Uses createSessionLayout to:
- * 1. Fetch session on the server
- * 2. Hydrate React Query cache with session data
- * 3. Make session available to ALL child components via useSession()
+ * ── WHY NOTHING HERE IS DYNAMIC ─────────────────────────────────────────────
+ * Under PPR the route's static shell is what the browser paints first, and only
+ * the components that suspend stream in behind it. So nothing above `children`
+ * may read request data:
  *
- * NOTE: No Suspense wrapper around SessionHydrationProvider!
- * createSessionLayout already has an internal Suspense boundary.
- * Adding another Suspense causes a loading flash ("big displacement").
- * By not wrapping in Suspense, the server waits for session data before
- * streaming the entire layout, eliminating any visual flash.
+ *   - Session: `createSessionLayout` awaited it, which made the whole subtree
+ *     dynamic. Starting it fire-and-forget is not an option either — `cookies()`
+ *     rejects when the prerender completes unless it is awaited in a boundary.
+ *     Consumers read it through `useSession` (one React Query entry for the app),
+ *     and the middleware remains the server-side gate.
+ *   - URL data: `usePathname` needs a boundary that is a direct server child;
+ *     `SidebarProvider` is a client component wrapping both rail and `{children}`,
+ *     so that shape cannot exist. The rail and breadcrumbs mount after hydration
+ *     (`DashboardSidebarLive` / `DashboardBreadcrumbsLive`), and the shell
+ *     carries their real markup.
  *
- * DashboardSidebar and DashboardBreadcrumbs call usePathname() (URL data).
- * On routes with dynamic params not covered by generateStaticParams, the
- * pathname suspends during prerendering. The Suspense boundaries MUST live
- * in this server layout (not inside the client components) so the static
- * shell can commit — the sidebar and breadcrumbs stream in behind their
- * skeletons after the pathname resolves.
- *
- * QueryErrorBoundary wraps the main content to catch and handle data
- * fetching errors gracefully, providing retry functionality.
+ * Consequence: the shell contains the chrome AND the page frame (`page({ fallback })`
+ * is that frame), so a page never appears next to a skeleton — the header says
+ * what the page is while only its data streams.
  */
-export default createSessionLayout(
-    ({ children }) => {
-        // session is available via createSessionLayout but we don't need to access it
-        // because it's hydrated to React Query - child components use useSession()
-        return (
-            <SessionHydrationProvider>
-                {/* DashboardSidebar and DashboardBreadcrumbs call usePathname() (URL
-          data) which suspends during prerendering on dynamic routes. The
-          Suspense boundary MUST be a direct server child (not inside the
-          client SidebarProvider) so the static shell can commit — the
-          sidebar and breadcrumbs stream in behind their skeletons after
-          the pathname resolves. */}
-                <Suspense fallback={<DashboardLoadingSkeleton />}>
-                    <SidebarProvider>
-                        <NodeScopeProvider>
-                            {/* Skip link — lets keyboard users bypass sidebar + header navigation */}
-                            <a
-                                href="#main-content"
-                                className="bg-primary text-primary-foreground sr-only z-50 rounded-md px-3 py-2 text-sm font-medium focus:not-sr-only focus:absolute focus:top-3 focus:left-3"
-                            >
-                                Skip to main content
-                            </a>
-                            <DashboardSidebar />
-                            <SidebarInset className="from-primary/[0.06] via-background to-background bg-linear-to-b">
-                                <ImpersonationBanner />
-                                {/* Header with trigger, breadcrumbs, search and live status */}
-                                <header className="border-border/70 bg-background/85 sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4 backdrop-blur-xl">
-                                    <div className="flex min-w-0 items-center gap-2">
-                                        <SidebarTrigger className="-ml-1" />
-                                        <Separator
-                                            orientation="vertical"
-                                            className="mr-1 h-4"
-                                        />
-                                        <DashboardBreadcrumbs />
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        <NodeScopePicker />
-                                        <HeaderLiveStatus />
-                                        <SearchTrigger />
-                                    </div>
-                                </header>
+export default function DashboardLayout({
+    children,
+}: {
+    children: React.ReactNode
+}) {
+    return (
+        <SidebarProvider>
+            <NodeScopeProvider>
+                {/* Keyboard users can bypass sidebar + header navigation */}
+                <a
+                    href="#main-content"
+                    className="bg-primary text-primary-foreground sr-only z-50 rounded-md px-3 py-2 text-sm font-medium focus:not-sr-only focus:absolute focus:top-3 focus:left-3"
+                >
+                    Skip to main content
+                </a>
 
-                                {/* Main content with error boundary */}
-                                <main
-                                    id="main-content"
-                                    className="flex-1 overflow-y-auto"
-                                >
-                                    <QueryErrorBoundary context="Dashboard">
-                                        {/* Content boundary, separate from the shell's:
-                                            a streamed page suspends here, so the
-                                            sidebar, header and nav stay painted while
-                                            the page's own data arrives. */}
-                                        <Suspense fallback={<PageSkeleton />}>
-                                            <div className="mx-auto w-full max-w-screen-2xl px-4 py-7 xl:px-6">
-                                                {children}
-                                            </div>
-                                        </Suspense>
-                                    </QueryErrorBoundary>
-                                </main>
-                            </SidebarInset>
-                            {/* Global operator layers: ⌘K palette + keyboard navigation */}
-                            <CommandPalette />
-                            <KeyboardShortcutsProvider />
-                        </NodeScopeProvider>
-                    </SidebarProvider>
-                </Suspense>
-            </SessionHydrationProvider>
-        )
-    },
-    {
-        // Beautiful loading skeleton shown during initial session fetch
-        fallback: <DashboardLoadingSkeleton />,
-    }
-)
+                {/* The rail is REAL in the shell: `DashboardSidebarLive` renders
+                    `DashboardSidebarShell` while the browser loads, so every link
+                    is present and usable before hydration. The live rail (which
+                    reads `usePathname`) takes over on mount and adds active state. */}
+                <DashboardSidebarLive />
+
+                <SidebarInset className="from-primary/[0.06] via-background to-background bg-linear-to-b">
+                    <ImpersonationBanner />
+                    <header className="border-border/70 bg-background/85 sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4 backdrop-blur-xl">
+                        <div className="flex min-w-0 items-center gap-2">
+                            <SidebarTrigger className="-ml-1" />
+                            <Separator
+                                orientation="vertical"
+                                className="mr-1 h-4"
+                            />
+                            <DashboardBreadcrumbsLive />
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <NodeScopePicker />
+                            <HeaderLiveStatus />
+                            <SearchTrigger />
+                        </div>
+                    </header>
+
+                    <main id="main-content" className="flex-1 overflow-y-auto">
+                        <QueryErrorBoundary context="Dashboard">
+                            {/* No boundary around `children`: the page's own
+                                `fallback` frame is the boundary, so its header is
+                                painted with the shell instead of replaced by a
+                                whole-page skeleton. */}
+                            <div className="mx-auto w-full max-w-screen-2xl px-4 py-7 xl:px-6">
+                                {children}
+                            </div>
+                        </QueryErrorBoundary>
+                    </main>
+                </SidebarInset>
+
+                {/* Global operator layers: ⌘K palette + keyboard navigation */}
+                <CommandPalette />
+                <KeyboardShortcutsProvider />
+            </NodeScopeProvider>
+        </SidebarProvider>
+    )
+}

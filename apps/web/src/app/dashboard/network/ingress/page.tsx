@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
@@ -20,6 +21,13 @@ export default AuthDashboardNetworkIngress.Route(
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <PageFrame
+                    eyebrow="Network"
+                    title="Ingress & edge"
+                    description="How clients reach the stack. A lane is one way in (local, private or public) and can be on alongside the others; each route picks the lanes it is visible on. A door is the listener a node runs for a lane. The edge provider is the one service that carries the public lane to the internet."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.

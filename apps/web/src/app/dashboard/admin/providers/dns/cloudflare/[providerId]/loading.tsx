@@ -4,6 +4,9 @@ import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
  * Cloudflare provider detail loading state.
  * Shown while the provider page (URL params + provider data) streams in.
  * Mirrors the real page: back link, header, tabs, table.
+ *
+ * Also imported by `page.tsx` as the `page({ fallback })` frame: the layout of
+ * this route is the header itself, so the skeleton is the only place it can live.
  */
 export default function CloudflareDetailLoading() {
     return (

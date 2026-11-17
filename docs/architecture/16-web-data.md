@@ -127,19 +127,40 @@ production build:
 
 | Route | Shell |
 |---|---|
-| `/` | 161 words — hero, feature copy, "Sign in" (the whole landing page) |
-| `/dashboard/nodes` | 37 words — brand, group labels and every nav entry, "Search" |
+| `/` | 160 words — hero, feature copy, "Sign in" (the whole landing page) |
+| `/dashboard/nodes` | 114 words — chrome, the real rail, and the Nodes page frame |
+| `/dashboard/network` | 142 words — chrome + frame, including the page's long intro |
+| `/dashboard/docker` | 136 words — chrome, the engine header and its tab strip |
 
-Two rules produced that:
+Nothing above `children` may read request data. Four rules produce those numbers:
 
 1. **A page with no params and no search must not read URL data.** `createPage`
    skips `await props.params` / `await props.searchParams` when the schema has no
    keys. Awaiting them is a dynamic API, and it turned the landing page's hero into
    a dynamic hole (shell: the words "Loading…").
-2. **The chrome skeleton carries the real labels.** `DashboardLoadingSkeleton`
-   renders `NAV_GROUPS` (brand, groups, items) instead of grey bars, so the first
-   paint is a usable map of the app; only the active state and the user block are
-   dynamic.
+2. **The dashboard layout reads neither the session nor `usePathname`.**
+   `createSessionLayout` awaited the session above everything, which made the whole
+   subtree dynamic; starting the read fire-and-forget is not an alternative —
+   `cookies()` rejects when the prerender completes unless it is awaited in a
+   boundary. Consumers use `useSession` (one React Query entry for the app); the
+   middleware is the server-side gate. URL data needs a boundary that is a direct
+   server child, and `SidebarProvider` (client) wraps both the rail and
+   `{children}`, so that shape cannot exist: the rail and breadcrumbs load
+   browser-only (`DashboardSidebarLive`, `DashboardBreadcrumbsLive`).
+3. **The rail in the shell is the real rail.** `DashboardSidebarLive` renders
+   `DashboardSidebarShell` until the browser takes over: the same header, links,
+   groups and icons, with no active route. Every link is a real `<a>`, so the rail
+   is usable before hydration; the live rail then adds active state. Its project
+   list shows row-shaped bones, never the words "Loading…".
+4. **`page({ fallback })` is the page's frame, not a grey block.** `PageFrame`
+   renders the SAME `PageHeader` the view renders (no type ramp to jump), then a
+   toolbar line and one content block of the height the table or card grid takes.
+   A fallback that draws header *bones* below a real header shows two headers; a
+   fallback with no block leaves the page empty until data lands.
+
+Consequence: no global loading screen. `app/loading.tsx` returns `null` (the
+boundary is load-bearing, the spinner was not), and `(app)/layout.tsx` renders
+`children` directly instead of behind a `Loader`.
 
 A shell that is only `animate-pulse` divs is a regression, not a feature: the test is
 the visible text in `.next/server/app/<route>.html`, not the `◐` marker.

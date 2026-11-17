@@ -1,5 +1,3 @@
-import { Suspense } from 'react'
-
 import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
@@ -31,6 +29,7 @@ export default AuthDashboardProjects.Route(
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             // Streamed: the view suspends on the project list; services and
             // deployments fill the per-row columns behind it.
+            fallback: <ProjectsSkeleton />,
             loader: ({ queryClient }) => {
                 void prefetchAll(queryClient, [
                     projectEndpoints.list.queryOptions({
@@ -51,9 +50,7 @@ export default AuthDashboardProjects.Route(
             },
         },
         (_props: typeof AuthDashboardProjects.$Infer.Props) => (
-            <Suspense fallback={<ProjectsSkeleton />}>
-                <DashboardProjectsView />
-            </Suspense>
+            <DashboardProjectsView />
         )
     )
 )

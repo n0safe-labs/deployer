@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { dnsProviderEndpoints } from '@/domains/dns-providers/endpoints'
 import { githubAppEndpoints } from '@/domains/github-apps/endpoints'
 import { gitlabAppEndpoints } from '@/domains/gitlab/endpoints'
@@ -21,6 +22,13 @@ import { SettingsView } from './settings-view'
 export default AuthDashboardSettings.Route(
     page(
         {
+            fallback: (
+                <PageFrame
+                    eyebrow="Settings"
+                    title="Settings"
+                    description="Everything you can configure about your account, your team, your integrations and this node — and where to find the settings that live elsewhere."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the hub only drops that status line.

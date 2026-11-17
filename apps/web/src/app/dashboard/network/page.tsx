@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
@@ -20,6 +21,13 @@ export default AuthDashboardNetwork.Route(
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <PageFrame
+                    eyebrow="Platform"
+                    title="Network"
+                    description="How the stack is reached and the mesh it runs on. A lane is one way in (local, private, public); the mesh is the private WireGuard network between nodes. No node needs a public IP or an open port unless you choose an edge that opens one."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 await prefetch(
                     queryClient,

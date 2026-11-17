@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { approvalEndpoints } from '@/domains/approvals/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
@@ -20,6 +21,13 @@ export default AuthDashboardSettingsApprovals.Route(
     page(
         {
             cache: { staleTime: 15_000 },
+            fallback: (
+                <PageFrame
+                    eyebrow="Settings"
+                    title="Approvals"
+                    description="Actions somebody could not do alone, waiting for a second person. An approval is bound to the exact action shown; it is single-use and expires on its own."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.

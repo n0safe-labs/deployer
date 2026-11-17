@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { secretsEndpoints } from '@/domains/secrets/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
@@ -20,6 +21,13 @@ import { SettingsSecretsView } from './secrets-view'
 export default AuthDashboardSettingsSecrets.Route(
     page(
         {
+            fallback: (
+                <PageFrame
+                    eyebrow="Settings"
+                    title="Secrets"
+                    description="Where each secret is held across the fleet, by fingerprint. A value is never shown here. Each node generates its secrets on first boot and receives the fleet's when it joins."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.

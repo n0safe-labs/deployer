@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
@@ -16,6 +17,13 @@ import { SERVICES_INPUT, ServicesView } from './services-view'
 export default AuthDashboardServices.Route(
     page(
         {
+            fallback: (
+                <PageFrame
+                    eyebrow="Workloads"
+                    title="Services"
+                    description="Every service of every project, with whether it is switched on and how its latest deployment went. Open one to deploy, configure or read its logs."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.

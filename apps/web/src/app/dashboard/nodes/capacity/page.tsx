@@ -1,5 +1,3 @@
-import { Suspense } from 'react'
-
 import { fleetEndpoints } from '@/domains/fleet/endpoints'
 import { meshEndpoints } from '@/domains/mesh/endpoints'
 import { page } from '@/lib/server/loader'
@@ -22,6 +20,7 @@ export default AuthDashboardNodesCapacity.Route(
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             // Streamed: the view suspends on the fleet registry; allocations and
             // the admission queue fill in behind it.
+            fallback: <CapacitySkeleton />,
             loader: ({ queryClient }) => {
                 void prefetchAll(queryClient, [
                     fleetEndpoints.listServers.queryOptions({
@@ -41,10 +40,6 @@ export default AuthDashboardNodesCapacity.Route(
                 ])
             },
         },
-        () => (
-            <Suspense fallback={<CapacitySkeleton />}>
-                <CapacityView />
-            </Suspense>
-        )
+        () => <CapacityView />
     )
 )

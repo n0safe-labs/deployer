@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { roleEndpoints } from '@/domains/roles/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
@@ -16,6 +17,13 @@ export default AuthDashboardSettingsRoles.Route(
     page(
         {
             cache: { staleTime: 60_000 },
+            fallback: (
+                <PageFrame
+                    eyebrow="Settings"
+                    title="Roles"
+                    description="What each platform role can do. Built-in roles come from the code and change by re-seeding; custom roles are editable here and can only be narrower than the editor."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.

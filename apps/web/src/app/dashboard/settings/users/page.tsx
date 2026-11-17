@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { adminEndpoints } from '@/domains/admin/endpoints'
 import { roleEndpoints } from '@/domains/role/endpoints'
 import { hydrateCached } from '@/lib/server/cache'
@@ -26,6 +27,13 @@ export default AuthDashboardSettingsUsers.Route(
     page(
         {
             cache: { staleTime: 120_000 },
+            fallback: (
+                <PageFrame
+                    eyebrow="Settings"
+                    title="Users & access"
+                    description="See who can sign in to this platform, what each person is allowed to do, and suspend or remove access when needed."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 const roles = roleEndpoints.list.queryOptions({
                     input: { query: { scope: 'platform' } },

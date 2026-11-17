@@ -1,24 +1,15 @@
 import { Suspense, type JSX } from 'react'
 
-import Loader from '@n0safe-labs/ui/components/atomics/atoms/Loader'
-
 import MainNavigation from '@/components/navigation/MainNavigation'
 import { SessionHydrationProvider } from '@/utils/providers/SessionHydrationProvider'
 
 /**
- * App Route Group Layout
+ * App Route Group Layout — public pages with the top navigation.
  *
- * This layout is for public/general pages that use the main navigation bar:
- * - Home page (/)
- * - Any other pages that should have the top navbar
- *
- * The dashboard has its own separate route group with sidebar navigation.
- *
- * SessionHydrationProvider reads cookies() (request-time data). Wrapping it
- * in a Suspense boundary keeps the page content in the static shell — the
- * session (and nav) streams in after the cookie read resolves. The fallback
- * is a nav-shaped skeleton so the shell is never blank while the session
- * resolves.
+ * The only boundary is the nav's own skeleton. `children` renders directly: each
+ * page carries its own `page({ fallback })` frame, so a full-page spinner here
+ * would hide a shell that is already able to paint. (A `Loader` fallback used to
+ * wrap `{children}`; it was the "Loading…" screen every route showed first.)
  */
 export default function AppLayout({
     children,
@@ -29,27 +20,12 @@ export default function AppLayout({
         <>
             <Suspense fallback={<NavSkeleton />}>
                 <SessionHydrationProvider>
-                    {/* MainNavigation calls usePathname() (URL data) which
-                        suspends during prerendering on dynamic routes. The
-                        Suspense boundary must be in this server tree — the
-                        nav shell streams in behind its skeleton after the
-                        pathname resolves. */}
-                    <Suspense fallback={<NavSkeleton />}>
-                        <MainNavigation />
-                    </Suspense>
+                    <MainNavigation />
                 </SessionHydrationProvider>
             </Suspense>
-            <Suspense
-                fallback={
-                    <div className="flex h-screen w-screen items-center justify-center">
-                        <Loader />
-                    </div>
-                }
-            >
-                <main className="flex flex-1 flex-col overflow-y-auto">
-                    {children}
-                </main>
-            </Suspense>
+            <main className="flex flex-1 flex-col overflow-y-auto">
+                {children}
+            </main>
         </>
     )
 }

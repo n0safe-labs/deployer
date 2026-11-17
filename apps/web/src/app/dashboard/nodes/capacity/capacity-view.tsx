@@ -2,9 +2,9 @@
 
 import { Cpu, Inbox, Server } from 'lucide-react'
 
-import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import {
+    PageFrame,
     PageHeader,
     ScopeLabel,
     StatStrip,
@@ -33,22 +33,12 @@ import { NodeCapacityCards } from './_components/node-capacity-cards'
 
 export function CapacitySkeleton() {
     return (
-        <div
+        <PageFrame
+            eyebrow="Nodes"
+            title="Capacity & admissions"
+            description="Set how much CPU and memory each node may host, review what has been allocated, and approve nodes that ask to join."
             className="space-y-6"
-            aria-busy="true"
-            aria-label="Loading capacity"
-        >
-            <div className="space-y-2">
-                <Skeleton className="h-3 w-16" />
-                <Skeleton className="h-8 w-64" />
-                <Skeleton className="h-4 w-96 max-w-full" />
-            </div>
-            <Skeleton className="h-12 w-full rounded-xl" />
-            <div className="grid gap-4 lg:grid-cols-2">
-                <Skeleton className="h-52 rounded-xl" />
-                <Skeleton className="h-52 rounded-xl" />
-            </div>
-        </div>
+        />
     )
 }
 
@@ -182,4 +172,3 @@ export function CapacityView() {
         </div>
     )
 }
-

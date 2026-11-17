@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
@@ -20,6 +21,13 @@ export default AuthDashboardNetworkMesh.Route(
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <PageFrame
+                    eyebrow="Network"
+                    title="Mesh"
+                    description="The private WireGuard network under everything: Swarm, the private lane and the node doors use these addresses. No member is in charge — each one holds the whole roster."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.

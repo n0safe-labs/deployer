@@ -1,3 +1,5 @@
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
+
 import { cn } from '@/lib/utils'
 
 import type { ReactNode } from 'react'
@@ -60,6 +62,58 @@ export function PageHeader({
                     {actions}
                 </div>
             ) : null}
+        </div>
+    )
+}
+
+/**
+ * PageFrame — the page's own header, painted while its data streams.
+ *
+ * ── WHY THIS IS NOT `PageSkeleton` ──────────────────────────────────────────
+ * A fallback that draws its own header BONES below `PageHeader` shows two
+ * headers: the real one, then a lookalike. And a fallback with no content block
+ * leaves the page empty until the data arrives, which is a downward jump.
+ *
+ * So the frame is: the SAME `PageHeader` the view renders (identical type ramp
+ * and margins, no shift), then a toolbar line and one content block sized like
+ * the table or card grid that will replace them. A page that is mostly a stats
+ * strip passes `strip`; one whose first block is taller passes `contentClassName`.
+ */
+export function PageFrame({
+    eyebrow,
+    title,
+    description,
+    strip = true,
+    className,
+    contentClassName,
+}: {
+    eyebrow?: ReactNode
+    title: ReactNode
+    description?: ReactNode
+    /** Reserve the stats/toolbar line between the header and the content. */
+    strip?: boolean
+    /** Spacing of the view's root, so the frame and the view share it. */
+    className?: string
+    contentClassName?: string
+}) {
+    return (
+        <div
+            role="status"
+            aria-busy="true"
+            aria-label={`Loading ${typeof title === 'string' ? title : 'page'}`}
+            className={cn('space-y-5', className)}
+        >
+            <PageHeader
+                eyebrow={eyebrow}
+                title={title}
+                description={description}
+            />
+            {strip ? (
+                <Skeleton className="h-12 w-full rounded-xl" />
+            ) : null}
+            <Skeleton
+                className={cn('h-96 w-full rounded-xl', contentClassName)}
+            />
         </div>
     )
 }

@@ -110,11 +110,8 @@ export function DockerTableSkeleton({
                     </div>
                 ))}
             </div>
-            {label ? (
-                <p className="border-border/60 text-muted-foreground border-t px-4 py-2 text-xs">
-                    {label}
-                </p>
-            ) : null}
+            {/* The label stays sr-only: visible "Loading …" copy in the PPR shell
+                reads as a stuck page, and the rows already say what is happening. */}
         </div>
     )
 }

@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { auditEndpoints } from '@/domains/audit/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetchInfinite } from '@/lib/server/query'
@@ -22,6 +23,13 @@ export default AuthDashboardSettingsAudit.Route(
     page(
         {
             cache: { staleTime: 15_000 },
+            fallback: (
+                <PageFrame
+                    eyebrow="Settings"
+                    title="Audit log"
+                    description="Every authentication and administration action the platform recorded: who did it, to whom, from where. Newest first."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.

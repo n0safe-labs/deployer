@@ -1,5 +1,3 @@
-import { Suspense } from 'react'
-
 import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
@@ -25,6 +23,7 @@ export default AuthDashboardDeployments.Route(
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             // Streamed: the page suspends on the run window; service names arrive
             // behind it.
+            fallback: <DeploymentsSkeleton />,
             loader: ({ queryClient }) => {
                 void prefetchAll(queryClient, [
                     deploymentEndpoints.list.queryOptions({
@@ -38,10 +37,6 @@ export default AuthDashboardDeployments.Route(
                 ])
             },
         },
-        () => (
-            <Suspense fallback={<DeploymentsSkeleton />}>
-                <DeploymentsView />
-            </Suspense>
-        )
+        () => <DeploymentsView />
     )
 )

@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { domainEndpoints } from '@/domains/domain/endpoints'
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
@@ -26,6 +27,13 @@ export default AuthDashboardNetworkDomains.Route(
     page<typeof AuthDashboardNetworkDomains.$Infer.Props>(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <PageFrame
+                    eyebrow="Network"
+                    title="Domains"
+                    description="Every custom domain across your projects: ownership, bindings, reachability and the next step. Certificate expiry and redirect rules are not exposed by the API yet."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 const projects = await prefetchAndGet<{
                     data: { id: string }[]

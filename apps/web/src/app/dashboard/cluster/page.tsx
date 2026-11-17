@@ -1,5 +1,3 @@
-import { Suspense } from 'react'
-
 import { clusterEndpoints } from '@/domains/cluster/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetchAll } from '@/lib/server/query'
@@ -22,6 +20,7 @@ export default AuthDashboardCluster.Route(
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             // Streamed: the view suspends on the snapshot; the inventory and
             // master fill in behind it.
+            fallback: <ClusterSkeleton />,
             loader: ({ queryClient }) => {
                 void prefetchAll(queryClient, [
                     clusterEndpoints.getSnapshot.queryOptions({
@@ -48,10 +47,6 @@ export default AuthDashboardCluster.Route(
                 ])
             },
         },
-        () => (
-            <Suspense fallback={<ClusterSkeleton />}>
-                <ClusterView />
-            </Suspense>
-        )
+        () => <ClusterView />
     )
 )

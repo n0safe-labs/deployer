@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { dnsProviderEndpoints } from '@/domains/dns-providers/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
@@ -17,6 +18,13 @@ export default AuthDashboardAdminProvidersDns.Route(
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <PageFrame
+                    eyebrow="Settings › Integrations"
+                    title="DNS and public edge"
+                    description="DNS providers that publish your domains. A Cloudflare account can also host the stack's public edge tunnel."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.

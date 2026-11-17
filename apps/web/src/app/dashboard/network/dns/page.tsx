@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
@@ -21,6 +22,13 @@ export default AuthDashboardNetworkDns.Route(
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <PageFrame
+                    eyebrow="Network"
+                    title="DNS"
+                    description="Records the lanes need, converged through whichever DNS provider account owns each zone. A record no provider can write is listed as manual, with exactly what to create."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.

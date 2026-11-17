@@ -124,43 +124,24 @@ function HeaderSkeleton() {
     )
 }
 
-// Content skeleton - dashboard overview style
+// Content skeleton — the same box the real page occupies.
+//
+// ── WHY THE SIZES ARE NOT ARBITRARY ─────────────────────────────────────────
+// The shell is what the browser paints BEFORE the page streams; if it is a
+// different height, the operator sees the layout jump. So this mirrors the real
+// container (`max-w-screen-2xl px-4 py-7 xl:px-6`, `space-y-5`) and the real page
+// frame's three lines (eyebrow, title, description), then the toolbar and one
+// content block of the height the tables and card grids actually use.
 function ContentSkeleton() {
     return (
-        <div className="container mx-auto max-w-7xl space-y-8 px-4 py-6">
-            {/* Page header */}
+        <div className="mx-auto w-full max-w-screen-2xl space-y-5 px-4 py-7 xl:px-6">
             <div className="space-y-2">
-                <Skeleton className="h-9 w-48" />
-                <Skeleton className="h-5 w-64" />
+                <Skeleton className="h-3 w-16" />
+                <Skeleton className="h-8 w-56" />
+                <Skeleton className="h-4 w-96 max-w-full" />
             </div>
-
-            {/* Stats cards */}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                {Array.from({ length: 3 }, (_, i) => (
-                    <div
-                        key={i}
-                        className="bg-card rounded-xl border p-6 shadow-sm"
-                    >
-                        <div className="space-y-3">
-                            <Skeleton className="h-4 w-24" />
-                            <Skeleton className="h-8 w-12" />
-                            <Skeleton className="h-3 w-36" />
-                        </div>
-                    </div>
-                ))}
-            </div>
-
-            {/* Main content card */}
-            <div className="bg-card rounded-xl border shadow-sm">
-                <div className="border-b p-6">
-                    <Skeleton className="h-6 w-32" />
-                </div>
-                <div className="space-y-4 p-6">
-                    <Skeleton className="h-4 w-full max-w-md" />
-                    <Skeleton className="h-4 w-full max-w-sm" />
-                    <Skeleton className="h-4 w-full max-w-lg" />
-                </div>
-            </div>
+            <Skeleton className="h-12 w-full rounded-xl" />
+            <Skeleton className="h-96 w-full rounded-xl" />
         </div>
     )
 }

@@ -31,6 +31,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/table'
 
 import {
+    PageFrame,
     PageHeader,
     EmptyState,
     FilteredEmptyState,
@@ -39,7 +40,6 @@ import {
     StatStripItem,
     StatusBadge,
 } from '@/components/dashboard'
-import { PageSkeleton } from '@/components/dashboard/Skeletons'
 import { useDeploymentList } from '@/domains/deployment/hooks'
 import {
     useProjectListSuspense,
@@ -78,7 +78,11 @@ export const DEPLOYMENT_WINDOW = 100
 
 export function ProjectsSkeleton() {
     return (
-        <PageSkeleton label="Loading projects" blocks={1} withStrip={false} />
+        <PageFrame
+            eyebrow="Workloads"
+            title="Projects"
+            description="A project groups the services, environments and domains of one product. Open one to deploy, configure or watch its services."
+        />
     )
 }
 

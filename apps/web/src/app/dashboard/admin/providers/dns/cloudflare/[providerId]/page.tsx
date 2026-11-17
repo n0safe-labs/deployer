@@ -1,5 +1,3 @@
-import { Suspense } from 'react'
-
 import { dnsProviderEndpoints } from '@/domains/dns-providers/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
@@ -23,6 +21,7 @@ export default AuthDashboardAdminProvidersDnsCloudflareProviderId.Route(
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: <CloudflareDetailLoading />,
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.
@@ -34,10 +33,6 @@ export default AuthDashboardAdminProvidersDnsCloudflareProviderId.Route(
         },
         (
             _props: typeof AuthDashboardAdminProvidersDnsCloudflareProviderId.$Infer.Props
-        ) => (
-            <Suspense fallback={<CloudflareDetailLoading />}>
-                <CloudflareAccountView />
-            </Suspense>
-        )
+        ) => <CloudflareAccountView />
     )
 )

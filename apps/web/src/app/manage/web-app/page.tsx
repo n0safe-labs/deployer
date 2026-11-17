@@ -1,5 +1,6 @@
 import { createSessionQueryOptions } from '@deployer/auth/react/session/server'
 
+import { PageFrame } from '@/components/dashboard'
 import { managedWebEndpoints } from '@/domains/managed-web/endpoints'
 import { getSessionFromCookie } from '@/lib/auth/cookie-session'
 import { page } from '@/lib/server/loader'
@@ -28,6 +29,13 @@ const session = createSessionQueryOptions({
 export default ManageWebApp.Route(
     page(
         {
+            fallback: (
+                <PageFrame
+                    eyebrow="Deployer · Web Appliance"
+                    title="Managed Web App"
+                    description="A single console URL for both visuals — Traefik serves this page while the app runs, and the API fallback when it stops."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the console shows its own "unreachable" state.

@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { dockerEndpoints } from '@/domains/docker/endpoints'
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
@@ -22,6 +23,13 @@ import { SettingsMaintenanceView } from './maintenance-view'
 export default AuthDashboardSettingsMaintenance.Route(
     page(
         {
+            fallback: (
+                <PageFrame
+                    eyebrow="Settings"
+                    title="Maintenance"
+                    description="Docker disk usage on this node and the deployment retention the platform stores. Anything the API cannot enforce is labelled instead of presented as working."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — each card owns its error state.

@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { clusterEndpoints } from '@/domains/cluster/endpoints'
 import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { fleetEndpoints } from '@/domains/fleet/endpoints'
@@ -33,6 +34,13 @@ import type { Metadata } from 'next'
 export default AuthDashboard.Route(
     page(
         {
+            fallback: (
+                <PageFrame
+                    eyebrow="Overview"
+                    title="Command center"
+                    description="The state of the platform, what needs you, and where to go next."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — each card shows its own error state.

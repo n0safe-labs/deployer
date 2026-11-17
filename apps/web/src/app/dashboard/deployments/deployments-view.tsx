@@ -30,6 +30,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/select'
 
 import {
+    PageFrame,
     PageHeader,
     ScopeLabel,
     EmptyState,
@@ -38,7 +39,6 @@ import {
     StatStripItem,
 } from '@/components/dashboard'
 import { usePersistedViewState } from '@/components/dashboard/persisted-state'
-import { PageSkeleton } from '@/components/dashboard/Skeletons'
 import { useNow } from '@/components/dashboard/use-now'
 import {
     useDeploymentListSuspense,
@@ -78,7 +78,13 @@ import {
 const WINDOW = 100
 
 export function DeploymentsSkeleton() {
-    return <PageSkeleton label="Loading deployments" blocks={1} />
+    return (
+        <PageFrame
+            eyebrow="Workloads"
+            title="Deployments"
+            description="Every deployment run across the mesh, newest first. Open a project to inspect logs and roll back."
+        />
+    )
 }
 
 export function DeploymentsView() {
@@ -528,4 +534,3 @@ export function DeploymentsView() {
         </div>
     )
 }
-

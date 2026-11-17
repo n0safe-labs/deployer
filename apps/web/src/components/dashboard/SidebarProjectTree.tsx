@@ -2,7 +2,6 @@
 
 import { ChevronRight, Plus, Search } from 'lucide-react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
 import { useMemo, useRef, useState } from 'react'
 
 import {
@@ -49,8 +48,7 @@ const FILTER_THRESHOLD = 6
  * straight into one project or service. The row name is a link; the chevron
  * only expands its services.
  */
-export function SidebarProjectTree() {
-    const pathname = usePathname()
+export function SidebarProjectTree({ pathname }: { pathname: string }) {
     const [projectFilter, setProjectFilter] = useState('')
     const [expandedProject, setExpandedProject] = useState<string | null>(null)
     const filterInputRef = useRef<HTMLInputElement>(null)
@@ -124,9 +122,16 @@ export function SidebarProjectTree() {
             ) : null}
 
             {isPending ? (
-                <p className="text-muted-foreground px-2 py-1 text-xs">
-                    Loading projects…
-                </p>
+                // Rows, not the word "loading": the tree sits in the PPR shell,
+                // and a sentence there reads as a stuck page.
+                <div className="space-y-1 px-2 py-1" aria-hidden>
+                    {[0, 1, 2, 3].map((i) => (
+                        <div
+                            key={i}
+                            className="bg-sidebar-accent/60 h-7 w-full animate-pulse rounded-md"
+                        />
+                    ))}
+                </div>
             ) : allProjects.length === 0 ? (
                 <p className="text-muted-foreground px-2 py-1 text-xs">
                     No projects yet. Create one to see it here.

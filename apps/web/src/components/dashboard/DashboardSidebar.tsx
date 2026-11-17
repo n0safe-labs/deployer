@@ -116,16 +116,28 @@ function NavEntry({ item, pathname }: { item: NavItem; pathname: string }) {
 const COLLAPSED_GROUPS_KEY = 'deployer.sidebar.collapsedGroups'
 
 /**
- * DashboardSidebar — the sidebar shell.
+ * DashboardSidebar — the LIVE rail.
  *
- * The inner content calls usePathname() (URL data). On routes with dynamic
- * params not covered by generateStaticParams, the pathname suspends during
- * prerendering. The Suspense boundary lives in the dashboard layout (server
- * tree) — it wraps this component so the static shell can commit and the
- * sidebar streams in behind its skeleton.
+ * `usePathname()` is URL data, and under `cacheComponents` a client component
+ * reading it may only render behind a boundary that is a direct server child.
+ * That shape is impossible here: `SidebarProvider` (client) has to wrap both the
+ * rail and `{children}`. So the layout mounts this after hydration
+ * (`<ClientOnly>`) and the prerendered shell shows `DashboardSidebarShell`.
  */
 export function DashboardSidebar() {
-    return <DashboardSidebarInner />
+    return <DashboardSidebarInner pathname={usePathname()} />
+}
+
+/**
+ * DashboardSidebarShell — the rail with no active route.
+ *
+ * Same markup, same links, same groups as the live rail; only the active state
+ * is missing (there is no URL during prerendering). Because the links are real
+ * `<a>` elements, the rail is already usable in the prerendered HTML, and the
+ * live rail takes over on hydration without changing the silhouette.
+ */
+export function DashboardSidebarShell() {
+    return <DashboardSidebarInner pathname="" />
 }
 
 /** True when the current route belongs to one of the group's entries. */
@@ -136,8 +148,7 @@ function groupHasActiveRoute(group: NavGroup, pathname: string): boolean {
     )
 }
 
-function DashboardSidebarInner() {
-    const pathname = usePathname()
+function DashboardSidebarInner({ pathname }: { pathname: string }) {
     const { state, isMobile, setOpenMobile } = useSidebar()
     const [collapsedGroups, setCollapsedGroups] =
         useStoredStringList(COLLAPSED_GROUPS_KEY)
@@ -271,7 +282,7 @@ function DashboardSidebarInner() {
                                                 />
                                             ))}
                                             {group.hostsProjectTree ? (
-                                                <SidebarProjectTree />
+                                                <SidebarProjectTree pathname={pathname} />
                                             ) : null}
                                         </SidebarMenu>
                                     </SidebarGroupContent>

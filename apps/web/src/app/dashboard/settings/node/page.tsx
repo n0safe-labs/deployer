@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { fleetEndpoints } from '@/domains/fleet/endpoints'
 import { meshEndpoints } from '@/domains/mesh/endpoints'
 import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
@@ -30,6 +31,13 @@ const NODE_STATUS_KEY = ['setup', 'nodeStatus'] as const
 export default AuthDashboardSettingsNode.Route(
     page(
         {
+            fallback: (
+                <PageFrame
+                    eyebrow="Settings"
+                    title="This node"
+                    description="The node serving this dashboard: who it is, how it is reached and which database it uses. Most changes are written to the node's configuration and apply on the next service restart."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — each card owns its error state.

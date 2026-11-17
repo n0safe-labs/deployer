@@ -1,5 +1,3 @@
-import { Suspense } from 'react'
-
 import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { dockerEndpoints } from '@/domains/docker/endpoints'
 import { page } from '@/lib/server/loader'
@@ -22,6 +20,7 @@ export default AuthDashboardDockerImages.Route(
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             // Streamed: the inventory suspends on the image list; the deployment
             // window fills in behind it.
+            fallback: <ImagesSkeleton />,
             loader: ({ queryClient }) => {
                 void prefetchAll(queryClient, [
                     deploymentEndpoints.list.queryOptions({
@@ -35,10 +34,6 @@ export default AuthDashboardDockerImages.Route(
                 ])
             },
         },
-        () => (
-            <Suspense fallback={<ImagesSkeleton />}>
-                <ImagesView />
-            </Suspense>
-        )
+        () => <ImagesView />
     )
 )

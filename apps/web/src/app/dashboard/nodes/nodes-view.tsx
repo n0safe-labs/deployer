@@ -1,9 +1,7 @@
 'use client'
 
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { Cpu, Globe, Info, Network, Server, WifiOff } from 'lucide-react'
 import { useMemo, useState } from 'react'
-
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -14,10 +12,10 @@ import {
     CardHeader,
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
-import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import {
     Freshness,
+    PageFrame,
     PageHeader,
     ScopeLabel,
     StatStrip,
@@ -26,7 +24,10 @@ import {
 } from '@/components/dashboard'
 import { useNow } from '@/components/dashboard/use-now'
 import { useClusterNodes } from '@/domains/cluster/hooks'
-import { useFleetAllocations, useFleetServersSuspense } from '@/domains/fleet/hooks'
+import {
+    useFleetAllocations,
+    useFleetServersSuspense,
+} from '@/domains/fleet/hooks'
 import { useMeshLocalNode, useMeshSseState } from '@/domains/mesh/hooks'
 import { AuthDashboardNodesNodeId } from '@/routes'
 import { usePush } from '@/routes/hooks'
@@ -51,15 +52,11 @@ const FILTERS: readonly { id: PresenceFilter; label: string }[] = [
 
 export function NodesSkeleton() {
     return (
-        <div className="space-y-5" aria-busy="true" aria-label="Loading nodes">
-            <div className="space-y-2">
-                <Skeleton className="h-3 w-16" />
-                <Skeleton className="h-8 w-56" />
-                <Skeleton className="h-4 w-96 max-w-full" />
-            </div>
-            <Skeleton className="h-12 w-full rounded-xl" />
-            <Skeleton className="h-96 w-full rounded-xl" />
-        </div>
+        <PageFrame
+            eyebrow="Nodes"
+            title="Node fleet"
+            description="Every node registered in the mesh and whether it is actually connected right now. Open a node to see its deployments, network identity and configuration."
+        />
     )
 }
 
@@ -276,4 +273,3 @@ export function NodesView() {
         </div>
     )
 }
-

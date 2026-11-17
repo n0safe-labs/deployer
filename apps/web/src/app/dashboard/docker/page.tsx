@@ -1,5 +1,3 @@
-import { Suspense } from 'react'
-
 import { dockerEndpoints } from '@/domains/docker/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
@@ -24,6 +22,12 @@ export default AuthDashboardDocker.Route(
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             // Streamed: the shell renders now, the pending reads are serialized
             // into the stream and the view suspends on the container list.
+            fallback: (
+                <DockerPageSkeleton
+                    label="Loading the engine overview…"
+                    columns={5}
+                />
+            ),
             loader: ({ queryClient }) => {
                 void prefetchAll(queryClient, [
                     dockerEndpoints.containers.list.queryOptions({
@@ -49,17 +53,6 @@ export default AuthDashboardDocker.Route(
                 ])
             },
         },
-        () => (
-            <Suspense
-                fallback={
-                    <DockerPageSkeleton
-                        label="Loading the engine overview…"
-                        columns={5}
-                    />
-                }
-            >
-                <DockerView />
-            </Suspense>
-        )
+        () => <DockerView />
     )
 )

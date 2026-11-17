@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { analyticsEndpoints } from '@/domains/analytics/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetchAll } from '@/lib/server/query'
@@ -22,6 +23,13 @@ export default DashboardAnalytics.Route(
     page<typeof DashboardAnalytics.$Infer.Props>(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <PageFrame
+                    eyebrow="Platform"
+                    title="Analytics"
+                    description="Live resource use on the node serving this console, service health, and deployment activity over the range you pick. Range and bucket size apply to the deployment cards."
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render.

@@ -1,5 +1,3 @@
-import { Suspense } from 'react'
-
 import { clusterEndpoints } from '@/domains/cluster/endpoints'
 import { fleetEndpoints } from '@/domains/fleet/endpoints'
 import { meshEndpoints } from '@/domains/mesh/endpoints'
@@ -24,6 +22,7 @@ export default AuthDashboardNodes.Route(
             // Streamed: the shell renders now, the registry's promise is serialized
             // into the stream, and `NodesView` suspends on it. No blocking route and
             // no second request.
+            fallback: <NodesSkeleton />,
             loader: ({ queryClient }) => {
                 // Started, not awaited: `page()` dehydrates the pending queries.
                 void prefetchAll(queryClient, [
@@ -44,10 +43,6 @@ export default AuthDashboardNodes.Route(
                 ])
             },
         },
-        () => (
-            <Suspense fallback={<NodesSkeleton />}>
-                <NodesView />
-            </Suspense>
-        )
+        () => <NodesView />
     )
 )
