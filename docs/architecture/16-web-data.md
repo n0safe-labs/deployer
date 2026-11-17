@@ -91,6 +91,17 @@ Boundaries are layered so a suspension never blanks the shell: the dashboard
 layout has one around the content, and a streamed hub has its own with the
 skeleton it used to render for loading.
 
+## 16.2.2.1 The cookie travels with the query
+
+A streamed fetch outlives the render, and `cookies()` is only guaranteed inside the
+request scope. When it was read at fetch time the oRPC plugin got nothing, sent an
+unauthenticated request, and the services answered `401 UNAUTHORIZED`.
+
+So `page()` reads the header once — inside the scope, after `connection()` — and
+merges it into each query's `context`. The plugin prefers `context.cookie` and never
+touches `next/headers` for those reads. Devtools auth is client-only and is skipped
+on the server entirely.
+
 Chained reads (`prefetchAndGet`) register their first query before the first
 `await`, so the first value streams and the read built from it is fetched by the
 client. A page that needs the whole chain server-side would have to move the chain

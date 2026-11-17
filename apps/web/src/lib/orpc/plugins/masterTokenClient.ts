@@ -39,6 +39,15 @@ export class MasterTokenPlugin<
             transportInterceptors: [
                 ...transportInterceptors,
                 async (options) => {
+                    // ── SERVER-SIDE THIS PLUGIN DOES NOTHING ────────────────────
+                    // Its token lives in sessionStorage and is minted by a client
+                    // devtools panel; `readDevtoolsApiKey` is a `'use client'`
+                    // export, so calling it during a server render throws
+                    // "Attempted to call readDevtoolsApiKey() from the server".
+                    // Server prefetches authenticate with the request cookie.
+                    if (typeof window === 'undefined') {
+                        return options.next(options)
+                    }
                     // Only in development — matches the server plugin's own gating.
                     if (process.env.NODE_ENV !== 'development') {
                         return options.next(options)

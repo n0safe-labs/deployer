@@ -5,6 +5,7 @@ import {
     QueryClient,
     dehydrate,
 } from '@tanstack/react-query'
+import { cookies } from 'next/headers'
 import { connection } from 'next/server'
 
 import type { ComponentType } from 'react'
@@ -73,6 +74,46 @@ export interface PageOptions<Props extends object = object> {
 }
 
 /**
+ * Attach the request's cookie header to every query the loader starts.
+ *
+ * ── WHY EVERY QUERY, AND WHY HERE ───────────────────────────────────────────
+ * A streamed loader's fetches outlive the render, and `cookies()` is only
+ * guaranteed inside the request scope: when a fetch finally ran, the oRPC cookie
+ * plugin could not read it, sent nothing, and every service answered 401
+ * UNAUTHORIZED. The header is read ONCE here (inside the scope), then merged into
+ * each query's `context`, which the plugin already prefers over `next/headers`.
+ *
+ * The patch is on this per-page QueryClient instance only; nothing global changes,
+ * and a client component's own queries keep using the live cookie.
+ */
+function attachRequestCookie(
+    queryClient: QueryClient,
+    cookie: string
+): void {
+    // The one cast: TanStack's option objects are generic over their data, and
+    // `context` is the only field this touches. The object is created per call, so
+    // mutating it cannot leak into another query.
+    const withCookie = (options: object): void => {
+        const target = options as { context?: Record<string, unknown> }
+        target.context = { ...(target.context ?? {}), cookie }
+    }
+
+    const query = queryClient.query.bind(queryClient)
+    const infiniteQuery = queryClient.infiniteQuery.bind(queryClient)
+
+    queryClient.query = ((options: Parameters<QueryClient['query']>[0]) => {
+        withCookie(options)
+        return query(options)
+    }) as QueryClient['query']
+    queryClient.infiniteQuery = ((
+        options: Parameters<QueryClient['infiniteQuery']>[0]
+    ) => {
+        withCookie(options)
+        return infiniteQuery(options)
+    }) as QueryClient['infiniteQuery']
+}
+
+/**
  * Wrap a page component so its loader runs on the server and its cache is
  * hydrated into the client.
  *
@@ -107,6 +148,13 @@ export function page<Props extends object>(
             // exists precisely because this page's data belongs to the request, so
             // say so instead of letting Next try to prerender it and fail.
             await connection()
+            // Inside the request scope, so the header is available for every
+            // query this loader starts — including ones that resolve after the
+            // render returns.
+            const cookie = (await cookies()).toString()
+            if (cookie !== '') {
+                attachRequestCookie(queryClient, cookie)
+            }
             // Started, deliberately not awaited: the pending query's promise is
             // what the client resolves. `prefetch` already removes a failed read and
             // warns, so a streamed failure degrades to a client fetch.
