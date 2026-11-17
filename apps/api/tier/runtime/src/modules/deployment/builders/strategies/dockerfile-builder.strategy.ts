@@ -42,6 +42,9 @@ export class DockerfileBuilderStrategy implements BuilderStrategy {
                 ...(context.onProgressLine
                     ? { onProgressLine: context.onProgressLine }
                     : {}),
+                ...(context.cacheFrom && context.cacheFrom.length > 0
+                    ? { cacheFrom: context.cacheFrom }
+                    : {}),
             })
             .pipe(Effect.as({ image: context.imageTag }))
     }

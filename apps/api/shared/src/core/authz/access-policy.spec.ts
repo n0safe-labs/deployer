@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { roleTableStore } from './access-policy'
+import {
+    accessPolicy,
+    armAuthzEnforce,
+    installAuthzSettings,
+    roleTableStore,
+} from './access-policy'
 import { clearRoleSnapshot, installRoleSnapshot } from './role-catalog'
-
 
 /**
  * The gate's capability source (`SEC-062`), which is where an enforcement flip actually gets its answers.
@@ -91,5 +95,48 @@ describe('roleTableStore', () => {
             epoch: 11,
             roles: [{ name: 'support', permissions: ['audit:read'] }],
         })
+    })
+})
+
+/**
+ * `SEC-083`: an area may only be flipped to `enforce` by a process whose boot audit proved that every mounted controller
+ * declares access. A settings row is data — an operator can type `enforce` before the coverage exists — so the policy
+ * clamps it to `shadow` instead of turning an undeclared procedure into a lockout.
+ */
+describe('per-area enforce is gated on proved coverage', () => {
+    afterEach(() => {
+        installAuthzSettings({})
+        armAuthzEnforce(false)
+    })
+
+    it('keeps an area in shadow until the boot audit arms enforce', () => {
+        installAuthzSettings({ user: 'enforce' })
+
+        expect(accessPolicy().modeFor?.('user:delete')).toBe('shadow')
+
+        armAuthzEnforce(true)
+        expect(accessPolicy().modeFor?.('user:delete')).toBe('enforce')
+    })
+
+    it('goes back to shadow when the coverage flag is cleared', () => {
+        armAuthzEnforce(true)
+        installAuthzSettings({ user: 'enforce' })
+        armAuthzEnforce(false)
+
+        expect(accessPolicy().modeFor?.('user:delete')).toBe('shadow')
+    })
+
+    it('still clamps an armed area when the kill switch is on', () => {
+        const previous = process.env.AUTHZ_MODE
+        process.env.AUTHZ_MODE = 'shadow'
+        try {
+            armAuthzEnforce(true)
+            installAuthzSettings({ user: 'enforce' }, 'shadow')
+
+            expect(accessPolicy().modeFor?.('user:delete')).toBe('shadow')
+        } finally {
+            if (previous === undefined) delete process.env.AUTHZ_MODE
+            else process.env.AUTHZ_MODE = previous
+        }
     })
 })

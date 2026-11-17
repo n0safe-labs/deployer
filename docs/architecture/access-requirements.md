@@ -2,7 +2,8 @@
 
 Status: **accepted design, 2026-11-05** (operator review of the proposals recorded in
 [`docs/qa/permissions/access-requirements-2026-11-05.md`](../qa/permissions/access-requirements-2026-11-05.md)).
-**First slice implemented 2026-11-05** (section 12); everything else is design, except where marked *exists*. Items and phases are in
+**First slice implemented 2026-11-05** (section 12); the builder gaps (`onEach`/`anyOf`/`notAbove`), `accessDelegated`, the
+default-deny gate and `Authz.filter` landed 2026-11-17. Items and phases are in
 [`PERMISSIONS-ROADMAP.md`](../audit-2026-10-25/PERMISSIONS-ROADMAP.md) (`AUTHZ-0xx`). This file supersedes the parts of
 that roadmap that put the declaration on the contract (`.access()` / `.meta(access(...))`).
 
@@ -79,13 +80,14 @@ procedure(serviceContract.deploy)
 | `accessSelf<ContractInput<typeof contract.revoke>>(reason, ({ input }) => input.params.id)` | the input names a record: **checked**, 403 unless that id is the caller's, in every `AUTHZ_MODE` (whose record it is is an identity fact, not a rollout). |
 | `accessPublic(reason)` | the only anonymous form; the reason is mandatory and listed in the generated public surface. |
 | `accessDeferred(reason)` | the decision is made in the handler (section 5). |
+| `accessDelegated(reason)` | the procedure is a typed client call: the callee decides, and the route is listed in the **delegated** surface (never the public one). The BFF's delegation layer is generated with this form. |
 
 ### 3.2 Typing
 
 - `accessRequired(...)` builds an oRPC middleware typed with `$context<AuthenticatedContext>()`, so placing it before
   `requireAuth()` is a compile error.
 - The terminal `.effect()` / `.handler()` of `procedure()` requires `context.access` in its type. Only `accessRequired`,
-  `accessSelf`, `accessPublic` and `accessDeferred` produce it.
+  `accessSelf`, `accessPublic`, `accessDeferred` and `accessDelegated` produce it.
 - The Effect requirements of the middleware (`ScopeResolver<K>`, `Authz`, each condition tag) join the procedure's `R`.
   The existing requirement flow then fails the boot, naming the missing plugin, when a service forgets to provide one.
 - `.as(name)` makes `context.access` a record; a duplicate name is a compile error.
@@ -285,6 +287,7 @@ flowchart TB
 | catalog, `decide`, grant/role model *(pure, shared with the web)* | `packages/auth/src/authz/` *(exists; gains scope kinds and the grant model)* |
 | `accessRequired`, `accessSelf/Public/Deferred`, `defineResource`, `Access`, plugin interfaces, `Authorized` | `packages/nest/effect/src/access/` *(grows from `authz.ts`)* |
 | snapshot loader, epoch cache, generic plugins (`PlatformScope`, `environment`, `owner`, `time`), `AccessLive` | `apps/api/shared/src/core/authz/` |
+| `Authz.filter` (SQL push-down for lists/counts/streams, deny as `NOT`, stream re-validation on a 60 s tick) | `apps/api/shared/src/core/authz/authz-filter.ts` |
 | authz tables, role and grant editing, explain, decision log, snapshot endpoint, `User` resource | `apps/api/services/identity/src/modules/authz/` |
 | `Project`, `Service` resources | `apps/api/services/project/src/modules/*/access/*.resource.ts` |
 | `Deployment` resource; remote `Service` and `Project` resolvers | `apps/api/services/runtime/` |
@@ -309,8 +312,10 @@ flowchart TB
   `accessRequired` middleware.
 - About 160 contract declarations (`.meta(access(...))`: identity ~50, fleet ~42, project ~70) are *interim*. Their permission
   names carry over; the declaration moves into the controller (`AUTHZ-012`). The contract annotations are then deleted.
-  Identity (2026-11-15) and fleet (2026-11-17: cluster 27, nodes 11, mesh 8, the last eight in shared's mesh controller) are
-  done; project's six remain and need the project/service scope plugins (`AUTHZ-017`).
+  Identity (2026-11-15), fleet (2026-11-17: cluster 27, nodes 11, mesh 8, the last eight in shared's mesh controller) and
+  project (2026-11-17: 73 procedures) are done. The BFF's delegation layer is generated with `accessDelegated(...)`
+  (2026-11-17: 371 procedures), and its hand-written setup/console/screen controllers declare `accessPublic` or
+  `accessDelegated`; the BFF owns no data, so the callee decides.
 - `requirePlatformRole([...])`, `refuseAdminAction`, `platformRoleRank` are replaced by permissions and the subset rule.
 - `RoleCatalogueRefresher` stops reading the `roles` table directly once the snapshot path exists.
 - `AUTHZ_MODE` (`off|shadow|enforce`) stays and lives inside `accessRequired`, so the types and the decision log are
@@ -332,7 +337,9 @@ Unverified until the spike (`AUTHZ-016`):
 
 - the "authenticated first" type check, in the BFF
   whose contexts are unions (the repo has hit narrowing problems there before). The mapping function's own typing (`input` inferred from the procedure) is verified, see section 12.
-- `.as(name)` records with three or more requirements, and the readability of the resulting compile errors.
+- ~~`.as(name)` records with three or more requirements~~ **verified 2026-11-17**: three named proofs coexist on one
+  `accessRequired` call (`access.spec.ts`, "the oRPC spike: several `.as` names on one call"); sequential `.use(...)`
+  calls still replace each other, which is why one variadic call is the rule.
 - Scope inheritance in the store today (`AUTHZ-053` is listed as not built): whether a project-level grant reaches its
   services.
 - Better Auth's admin plugin driven by grants instead of `user.role`.
@@ -347,11 +354,12 @@ behaviour tests, and used by identity's user controller (all 15 procedures; the 
 | Piece | State |
 |---|---|
 | `defineResource`, `Resource.can(action)` typed by the catalog, `.on(id)` inside a mapping function, `.as(name)`, `.orSelf()` | done |
-| `accessRequired(...)` (variadic, authenticated-first, typed `context.access`, duplicate names are a compile error), `accessSelf`, `accessPublic`, `accessDeferred` | done |
+| `accessRequired(...)` (variadic, authenticated-first, typed `context.access`, duplicate names are a compile error), `accessSelf`, `accessPublic`, `accessDeferred`, `accessDelegated` | done |
 | scope plugin tags (`ProjectScope`, `EnvironmentScope`, `ServiceScope`, `NodeScope`) and the scope plugin's contribution to the procedure's `R` | done; no `live` implementation exists yet (the project service writes them) |
-| boot audit: `auditRouter`, `auditController`, `assertAccessDeclared` (with a ledger) | done as library functions; **not yet wired into the host** |
-| `X.require(...)` in a handler, `Authorized<…>` proofs, `onEach`, `anyOf`, `.notAbove()`, `.requiring(...)`, `.loaded()` | not built |
-| removal of the `Proxy` auto-append in `procedure()` | not done: the legacy gate now defers to an access proof when one is present |
+| boot audit: `auditRouter`, `auditController`, `assertAccessDeclared` (with a ledger) | done and wired into the host (`enforceAccessAudit` in `createApiServerApp`); a `strict` run with an empty ledger is what arms per-area `enforce` |
+| `X.require(...)` in a handler, `Authorized<…>` proofs, `onEach`, `anyOf`, `.notAbove()` | done (`2026-11-17`); `.requiring(...)` and `.loaded()` are still not built |
+| `Authz.filter` SQL push-down, deny as `NOT`, and stream re-validation | done (`apps/api/shared/src/core/authz/authz-filter.ts`): one platform capability read, `IN (scope ids)` minus `NOT IN` denies, and a stream that closes when the 60 s re-check fails. Wiring it into each list/count endpoint is `SEC-034` |
+| removal of the `Proxy` auto-append in `procedure()` | not done: the legacy gate defers to an access proof when one is present, and now REFUSES an undeclared procedure under `enforce` (a 500, not an allow) |
 | lint rule requiring an access middleware in every `procedure(...)` chain, with a per-app ledger | not built |
 
 Spike results (`AUTHZ-016`):

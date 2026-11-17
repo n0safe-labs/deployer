@@ -2,6 +2,7 @@ import { meshNodeContract } from '../node'
 
 import { meshAccessContract } from './access'
 import { meshDirectoryContract } from './directory'
+import { meshImagesContract } from './images'
 import { meshRelayContract } from './relay'
 import { meshRosterContract } from './roster'
 
@@ -13,6 +14,7 @@ import { meshRosterContract } from './roster'
 export const nodeAgentContract = {
     access: meshAccessContract,
     directory: meshDirectoryContract,
+    images: meshImagesContract,
     node: meshNodeContract,
     relay: meshRelayContract,
     roster: meshRosterContract,
@@ -23,6 +25,7 @@ export type NodeAgentContract = typeof nodeAgentContract
 export * from './access'
 export * from './directory'
 export * from './errors'
+export * from './images'
 export * from './transport'
 export * from './relay'
 export * from './roster'

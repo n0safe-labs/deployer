@@ -14,8 +14,20 @@
  * are declared here.
  */
 import { nodeDoorFromEnv } from '@deployer/mesh-client'
-import { createModuleContext, EffectHost } from '@deployer/nest-effect'
+import {
+    createModuleContext,
+    EffectHost,
+    serviceLifecycle,
+} from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { CertificateInventoryService } from '@deployer/shared/core/modules/domain/certificates/certificate-inventory.service'
+import type { CertificateEventPublisher } from '@deployer/shared/core/modules/domain/certificates/certificate-inventory.service'
+import { DomainCertificateRepository } from '@deployer/shared/core/modules/domain/certificates/domain-certificate.repository'
+import type { DomainCertificateRepositoryShape } from '@deployer/shared/core/modules/domain/certificates/domain-certificate.repository'
+import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
+import type { ProjectDomainRepositoryShape } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
+import { LocalEventOutboxDispatcherService } from '@deployer/shared/core/modules/events/outbox/local-event-outbox-dispatcher.service'
 import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
 import { HostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname.service'
 import { CoreReachabilityModule } from '@deployer/shared/core/modules/reachability/core-reachability.module'
@@ -32,6 +44,8 @@ import {
 } from './services/ingress-dns-reconciler'
 import { IngressEdgeService } from './services/ingress-edge.service'
 import { NodeReachabilityService } from './services/node-reachability.service'
+
+import type { Context } from 'effect'
 
 export class ReachabilityModule extends createModuleContext({
     imports: [
@@ -59,6 +73,34 @@ export class ReachabilityModule extends createModuleContext({
             provide: NodeReachabilityService,
             useClass: NodeReachabilityService.live,
         },
+        // The certificate inventory (NET-032): a real TLS probe per verified domain,
+        // one row per host, and the daily alert sweep.
+        {
+            provide: DomainCertificateRepository,
+            useFactory: () => new DomainCertificateRepository.live(),
+        },
+        {
+            provide: CertificateInventoryService,
+            useFactory: (
+                domains: ProjectDomainRepositoryShape,
+                certificates: DomainCertificateRepositoryShape,
+                database: Context.Service.Shape<typeof DatabasePort>,
+                publisher: CertificateEventPublisher
+            ) =>
+                new CertificateInventoryService.live(
+                    domains,
+                    certificates,
+                    database,
+                    publisher
+                ),
+            inject: [
+                ProjectDomainRepository,
+                DomainCertificateRepository,
+                DatabasePort,
+                LocalEventOutboxDispatcherService,
+            ],
+        },
+        serviceLifecycle(CertificateInventoryService),
         // Converges lane DNS on a cadence from when the module is built; stopped with the application.
         {
             provide: INGRESS_DNS_RECONCILER,

@@ -6,7 +6,10 @@ import {
     type AppLifecycleShape,
 } from '@n0safe-labs/lifecycle'
 
-import { EventConsumerFailed } from '../consumers/event-consumer-registry'
+import {
+    EventConsumerFailed,
+    EventConsumerRegistry,
+} from '../consumers/event-consumer-registry'
 
 import { LocalEventOutboxDispatcherService } from './local-event-outbox-dispatcher.service'
 
@@ -53,6 +56,13 @@ function createOutboxRepositoryMock() {
             Effect.succeed(rows.find((row) => row.id === id) ?? null)
         ),
         hasSentDuplicateEventId: vi.fn(() => Effect.succeed(false)),
+        findByEventId: vi.fn(() => Effect.succeed(null)),
+        deliveredConsumers: vi.fn((_id: string) =>
+            Effect.succeed([] as string[])
+        ),
+        markConsumerDelivered: vi.fn(
+            (_id: string, _consumer: string) => Effect.void
+        ),
         markSent: vi.fn((id: string) =>
             // Lazy, like the real repository: the effect must not write until it RUNS.
             Effect.suspend(() => {
@@ -303,8 +313,64 @@ describe('LocalEventOutboxDispatcherService', () => {
         expect(mock.updates.some((set) => set.state === 'sent')).toBe(true)
     })
 
-    it('keeps the row for a retry when a consumer fails', async () => {
+    it('records a durable cursor per consumer, and skips a consumer that already handled the row', async () => {
         const mock = createOutboxRepositoryMock()
+        const delivered: string[] = []
+        const marks: string[] = []
+        // The real registry, so the skip and the cursor callback are exercised as wired.
+        const consumers = new EventConsumerRegistry.live()
+        await Effect.runPromise(
+            consumers.register({
+                name: 'audit',
+                handle: () => Effect.sync(() => delivered.push('audit')),
+            })
+        )
+        await Effect.runPromise(
+            consumers.register({
+                name: 'notify',
+                handle: () => Effect.sync(() => delivered.push('notify')),
+            })
+        )
+        mock.repositoryMock.deliveredConsumers = vi.fn((_id: string) =>
+            Effect.succeed(['audit'])
+        )
+        mock.repositoryMock.markConsumerDelivered = vi.fn(
+            (_id: string, consumer: string) =>
+                Effect.sync(() => {
+                    marks.push(consumer)
+                })
+        )
+
+        const service = new LocalEventOutboxDispatcherService.live(
+            mock.repository,
+            createLifecycleMock(),
+            undefined,
+            consumers
+        )
+
+        mock.rows.push({
+            id: 'outbox-cursor',
+            state: 'pending',
+            retryCount: 0,
+            payload: {
+                eventId: '66666666-6666-4666-8666-666666666666',
+                aggregateType: 'deployment',
+                aggregateId: 'dep-3',
+                eventType: 'deployment.failed',
+                version: '1',
+                occurredAt: new Date().toISOString(),
+                payload: {},
+            },
+            createdAt: new Date(),
+        })
+
+        await Effect.runPromise(service.dispatchPending(10))
+
+        expect(delivered).toEqual(['notify'])
+        expect(marks).toEqual(['notify'])
+    })
+
+    it('keeps the row for a retry when a consumer fails', async () => {        const mock = createOutboxRepositoryMock()
         const service = new LocalEventOutboxDispatcherService.live(
             mock.repository,
             createLifecycleMock(),

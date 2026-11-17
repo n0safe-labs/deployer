@@ -21,6 +21,7 @@ import { randomUUID } from 'crypto'
 import { Cause, Context, Effect, Semaphore, Stream } from 'effect'
 import z from 'zod/v4'
 
+import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
 import {
     runtimeRunnerOptionsSchema,
     type RuntimeRunnerOptions,
@@ -162,6 +163,21 @@ type PhaseRetryPolicy = {
 // tags its executions so the operator sees WHERE the job ran.
 const QUEUE_SOURCE = 'typed-worker'
 
+/** The actor every job runs as: an unattended worker, never a user. */
+const WORKER_ACTOR = 'deployment-worker'
+
+/**
+ * How many deployments this process may execute AT ONCE.
+ *
+ * `1` is the historical default and stays the default: two image builds can exhaust the host. It is
+ * overridable so a node with capacity can run independent services in parallel; jobs of ONE service
+ * are still serialised by `keySlot`, so raising this cannot make two deployments of a service race.
+ */
+function resolveWorkerConcurrency(): number {
+    const parsed = Number(process.env.DEPLOYMENT_WORKER_CONCURRENCY ?? 1)
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : 1
+}
+
 export type DeploymentQueueWorkerShape = ServiceLifecycleShape & {
     /**
      * Claim + execute ONE typed queue job. A deployment is the heaviest thing this service does (checkout, image
@@ -186,11 +202,17 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
     private readonly workerId = `typed:${randomUUID()}`
     private readonly failures = new Map<string, unknown>()
     /**
-     * How many jobs execute at once. One: a deployment is the heaviest thing
-     * this service does, and two concurrent builds exhaust the host before the
-     * queue depth justifies it.
+     * How many jobs execute at once. `DEPLOYMENT_WORKER_CONCURRENCY` (default 1: a deployment is the
+     * heaviest thing this service does, and two concurrent builds exhaust the host before the queue
+     * depth justifies it).
      */
-    private readonly slots = Semaphore.makeUnsafe(DEPLOYMENT_WORKER_CONCURRENCY)
+    private readonly slots = Semaphore.makeUnsafe(resolveWorkerConcurrency())
+    /**
+     * EFF-235: one permit per SERVICE. Two deployments of the same service must never run at once
+     * (they race the same container name, route and image tag); different services are independent.
+     * The map is bounded by the number of deployed services.
+     */
+    private readonly keySlots = new Map<string, Semaphore.Semaphore>()
     private readonly runner: JobRunner<
         DeploymentQueueJob,
         ClaimedJob,
@@ -313,6 +335,17 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
         )
     }
 
+    /** The per-service permit: the resource a deployment mutates, never the job id. */
+    private keySlot(job: DeploymentQueueJob): Semaphore.Semaphore {
+        const key =
+            job.payload.serviceId ?? job.payload.deploymentId ?? job.id
+        const existing = this.keySlots.get(key)
+        if (existing !== undefined) return existing
+        const created = Semaphore.makeUnsafe(1)
+        this.keySlots.set(key, created)
+        return created
+    }
+
     /** The body of `processQueueJob`, without the heavy-work accounting. */
     private runQueueJob(
         job: DeploymentQueueJob
@@ -368,7 +401,10 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
             this.failures.delete(job.id)
             if (outcome === 'failed' && failure !== undefined)
                 return yield* Effect.fail(failure)
-        })
+        }).pipe(
+            // EFF-235: an unattended job acts as the system, never as whatever the last request left behind.
+            Effect.provideService(CurrentActor, Actor.system(WORKER_ACTOR))
+        )
     }
 
     processQueueJob(
@@ -417,12 +453,19 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                         Stream.flatMap(
                             (job) =>
                                 Stream.fromEffect(
-                                    this.slots
-                                        .withPermits(1)(
+                                    // Per-service first, then the host-wide cap: same-service jobs
+                                    // queue behind each other, independent services share the slots.
+                                    this.keySlot(job).withPermits(1)(
+                                        this.slots.withPermits(1)(
                                             this.processQueueJob(job)
                                         )
+                                    )
                                         .pipe(
                                             Effect.provide(context),
+                                            Effect.provideService(
+                                                CurrentActor,
+                                                Actor.system(WORKER_ACTOR)
+                                            ),
                                             Effect.catchCause((cause) =>
                                                 Effect.logError(
                                                     `Queue job ${job.id} (${job.type}) processing failed: ${Cause.pretty(cause)}`
@@ -447,9 +490,6 @@ export class DeploymentQueueWorker extends Context.Service<
 >()('runtime/DeploymentQueueWorker') {
     static readonly live = DeploymentQueueWorkerImpl
 }
-
-/** How many jobs this worker executes at once. One: two concurrent builds exhaust the host before the queue depth justifies it. */
-const DEPLOYMENT_WORKER_CONCURRENCY = 1
 
 /** Resolves the container image under the build retry policy, retrying with `retryIntervalMs` between attempts. */
 function resolveContainerImageWithPolicy(

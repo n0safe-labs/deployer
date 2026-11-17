@@ -25,12 +25,14 @@ describe('gateFor', () => {
         expect(gateFor('running', 'database').code).toBe('unknown-resource')
     })
 
-    it('releases infrastructure before services and the BFF last', () => {
+    it('releases infrastructure, then services and the BFF, then web', () => {
         expect(gateFor('launching', 'postgres').allowed).toBe(true)
         expect(gateFor('launching', 'health').allowed).toBe(false)
         expect(gateFor('ready', 'health').allowed).toBe(true)
-        expect(gateFor('ready', 'bff').allowed).toBe(false)
-        expect(gateFor('running', 'bff').allowed).toBe(true)
+        // The BFF provisions the schema the services wait for: same phase.
+        expect(gateFor('ready', 'bff').allowed).toBe(true)
+        expect(gateFor('launching', 'bff').allowed).toBe(false)
+        expect(gateFor('ready', 'web').allowed).toBe(false)
         expect(gateFor('running', 'web').allowed).toBe(true)
     })
 

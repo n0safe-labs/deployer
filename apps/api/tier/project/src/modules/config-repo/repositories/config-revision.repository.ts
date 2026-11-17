@@ -1,0 +1,568 @@
+import { randomUUID } from 'node:crypto'
+
+import { and, desc, eq } from 'drizzle-orm'
+import { Context, Effect } from 'effect'
+
+import { environmentRulesSchema, environmentTypeSchema } from '@deployer/contracts-entities'
+import {
+    projects,
+    serviceDependencies,
+    services,
+} from '@deployer/nest-schema/global/project/deployment'
+import { environments } from '@deployer/nest-schema/global/project/environment'
+import {
+    configRevisions,
+    type ConfigRevisionRow,
+} from '@deployer/nest-schema/global/project/config-revision'
+import { user } from '@deployer/nest-schema/global/identity/auth'
+import type {
+    ConfigRepoAppliedProject,
+    ManifestChange,
+} from '@deployer/project-contracts'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
+
+import { DatabasePort } from '@project/core/database/database.port'
+import { ProjectDb } from '@project/core/database/project-db'
+
+import type {
+    ManifestDiff,
+    ManifestState,
+} from '@/modules/manifest/services/manifest-diff'
+import type { ProjectManifestLock } from '@/modules/project/services/project.service'
+
+const defaultEnvironmentRules = environmentRulesSchema.parse({})
+
+/**
+ * The pre-`kind` `type` column only knows the four built-in names. A custom
+ * environment keeps `type: null` and relies on `kind` — the schema says exactly
+ * that (`projectEnvironmentSchema.type` is nullable for new envs).
+ */
+function legacyEnvironmentType(
+    name: string
+): 'production' | 'staging' | 'preview' | 'development' | null {
+    const parsed = environmentTypeSchema.safeParse(name)
+    return parsed.success ? parsed.data : null
+}
+
+export type ConfigRepoLiveProject = {
+    id: string
+    name: string
+    description: string | null
+    baseDomain: string | null
+    ownerId: string
+    metadata: Record<string, unknown> | null
+}
+
+export type ConfigRepoLiveEnvironment = {
+    id: string
+    projectId: string
+    name: string
+    kind: string
+    description: string | null
+}
+
+export type ConfigRepoLiveService = ManifestState['services'][number] & {
+    projectId: string
+}
+
+/** Everything one plan/apply needs from the database, read once. */
+export type ConfigRepoSnapshot = {
+    projects: ConfigRepoLiveProject[]
+    environments: ConfigRepoLiveEnvironment[]
+    services: ConfigRepoLiveService[]
+}
+
+export type ConfigRepoProjectWrite = {
+    project: string
+    ownerId: string
+    ownerEmail: string
+    /** Null → create the project row. */
+    projectId: string | null
+    manifest: Record<string, unknown>
+    manifestHash: string
+    resolvedConfig: ProjectManifestLock['resolvedConfig']
+    diff: ManifestDiff
+    appliedAt: string
+    appliedBy: string
+}
+
+export type ConfigRepoRevisionInput = {
+    commitSha: string
+    parents: string[]
+    authorName: string
+    authorEmail: string
+    signature: ConfigRevisionRow['signature']
+    operation: 'apply' | 'rollback'
+    rollbackOf: string | null
+    expectedPlanHash: string
+    actualPlanHash: string
+    plan: Record<string, unknown>
+    appliedBy: string | null
+}
+
+/**
+ * The config repository's database half: the revision ledger, the live snapshot
+ * plan compares against, and the ordered writes apply performs.
+ *
+ * ── WHY THESE WRITES ARE HERE, NOT IN `ServiceStore` ────────────────────────
+ * The manifest agent owns the diff (`diffManifest` produces these exact writes)
+ * and will own per-project apply. Until its apply service lands, one commit is
+ * applied as ONE transaction across projects — impossible through per-resource
+ * stores that each open their own. When manifest apply lands, `applyProjects`
+ * becomes a call to it and nothing else changes.
+ */
+class ConfigRepoStoreImpl {
+    snapshot() {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            const [projectRows, environmentRows, serviceRows, dependencyRows] =
+                yield* Effect.promise(() =>
+                    Promise.all([
+                        db.select().from(projects),
+                        db.select().from(environments),
+                        db.select().from(services),
+                        db.select().from(serviceDependencies),
+                    ])
+                )
+
+            const serviceNameById = new Map(
+                serviceRows.map((row) => [row.id, row.name])
+            )
+            const dependenciesByService = new Map<
+                string,
+                ManifestState['services'][number]['dependsOn']
+            >()
+            for (const dependency of dependencyRows) {
+                const name = serviceNameById.get(dependency.dependsOnServiceId)
+                if (!name) continue
+                const list = dependenciesByService.get(dependency.serviceId) ?? []
+                list.push({
+                    name,
+                    id: dependency.id,
+                    targetConfig: dependency.targetConfig,
+                })
+                dependenciesByService.set(dependency.serviceId, list)
+            }
+
+            return {
+                projects: projectRows.map((row) => ({
+                    id: row.id,
+                    name: row.name,
+                    description: row.description,
+                    baseDomain: row.baseDomain,
+                    ownerId: row.ownerId,
+                    metadata: (row.metadata ?? null) as Record<
+                        string,
+                        unknown
+                    > | null,
+                })),
+                environments: environmentRows.map((row) => ({
+                    id: row.id,
+                    projectId: row.projectId,
+                    name: row.name,
+                    kind: row.kind,
+                    description: row.description,
+                })),
+                services: serviceRows.map((row) => ({
+                    id: row.id,
+                    projectId: row.projectId,
+                    name: row.name,
+                    type: row.type,
+                    description: row.description,
+                    providerId: row.providerId,
+                    providerConfig: (row.providerConfig ?? null) as Record<
+                        string,
+                        unknown
+                    > | null,
+                    builderId: row.builderId,
+                    builderConfig: (row.builderConfig ?? null) as Record<
+                        string,
+                        unknown
+                    > | null,
+                    port: row.port,
+                    environmentVariables: row.environmentVariables ?? null,
+                    resourceLimits: row.resourceLimits ?? null,
+                    healthCheckPath: row.healthCheckPath,
+                    healthCheckInterval: row.healthCheckInterval,
+                    healthCheckTimeout: row.healthCheckTimeout,
+                    healthCheckRetries: row.healthCheckRetries,
+                    customDomains: row.customDomains ?? null,
+                    preview: row.preview,
+                    metadata: (row.metadata ?? null) as Record<
+                        string,
+                        unknown
+                    > | null,
+                    dependsOn: dependenciesByService.get(row.id) ?? [],
+                })),
+            }
+        })
+    }
+
+    findUserByEmail(
+        email: string
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            const [row] = yield* Effect.promise(() =>
+                db
+                    .select({ id: user.id })
+                    .from(user)
+                    .where(eq(user.email, email))
+                    .limit(1)
+            )
+            return row ?? null
+        })
+    }
+
+    findRevision(
+        commitSha: string,
+        planHash: string
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            const [row] = yield* Effect.promise(() =>
+                db
+                    .select()
+                    .from(configRevisions)
+                    .where(
+                        and(
+                            eq(configRevisions.commitSha, commitSha),
+                            eq(configRevisions.actualPlanHash, planHash)
+                        )
+                    )
+                    .limit(1)
+            )
+            return row ?? null
+        })
+    }
+
+    appliedCommit(
+        commitSha: string
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            const [row] = yield* Effect.promise(() =>
+                db
+                    .select()
+                    .from(configRevisions)
+                    .where(eq(configRevisions.commitSha, commitSha))
+                    .limit(1)
+            )
+            return row ?? null
+        })
+    }
+
+    history(limit: number) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* Effect.promise(() =>
+                db
+                    .select()
+                    .from(configRevisions)
+                    .orderBy(desc(configRevisions.appliedAt))
+                    .limit(limit)
+            )
+        })
+    }
+
+    revisionCount() {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            const rows = yield* Effect.promise(() =>
+                db.select({ id: configRevisions.id }).from(configRevisions)
+            )
+            return rows.length
+        })
+    }
+
+    recordRevision(
+        input: ConfigRepoRevisionInput
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            const inserted = yield* Effect.promise(() =>
+                db
+                    .insert(configRevisions)
+                    .values(input)
+                    .onConflictDoNothing()
+                    .returning()
+            )
+            return inserted[0] ?? null
+        })
+    }
+
+    applyProjects(
+        writes: readonly ConfigRepoProjectWrite[]
+    ) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const applied: ConfigRepoAppliedProject[] = []
+            yield* database.transaction(
+                database.use(async (tx) => {
+                    for (const write of writes) {
+                        const projectId = await applyProject(tx, write, applied)
+                        void projectId
+                    }
+                })
+            )
+            return applied
+        })
+    }
+}
+
+async function applyProject(
+    db: GlobalDatabase,
+    write: ConfigRepoProjectWrite,
+    applied: ConfigRepoAppliedProject[]
+): Promise<string> {
+    const lock: ProjectManifestLock = {
+        managed: true,
+        manifestHash: write.manifestHash,
+        manifest: write.manifest,
+        resolvedConfig: write.resolvedConfig,
+        appliedAt: write.appliedAt,
+        appliedBy: write.appliedBy,
+    }
+    const projectMetadata = { manifest: lock } as Record<string, unknown>
+
+    let projectId = write.projectId
+    const existing =
+        projectId === null
+            ? undefined
+            : (
+                  await db
+                      .select()
+                      .from(projects)
+                      .where(eq(projects.id, projectId))
+                      .limit(1)
+              )[0]
+
+    if (!existing) {
+        const inserted = await db
+            .insert(projects)
+            .values({
+                id: randomUUID(),
+                name: write.project,
+                description: write.diff.projectWrite?.description ?? null,
+                baseDomain: write.diff.projectWrite?.baseDomain ?? null,
+                ownerId: write.ownerId,
+                metadata: projectMetadata,
+            })
+            .returning()
+        projectId = inserted[0]?.id ?? randomUUID()
+    } else {
+        await db
+            .update(projects)
+            .set({
+                ...(write.diff.projectWrite ?? {}),
+                metadata: {
+                    ...(existing.metadata ?? {}),
+                    ...projectMetadata,
+                },
+                updatedAt: new Date(),
+            })
+            .where(eq(projects.id, existing.id))
+        projectId = existing.id
+    }
+
+    const appliedChanges: ConfigRepoAppliedProject['applied'] = []
+    const skipped: ConfigRepoAppliedProject['skipped'] = []
+
+    for (const environment of write.diff.environmentWrites.create) {
+        await db
+            .insert(environments)
+            .values({
+                id: randomUUID(),
+                projectId,
+                name: environment.name,
+                slug: environment.name,
+                // The legacy `type` column is NOT NULL; a custom env name falls
+                // back to `development` (kind is what the platform reads).
+                type: legacyEnvironmentType(environment.name) ?? 'development',
+                kind: environment.kind as 'stable' | 'preview' | 'ephemeral',
+                description: environment.description,
+                rules: defaultEnvironmentRules,
+                status: 'pending',
+                isActive: true,
+                createdBy: write.ownerId,
+            })
+            .onConflictDoNothing()
+        appliedChanges.push({
+            entity: 'environment',
+            name: environment.name,
+            action: 'create',
+        })
+    }
+    for (const environment of write.diff.environmentWrites.update) {
+        await db
+            .update(environments)
+            .set({
+                ...(environment.kind !== undefined
+                    ? { kind: environment.kind as 'stable' | 'preview' | 'ephemeral' }
+                    : {}),
+                ...(environment.description !== undefined
+                    ? { description: environment.description }
+                    : {}),
+                updatedAt: new Date(),
+            })
+            .where(
+                and(
+                    eq(environments.projectId, projectId),
+                    eq(environments.name, environment.name)
+                )
+            )
+        appliedChanges.push({
+            entity: 'environment',
+            name: environment.name,
+            action: 'update',
+        })
+    }
+
+    for (const service of write.diff.serviceWrites) {
+        const current = (
+            await db
+                .select()
+                .from(services)
+                .where(
+                    and(
+                        eq(services.projectId, projectId),
+                        eq(services.name, service.name)
+                    )
+                )
+                .limit(1)
+        )[0]
+
+        if (!current) {
+            const create = service.create
+            if (!create) continue
+            await db.insert(services).values({
+                id: randomUUID(),
+                projectId,
+                name: create.name,
+                type: create.type as typeof services.$inferInsert.type,
+                description: create.description,
+                providerId:
+                    create.providerId as typeof services.$inferInsert.providerId,
+                providerConfig: create.providerConfig,
+                builderId:
+                    create.builderId as typeof services.$inferInsert.builderId,
+                builderConfig: create.builderConfig,
+                port: create.port,
+                environmentVariables: create.environmentVariables,
+                resourceLimits: create.resourceLimits,
+                healthCheckPath: create.healthCheckPath,
+                healthCheckInterval: create.healthCheckInterval,
+                healthCheckTimeout: create.healthCheckTimeout,
+                healthCheckRetries: create.healthCheckRetries,
+                customDomains: create.customDomains,
+                preview: create.preview as never,
+                metadata: service.metadata,
+                isActive: true,
+            })
+            appliedChanges.push({
+                entity: 'service',
+                name: service.name,
+                action: 'create',
+            })
+            continue
+        }
+
+        await db
+            .update(services)
+            .set({
+                ...service.update,
+                metadata: service.metadata,
+                updatedAt: new Date(),
+            } as never)
+            .where(eq(services.id, current.id))
+        appliedChanges.push({
+            entity: 'service',
+            name: service.name,
+            action: 'update',
+        })
+    }
+
+    // Dependency edges are names in the manifest; the rows need ids.
+    const serviceRows = await db
+        .select({ id: services.id, name: services.name })
+        .from(services)
+        .where(eq(services.projectId, projectId))
+    const idByName = new Map(
+        serviceRows.map((row) => [row.name, row.id] as const)
+    )
+    const serviceIds = serviceRows.map((row) => row.id)
+    const existingEdges =
+        serviceIds.length === 0
+            ? []
+            : await db
+                  .select()
+                  .from(serviceDependencies)
+                  .where(
+                      and(
+                          ...serviceIds.map((id) =>
+                              eq(serviceDependencies.serviceId, id)
+                          )
+                      )
+                  )
+    const edgeKeys = new Set(
+        existingEdges.map(
+            (edge) => `${edge.serviceId}\u0000${edge.dependsOnServiceId}`
+        )
+    )
+
+    for (const edge of write.diff.dependencyWrites.add) {
+        const serviceId = idByName.get(edge.service)
+        const dependsOnServiceId = idByName.get(edge.dependsOn)
+        if (!serviceId || !dependsOnServiceId) continue
+        if (edgeKeys.has(`${serviceId}\u0000${dependsOnServiceId}`)) continue
+        await db.insert(serviceDependencies).values({
+            id: randomUUID(),
+            serviceId,
+            dependsOnServiceId,
+        })
+        appliedChanges.push({
+            entity: 'dependency',
+            name: `${edge.service} -> ${edge.dependsOn}`,
+            action: 'create',
+        })
+    }
+    for (const edge of write.diff.dependencyWrites.remove) {
+        await db
+            .delete(serviceDependencies)
+            .where(eq(serviceDependencies.id, edge.dependencyId))
+        appliedChanges.push({
+            entity: 'dependency',
+            name: `${edge.service} -> ${edge.dependsOn}`,
+            action: 'update',
+        })
+    }
+
+    // Removal never deletes (IDEA-064): report what the file no longer declares
+    // instead of deleting a live resource behind the operator.
+    for (const change of write.diff.view.changes as ManifestChange[]) {
+        if (change.action !== 'remove') continue
+        skipped.push({
+            name: `${change.entity}:${change.name}`,
+            reason:
+                'removal never deletes; remove it here and archive it from the dashboard',
+        })
+    }
+
+    applied.push({
+        project: write.project,
+        projectId,
+        applied: appliedChanges,
+        skipped,
+    })
+    return projectId
+}
+
+export type ConfigRepoStoreShape = ConfigRepoStoreImpl
+
+/** Effect key = NestJS token. One class declares the shape and its implementation. */
+export class ConfigRepoStore extends Context.Service<
+    ConfigRepoStore,
+    ConfigRepoStoreShape
+>()('project/ConfigRepoStore') {
+    static readonly live: ConfigRepoStoreShape = new ConfigRepoStoreImpl()
+}

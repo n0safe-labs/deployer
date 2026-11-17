@@ -8,7 +8,10 @@ import type { AgentOverlay } from '@deployer/node-agent-contracts'
 import { AgentStore, agentStoreOver } from '../local/agent-store'
 import { NodeAgents } from '../modules/mesh/services/node-agents.service'
 import { NodeIdentity } from '../modules/mesh/services/node-identity.service'
+import { RelayMetrics } from '../modules/mesh/services/relay-metrics.service'
 import { AdvertisedAddress } from '../modules/mesh/services/roster-gossip.service'
+import { RelayForwarder } from './relay-forwarder'
+import { RELAY_MTU, relayPortFor } from './relay-plan'
 
 // No real interface on the test host: the LAN source is decided by each case.
 vi.mock('./host-addresses', () => ({
@@ -51,8 +54,18 @@ const SELF_OVERLAY: AgentOverlay = {
     listenPort: 51820,
 }
 
-function agent(nodeId: string, overlay: AgentOverlay | null) {
-    return { nodeId, address: `ws://${nodeId}`, overlay, labels: {} }
+function agent(
+    nodeId: string,
+    overlay: AgentOverlay | null,
+    freshLinks: string[] = []
+) {
+    return {
+        nodeId,
+        address: `ws://${nodeId}`,
+        overlay,
+        labels: {},
+        freshLinks,
+    }
 }
 
 function harness(
@@ -63,18 +76,22 @@ function harness(
         declared?: readonly string[]
         stunServers?: readonly string[]
         agents?: readonly ReturnType<typeof agent>[]
+        relayForwarder?: boolean
+        unreachable?: readonly string[]
     } = {}
 ) {
     const nodeId = options.nodeId ?? 'node-self'
     const store = agentStoreOver(new DatabaseSync(':memory:') as never)
     const calls: string[] = []
     const configs: string[] = []
+    const mtus: (number | undefined)[] = []
     let generated = 0
 
     const driver: WireguardDriverShape = {
-        ensureInterface: (address, prefix) =>
+        ensureInterface: (address, prefix, mtu) =>
             Effect.sync(() => {
                 calls.push(`ensure ${address}/${String(prefix)}`)
+                mtus.push(mtu)
             }),
         syncConfig: (config) =>
             Effect.sync(() => {
@@ -93,8 +110,16 @@ function harness(
     }
 
     const agents = new NodeAgents.live(
-        new Map((options.agents ?? []).map((entry) => [entry.nodeId, entry]))
+        new Map(
+            (options.agents ?? []).map((entry) => [
+                entry.nodeId,
+                { ...entry, freshLinks: entry.freshLinks ?? [] },
+            ])
+        )
     )
+    for (const nodeId of options.unreachable ?? []) {
+        Effect.runSync(agents.markUnreachable(nodeId, 60_000))
+    }
     const commands = {
         run: () => Effect.succeed({ code: 0, stdout: '', stderr: '' }),
         runWithInput: () => Effect.succeed({ code: 0, stdout: '', stderr: '' }),
@@ -115,7 +140,10 @@ function harness(
                     listenPort: options.listenPort ?? 51820,
                     declared: options.declared ?? [],
                     stunServers: options.stunServers ?? [],
+                    relayForwarder: options.relayForwarder ?? false,
                 }),
+                Effect.provideService(RelayForwarder, new RelayForwarder.live()),
+                Effect.provideService(RelayMetrics, new RelayMetrics.live()),
                 Effect.provideService(WireguardDriver, driver),
                 Effect.provideService(WireguardPaths, {
                     interfaceName: 'wg-test',
@@ -131,6 +159,7 @@ function harness(
         nodeId,
         calls,
         configs,
+        mtus,
         get generated() {
             return generated
         },
@@ -260,5 +289,53 @@ describe('WireguardTick', () => {
         expect(tick.configs).toHaveLength(2)
         expect(tick.configs[1]).toContain('PrivateKey = priv-1')
         expect(await tick.secret(WIREGUARD_PUBLIC_KEY_SECRET)).toBe('pub-1')
+    })
+
+    it('dials an unreachable peer through a member that is fresh to both, with a relay MTU (NET-073)', async () => {
+        const relay: AgentOverlay = {
+            wireguardKey: 'RELAYKEY',
+            meshAddress: '10.88.0.3',
+            endpoint: 'relay.example:51820',
+            listenPort: 51_820,
+        }
+        const tick = harness({
+            nodeId: 'node-self',
+            agents: [
+                agent('peer-1', PEER),
+                // A relay is only usable when it had a fresh handshake with this node and with the target.
+                agent('relay', relay, ['node-self', 'peer-1']),
+            ],
+            unreachable: ['peer-1'],
+            relayForwarder: true,
+        })
+
+        await tick.run()
+
+        expect(tick.configs[0]).toContain(
+            `Endpoint = 10.88.0.3:${String(relayPortFor(PEER.wireguardKey))}`
+        )
+        expect(tick.mtus).toContain(RELAY_MTU)
+    })
+
+    it('keeps the direct endpoint when the target is reachable, even with a candidate relay', async () => {
+        const relay: AgentOverlay = {
+            wireguardKey: 'RELAYKEY',
+            meshAddress: '10.88.0.3',
+            endpoint: 'relay.example:51820',
+            listenPort: 51_820,
+        }
+        const tick = harness({
+            nodeId: 'node-self',
+            agents: [
+                agent('peer-1', PEER),
+                agent('relay', relay, ['node-self', 'peer-1']),
+            ],
+            relayForwarder: true,
+        })
+
+        await tick.run()
+
+        expect(tick.configs[0]).toContain(`Endpoint = ${PEER.endpoint ?? ''}`)
+        expect(tick.mtus).toEqual([undefined])
     })
 })

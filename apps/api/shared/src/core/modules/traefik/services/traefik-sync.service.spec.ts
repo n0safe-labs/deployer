@@ -6,13 +6,17 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort, StorageFailure } from '../../database/storage'
-import { ConfigNotFoundError, ConfigSyncFailure } from '../errors'
+import { ConfigBuildError, ConfigNotFoundError, ConfigSyncFailure } from '../errors'
 import { TraefikRepository } from '../repositories/traefik.repository'
 
 import { TraefikFileSystemService } from './traefik-file-system.service'
-import { TraefikSyncService } from './traefik-sync.service'
+import {
+    TraefikSyncService,
+    generateTraefikConfiguration,
+} from './traefik-sync.service'
 import { TraefikService } from './traefik.service'
 
+import type { CompleteServiceConfig } from '../interfaces'
 import type { TraefikRepositoryShape } from '../repositories/traefik.repository'
 
 const config = {
@@ -34,6 +38,12 @@ const config = {
     ],
     middlewares: [],
 }
+
+/** The fixture is a subset of the DB row; the sync path only reads these fields. */
+const completeConfig = (
+    overrides: Record<string, unknown> = {}
+): CompleteServiceConfig =>
+    ({ ...config, ...overrides }) as unknown as CompleteServiceConfig
 
 function repoWith(overrides: Record<string, unknown> = {}) {
     return {
@@ -182,6 +192,116 @@ describe('TraefikSync', () => {
                 })
             )
         ).resolves.toBeInstanceOf(StorageFailure)
+    })
+
+    it('fails the sync instead of replacing a malformed middleware JSON with a default', async () => {
+        const basePath = await mkdtemp(join(tmpdir(), 'traefik-'))
+        const repository = repoWith({
+            getCompleteServiceConfig: () =>
+                Effect.succeed({
+                    ...config,
+                    middlewares: [
+                        {
+                            id: 'mw-12345678',
+                            name: 'auth',
+                            type: 'auth',
+                            config: '{"plugin": not-json}',
+                        },
+                    ],
+                }),
+        })
+
+        const result = await runSync(
+            sync.syncServiceConfiguration('cfg-12345678'),
+            repository,
+            fileSystemOver({ basePath, backupPath: join(basePath, 'backup') })
+        )
+
+        expect(result).toMatchObject({ success: false, action: 'error' })
+        expect(result.message).toContain('malformed JSON')
+        await expect(
+            readFile(
+                join(
+                    basePath,
+                    'dynamic',
+                    'projects',
+                    'shop',
+                    'service-svc-1234-cfg-1234.yml'
+                )
+            )
+        ).rejects.toThrow()
+    })
+
+    it('does not report a deleted file when the existence check fails for a reason other than ENOENT', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'traefik-'))
+        // A regular file where a directory is expected makes `access()` fail with
+        // ENOTDIR — a real error the old code misreported as "did not exist".
+        const blocker = join(dir, 'file')
+        await writeFile(blocker, '')
+        const deleteConfigFile = vi.fn(() => Effect.succeed(undefined))
+        const repository = repoWith({ deleteConfigFile })
+
+        const result = await runSync(
+            sync.deleteConfigurationFile('cfg-12345678'),
+            repository,
+            fileSystemOver({ basePath: blocker, backupPath: blocker })
+        )
+
+        expect(result).toMatchObject({ success: false, action: 'deleted' })
+        expect(deleteConfigFile).not.toHaveBeenCalled()
+    })
+
+    it('keeps reporting success when the file is genuinely absent', async () => {
+        const basePath = await mkdtemp(join(tmpdir(), 'traefik-'))
+        const deleteConfigFile = vi.fn(() => Effect.succeed(undefined))
+        const repository = repoWith({ deleteConfigFile })
+
+        const result = await runSync(
+            sync.deleteConfigurationFile('cfg-12345678'),
+            repository,
+            fileSystemOver({ basePath, backupPath: basePath })
+        )
+
+        expect(result).toMatchObject({ success: true, action: 'deleted' })
+        expect(deleteConfigFile).toHaveBeenCalledOnce()
+    })
+})
+
+describe('generateTraefikConfiguration middleware parsing', () => {
+    it('throws a typed build error instead of silently dropping malformed middleware JSON', () => {
+        expect(() =>
+            generateTraefikConfiguration(
+                completeConfig({
+                    middlewares: [
+                        {
+                            id: 'mw-12345678',
+                            name: 'auth',
+                            type: 'auth',
+                            config: '{not-json',
+                        },
+                    ],
+                })
+            )
+        ).toThrow(ConfigBuildError)
+    })
+
+    it('keeps a well-formed middleware configuration intact', () => {
+        const generated = generateTraefikConfiguration(
+            completeConfig({
+                middlewares: [
+                    {
+                        id: 'mw-12345678',
+                        name: 'auth',
+                        type: 'auth',
+                        config: '{"basicAuth":{"users":["a:b"]}}',
+                    },
+                ],
+            })
+        )
+
+        expect(generated.http.middlewares?.['middleware-mw-12345']).toEqual({
+            basicAuth: { users: ['a:b'] },
+        })
     })
 })
 

@@ -1,8 +1,10 @@
 /**
  * ClusterService — platform-facing facade over the Swarm cluster (SW-003).
  * Implements the data needs of the `cluster` ORPC contract using the
- * swarm core services (bootstrap/snapshot, election, inventory, placement).
+ * swarm core services (bootstrap/snapshot, inventory, placement) and the remove-node saga.
  */
+
+import { randomUUID } from 'node:crypto'
 
 import { Context, Effect, Schedule, Stream } from 'effect'
 
@@ -23,6 +25,7 @@ import {
     type ClusterImagePruneResult,
     type ClusterNodeAvailability,
     type ClusterNodeRemoveResult,
+    type ClusterNodeRemoveStage,
     type ClusterNodeRole,
     type ClusterLeaveSwarmResult,
     type ClusterMasterView,
@@ -40,16 +43,21 @@ import {
 } from '@deployer/node-state'
 import {
     checkNodeOperationQuorum,
-    DEFAULT_SWARM_ELECTION,
     SwarmCluster,
     SwarmInvalid,
     type SwarmParticipationPorts,
 } from '@deployer/swarm'
 
-import { attempt, attemptSync } from '../../../core/effects'
 import {
-    ClusterNodeRepoPort,
+    attempt,
+    attemptSync,
+    describeFailure,
+} from '../../../core/effects'
+import {
+    MeshMemberRevokePort,
+    NodeEventPort,
     NodeInventoryPort,
+    NodeNetworkConfigPort,
     SwarmClusterPort,
     SwarmFleetPort,
     SwarmParticipationPort,
@@ -134,16 +142,16 @@ export type ClusterServiceShape = {
         NodeInventoryPort | SwarmClusterPort | SwarmPortNeeds
     >
     /**
-     * Current controlling-master view (elected node + term + heartbeat state).
+     * The cluster's leader, as the ENGINE reports it: Docker Swarm's Raft leader.
      *
-     * This is the PLATFORM master (the mesh election result persisted by `SwarmLeadership`),
-     * not the Raft leader reported in the engine snapshot. The staleness window uses the same
-     * protocol defaults as the election watchdog, so the view cannot disagree with the elector.
+     * There is no platform election (CLUSTER-014 deleted it — a per-node SQLite compare-and-set can
+     * only elect each node itself). A leader the live engine names is reachable by definition, so the
+     * only state this can report is `healthy`; `null` means no active cluster.
      */
     readonly getMaster: () => Effect.Effect<
         ClusterMasterView,
         unknown,
-        ClusterNodeRepoPort
+        SwarmClusterPort | SwarmPortNeeds
     >
     /**
      * Update a node's platform role / ingress labels via the SDK (node.update Spec.Labels — SW-031)
@@ -177,14 +185,26 @@ export type ClusterServiceShape = {
         unknown,
         SwarmClusterPort | NodeInventoryPort | SwarmPortNeeds
     >
-    /** Ordered removal: drain, demote when a manager, then `node rm`. Absent node = removed. */
+    /**
+     * Ordered removal saga (CLUSTER-018): drain → demote → `node rm` → mesh revoke → row cleanup →
+     * announcement. Idempotent and resumable — an interrupted run is finished by calling it again,
+     * and every step reports what it did in `stages`.
+     *
+     * Cleanup failures (mesh agent down, database error) are REPORTED, not raised: the node is gone
+     * from the swarm either way, and pretending the saga cannot leave work behind would hide it.
+     */
     readonly removeNode: (
         nodeId: string,
         force: boolean
     ) => Effect.Effect<
         ClusterNodeRemoveResult,
         unknown,
-        SwarmClusterPort | NodeInventoryPort | SwarmPortNeeds
+        | SwarmClusterPort
+        | NodeInventoryPort
+        | MeshMemberRevokePort
+        | NodeNetworkConfigPort
+        | NodeEventPort
+        | SwarmPortNeeds
     >
     /** Makes this engine leave the swarm. */
     readonly leaveSwarm: (
@@ -370,31 +390,14 @@ export class ClusterService extends Context.Service<
 
         getMaster(): ReturnType<ClusterServiceShape['getMaster']> {
             return Effect.gen(function* () {
-                const clusterNode = yield* ClusterNodeRepoPort
-                return yield* attemptSync(() => {
-                    const row = runSyncUnwrapped(clusterNode.find())
-                    if (!row?.masterNodeId) {
-                        return null
-                    }
-                    const heartbeatAt = row.lastHeartbeatAt
-                        ? Date.parse(row.lastHeartbeatAt)
-                        : 0
-                    const ttlMs = DEFAULT_SWARM_ELECTION.heartbeatTtlMs
-                    const graceMs = DEFAULT_SWARM_ELECTION.masterGraceMs
-                    const stale =
-                        heartbeatAt > 0 &&
-                        Date.now() - heartbeatAt > ttlMs + graceMs
-                    return {
-                        nodeId: row.masterNodeId,
-                        term: row.masterTerm,
-                        electedAt: row.lastHeartbeatAt ?? '',
-                        heartbeatAt: row.lastHeartbeatAt ?? '',
-                        reason: 'elected' as const,
-                        state: stale
-                            ? ('suspect' as const)
-                            : ('healthy' as const),
-                    }
-                })
+                const cluster = yield* SwarmClusterPort
+                const context = yield* Effect.context<SwarmPortNeeds>()
+                const snapshot = yield* cluster
+                    .getLocalClusterSnapshot()
+                    .pipe(Effect.provideContext(context))
+                const leader = snapshot.master
+                if (!leader) return null
+                return { ...leader, state: 'healthy' as const }
             })
         }
 
@@ -549,6 +552,42 @@ export class ClusterService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const cluster = yield* SwarmClusterPort
                 const context = yield* Effect.context<SwarmPortNeeds>()
+                const stages: ClusterNodeRemoveStage[] = []
+                const record = (
+                    step: ClusterNodeRemoveStage['step'],
+                    status: ClusterNodeRemoveStage['status'],
+                    detail: string | null = null
+                ): void => {
+                    stages.push({ step, status, detail })
+                }
+                /** A cleanup step: its failure is reported, the saga continues. */
+                const cleanup = (
+                    step: ClusterNodeRemoveStage['step'],
+                    run: Effect.Effect<{ detail: string | null }, unknown>
+                ) =>
+                    run.pipe(
+                        Effect.matchEffect({
+                            onSuccess: (outcome) =>
+                                Effect.sync(() => {
+                                    record(
+                                        step,
+                                        outcome.detail === null
+                                            ? 'done'
+                                            : 'skipped',
+                                        outcome.detail
+                                    )
+                                }),
+                            onFailure: (error: unknown) =>
+                                Effect.sync(() => {
+                                    record(
+                                        step,
+                                        'failed',
+                                        describeFailure(error)
+                                    )
+                                }),
+                        })
+                    )
+
                 const snapshot = yield* cluster
                     .getLocalClusterSnapshot()
                     .pipe(Effect.provideContext(context))
@@ -563,31 +602,118 @@ export class ClusterService extends Context.Service<
                     .listSwarmNodes()
                     .pipe(Effect.provideContext(context))
                 const target = nodes.find((node) => node.ID === nodeId)
-                // Idempotent: an already-removed node is the desired end state.
-                if (target === undefined) return { nodeId, removed: true }
 
-                const refusal = checkNodeOperationQuorum(
-                    nodes,
-                    nodeId,
-                    'remove'
-                )
-                if (refusal !== null) return yield* Effect.fail(refusal)
+                // Refuse before touching anything when the operation would break the control plane.
+                if (target !== undefined) {
+                    const refusal = checkNodeOperationQuorum(
+                        nodes,
+                        nodeId,
+                        'remove'
+                    )
+                    if (refusal !== null) return yield* Effect.fail(refusal)
+                }
 
-                // Drain first so no task is scheduled while the node leaves, then demote, then rm.
-                if (target.Spec.Availability !== 'drain') {
+                // 1. Drain first so no task is scheduled while the node leaves.
+                if (target === undefined) {
+                    record('drain', 'skipped', 'node is not in the swarm')
+                } else if (target.Spec.Availability === 'drain') {
+                    record('drain', 'skipped', 'already drained')
+                } else {
                     yield* cluster
                         .updateSwarmNodeAvailability(nodeId, 'drain')
                         .pipe(Effect.provideContext(context))
+                    record('drain', 'done')
                 }
-                if (resolveSwarmNodeRole(target) === 'manager') {
+
+                // 2. A manager must be demoted before it can be removed.
+                if (target === undefined) {
+                    record('demote', 'skipped', 'node is not in the swarm')
+                } else if (resolveSwarmNodeRole(target) !== 'manager') {
+                    record('demote', 'skipped', 'not a manager')
+                } else {
                     yield* cluster
                         .updateSwarmNodeRole(nodeId, 'worker')
                         .pipe(Effect.provideContext(context))
+                    record('demote', 'done')
                 }
-                yield* cluster
-                    .removeSwarmNode(nodeId, force)
-                    .pipe(Effect.provideContext(context))
-                return { nodeId, removed: true }
+
+                // 3. The engine removal. An absent node is the desired end state.
+                if (target === undefined) {
+                    record('node-remove', 'skipped', 'already absent')
+                } else {
+                    yield* cluster
+                        .removeSwarmNode(nodeId, force)
+                        .pipe(Effect.provideContext(context))
+                    record('node-remove', 'done')
+                }
+
+                // 4. Mesh revoke: the node must stop being trusted, not just scheduled.
+                const mesh = yield* MeshMemberRevokePort
+                yield* cleanup(
+                    'mesh-revoke',
+                    mesh
+                        .revokeMeshMember(
+                            nodeId,
+                            'node removed from the cluster'
+                        )
+                        .pipe(
+                            Effect.map(() => ({ detail: null })),
+                            // A member the mesh already forgot makes a re-run idempotent, not failed.
+                            Effect.catchIf(
+                                (error) =>
+                                    describeFailure(error).includes(
+                                        'No mesh member'
+                                    ),
+                                () =>
+                                    Effect.succeed({
+                                        detail: 'already absent from the mesh',
+                                    })
+                            )
+                        )
+                )
+
+                // 5. Its public-address row and inventory row describe a node that no longer exists.
+                const network = yield* NodeNetworkConfigPort
+                yield* cleanup(
+                    'network-config',
+                    network.deleteByNodeId(nodeId).pipe(
+                        Effect.map((deleted) => ({
+                            detail:
+                                deleted > 0 ? null : 'no network config row',
+                        }))
+                    )
+                )
+                const inventory = yield* NodeInventoryPort
+                yield* cleanup(
+                    'inventory',
+                    inventory.deleteByNodeId(nodeId).pipe(
+                        Effect.map((deleted) => ({
+                            detail: deleted > 0 ? null : 'no inventory row',
+                        }))
+                    )
+                )
+
+                // 6. Announce it: a silent removal is invisible to notifications and audit consumers.
+                const events = yield* NodeEventPort
+                yield* cleanup(
+                    'event',
+                    events
+                        .enqueue({
+                            topic: 'node.removed',
+                            payload: {
+                                eventId: randomUUID(),
+                                aggregateType: 'node',
+                                aggregateId: nodeId,
+                                eventType: 'node.removed',
+                                version: '1',
+                                occurredAt: new Date().toISOString(),
+                                payload: { nodeId },
+                            },
+                        })
+                        .pipe(Effect.map(() => ({ detail: null })))
+                )
+
+                return { nodeId, removed: true, stages }
             })
         }
 

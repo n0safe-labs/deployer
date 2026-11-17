@@ -97,7 +97,10 @@ describe('SwarmRuntimeRunner', () => {
         remove: ReturnType<typeof vi.fn>
         scale: ReturnType<typeof vi.fn>
         rollback: ReturnType<typeof vi.fn>
+        list: ReturnType<typeof vi.fn>
     }
+    let swarmSecrets: { list: ReturnType<typeof vi.fn> }
+    let swarmConfigs: { list: ReturnType<typeof vi.fn> }
     let networks: { ensureOverlay: ReturnType<typeof vi.fn> }
     let clusterService: {
         assertClusterReady: ReturnType<typeof vi.fn>
@@ -111,7 +114,7 @@ describe('SwarmRuntimeRunner', () => {
             inspect: vi.fn(() =>
                 Effect.fail(
                     new DockerNotFound({
-                        resource: "swarm service 'deployer-service-1-deployme'",
+                        resource: "swarm service 'deployer-service-1-default'",
                     })
                 )
             ),
@@ -121,7 +124,12 @@ describe('SwarmRuntimeRunner', () => {
             remove: vi.fn(() => Effect.void),
             scale: vi.fn(() => Effect.void),
             rollback: vi.fn(() => Effect.void),
+            // Stable naming makes every deploy an update of the same service, so the
+            // runner lists services to reap the names it superseded.
+            list: vi.fn(() => Effect.succeed([])),
         }
+        swarmSecrets = { list: vi.fn(() => Effect.succeed([])) }
+        swarmConfigs = { list: vi.fn(() => Effect.succeed([])) }
         networks = { ensureOverlay: vi.fn(() => Effect.void) }
         clusterService = {
             assertClusterReady: vi.fn(() => Effect.void),
@@ -131,6 +139,8 @@ describe('SwarmRuntimeRunner', () => {
                 Effect.provideService(DockerEngine, {
                     swarmServices,
                     networks,
+                    swarmSecrets,
+                    swarmConfigs,
                 } as never),
                 Effect.provideService(SwarmCluster, clusterService as never),
                 // The runner resolves the PLATFORM OVERLAY name through `EnvService`; only `DEPLOYER_PREFIX` is
@@ -157,12 +167,13 @@ describe('SwarmRuntimeRunner', () => {
 
         expect(clusterService.assertClusterReady).toHaveBeenCalled()
         expect(swarmServices.inspect).toHaveBeenCalledWith(
-            'deployer-service-1-deployme'
+            'deployer-service-1-default'
         )
         expect(swarmServices.create).toHaveBeenCalledOnce()
-        expect(swarmServices.create).toHaveBeenCalledWith(
+        // Argument 0 only: the create call also carries optional registry auth.
+        expect(swarmServices.create.mock.calls[0]?.[0]).toEqual(
             expect.objectContaining({
-                Name: 'deployer-service-1-deployme',
+                Name: 'deployer-service-1-default',
                 Labels: expect.objectContaining({
                     'deployer.managed': 'true',
                     'deployer.runtime_runner': 'swarm',
@@ -172,7 +183,7 @@ describe('SwarmRuntimeRunner', () => {
         expect(swarmServices.listTasks).toHaveBeenCalledWith('service-abc')
         expect(result.containerId).toBe('service-abc')
         expect(result.serviceId).toBe('service-abc')
-        expect(result.serviceName).toBe('deployer-service-1-deployme')
+        expect(result.serviceName).toBe('deployer-service-1-default')
         expect(result.taskIds).toEqual(['task-1'])
         expect(result.healthGate.passed).toBe(true)
         expect(result.routeVerification.applied).toBe(true)
@@ -234,14 +245,166 @@ describe('SwarmRuntimeRunner', () => {
             )
         )
 
-        expect(swarmServices.update).toHaveBeenCalledWith(
-            'deployer-service-1-deployme',
-            7,
-            expect.objectContaining({ Name: 'deployer-service-1-deployme' }),
-            false
+        const [updatedName, updatedVersion, updatedSpec, updatedRollback] =
+            swarmServices.update.mock.calls[0] ?? []
+        expect(updatedName).toBe('deployer-service-1-default')
+        expect(updatedVersion).toBe(7)
+        expect(updatedSpec).toEqual(
+            expect.objectContaining({ Name: 'deployer-service-1-default' })
         )
+        expect(updatedRollback).toBe(false)
         expect(swarmServices.create).not.toHaveBeenCalled()
         expect(result.containerId).toBe('service-abc')
+        // One inspect for the version, none after the update: the id does not change.
+        expect(swarmServices.inspect).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps ONE service name across deployments of the same service (DEPLOY-058)', async () => {
+        await run(service.executeRuntime(baseInput))
+        swarmServices.inspect.mockReturnValue(Effect.succeed(serviceSummary))
+        await run(
+            service.executeRuntime({
+                ...baseInput,
+                deployment: {
+                    ...baseInput.deployment,
+                    deploymentId: 'deployment-2',
+                },
+            })
+        )
+
+        // A redeploy must UPDATE the same service; a name embedding the deployment id
+        // would create a second one and leave the first running.
+        expect(swarmServices.create).toHaveBeenCalledOnce()
+        expect(swarmServices.create.mock.calls[0]?.[0]).toEqual(
+            expect.objectContaining({ Name: 'deployer-service-1-default' })
+        )
+        expect(swarmServices.update.mock.calls[0]?.[0]).toBe(
+            'deployer-service-1-default'
+        )
+    })
+
+    it('never lets two environments of one service share a name', async () => {
+        await run(service.executeRuntime(baseInput))
+        swarmServices.inspect.mockReturnValue(Effect.succeed(serviceSummary))
+        await run(
+            service.executeRuntime({
+                ...baseInput,
+                deployment: {
+                    ...baseInput.deployment,
+                    environment: 'production',
+                },
+            })
+        )
+
+        const names = [
+            swarmServices.create.mock.calls[0]?.[0],
+            swarmServices.update.mock.calls[0]?.[2],
+        ].map((spec) => (spec as { Name?: string } | undefined)?.Name)
+        expect(names).toEqual([
+            'deployer-service-1-default',
+            'deployer-service-1-production',
+        ])
+    })
+
+    it('pulls by digest with the registry credential on a node that never built (DEPLOY-051)', async () => {
+        vi.stubEnv('DEPLOYER_REGISTRY', 'ghcr.io/acme')
+        vi.stubEnv('DEPLOYER_REGISTRY_USERNAME', 'robot')
+        vi.stubEnv('DEPLOYER_REGISTRY_PASSWORD', 'secret')
+        try {
+            const digestReference = `ghcr.io/acme/deployer/service-1@sha256:${'a'.repeat(64)}`
+            await run(
+                service.executeRuntime({
+                    ...baseInput,
+                    artifact: {
+                        ...baseInput.artifact,
+                        containerImage: digestReference,
+                        artifactDigest: `sha256:${'a'.repeat(64)}`,
+                    },
+                })
+            )
+
+            const [spec, registryAuth] =
+                swarmServices.create.mock.calls[0] ?? []
+            expect(
+                (
+                    spec as {
+                        TaskTemplate: { ContainerSpec: { Image: string } }
+                    }
+                ).TaskTemplate.ContainerSpec.Image
+            ).toBe(digestReference)
+            expect(registryAuth).toEqual({
+                username: 'robot',
+                password: 'secret',
+                serveraddress: 'ghcr.io',
+            })
+        } finally {
+            vi.unstubAllEnvs()
+        }
+    })
+
+    it('rolls a failed UPDATE back and leaves the previous service serving', async () => {
+        swarmServices.inspect.mockReturnValue(Effect.succeed(serviceSummary))
+        swarmServices.listTasks.mockReturnValue(
+            Effect.succeed([
+                { ...runningTask, Status: { State: 'failed', Err: 'boom' } },
+            ])
+        )
+
+        await expect(
+            run(service.executeRuntime(baseInput))
+        ).rejects.toBeInstanceOf(RuntimeConflict)
+
+        // Swarm reverts to the last good spec; the runner must never REMOVE the
+        // service it failed to update, or the previous version stops serving.
+        expect(swarmServices.rollback).toHaveBeenCalledWith(
+            'deployer-service-1-default'
+        )
+        expect(swarmServices.remove).not.toHaveBeenCalled()
+    })
+
+    it('reaps only superseded services of the same service AND environment', async () => {
+        swarmServices.inspect.mockReturnValue(Effect.succeed(serviceSummary))
+        swarmServices.list.mockReturnValue(
+            Effect.succeed([
+                {
+                    ID: 'old',
+                    Spec: {
+                        Name: 'deployer-service-1-deployme',
+                        Labels: {
+                            'deployer.service_id': 'service-1',
+                            'deployer.environment': '',
+                        },
+                    },
+                },
+                {
+                    ID: 'other-env',
+                    Spec: {
+                        Name: 'deployer-service-1-production',
+                        Labels: {
+                            'deployer.service_id': 'service-1',
+                            'deployer.environment': 'production',
+                        },
+                    },
+                },
+                {
+                    ID: 'current',
+                    Spec: {
+                        Name: 'deployer-service-1-default',
+                        Labels: {
+                            'deployer.service_id': 'service-1',
+                            'deployer.environment': '',
+                        },
+                    },
+                },
+            ])
+        )
+
+        await run(service.executeRuntime(baseInput))
+
+        expect(swarmServices.remove).toHaveBeenCalledOnce()
+        expect(swarmServices.remove).toHaveBeenCalledWith(
+            'deployer-service-1-deployme'
+        )
     })
 
     it('ensures the project overlay network when projectId is present', async () => {
@@ -314,7 +477,7 @@ describe('SwarmRuntimeRunner', () => {
             })
         )
 
-        expect(swarmServices.create).toHaveBeenCalledWith(
+        expect(swarmServices.create.mock.calls[0]?.[0]).toEqual(
             expect.objectContaining({
                 TaskTemplate: expect.objectContaining({
                     ContainerSpec: expect.objectContaining({
@@ -364,10 +527,75 @@ describe('SwarmRuntimeRunner', () => {
         ])
     })
 
+    it('mounts referenced swarm secrets and configs at /run/secrets (CLUSTER-055)', async () => {
+        swarmSecrets.list.mockReturnValue(
+            Effect.succeed([
+                {
+                    ID: 'secret-1',
+                    Version: { Index: 1 },
+                    CreatedAt: '',
+                    UpdatedAt: '',
+                    Spec: { Name: 'db-password', Labels: {} },
+                },
+            ])
+        )
+        swarmConfigs.list.mockReturnValue(
+            Effect.succeed([
+                {
+                    ID: 'config-1',
+                    Version: { Index: 1 },
+                    CreatedAt: '',
+                    UpdatedAt: '',
+                    Spec: { Name: 'app-conf', Labels: {} },
+                },
+            ])
+        )
+
+        await run(
+            service.executeRuntime({
+                ...baseInput,
+                executorOptions: {
+                    secretRefs: ['db-password'],
+                    configRefs: ['app-conf'],
+                },
+            })
+        )
+
+        const spec = swarmServices.create.mock.calls[0]?.[0] as {
+            TaskTemplate: {
+                ContainerSpec: {
+                    Secrets: unknown
+                    Configs: unknown
+                }
+            }
+        }
+        expect(spec.TaskTemplate.ContainerSpec.Secrets).toEqual([
+            { SecretName: 'db-password', File: { Name: 'db-password' } },
+        ])
+        expect(spec.TaskTemplate.ContainerSpec.Configs).toEqual([
+            { ConfigName: 'app-conf', File: { Name: 'app-conf' } },
+        ])
+    })
+
+    it('refuses a missing swarm secret before creating the service', async () => {
+        swarmSecrets.list.mockReturnValue(Effect.succeed([]))
+
+        await expect(
+            run(
+                service.executeRuntime({
+                    ...baseInput,
+                    executorOptions: { secretRefs: ['not-there'] },
+                })
+            )
+        ).rejects.toThrow(/Swarm secret\(s\) not found: not-there/)
+
+        expect(swarmServices.create).not.toHaveBeenCalled()
+    })
+
     it('never schedules a user workload on a control-only node (CLUSTER-022)', async () => {
         await run(service.executeRuntime(baseInput))
 
-        expect(swarmServices.create).toHaveBeenCalledWith(
+        expect(swarmServices.create.mock.calls[0]?.[0]).toEqual(
             expect.objectContaining({
                 TaskTemplate: expect.objectContaining({
                     Placement: expect.objectContaining({

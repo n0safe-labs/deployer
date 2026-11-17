@@ -97,3 +97,8 @@ __pycache__/
 
 # vendored copies of the org packages (created by scripts/product.ts), monorepo-only
 vendor/
+
+# e2e harness runtime state (playwright/boot-stack.sh writes the admin password)
+playwright/.env.e2e
+apps/web/playwright-report/
+apps/web/test-results/

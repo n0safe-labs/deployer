@@ -19,6 +19,13 @@ const RANK_OF: Record<string, number> = {
     ...Object.fromEntries(INFRASTRUCTURE.map((name) => [name, 3])),
     ...Object.fromEntries(SERVICES.map((name) => [name, 4])),
     ...Object.fromEntries(EDGE.map((name) => [name, 5])),
+    // ── THE BFF IS RELEASED WITH THE SERVICES, NOT AFTER THEM ────────────────
+    // It is the app that provisions the schema: `/setup/trigger` runs the global
+    // migrations, and every service's preflight fails until they exist. Releasing
+    // it last made a wiped database a deadlock — services wait for migrations,
+    // migrations wait for the BFF, the BFF waits for the services. Its own
+    // preflight still answers 503 until the schema lands, so nothing serves early.
+    bff: 4,
 }
 
 /**

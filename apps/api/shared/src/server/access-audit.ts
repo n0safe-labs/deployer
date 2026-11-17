@@ -9,6 +9,8 @@ import {
     type AccessAudit,
 } from '@deployer/nest-effect'
 
+import { armAuthzEnforce } from '../core/authz/access-policy'
+
 import type { INestApplication } from '@nestjs/common'
 
 /** The part of a Nest module the audit reads: its controllers and their live instances. */
@@ -116,6 +118,9 @@ export function enforceAccessAudit(
             (audit.publicSurface.length === 0
                 ? ''
                 : `, ${String(audit.publicSurface.length)} public`) +
+            (audit.delegated.length === 0
+                ? ''
+                : `, ${String(audit.delegated.length)} delegated`) +
             (unauditable.length === 0
                 ? ''
                 : `, ${String(unauditable.length)} not auditable`)
@@ -139,6 +144,17 @@ export function enforceAccessAudit(
                 .filter(Boolean)
                 .join('; ')
         )
+    }
+    // `SEC-083`: per-area `enforce` is reachable only from a process that proved full coverage — a strict run with an
+    // empty ledger (a ledgered procedure is, by definition, not declared).
+    const covered =
+        mode === 'strict' &&
+        verdict.violations.length === 0 &&
+        verdict.stale.length === 0 &&
+        (options.ledger ?? []).length === 0
+    armAuthzEnforce(covered)
+    if (covered) {
+        log.info('access audit is strict: areas may be flipped to enforce')
     }
 }
 

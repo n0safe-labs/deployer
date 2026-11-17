@@ -3,6 +3,7 @@ import { openapi } from '@orpc/openapi'
 
 import { meshRosterBlockContract, meshRosterUnblockContract } from './block'
 import { meshCheckContract } from './check'
+import { meshCosignContract } from './cosign'
 import { meshCredentialContract } from './credential'
 import { meshRosterExchangeContract } from './exchange'
 import { meshJoinContract } from './join'
@@ -23,6 +24,7 @@ export const meshRosterContract = oc
     .router({
         block: meshRosterBlockContract,
         check: meshCheckContract,
+        cosign: meshCosignContract,
         credential: meshCredentialContract,
         exchange: meshRosterExchangeContract,
         join: meshJoinContract,
@@ -41,6 +43,7 @@ export type MeshRosterContract = typeof meshRosterContract
 
 export * from './block'
 export * from './check'
+export * from './cosign'
 export * from './credential'
 export * from './exchange'
 export * from './join'

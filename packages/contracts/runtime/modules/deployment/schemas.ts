@@ -8,10 +8,29 @@ import {
     SOURCE_TYPE_VALUES,
 } from '@deployer/contracts-common'
 import {
+    deploymentExecutionProgressSchema,
+    deploymentObservabilityContextSchema,
     templateKindSchema,
     templateScopeSchema,
     templateVersionSchema,
 } from '@deployer/contracts-entities'
+
+/**
+ * The deployment's trace context and execution progress are ENTITY shapes: the service
+ * stores and streams them, and the stream contract repeats them. Re-declaring them here
+ * is how the two copies drift — a field added on one side would silently be missing from
+ * the other, because nothing compares them. Re-exported so this package's surface does
+ * not change.
+ */
+export {
+    deploymentExecutionProgressSchema,
+    deploymentObservabilityContextSchema,
+}
+export type {
+    DeploymentExecutionProgress,
+    DeploymentObservabilityContext,
+} from '@deployer/contracts-entities'
+
 
 export const deploymentStatusSchema = z.enum(DEPLOYMENT_STATUS_VALUES)
 
@@ -27,29 +46,6 @@ export type DeploymentEnvironment = z.infer<typeof deploymentEnvironmentSchema>
 
 export const sourceTypeSchema = z.enum(SOURCE_TYPE_VALUES)
 export type SourceType = z.infer<typeof sourceTypeSchema>
-
-export const deploymentObservabilityContextSchema = z.object({
-    correlationId: z.string().min(1),
-    traceId: z.string().min(1).optional(),
-    spanId: z.string().min(1).optional(),
-    parentSpanId: z.string().min(1).optional(),
-    source: z.string().min(1).optional(),
-})
-export type DeploymentObservabilityContext = z.infer<
-    typeof deploymentObservabilityContextSchema
->
-
-export const deploymentExecutionProgressSchema = z.object({
-    overallPercent: z.number().int().min(0).max(100),
-    phasePercent: z.number().int().min(0).max(100).optional(),
-    totalNodes: z.number().int().min(0).optional(),
-    completedNodes: z.number().int().min(0).optional(),
-    activeNodeId: z.string().min(1).optional(),
-    etaSeconds: z.number().int().min(0).optional(),
-})
-export type DeploymentExecutionProgress = z.infer<
-    typeof deploymentExecutionProgressSchema
->
 
 export const deploymentConnectivityStatusSchema = z.enum([
     'connected',

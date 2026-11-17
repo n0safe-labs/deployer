@@ -160,6 +160,51 @@ export function resetShadowReport(): void {
     state = null
 }
 
+/** The report for one AREA (`user`, `project`, …), or null when that area saw no shadow decision. */
+export function shadowAreaReport(
+    area: string,
+    report: ShadowReport | null = shadowReport()
+): ShadowAreaReport | null {
+    return report?.areas[area] ?? null
+}
+
+/**
+ * The exit criterion for a flip (`SEC-082`).
+ *
+ * An area may be enforced when it saw decisions, none of them would-deny, and no undeclared route was reached. The
+ * reason list is the operator's to-do: a disagreement this report cannot explain is the cost of the flip, so it is named
+ * rather than counted.
+ */
+export type ShadowExitCriteria = {
+    readonly area: string
+    readonly ready: boolean
+    readonly reasons: readonly string[]
+}
+
+export function shadowExitCriteria(
+    area: string,
+    report: ShadowReport | null = shadowReport()
+): ShadowExitCriteria {
+    const value = shadowAreaReport(area, report)
+    if (value === null) {
+        return {
+            area,
+            ready: false,
+            reasons: ['no shadow decision recorded for this area'],
+        }
+    }
+
+    const reasons: string[] = []
+    if (value.decisions === 0) reasons.push('no decisions recorded')
+    if (value.disagreements > 0) {
+        reasons.push(`${String(value.disagreements)} would-deny`)
+    }
+    if (value.undeclared > 0) {
+        reasons.push(`${String(value.undeclared)} undeclared procedure calls`)
+    }
+    return { area, ready: reasons.length === 0, reasons }
+}
+
 /**
  * One line per area with disagreements, plus a total. Empty when nothing would newly be denied: that is the signal the
  * area may be flipped.

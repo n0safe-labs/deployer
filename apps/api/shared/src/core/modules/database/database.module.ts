@@ -29,6 +29,7 @@ import { GLOBAL_DATABASE_POOL } from './database-connection'
 import { GlobalDatabaseModule } from './global/global-database.module'
 import { LocalDatabaseModule } from './local/local-database.module'
 import { BootstrapAdvisoryLockService } from './services/bootstrap-advisory-lock.service'
+import { ControlPlaneLeaderService } from './services/control-plane-leader.service'
 import { DatabaseFailureTracker } from './services/database-failure-tracker.service'
 import {
     DatabaseProbeService,
@@ -93,6 +94,15 @@ export const DatabaseModule = createGlobalModule({
             inject: [GLOBAL_DATABASE_POOL],
         },
         serviceLifecycle(BootstrapAdvisoryLockService),
+        // Elects the ONE replica that runs the control-plane duties (supervisors). Same mechanism as the boot lock, a
+        // different key: this one is a LEASE held for the process's life, re-acquired after the leader's session dies.
+        {
+            provide: ControlPlaneLeaderService,
+            useFactory: (pool: Pool) =>
+                new ControlPlaneLeaderService.live(pool),
+            inject: [GLOBAL_DATABASE_POOL],
+        },
+        serviceLifecycle(ControlPlaneLeaderService),
     ],
     exports: [
         DatabasePort,
@@ -102,5 +112,6 @@ export const DatabaseModule = createGlobalModule({
         DatabaseStartupGuard,
         DatabaseFailureTracker,
         BootstrapAdvisoryLockService,
+        ControlPlaneLeaderService,
     ],
 })

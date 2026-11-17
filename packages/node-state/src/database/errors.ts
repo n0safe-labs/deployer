@@ -23,8 +23,12 @@ export const isMissingTable = (error: unknown, table: string): boolean => {
     const needle = `no such table: ${table}`
     let current: unknown = error
     for (let depth = 0; current !== undefined && depth < 5; depth += 1) {
+        // `JSON.stringify` rather than `String`: the latter stringifies an object as `[object Object]`,
+        // which can never contain the needle and hides the real message from the log.
         const message =
-            current instanceof Error ? current.message : String(current)
+            current instanceof Error
+                ? current.message
+                : (JSON.stringify(current) ?? '')
         if (message.includes(needle)) return true
         current =
             current instanceof Error

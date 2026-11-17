@@ -157,7 +157,15 @@ services:
       # shared config volume — and must not start a second one.
       MANAGED_TRAEFIK_ENABLED: "true"
       NODE_AGENT_IMAGE: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
+      # The SAME `node_config` the tier reads. `setup_done` / `databaseUrl` are
+      # what the restart bootstrap uses to apply pending migrations; without this
+      # the orchestrator writes its own container-local copy and the tier never
+      # sees the node as configured.
+      NODE_LOCAL_DB_PATH: /app/data/local.db
     volumes:
+      # `api_local_db_data_dev` holds each app's local SQLite (`node_config`):
+      # the orchestrator is setup's writer, the tier is the reader.
+      - api_local_db_data_dev:/app/data
       # The ingress files this process writes; Traefik reads the same volume.
       - deployer-traefik-config:/app/traefik-configs
       # The mesh agent it starts, and the door it drives it through.

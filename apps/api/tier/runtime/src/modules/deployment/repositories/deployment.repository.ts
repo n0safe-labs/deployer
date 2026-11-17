@@ -530,6 +530,7 @@ export class DeploymentRepository {
             dependsOnServiceId: string
             isRequired: boolean
             dependsOnProjectId: string
+            targetConfig: unknown
         }[]
     > {
         const db = this.databaseService.db
@@ -538,6 +539,7 @@ export class DeploymentRepository {
                 dependsOnServiceId: serviceDependencies.dependsOnServiceId,
                 isRequired: serviceDependencies.isRequired,
                 dependsOnProjectId: services.projectId,
+                targetConfig: serviceDependencies.targetConfig,
             })
             .from(serviceDependencies)
             .innerJoin(
@@ -785,6 +787,39 @@ export class DeploymentRepository {
         await this.databaseService.db
             .update(deployments)
             .set({ metadata, updatedAt: new Date() })
+            .where(eq(deployments.id, id))
+    }
+
+    /**
+     * Record the pushed artifact's digest inside the deployment's release manifest.
+     *
+     * The manifest is sealed before the build (DEPLOY-003), so the digest cannot be
+     * part of it then. It is merged here, after the push, so a rollback or an
+     * audit can read the exact `repo@sha256:…` that ran — the tag alone would not
+     * identify which image that was.
+     */
+    async recordReleaseArtifact(
+        id: string,
+        artifact: { image: string; digest: string; recordedAt: string }
+    ): Promise<void> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select({ releaseManifest: deployments.releaseManifest })
+            .from(deployments)
+            .where(eq(deployments.id, id))
+            .limit(1)
+        if (!row) {
+            return
+        }
+        const manifest = isRecord(row.releaseManifest)
+            ? row.releaseManifest
+            : {}
+        await db
+            .update(deployments)
+            .set({
+                releaseManifest: { ...manifest, artifact },
+                updatedAt: new Date(),
+            })
             .where(eq(deployments.id, id))
     }
 

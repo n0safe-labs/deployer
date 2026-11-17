@@ -2,6 +2,10 @@ import { Context, Effect } from 'effect'
 
 import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
 
+import { platformRoleRank } from '@deployer/auth/authz'
+import { assertGrantable } from '@deployer/auth/permissions'
+import { permissionsOfRole } from '@deployer/shared/core/authz/role-catalog'
+
 import { DatabasePort } from '@identity/core/database/database.port'
 import { actorFromCurrent } from '@identity/core/utils/actor.utils'
 import { AuditService } from '@identity/modules/audit/audit.service'
@@ -108,9 +112,33 @@ export class GrantsService extends Context.Service<
                 )
 
                 const roles = yield* RoleService
-                if (!(yield* roles.isKnownPlatformRole(role))) {
+                const target = yield* roles.platformRole(role)
+                if (target === null) {
                     return yield* new UserInvalid({
                         reason: `"${role}" is not a platform role`,
+                    })
+                }
+
+                // No escalation (`SEC-054`): the grant must be a SUBSET of the actor's own capabilities, at a strictly
+                // lower rank. Rank alone is not enough — a low-rank custom role can hold a powerful permission.
+                const refusal = assertGrantable({
+                    grantor: {
+                        permissions: permissionsOfRole(actor.role),
+                        rank: platformRoleRank(actor.role),
+                        role: actor.role,
+                    },
+                    request: {
+                        effect: 'allow',
+                        target: { kind: 'role', role },
+                        permissions: target.permissions,
+                        scope: { kind: 'platform' },
+                        rank: target.rank,
+                        source: 'assign',
+                    },
+                })
+                if (refusal !== null) {
+                    return yield* new UserForbidden({
+                        reason: refusal.message,
                     })
                 }
 

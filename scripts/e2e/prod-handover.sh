@@ -188,6 +188,20 @@ wait_until() { # description, timeout, command...
 state_has() { http GET /setup/state "$SETUP_HOST" | grep -q "$1"; }
 health_is_up() { [ "$(http_status GET /setup/health "$SETUP_HOST")" = 200 ]; }
 api_ready() { [ "$(http_status GET /health/ready "$API_HOST")" = 200 ]; }
+# ARCH-105: readiness of the WHOLE tier, not just the BFF's own probe.
+tier_rollup_ready() {
+    [ "$(http_status GET /health/platform/ready "$API_HOST")" = 200 ]
+}
+# Every `svc-*` swarm service has all its desired replicas running (`1/1`, no `0/`).
+tier_converged() {
+    local replicas
+    replicas=$(docker service ls --format '{{.Name}} {{.Replicas}}' |
+        grep -E '(^|-)svc-' | awk '{print $2}')
+    [ -n "$replicas" ] || return 1
+    case "$replicas" in
+        *"0/"*) return 1 ;;
+    esac
+}
 
 admin_count() {
     local pg db user
@@ -252,6 +266,14 @@ wait_until "the setup run to complete" "$TIMEOUT" state_has '"state":"completed"
 wait_until "the API to be ready through the swarm ingress" "$TIMEOUT" api_ready
 health_is_up || die "setup health is not 200 after completion"
 log "Handover complete"
+
+# ── ARCH-105: the six-service tier, not just the BFF ──────────────────────
+wait_until "every svc-* swarm service to converge" "$TIMEOUT" tier_converged
+tier_count=$(docker service ls --format '{{.Name}}' | grep -cE '(^|-)svc-')
+[ "$tier_count" -ge 6 ] ||
+    die "expected the BFF + 5 services in the swarm, found ${tier_count} svc-* service(s)"
+wait_until "the platform health roll-up to be ready" 180 tier_rollup_ready
+log "Tier converged (${tier_count} services) and the platform roll-up is ready"
 
 # ── invariant 1: post-setup trigger is refused ─────────────────────────────
 status=$(http_status POST /setup/trigger "$SETUP_HOST" "$PAYLOAD")

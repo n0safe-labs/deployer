@@ -14,11 +14,13 @@ import { BuilderRegistry } from './builder-registry.service'
 import { BuilderGitPort, BuilderStateMachinePort } from './builders.ports'
 import {
     DeploymentArtifactBuilder,
+    createImageTag,
     type BuildArtifactInput,
 } from './deployment-artifact-builder.service'
 import { BuildpackFamilyBuilderStrategy } from './strategies/buildpack-family-builder.strategy'
 import { DockerComposeBuilderStrategy } from './strategies/docker-compose-builder.strategy'
 import { DockerfileBuilderStrategy } from './strategies/dockerfile-builder.strategy'
+import { NIXPACKS, PACK, RAILPACK } from './strategies/toolchain'
 
 /**
  * The builder registry the real module wires, assembled here with the same shape.
@@ -72,9 +74,21 @@ const createRegistry = (dockerService: {
         // constructor type would weaken the production contract to suit a test.
         new DockerfileBuilderStrategy(dockerService as never),
         new DockerComposeBuilderStrategy(dockerService as never),
-        new BuildpackFamilyBuilderStrategy('nixpacks', dockerService as never),
-        new BuildpackFamilyBuilderStrategy('buildpack', dockerService as never),
-        new BuildpackFamilyBuilderStrategy('railpack', dockerService as never),
+        new BuildpackFamilyBuilderStrategy(
+            'nixpacks',
+            dockerService as never,
+            NIXPACKS
+        ),
+        new BuildpackFamilyBuilderStrategy(
+            'buildpack',
+            dockerService as never,
+            PACK
+        ),
+        new BuildpackFamilyBuilderStrategy(
+            'railpack',
+            dockerService as never,
+            RAILPACK
+        ),
     ])
 
 const createService = (
@@ -419,5 +433,22 @@ describe('DeploymentArtifactBuilder', () => {
         })
 
         expect(dockerService.buildImage).not.toHaveBeenCalled()
+    })
+})
+
+
+describe('createImageTag', () => {
+    it('never ends a tag component on a separator after slicing', () => {
+        // The real shape: a UUID sliced at 24 can leave the trailing `-`.
+        const tag = createImageTag({
+            serviceId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+            deploymentId: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+            builder: 'dockerfile',
+        })
+
+        expect(tag).toBe('deployer/0f8fad5b-d9cb-469f-a165:7c9e6679-7425-40de-944b-e07fc1f90ae7-dockerfile')
+        for (const part of tag.slice('deployer/'.length).split(/[:]/)) {
+            expect(part).not.toMatch(/[-_.]$/)
+        }
     })
 })

@@ -37,6 +37,31 @@ export type PullOptions = {
     readonly onProgressLine?: (line: string) => void
 }
 
+export type PushOptions = {
+    readonly registryAuth?: Docker.AuthConfig
+    /** Receives each human-readable progress line the engine reports. */
+    readonly onProgressLine?: (line: string) => void
+    readonly signal?: AbortSignal
+}
+
+/** What a push left behind: the immutable reference a node must pull, and the bare digest. */
+export type PushedImage = {
+    readonly image: string
+    readonly digest: string
+}
+
+/** `repo:tag` split in one place: the last `:` AFTER the last `/` is a tag, never a registry port. */
+export function splitImageReference(image: string): {
+    repository: string
+    tag: string
+} {
+    const slash = image.lastIndexOf('/')
+    const colon = image.lastIndexOf(':')
+    return colon > slash
+        ? { repository: image.slice(0, colon), tag: image.slice(colon + 1) }
+        : { repository: image, tag: 'latest' }
+}
+
 export type ImagesShape = {
     /** True when the image is present locally. */
     readonly exists: (image: string) => Effect.Effect<boolean>
@@ -66,6 +91,20 @@ export type ImagesShape = {
         policy: ImagePullPolicy,
         registryAuth?: Docker.AuthConfig
     ) => Effect.Effect<void, DockerError>
+    /** Tags `image` as `repository:tag` locally. Layers are shared, nothing is copied. */
+    readonly tag: (
+        image: string,
+        target: { repository: string; tag: string }
+    ) => Effect.Effect<void, DockerError>
+    /**
+     * Pushes `image` to its registry and returns the digest-pinned reference
+     * (`repo@sha256:…`). Nodes pull THAT, so what runs is byte-identical to what
+     * was built and pushed — a tag is mutable, a digest is not.
+     */
+    readonly push: (
+        image: string,
+        options?: PushOptions
+    ) => Effect.Effect<PushedImage, DockerError>
 }
 
 /**
@@ -222,6 +261,73 @@ class ImagesImpl implements ImagesShape {
             Effect.as(true),
             Effect.catch(() => Effect.succeed(false))
         )
+    }
+
+    tag(
+        image: string,
+        target: { repository: string; tag: string }
+    ): Effect.Effect<void, DockerError> {
+        const client = this.client
+        return Effect.fn('DockerImages.tag')(function* () {
+            yield* engineCall(
+                `tag image ${image} as ${target.repository}:${target.tag}`,
+                () =>
+                    client
+                        .getImage(image)
+                        .tag({ repo: target.repository, tag: target.tag }),
+                `image '${image}'`
+            )
+        })()
+    }
+
+    push(
+        image: string,
+        options: PushOptions = {}
+    ): Effect.Effect<PushedImage, DockerError> {
+        const client = this.client
+        const inspect = (name: string) => this.inspect(name)
+        return Effect.fn('DockerImages.push')(function* () {
+            yield* Effect.logInfo(`Pushing image ${image}`)
+            yield* engineCall(
+                `push image ${image}`,
+                async (signal) => {
+                    const stream = await client
+                        .getImage(image)
+                        .push(
+                            {
+                                ...(options.registryAuth
+                                    ? { authconfig: options.registryAuth }
+                                    : {}),
+                                abortSignal: options.signal ?? signal,
+                            },
+                            undefined
+                        )
+                    await followProgress(
+                        client,
+                        stream,
+                        options.onProgressLine
+                    )
+                },
+                `image '${image}'`
+            )
+            const info = yield* inspect(image)
+            const { repository } = splitImageReference(image)
+            const repoDigest = (info.RepoDigests ?? []).find(
+                (digest) =>
+                    digest.startsWith(`${repository}@sha256:`) ||
+                    digest.startsWith(`${repository.replace(/^docker\.io\//, '')}@sha256:`)
+            )
+            if (repoDigest === undefined) {
+                return yield* Effect.fail(
+                    new DockerUnavailable({
+                        reason: `Push of ${image} succeeded but the engine reported no repo digest for ${repository}; a node could not pull it by digest`,
+                    })
+                )
+            }
+            const digest = repoDigest.slice(repoDigest.indexOf('@') + 1)
+            yield* Effect.logInfo(`Pushed ${image} → ${repoDigest}`)
+            return { image: repoDigest, digest }
+        })()
     }
 
     inspect(

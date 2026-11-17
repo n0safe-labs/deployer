@@ -1,25 +1,10 @@
 import { Layer } from 'effect'
 
-import { DockerEngine } from '@deployer/docker'
 import { defineEffectLayer } from '@n0safe-labs/effect-core'
-import {
-    ClusterNodeRepository,
-    NodeConfigRepository,
-} from '@deployer/node-state'
 
 import { SwarmBootstrap } from './bootstrap/swarm-bootstrap'
+import { SwarmLifecycle, SwarmLifecycleLive } from './bootstrap/swarm-lifecycle'
 import { SwarmCluster } from './cluster/swarm-cluster'
-import {
-    SwarmBootPolicyService,
-    SwarmElectionConfigService,
-    SwarmHostHooksService,
-    SwarmParticipationDefaultsService,
-} from './config'
-import {
-    SwarmElectionLive,
-    SwarmLeadership,
-    SwarmLifecycle,
-} from './election/swarm-leadership'
 import { SwarmFleet } from './fleet/swarm-fleet'
 import { SwarmJoinGrant } from './join/swarm-join-grant'
 import { SwarmParticipation } from './participation/swarm-participation'
@@ -33,15 +18,12 @@ import { SwarmParticipation } from './participation/swarm-participation'
  * makes it available to the others while also keeping it in the result, which is exactly what a package
  * of mutually-dependent services needs.
  *
- * WHY THE CONFIG AND THE ENGINE ARE `requires` AND NOT `provides`
- * They are the HOST's decisions — which env var names the quorum cap, which engine to drive, whether
- * this app converges at boot. The package cannot invent them, so `requires` names them and the host's
- * container supplies them, in dependency order.
- *
- * The `provides` and `requires` lists are checked against the layer's own `Layer.Success` and
- * `Layer.Services` in both directions, so they cannot drift from `SwarmLive`.
+ * WHY NOTHING IS REQUIRED AT BUILD TIME
+ * The services yield the engine, the repositories and the config services when a METHOD runs, so the
+ * layer itself builds with no ambient dependency. The host still provides those tags — it must, or the
+ * call fails — but that is a runtime requirement of the operation, not of the layer's construction.
  */
-const SwarmLive = Layer.mergeAll(SwarmJoinGrant.layer, SwarmElectionLive).pipe(
+const SwarmLive = Layer.mergeAll(SwarmJoinGrant.layer, SwarmLifecycleLive).pipe(
     Layer.provideMerge(
         Layer.mergeAll(SwarmFleet.layer, SwarmParticipation.layer)
     ),
@@ -58,16 +40,6 @@ export const SwarmLayer = defineEffectLayer({
         SwarmParticipation,
         SwarmJoinGrant,
         SwarmBootstrap,
-        SwarmLeadership,
         SwarmLifecycle,
-    ],
-    requires: [
-        DockerEngine,
-        NodeConfigRepository,
-        ClusterNodeRepository,
-        SwarmElectionConfigService,
-        SwarmParticipationDefaultsService,
-        SwarmHostHooksService,
-        SwarmBootPolicyService,
     ],
 })

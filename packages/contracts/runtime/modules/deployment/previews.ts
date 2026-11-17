@@ -47,6 +47,45 @@ export const listServicePreviewsContract = previewOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Teardown a preview's resources ───────────────────────────────────────
+//
+// DEPLOY-104: retiring a preview removes what the run CREATED — the runner
+// resource (swarm service / container) and the deployment's running work.
+// Idempotent: a deployment whose row is already gone answers `alreadyGone`,
+// so a retried teardown (PR close, TTL sweep, project delete) never fails on
+// the second pass. Peer-only: fleet owns the preview lifecycle and calls this
+// as the system actor, so there is no user to authorize.
+
+export const previewTeardownOutputSchema = z.object({
+    deploymentId: z.string(),
+    /** The deployment was live and is now stopped/cancelled. */
+    cancelled: z.boolean(),
+    /** The runner resource was removed (or was already absent). */
+    resourceRemoved: z.boolean(),
+    /** No deployment row exists for this id. */
+    alreadyGone: z.boolean(),
+})
+
+const previewTeardownOps = standard.zod(
+    previewTeardownOutputSchema,
+    'previewTeardown'
+)
+
+export const previewTeardownContract = previewTeardownOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) => p`/previews/teardown/${p('deploymentId', z.uuid())}`
+            )
+            // Nothing to send: the deployment id is the whole request. Declared
+            // explicitly so the builder does not default the body to the output.
+            .body(z.object({}))
+    )
+    .output(previewTeardownOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── Promote preview → stable ─────────────────────────────────────────────
 
 export const promoteServicePreviewOutputSchema = z.object({

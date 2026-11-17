@@ -2,7 +2,11 @@ import { ORPCError } from '@orpc/client'
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { Correlation, CurrentActor, domainError } from '@n0safe-labs/effect-core'
+import {
+    Correlation,
+    CurrentActor,
+    domainError,
+} from '@n0safe-labs/effect-core'
 
 import { handle } from './handle'
 import {
@@ -30,6 +34,28 @@ describe('handle', () => {
         expect(error).toBeInstanceOf(ORPCError)
         expect(error.code).toBe('NOT_FOUND')
         expect(onDefect).not.toHaveBeenCalled()
+    })
+
+    it('keeps the mapped refusal when an observer throws', async () => {
+        const consoleError = vi
+            .spyOn(console, 'error')
+            .mockImplementation(() => undefined)
+        try {
+            const error = await run(
+                handle(() => undefined, {
+                    onDomainCause: () => {
+                        throw new Error('reporter is down')
+                    },
+                    onDomainFailure: () => {
+                        throw new Error('audit sink is down')
+                    },
+                })(Effect.fail(new Missing({ cause: new Error('db down') })))
+            )
+            // The refusal the caller earned, not a 500 from the observer that was told about it.
+            expect(error.code).toBe('NOT_FOUND')
+        } finally {
+            consoleError.mockRestore()
+        }
     })
 
     it('hides a defect behind the correlation id and logs the cause', async () => {
@@ -148,6 +174,37 @@ describe('request context', () => {
                 request: { headers: { 'x-correlation-id': ['a', 'b'] } },
             })
         ).toBe('a')
+    })
+
+    it('drops a caller id that could forge a log line, keeping a minted one', () => {
+        const minted =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+        // Newline + space would break a text-mode log line in two.
+        expect(
+            correlationFromContext({
+                request: {
+                    headers: headers({
+                        'x-correlation-id': 'ok\nERROR forged',
+                    }),
+                },
+            })
+        ).toMatch(minted)
+        // Unbounded: the header is copied into every line of the request.
+        expect(
+            correlationFromContext({
+                request: {
+                    headers: headers({ 'x-correlation-id': 'x'.repeat(129) }),
+                },
+            })
+        ).toMatch(minted)
+        // A real trace id (W3C `traceparent` ids, UUIDs, dotted keys) still passes through.
+        expect(
+            correlationFromContext({
+                request: {
+                    headers: headers({ 'x-correlation-id': '00-4bf92f.01' }),
+                },
+            })
+        ).toBe('00-4bf92f.01')
     })
 
     it('provides the ambient services, and fails through onAnonymous without an actor', async () => {

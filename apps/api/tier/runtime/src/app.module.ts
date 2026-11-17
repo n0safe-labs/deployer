@@ -21,6 +21,7 @@ import {
 } from '@deployer/shared/server'
 
 import { RuntimeDatabaseModule } from './core/database/database.module'
+import { DatabaseDomainModule } from './modules/database/database.module'
 import { DeploymentDomainModule } from './modules/deployment/deployment.module'
 import { DockerDomainModule } from './modules/docker/docker.module'
 
@@ -104,5 +105,6 @@ export class RuntimeServiceModule extends createModuleContext({
 
         DeploymentDomainModule,
         DockerDomainModule,
+        DatabaseDomainModule,
     ],
 }) {}

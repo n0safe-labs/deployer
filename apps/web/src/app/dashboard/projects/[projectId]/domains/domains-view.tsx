@@ -82,6 +82,7 @@ export function ProjectDomainsView() {
             <PageSkeleton
                 blocks={1}
                 withStrip={false}
+                header={false}
                 label="Loading domains"
             />
         )

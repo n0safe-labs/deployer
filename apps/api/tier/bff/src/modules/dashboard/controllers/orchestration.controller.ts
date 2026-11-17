@@ -2,16 +2,8 @@ import { Effect, Option } from 'effect'
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import {
-    bffAccountOverviewContract,
-    bffAnalyticsOverviewContract,
-    bffDashboardOverviewContract,
-    bffFleetOverviewContract,
-    bffListProjectOverviewsContract,
-    bffProjectDetailContract,
-    bffServiceDetailContract,
-} from '@deployer/bff-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { bffOrchestrationContract } from '@deployer/bff-contracts'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
 
@@ -56,10 +48,15 @@ export class OrchestrationController {
      * Identity (the operator), project (the list), project (each project's services),
      * runtime (deployments) and identity-analytics (live metrics).
      */
-    @Implement(bffDashboardOverviewContract)
+    @Implement(bffOrchestrationContract.dashboardOverview)
     dashboardOverview() {
-        return procedure(bffDashboardOverviewContract)
+        return procedure(bffOrchestrationContract.dashboardOverview)
             .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'each composed service decides what the caller may see; the BFF forwards the credentials'
+                )
+            )
             .effect(function* ({ context }) {
                 const reads = yield* ScreenReadService
                 const composer = yield* OverviewComposerService
@@ -70,20 +67,14 @@ export class OrchestrationController {
 
                 // Parallel: these four are independent, so a sequential fan-out would add
                 // four latencies where one would do.
-                const [operator, projects] = yield* Effect.all(
-                    [
-                        optional(
-                            sections,
-                            'operator',
-                            reads.findOperator(userId)
-                        ),
-                        optional(
-                            sections,
-                            'projects',
-                            composer.projectOverviews({ limit: 5, offset: 0 })
-                        ),
-                    ] as const
-                )
+                const [operator, projects] = yield* Effect.all([
+                    optional(sections, 'operator', reads.findOperator(userId)),
+                    optional(
+                        sections,
+                        'projects',
+                        composer.projectOverviews({ limit: 5, offset: 0 })
+                    ),
+                ] as const)
 
                 const overviews = projects?.items ?? []
                 // A dead runtime must not blank the landing page: the deployments leg is
@@ -105,9 +96,10 @@ export class OrchestrationController {
                 // Declaring them unavailable made the landing page disagree with the very
                 // data it could reach, so the panel read "no data source" on a machine that
                 // was reporting its CPU.
-                const realtime = Option.getOrNull(
-                    yield* Effect.option(analytics.overview('1h'))
-                )?.realtime ?? null
+                const realtime =
+                    Option.getOrNull(
+                        yield* Effect.option(analytics.overview('1h'))
+                    )?.realtime ?? null
                 const hostMetrics =
                     realtime?.dataSource === 'docker'
                         ? {
@@ -165,10 +157,15 @@ export class OrchestrationController {
     }
 
     /** A page of projects, each with its roll-up. */
-    @Implement(bffListProjectOverviewsContract)
+    @Implement(bffOrchestrationContract.listProjectOverviews)
     listProjectOverviews() {
-        return procedure(bffListProjectOverviewsContract)
+        return procedure(bffOrchestrationContract.listProjectOverviews)
             .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'each composed service decides what the caller may see; the BFF forwards the credentials'
+                )
+            )
             .effect(function* ({ input }) {
                 const composer = yield* OverviewComposerService
 
@@ -193,10 +190,15 @@ export class OrchestrationController {
     }
 
     /** One project's detail screen. */
-    @Implement(bffProjectDetailContract)
+    @Implement(bffOrchestrationContract.projectDetail)
     projectDetail() {
-        return procedure(bffProjectDetailContract)
+        return procedure(bffOrchestrationContract.projectDetail)
             .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'each composed service decides what the caller may see; the BFF forwards the credentials'
+                )
+            )
             .effect(function* ({ input, errors }) {
                 const reads = yield* ScreenReadService
                 const composer = yield* OverviewComposerService
@@ -231,10 +233,15 @@ export class OrchestrationController {
     }
 
     /** One service's detail screen. */
-    @Implement(bffServiceDetailContract)
+    @Implement(bffOrchestrationContract.serviceDetail)
     serviceDetail() {
-        return procedure(bffServiceDetailContract)
+        return procedure(bffOrchestrationContract.serviceDetail)
             .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'each composed service decides what the caller may see; the BFF forwards the credentials'
+                )
+            )
             .effect(function* ({ input }) {
                 const composer = yield* OverviewComposerService
 
@@ -263,10 +270,15 @@ export class OrchestrationController {
      * snapshot is down would hide six working charts — so the fan-out is recorded
      * under `optional` and the page reports which source is missing.
      */
-    @Implement(bffAnalyticsOverviewContract)
+    @Implement(bffOrchestrationContract.analyticsOverview)
     analyticsOverview() {
-        return procedure(bffAnalyticsOverviewContract)
+        return procedure(bffOrchestrationContract.analyticsOverview)
             .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'each composed service decides what the caller may see; the BFF forwards the credentials'
+                )
+            )
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsReadService
 
@@ -305,10 +317,15 @@ export class OrchestrationController {
      * which the client's own parse would then reject. A missing or unreadable operator is
      * an error here, and the front handles it as one.
      */
-    @Implement(bffAccountOverviewContract)
+    @Implement(bffOrchestrationContract.accountOverview)
     accountOverview() {
-        return procedure(bffAccountOverviewContract)
+        return procedure(bffOrchestrationContract.accountOverview)
             .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'each composed service decides what the caller may see; the BFF forwards the credentials'
+                )
+            )
             .effect(function* ({ context, errors }) {
                 const reads = yield* ScreenReadService
                 const composer = yield* OverviewComposerService
@@ -335,10 +352,15 @@ export class OrchestrationController {
     }
 
     /** The device/CLI view: the flat service list with its status. */
-    @Implement(bffFleetOverviewContract)
+    @Implement(bffOrchestrationContract.fleetOverview)
     fleetOverview() {
-        return procedure(bffFleetOverviewContract)
+        return procedure(bffOrchestrationContract.fleetOverview)
             .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'each composed service decides what the caller may see; the BFF forwards the credentials'
+                )
+            )
             .effect(function* () {
                 const reads = yield* ScreenReadService
                 const composer = yield* OverviewComposerService

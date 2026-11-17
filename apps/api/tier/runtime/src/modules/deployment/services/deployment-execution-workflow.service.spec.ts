@@ -56,6 +56,13 @@ describe('DeploymentExecutionWorkflow', () => {
                 >['executeRollbackDeployment']
             >
         ) => Promise<{ containerImage: string }>
+        deployFromManifest: (
+            ...args: Parameters<
+                ReturnType<
+                    typeof makeDeploymentExecutionWorkflow
+                >['deployFromManifest']
+            >
+        ) => Promise<{ replayed: boolean; containerImage: string | null }>
     }
     let egress: { external: ReturnType<typeof vi.fn> }
 
@@ -180,6 +187,8 @@ describe('DeploymentExecutionWorkflow', () => {
                 Effect.runPromise(workflow.probeDeployedDomain(...args)),
             executeRollbackDeployment: (...args) =>
                 Effect.runPromise(workflow.executeRollbackDeployment(...args)),
+            deployFromManifest: (...args) =>
+                Effect.runPromise(workflow.deployFromManifest(...args)),
         }
     })
 
@@ -647,6 +656,124 @@ describe('DeploymentExecutionWorkflow', () => {
                     message: expect.stringContaining('— no build'),
                 })
             )
+        })
+    })
+
+    describe('deployFromManifest (DEPLOY-006: one executor, manifest is the only replay source)', () => {
+        const sealed = {
+            id: 'deploy-replay',
+            serviceId: 'service-1',
+            metadata: {},
+            buildStartedAt: null,
+            deployStartedAt: null,
+            containerName: 'ctr-replay',
+            containerImage: 'ghcr.io/acme/app:v3',
+            healthCheckUrl: null,
+            releaseManifest: {
+                schema: 1,
+                deploymentId: 'deploy-replay',
+                serviceId: 'service-1',
+                plan: {
+                    builder: 'dockerfile',
+                    runner: 'docker',
+                    runtimeRunnerOptions: null,
+                },
+                planHash: 'plan-hash-3',
+            },
+        }
+
+        it('build mode records the defect-built artifact and runs the lifecycle', async () => {
+            await service.deployFromManifest({
+                deploymentId: 'deployment-1',
+                mode: 'build',
+                result: {
+                    containerImage: 'ghcr.io/acme/app:v4',
+                    containerName: 'ctr-4',
+                },
+            })
+
+            expect(deploymentRepository.persistBuildArtifacts).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({ status: 'deploying' })
+            )
+            expect(runtimeRunnerRegistryService.execute).toHaveBeenCalled()
+        })
+
+        it('replay fails loudly when the row has no sealed manifest', async () => {
+            deploymentRepository.findById.mockResolvedValue({
+                ...sealed,
+                releaseManifest: null,
+            })
+
+            await expect(
+                service.deployFromManifest({
+                    deploymentId: 'deploy-replay',
+                    mode: 'replay',
+                })
+            ).rejects.toThrow('no sealed release manifest')
+
+            expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
+        })
+
+        it('replay fails loudly on a pruned image and never rebuilds', async () => {
+            deploymentRepository.findById.mockResolvedValue({
+                ...sealed,
+                containerImage: null,
+            })
+
+            await expect(
+                service.deployFromManifest({
+                    deploymentId: 'deploy-replay',
+                    mode: 'replay',
+                })
+            ).rejects.toThrow('nothing to replay')
+
+            expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
+        })
+
+        it('replay redeploys the recorded image from the manifest, with no build', async () => {
+            deploymentRepository.findById.mockResolvedValue(sealed)
+
+            const outcome = await service.deployFromManifest({
+                deploymentId: 'deploy-replay',
+                mode: 'replay',
+                context: { runtimeEnvironmentVariables: { FOO: 'bar' } },
+            })
+
+            expect(outcome).toEqual({
+                replayed: true,
+                containerImage: 'ghcr.io/acme/app:v3',
+            })
+            expect(runtimeRunnerRegistryService.execute).toHaveBeenCalledWith(
+                'docker',
+                expect.objectContaining({
+                    artifact: expect.objectContaining({
+                        containerImage: 'ghcr.io/acme/app:v3',
+                    }),
+                    executorOptions: expect.objectContaining({
+                        environmentVariables: { FOO: 'bar' },
+                    }),
+                })
+            )
+        })
+
+        it('replay validates the manifest belongs to the deployment it replays', async () => {
+            deploymentRepository.findById.mockResolvedValue({
+                ...sealed,
+                releaseManifest: {
+                    ...sealed.releaseManifest,
+                    deploymentId: 'someone-else',
+                },
+            })
+
+            await expect(
+                service.deployFromManifest({
+                    deploymentId: 'deploy-replay',
+                    mode: 'replay',
+                })
+            ).rejects.toThrow(/does not belong to deployment/)
+
+            expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
         })
     })
 

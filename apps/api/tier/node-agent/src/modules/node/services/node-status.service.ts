@@ -19,6 +19,7 @@ import { NodeAgents } from '../../mesh/services/node-agents.service'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
 import { RelayMetrics } from '../../mesh/services/relay-metrics.service'
 import { AdvertisedAddress } from '../../mesh/services/roster-gossip.service'
+import { chooseRelay } from '../../../network/relay-plan'
 
 export type NodeStatusShape = {
     /** This node's mesh, read from the kernel and the roster at ask time. */
@@ -68,6 +69,32 @@ export class NodeStatus extends Context.Service<NodeStatus, NodeStatusShape>()(
                 )
                 const dump = yield* driver.dump()
                 const known = yield* agents.known()
+                // NET-073: report which peers are planned through a relay, by the same rule the overlay pass used.
+                const candidates = known.flatMap((agent) =>
+                    agent.overlay === null
+                        ? []
+                        : [
+                              {
+                                  nodeId: agent.nodeId,
+                                  meshAddress: agent.overlay.meshAddress,
+                                  freshLinks: agent.freshLinks,
+                              },
+                          ]
+                )
+                const relayed = new Set<string>()
+                for (const agent of known) {
+                    if (
+                        chooseRelay({
+                            selfId: identity.nodeId,
+                            targetId: agent.nodeId,
+                            targetUnreachable:
+                                yield* agents.isUnreachable(agent.nodeId),
+                            candidates,
+                        }) !== null
+                    ) {
+                        relayed.add(agent.nodeId)
+                    }
+                }
 
                 return {
                     agentId: identity.nodeId,
@@ -87,6 +114,7 @@ export class NodeStatus extends Context.Service<NodeStatus, NodeStatusShape>()(
                                 ? null
                                 : (dump?.peers[agent.overlay.wireguardKey]
                                       ?.latestHandshakeAt ?? null),
+                        relayed: relayed.has(agent.nodeId),
                     })),
                 }
             })

@@ -64,6 +64,114 @@ export function deploymentDetailsHref(input: {
     return `${base}${separator}deploymentId=${encodeURIComponent(input.deploymentId)}`
 }
 
+function StarButton({
+    starred,
+    onToggle,
+}: {
+    starred: boolean
+    onToggle: () => void
+}) {
+    return (
+        <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-pressed={starred}
+            aria-label={
+                starred ? 'Remove from starred' : 'Star this deployment'
+            }
+            onClick={onToggle}
+        >
+            <Star
+                className={`size-3.5 ${starred ? 'fill-current text-amber-500' : 'text-muted-foreground'}`}
+            />
+        </Button>
+    )
+}
+
+/**
+ * One action set for both presentations (table row and narrow-screen card), so
+ * the phone cannot offer a different set of operations from the desktop.
+ */
+function DeploymentActions({
+    row,
+    svc,
+    actionPending,
+    rollbackable,
+    onRetry,
+    onCancel,
+    onRollback,
+}: {
+    row: DeploymentTableRow
+    svc?: ServiceRef
+    actionPending: boolean
+    rollbackable: boolean
+    onRetry: (id: string) => void
+    onCancel: (id: string) => void
+    onRollback: (id: string) => void
+}) {
+    return (
+        <div className="flex flex-wrap items-center justify-end gap-1">
+            {isInProgress(row.status) ? (
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={actionPending}
+                    onClick={() => {
+                        onCancel(row.id)
+                    }}
+                >
+                    <XCircle className="mr-1.5 size-3.5" />
+                    Cancel
+                </Button>
+            ) : null}
+            {row.status === 'failed' ? (
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={actionPending}
+                    onClick={() => {
+                        onRetry(row.id)
+                    }}
+                >
+                    <RotateCw className="mr-1.5 size-3.5" />
+                    Retry
+                </Button>
+            ) : null}
+            {row.status === 'success' && rollbackable ? (
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={actionPending}
+                    onClick={() => {
+                        onRollback(row.id)
+                    }}
+                >
+                    <RotateCcw className="mr-1.5 size-3.5" />
+                    Roll back
+                </Button>
+            ) : null}
+            {svc ? (
+                <Button asChild variant="ghost" size="sm">
+                    <Link
+                        href={deploymentDetailsHref({
+                            projectId: svc.projectId,
+                            serviceId: row.serviceId,
+                            deploymentId: row.id,
+                        })}
+                    >
+                        Details
+                    </Link>
+                </Button>
+            ) : null}
+        </div>
+    )
+}
+
+
 export function DeploymentsTable({
     rows,
     services,
@@ -93,8 +201,119 @@ export function DeploymentsTable({
     const shows = (column: DeploymentColumn) => visibleColumns.includes(column)
 
     return (
-        <div className="overflow-x-auto rounded-lg border">
-            <Table>
+        <>
+            {/* Below `md` each run is a card: nine columns at 375px hide the
+                status and the actions off-screen. Same actions as the table. */}
+            <div className="space-y-2 md:hidden">
+                {rows.map((d) => {
+                    const svc = services.get(d.serviceId)
+                    const durationMs = deploymentDurationMs(d, d.status, now)
+                    return (
+                        <div
+                            key={d.id}
+                            className="border-border/70 bg-card/40 space-y-2 rounded-lg border p-3"
+                        >
+                            <div className="flex items-start justify-between gap-2">
+                                <div className="flex min-w-0 items-start gap-1">
+                                    <StarButton
+                                        starred={favourites.has(d.id)}
+                                        onToggle={() => {
+                                            onToggleFavourite(d.id)
+                                        }}
+                                    />
+                                    <div className="min-w-0 space-y-0.5">
+                                        {svc ? (
+                                            <AuthDashboardProjectsProjectIdServicesServiceId.Link
+                                                projectId={svc.projectId}
+                                                serviceId={d.serviceId}
+                                                className="block truncate text-sm font-medium hover:underline"
+                                            >
+                                                {svc.name}
+                                            </AuthDashboardProjectsProjectIdServicesServiceId.Link>
+                                        ) : (
+                                            <span
+                                                className="text-muted-foreground block truncate text-sm"
+                                                title={d.serviceId}
+                                            >
+                                                Service unavailable
+                                            </span>
+                                        )}
+                                        {d.domainUrl ? (
+                                            <a
+                                                href={d.domainUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="text-primary block max-w-full truncate font-mono text-xs hover:underline"
+                                            >
+                                                {d.domainUrl.replace(
+                                                    /^https?:\/\//,
+                                                    ''
+                                                )}
+                                                <span className="sr-only">
+                                                    {' '}
+                                                    (opens in a new tab)
+                                                </span>
+                                            </a>
+                                        ) : null}
+                                    </div>
+                                </div>
+                                {shows('status') ? (
+                                    <StatusBadge status={d.status} />
+                                ) : null}
+                            </div>
+
+                            <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                                {shows('environment') ? (
+                                    <EnvironmentBadge
+                                        environment={d.environment}
+                                    />
+                                ) : null}
+                                {shows('started') ? (
+                                    <span>
+                                        Started{' '}
+                                        <RelativeTime
+                                            value={deploymentStartedAt(d)}
+                                        />
+                                    </span>
+                                ) : null}
+                                {shows('duration') ? (
+                                    <span className="tabular-nums">
+                                        {formatDuration(durationMs)}
+                                    </span>
+                                ) : null}
+                                {shows('initiatedBy') && d.triggeredBy ? (
+                                    <span className="min-w-0 truncate">
+                                        by {d.triggeredBy}
+                                    </span>
+                                ) : null}
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2">
+                                {shows('deployment') ? (
+                                    <IdChip
+                                        id={d.id}
+                                        label="Copy deployment id"
+                                    />
+                                ) : (
+                                    <span />
+                                )}
+                                <DeploymentActions
+                                    row={d}
+                                    svc={svc}
+                                    actionPending={actionPending}
+                                    rollbackable={rollbackable.has(d.id)}
+                                    onRetry={onRetry}
+                                    onCancel={onCancel}
+                                    onRollback={onRollback}
+                                />
+                            </div>
+                        </div>
+                    )
+                })}
+            </div>
+
+            <div className="hidden overflow-x-auto rounded-lg border md:block">
+                <Table aria-label="Deployments">
                 <TableHeader className="bg-card sticky top-0">
                     <TableRow>
                         <TableHead className="w-8">
@@ -137,24 +356,12 @@ export function DeploymentsTable({
                         return (
                             <TableRow key={d.id} className="hover:bg-muted/40">
                                 <TableCell className="w-8">
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        aria-pressed={starred}
-                                        aria-label={
-                                            starred
-                                                ? 'Remove from starred'
-                                                : 'Star this deployment'
-                                        }
-                                        onClick={() => {
+                                    <StarButton
+                                        starred={starred}
+                                        onToggle={() => {
                                             onToggleFavourite(d.id)
                                         }}
-                                    >
-                                        <Star
-                                            className={`size-3.5 ${starred ? 'fill-current text-amber-500' : 'text-muted-foreground'}`}
-                                        />
-                                    </Button>
+                                    />
                                 </TableCell>
                                 <TableCell
                                     className="font-medium"
@@ -239,75 +446,22 @@ export function DeploymentsTable({
                                     />
                                 </TableCell>
                                 <TableCell>
-                                    <div className="flex items-center justify-end gap-1">
-                                        {isInProgress(d.status) ? (
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                disabled={actionPending}
-                                                onClick={() => {
-                                                    onCancel(d.id)
-                                                }}
-                                            >
-                                                <XCircle className="mr-1.5 size-3.5" />
-                                                Cancel
-                                            </Button>
-                                        ) : null}
-                                        {d.status === 'failed' ? (
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                disabled={actionPending}
-                                                onClick={() => {
-                                                    onRetry(d.id)
-                                                }}
-                                            >
-                                                <RotateCw className="mr-1.5 size-3.5" />
-                                                Retry
-                                            </Button>
-                                        ) : null}
-                                        {d.status === 'success' &&
-                                        rollbackable.has(d.id) ? (
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                disabled={actionPending}
-                                                onClick={() => {
-                                                    onRollback(d.id)
-                                                }}
-                                            >
-                                                <RotateCcw className="mr-1.5 size-3.5" />
-                                                Roll back
-                                            </Button>
-                                        ) : null}
-                                        {svc ? (
-                                            <Button
-                                                asChild
-                                                variant="ghost"
-                                                size="sm"
-                                            >
-                                                <Link
-                                                    href={deploymentDetailsHref({
-                                                        projectId:
-                                                            svc.projectId,
-                                                        serviceId: d.serviceId,
-                                                        deploymentId: d.id,
-                                                    })}
-                                                >
-                                                    Details
-                                                </Link>
-                                            </Button>
-                                        ) : null}
-                                    </div>
+                                    <DeploymentActions
+                                        row={d}
+                                        svc={svc}
+                                        actionPending={actionPending}
+                                        rollbackable={rollbackable.has(d.id)}
+                                        onRetry={onRetry}
+                                        onCancel={onCancel}
+                                        onRollback={onRollback}
+                                    />
                                 </TableCell>
                             </TableRow>
                         )
                     })}
                 </TableBody>
-            </Table>
-        </div>
+                </Table>
+            </div>
+        </>
     )
 }

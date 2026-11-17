@@ -1,0 +1,66 @@
+import { Effect } from 'effect'
+
+import type {
+    BuilderStrategy,
+    BuilderStrategyContext,
+    BuilderStrategyFailure,
+} from '../base/builder-strategy.interface'
+
+import { createImageCacheTag } from '../deployment-artifact-builder.service'
+
+import type { RegistryPublisher } from '../registry-publisher'
+
+/**
+ * `PublishedBuilderStrategy` — the artifact's last mile: build, seed the cache,
+ * push, record the digest.
+ *
+ * It is a DECORATOR over every real builder, so the pipeline stage exists once
+ * instead of being copied into each strategy, and the digest migration to the
+ * swarm runner is uniform: whatever `image` a strategy produced is replaced by
+ * its digest-pinned reference before the deployment row sees it.
+ *
+ * `image === null` (a compose project) is passed through untouched: there is no
+ * single image to push.
+ */
+export class PublishedBuilderStrategy implements BuilderStrategy {
+    constructor(
+        private readonly inner: BuilderStrategy,
+        private readonly publisher: RegistryPublisher
+    ) {}
+
+    get builderType(): string {
+        return this.inner.builderType
+    }
+
+    isAvailable(): boolean {
+        return this.inner.isAvailable()
+    }
+
+    unavailableReason(): string {
+        return this.inner.unavailableReason()
+    }
+
+    build(
+        context: BuilderStrategyContext
+    ): Effect.Effect<
+        { image: string | null },
+        BuilderStrategyFailure
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const result = yield* this.inner.build(context)
+            if (result.image === null) {
+                return result
+            }
+            const image = yield* this.publisher.publish({
+                deploymentId: context.deploymentId,
+                image: result.image,
+                cacheTag: createImageCacheTag(context.serviceId),
+                ...(context.onProgressLine
+                    ? { onProgressLine: context.onProgressLine }
+                    : {}),
+                ...(context.signal ? { signal: context.signal } : {}),
+            })
+            return { image }
+        })
+    }
+}

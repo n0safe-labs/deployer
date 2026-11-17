@@ -35,7 +35,10 @@ jobs:
         check:swarm:cli-lock
         check:effect-runtime
         check-env
-        type-check
+        # OPS-024: lint AND type-check behind the committed baseline. A new
+        # failure fails here; the known red packages are listed in
+        # `.quality-baseline.json` and may only shrink.
+        check:quality-ratchet
     secrets: inherit
 
   build:
@@ -75,7 +78,7 @@ jobs:
         with:
           args: >-
             -x scripts/install.sh scripts/bootstrap.sh scripts/backup.sh
-            scripts/backup-schedule.sh scripts/restore.sh
+            scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh
             scripts/pin-postgres-placement.sh
             scripts/e2e/prod-handover.sh
             scripts/__tests__/phase1-scripts.test.sh

@@ -57,11 +57,28 @@ import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
  * in a later phase.
  */
 type ServiceData = NonNullable<ReturnType<typeof useService>['data']>
-type ResolutionMode = 'linked-preview' | 'fixed' | 'mock' | 'derive'
+type ResolutionMode =
+    | 'linked-preview'
+    | 'fixed'
+    | 'mock'
+    | 'derive'
+    | 'shared'
+    | 'staging'
+    | 'isolated'
+    | 'ephemeral'
+    | 'external'
 type Compatibility = 'http' | 'grpc' | 'events'
 interface LinkedServiceDraft {
     serviceId: string
-    mode: 'inherit' | 'mock' | 'fixed'
+    mode:
+        | 'inherit'
+        | 'mock'
+        | 'fixed'
+        | 'shared'
+        | 'staging'
+        | 'isolated'
+        | 'ephemeral'
+        | 'external'
     mockRef?: string
     fixedEnvironment?: EnvName
 }
@@ -81,6 +98,7 @@ export function DashboardServiceConfigurationPreviewView() {
             <PageSkeleton
                 blocks={3}
                 withStrip={false}
+                header={false}
                 label="Loading preview configuration"
             />
         )

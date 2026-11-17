@@ -1,8 +1,17 @@
 import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 
+import {
+    meshImagesPullContract,
+    meshImagesPutContract,
+} from '../mesh/images'
+
 import { meshNodeConfigureContract } from './configure'
 import { meshNodeLabelsContract } from './labels'
+import {
+    meshNodeRevokeSealedSecretContract,
+    meshNodeSealedSecretContract,
+} from './sealed-secret'
 import {
     meshNodeFleetSecretsContract,
     meshNodeRetirePlatformSecretContract,
@@ -27,6 +36,10 @@ export const meshNodeContract = oc
         retirePlatformSecret: meshNodeRetirePlatformSecretContract,
         rotatePlatformSecret: meshNodeRotatePlatformSecretContract,
         fleetSecrets: meshNodeFleetSecretsContract,
+        putImage: meshImagesPutContract,
+        pullImage: meshImagesPullContract,
+        revokeSealedSecret: meshNodeRevokeSealedSecretContract,
+        sealedSecret: meshNodeSealedSecretContract,
         settings: meshNodeSettingsContract,
         state: meshNodeStateContract,
         status: meshNodeStatusContract,
@@ -37,6 +50,7 @@ export type MeshNodeContract = typeof meshNodeContract
 export * from './configure'
 export * from './labels'
 export * from './platform-secret-ring'
+export * from './sealed-secret'
 export * from './secrets'
 export * from './settings'
 export * from './state'

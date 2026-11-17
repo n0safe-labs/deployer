@@ -1,0 +1,451 @@
+import { oc } from '@orpc/contract'
+import z from 'zod/v4'
+
+import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+
+import {
+    DEPLOYER_MANIFEST_API_VERSION,
+    deployerManifestSchema,
+    manifestChangeActionSchema,
+    manifestChangeSchema,
+    manifestConfigValueSchema,
+    manifestEnvironmentSchema,
+    manifestIssueSchema,
+    manifestPlanSummarySchema,
+    manifestPreviewViewSchema,
+    manifestResolvedConfigSchema,
+    manifestServiceSchema,
+} from '../manifest/schemas'
+
+/**
+ * CONFIG-REPOSITORY CONTRACT (FEAT-160).
+ *
+ * A git-backed repository of YAML documents describing the platform:
+ *
+ *     org/<org>.yaml
+ *     projects/<p>/project.yaml
+ *     services/<s>/service.yaml
+ *     environments/<e>.yaml
+ *
+ * ── THE MANIFEST SCHEMA IS NOT FORKED HERE ──────────────────────────────────
+ * Every document either IS or EMBEDS the manifest agent's schema:
+ *  - a project document embeds a whole `deployerManifestSchema`;
+ *  - a service document embeds a `manifestServiceSchema`;
+ *  - an environment document embeds a `manifestEnvironmentSchema`;
+ *  - the organization document carries a `manifestConfigValue` map, the same
+ *    value type the manifest's `config.organization` level uses.
+ * The repository therefore cannot describe anything `deployer.yaml` cannot, and
+ * a new manifest field is writable from the repo the day it lands.
+ *
+ * ── INHERITANCE ─────────────────────────────────────────────────────────────
+ * There is exactly ONE merge rule in the system and it is the manifest's
+ * (`mergeConfigLevels` in `manifest-diff.ts`): organization → project →
+ * service, key by key, a later level wins and `null` removes the key. Nothing
+ * in this feature invents a second precedence model.
+ */
+
+const commitShaSchema = z
+    .string()
+    .min(7)
+    .max(64)
+    .regex(/^[0-9a-f]+$/, 'a git commit sha')
+
+const configRepoNameSchema = z
+    .string()
+    .min(1)
+    .max(100)
+    .regex(
+        /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/,
+        'use lowercase letters, digits and dashes'
+    )
+
+// ─── Documents ──────────────────────────────────────────────────────────────
+
+/** `org/<org>.yaml` — the single tenant plus the organization config level. */
+export const configRepoOrgDocumentSchema = z
+    .object({
+        apiVersion: z.literal(DEPLOYER_MANIFEST_API_VERSION),
+        kind: z.literal('Organization'),
+        name: configRepoNameSchema,
+        displayName: z.string().optional(),
+        /** Becomes `manifests[].config.organization` for every project. */
+        config: z.record(z.string(), manifestConfigValueSchema).default({}),
+    })
+    .strict()
+export type ConfigRepoOrgDocument = z.infer<typeof configRepoOrgDocumentSchema>
+
+/**
+ * `projects/<p>/project.yaml` — the manifest plus the one thing a manifest
+ * cannot carry: which platform account owns the project. A UUID in a shared
+ * repository is meaningless in another installation; inventing an owner would
+ * be a fabricated grant.
+ */
+export const configRepoProjectDocumentSchema = z
+    .object({
+        apiVersion: z.literal(DEPLOYER_MANIFEST_API_VERSION),
+        kind: z.literal('Project'),
+        ownerEmail: z.email(),
+        manifest: deployerManifestSchema,
+    })
+    .strict()
+export type ConfigRepoProjectDocument = z.infer<
+    typeof configRepoProjectDocumentSchema
+>
+
+/** `services/<s>/service.yaml` — one service contributed to a project manifest. */
+export const configRepoServiceDocumentSchema = z
+    .object({
+        apiVersion: z.literal(DEPLOYER_MANIFEST_API_VERSION),
+        kind: z.literal('Service'),
+        /** The project manifest this service belongs to. */
+        project: configRepoNameSchema,
+        service: manifestServiceSchema,
+    })
+    .strict()
+export type ConfigRepoServiceDocument = z.infer<
+    typeof configRepoServiceDocumentSchema
+>
+
+/** `environments/<e>.yaml` — an environment every project may declare. */
+export const configRepoEnvironmentDocumentSchema = z
+    .object({
+        apiVersion: z.literal(DEPLOYER_MANIFEST_API_VERSION),
+        kind: z.literal('Environment'),
+        environment: manifestEnvironmentSchema,
+    })
+    .strict()
+export type ConfigRepoEnvironmentDocument = z.infer<
+    typeof configRepoEnvironmentDocumentSchema
+>
+
+export const configRepoDocumentSchema = z.discriminatedUnion('kind', [
+    configRepoOrgDocumentSchema,
+    configRepoProjectDocumentSchema,
+    configRepoServiceDocumentSchema,
+    configRepoEnvironmentDocumentSchema,
+])
+export type ConfigRepoDocument = z.infer<typeof configRepoDocumentSchema>
+
+/** File path → document kind. A file whose `kind` disagrees is refused. */
+export const CONFIG_REPO_LAYOUT = [
+    { kind: 'Organization', pattern: /^org\/[a-z0-9][a-z0-9-]*\.yaml$/ },
+    {
+        kind: 'Project',
+        pattern: /^projects\/[a-z0-9][a-z0-9-]*\/project\.yaml$/,
+    },
+    {
+        kind: 'Service',
+        pattern: /^services\/[a-z0-9][a-z0-9-]*\/service\.yaml$/,
+    },
+    { kind: 'Environment', pattern: /^environments\/[a-z0-9][a-z0-9-]*\.yaml$/ },
+] as const
+
+// ─── Commit trust ───────────────────────────────────────────────────────────
+
+export const configCommitTrustSchema = z.object({
+    status: z.enum(['trusted', 'untrusted']),
+    /** Which rule accepted it; null when nothing did. */
+    via: z.enum(['signature', 'author', 'open']).nullable(),
+    signerFingerprint: z.string().nullable(),
+})
+export type ConfigCommitTrust = z.infer<typeof configCommitTrustSchema>
+
+export const configCommitSchema = z.object({
+    sha: z.string(),
+    parents: z.array(z.string()),
+    authorName: z.string(),
+    authorEmail: z.string(),
+    authoredAt: z.string(),
+    subject: z.string(),
+    trust: configCommitTrustSchema,
+})
+export type ConfigCommit = z.infer<typeof configCommitSchema>
+
+export const configRepoStatusSchema = z.object({
+    head: configCommitSchema.nullable(),
+    remoteUrl: z.string().nullable(),
+    /** Uncommitted or untracked files: a plan from a dirty tree is refused. */
+    dirty: z.boolean(),
+    policy: z.object({
+        trustedSigners: z.array(z.string()),
+        trustedAuthors: z.array(z.string()),
+        allowUntrusted: z.boolean(),
+    }),
+    revisionCount: z.number().int().nonnegative(),
+})
+export type ConfigRepoStatus = z.infer<typeof configRepoStatusSchema>
+
+// ─── Plan ───────────────────────────────────────────────────────────────────
+
+export const configRepoFileIssueSchema = z.object({
+    /** Repository path (or `<composed>` for a cross-file error). */
+    file: z.string(),
+    message: z.string(),
+})
+export type ConfigRepoFileIssue = z.infer<typeof configRepoFileIssueSchema>
+
+/** One project's slice of a repo plan — the manifest engine's own shapes. */
+export const configRepoProjectPlanSchema = z.object({
+    project: z.string(),
+    /** Null when the project does not exist yet (create). */
+    projectId: z.uuid().nullable(),
+    manifestHash: z.string(),
+    planHash: z.string(),
+    noop: z.boolean(),
+    summary: manifestPlanSummarySchema,
+    changes: z.array(manifestChangeSchema),
+    issues: z.array(manifestIssueSchema),
+    resolvedConfig: manifestResolvedConfigSchema,
+    preview: manifestPreviewViewSchema.nullable(),
+})
+export type ConfigRepoProjectPlan = z.infer<typeof configRepoProjectPlanSchema>
+
+export const configPlanSchema = z.object({
+    commit: z.string(),
+    /** Hash of every project plan; `apply` refuses a different one. */
+    planHash: z.string(),
+    trust: configCommitTrustSchema,
+    /** The org document, when the commit contains one. */
+    organization: z.string().nullable(),
+    projects: z.array(configRepoProjectPlanSchema),
+    /** Documents that failed validation. Non-empty means apply is refused. */
+    errors: z.array(configRepoFileIssueSchema),
+    summary: z.object({
+        create: z.number().int().nonnegative(),
+        update: z.number().int().nonnegative(),
+        unchanged: z.number().int().nonnegative(),
+        errors: z.number().int().nonnegative(),
+    }),
+})
+export type ConfigPlan = z.infer<typeof configPlanSchema>
+
+// ─── Apply / rollback ───────────────────────────────────────────────────────
+
+export const configRepoAppliedProjectSchema = z.object({
+    project: z.string(),
+    projectId: z.uuid(),
+    applied: z.array(
+        z.object({
+            entity: z.string(),
+            name: z.string(),
+            action: z.enum(['create', 'update']),
+        })
+    ),
+    /** Changes deliberately not performed (removal never deletes). */
+    skipped: z.array(z.object({ name: z.string(), reason: z.string() })),
+})
+export type ConfigRepoAppliedProject = z.infer<
+    typeof configRepoAppliedProjectSchema
+>
+
+export const configApplyResultSchema = z.object({
+    commit: z.string(),
+    planHash: z.string(),
+    revisionId: z.uuid().nullable(),
+    /** False when the same commit+plan was already applied: apply is idempotent. */
+    applied: z.boolean(),
+    projects: z.array(configRepoAppliedProjectSchema),
+    appliedAt: z.string().nullable(),
+})
+export type ConfigApplyResult = z.infer<typeof configApplyResultSchema>
+
+export const configRollbackResultSchema = configApplyResultSchema.extend({
+    rolledBackTo: z.string(),
+})
+export type ConfigRollbackResult = z.infer<typeof configRollbackResultSchema>
+
+// ─── Drift / history / lock ─────────────────────────────────────────────────
+
+export const configDriftSchema = z.object({
+    commit: z.string(),
+    planHash: z.string(),
+    drifted: z.boolean(),
+    projects: z.array(
+        z.object({
+            project: z.string(),
+            projectId: z.uuid(),
+            managed: z.boolean(),
+            changes: z.array(
+                z.object({
+                    entity: z.string(),
+                    name: z.string(),
+                    action: manifestChangeActionSchema,
+                    fields: z.array(z.string()),
+                })
+            ),
+        })
+    ),
+    /** Live resources no file declares. Reported, never deleted. */
+    unmanaged: z.object({
+        projects: z.array(z.string()),
+        services: z.array(z.object({ project: z.string(), name: z.string() })),
+        environments: z.array(
+            z.object({ project: z.string(), name: z.string() })
+        ),
+    }),
+})
+export type ConfigDrift = z.infer<typeof configDriftSchema>
+
+export const configRevisionSchema = z.object({
+    id: z.uuid(),
+    commit: z.string(),
+    parents: z.array(z.string()),
+    authorName: z.string(),
+    authorEmail: z.string(),
+    operation: z.enum(['apply', 'rollback']),
+    rollbackOf: z.string().nullable(),
+    /** The plan the caller approved. */
+    expectedPlanHash: z.string(),
+    /** The plan recomputed at apply time; a mismatch is a stale/dirty plan. */
+    actualPlanHash: z.string(),
+    appliedAt: z.string(),
+    appliedBy: z.string().nullable(),
+})
+export type ConfigRevision = z.infer<typeof configRevisionSchema>
+
+export const configManagedSchema = z.object({
+    /** Fields the applied files own, per resource (the UI write lock). */
+    resources: z.array(
+        z.object({
+            resource: z.enum(['organization', 'project', 'environment', 'service']),
+            name: z.string(),
+            project: z.string().nullable(),
+            fields: z.array(z.string()),
+        })
+    ),
+})
+export type ConfigManaged = z.infer<typeof configManagedSchema>
+
+export const configSyncResultSchema = z.object({
+    updated: z.boolean(),
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    remoteUrl: z.string(),
+})
+export type ConfigSyncResult = z.infer<typeof configSyncResultSchema>
+
+// ─── Procedures ─────────────────────────────────────────────────────────────
+// POST throughout: plan/apply are commands (apply writes state), and a proxy
+// that cached a GET must never be able to replay one.
+
+const statusOps = standard.zod(configRepoStatusSchema, 'configStatus')
+export const configRepoStatusContract = statusOps
+    .create()
+    .summary('Repository head, dirty state and trust policy')
+    .path('/config-repo/status')
+    .input((b) => b.body(z.object({})))
+    .output(configRepoStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const planOps = standard.zod(configPlanSchema, 'configPlan')
+export const configRepoPlanContract = planOps
+    .create()
+    .summary('Diff a repository commit against live state (no effects)')
+    .path('/config-repo/plan')
+    .input((b) => b.body(z.object({ commit: commitShaSchema.optional() })))
+    .output(configPlanSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const applyOps = standard.zod(configApplyResultSchema, 'configApply')
+export const configRepoApplyContract = applyOps
+    .create()
+    .summary('Apply a repository commit (idempotent, ledgered)')
+    .path('/config-repo/apply')
+    .input((b) =>
+        b.body(
+            z.object({
+                commit: commitShaSchema,
+                planHash: z.string().min(1),
+            })
+        )
+    )
+    .output(configApplyResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const rollbackOps = standard.zod(configRollbackResultSchema, 'configRollback')
+export const configRepoRollbackContract = rollbackOps
+    .create()
+    .summary('Roll back by applying a prior commit')
+    .path('/config-repo/rollback')
+    .input((b) =>
+        b.body(
+            z.object({
+                toCommit: commitShaSchema,
+                planHash: z.string().min(1).optional(),
+            })
+        )
+    )
+    .output(configRollbackResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const driftOps = standard.zod(configDriftSchema, 'configDrift')
+export const configRepoDriftContract = driftOps
+    .create()
+    .summary('Compare the repository with live state')
+    .path('/config-repo/drift')
+    .input((b) => b.body(z.object({ commit: commitShaSchema.optional() })))
+    .output(configDriftSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const historyOps = standard.zod(
+    z.object({ revisions: z.array(configRevisionSchema) }),
+    'configHistory'
+)
+export const configRepoHistoryContract = historyOps
+    .create()
+    .summary('The config revision ledger')
+    .path('/config-repo/history')
+    .input((b) =>
+        b.body(
+            z.object({
+                limit: z.number().int().min(1).max(200).default(50),
+            })
+        )
+    )
+    .output(z.object({ revisions: z.array(configRevisionSchema) }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const managedOps = standard.zod(configManagedSchema, 'configManaged')
+export const configRepoManagedContract = managedOps
+    .create()
+    .summary('Fields the applied files own (the UI write lock)')
+    .path('/config-repo/managed')
+    .input((b) =>
+        b.body(
+            z.object({
+                project: z.string().optional(),
+                service: z.string().optional(),
+            })
+        )
+    )
+    .output(configManagedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const syncOps = standard.zod(configSyncResultSchema, 'configSync')
+export const configRepoSyncContract = syncOps
+    .create()
+    .summary('Fast-forward the local repository from its remote')
+    .path('/config-repo/sync')
+    .input((b) => b.body(z.object({ branch: z.string().min(1).optional() })))
+    .output(configSyncResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const configRepoContract = oc.router({
+    status: configRepoStatusContract,
+    plan: configRepoPlanContract,
+    apply: configRepoApplyContract,
+    rollback: configRepoRollbackContract,
+    drift: configRepoDriftContract,
+    history: configRepoHistoryContract,
+    managed: configRepoManagedContract,
+    sync: configRepoSyncContract,
+})
+export type ConfigRepoContract = typeof configRepoContract

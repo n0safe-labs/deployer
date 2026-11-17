@@ -85,10 +85,16 @@ export function makeDatabaseInstance(
 
     const settings = () => {
         const managed = config.settings()
+        // SEC-020: no default password — a known one on a database service is not a password.
+        if (managed.password === undefined || managed.password === '') {
+            throw new Error(
+                'MANAGED_DATABASE_PASSWORD is required to create a database instance (or set MANAGED_DATABASE_PASSWORD_FILE for a Docker secret)'
+            )
+        }
         return {
             image: managed.image ?? 'postgres:16-alpine',
             user: managed.user ?? 'deployer',
-            password: managed.password ?? 'deployer',
+            password: managed.password,
             dbName: managed.name ?? 'deployer',
             dataVolume: `${managed.dataVolumeBase ?? 'deployer-database-data'}-${alias}`,
         }

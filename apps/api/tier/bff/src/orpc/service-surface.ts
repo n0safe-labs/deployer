@@ -12,7 +12,7 @@
  * ── WHY THE SAME LIST IS REPEATED IN THE OTHER APP ──────────────────────────
  * The BFF (which SERVES these) and the web app (which CALLS them) must agree on what
  * exists and under which key. Neither can import the other, and the package cannot
- * hold it, so the list is duplicated and `scripts/check-service-surface-parity.py`
+ * hold it, so the list is duplicated and `scripts/check-service-surface-parity.ts`
  * fails the build if the two diverge. A test that compares them is the guarantee;
  * a comment saying "keep these in sync" is not.
  *
@@ -29,6 +29,7 @@ import {
     meshContract,
     nodesContract,
     platformContract,
+    previewsContract,
     providerSchemaContract,
     providersContract,
     reachabilityContract,
@@ -50,7 +51,11 @@ import {
     serviceContract,
     servicePreviewTopologyContract,
 } from '@deployer/project-contracts'
-import { deploymentContract, dockerContract } from '@deployer/runtime-contracts'
+import {
+    databaseContract,
+    deploymentContract,
+    dockerContract,
+} from '@deployer/runtime-contracts'
 
 /**
  * The SERVICE namespaces the API surface carries, in one place.
@@ -94,6 +99,7 @@ export function serviceSurface() {
         domain: domainContract,
 
         // runtime
+        database: databaseContract,
         deployment: deploymentContract,
         docker: dockerContract,
 
@@ -101,6 +107,7 @@ export function serviceSurface() {
         cluster: clusterContract,
         nodes: nodesContract,
         providers: providersContract,
+        previews: previewsContract,
         providerSchema: providerSchemaContract,
         reachability: reachabilityContract,
         mesh: meshContract,

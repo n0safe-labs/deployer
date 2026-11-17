@@ -25,7 +25,7 @@ Docker Swarm provides all of that natively:
 This design documents how the platform **adopts Swarm as the execution backend** while keeping the mesh as the control plane — including the three requirements:
 
 1. **Single-node unified mode** — a one-node fleet runs a real Swarm cluster (manager + worker on the same node) so the **same API code path** serves dev, single-node prod, and multi-node prod. See [`01-single-node-unified-mode.md`](./01-single-node-unified-mode.md).
-2. **Mesh-based master election** — when multiple nodes exist, the platform elects the best Swarm master ("controlling manager") with a weighted scoring algorithm, quorum awareness, and hysteresis. See [`02-master-election-algorithm.md`](./02-master-election-algorithm.md).
+2. ~~**Mesh-based master election**~~ — **cancelled 2026-11-18 (`CLUSTER-014`)**: the platform has no elected master. Docker Swarm's Raft leader is the only leader, read from the engine. The design is kept for the record in [`02-master-election-algorithm.md`](./02-master-election-algorithm.md).
 3. **Shared nodes** — no node is a dedicated worker: every node runs control-plane and user workloads except where a hard constraint is justified. See [`04-node-sharing-and-placement.md`](./04-node-sharing-and-placement.md).
 
 ## 2. Terminology (single source of truth)
@@ -35,12 +35,12 @@ This design documents how the platform **adopts Swarm as the execution backend**
 | **Swarm cluster** | The Docker Swarm instance created by `docker swarm init`. One per environment/fleet. |
 | **Swarm manager** | A node with Raft quorum membership (`docker node ls` shows `Leader`/`Reachable`). Runs the orchestrator. |
 | **Swarm worker** | A node joined to the cluster via a worker join-token. Executes tasks only. |
-| **Controlling manager (master)** | The single swarm manager elected by the **platform** (mesh election) that owns cluster-level orchestration decisions. "Master" in this repo = this elected node, not the Raft leader (Swarm's own Raft leader can differ transiently). |
+| **Controlling manager (master)** | The swarm's **Raft leader**, as the engine reports it (`ManagerStatus.Leader`). There is no platform election: `cluster.getMaster` reads the engine snapshot and `cluster-events` republishes it on Docker node events (`CLUSTER-014`). |
 | **Eligible node** | Mesh node that is reachable, authenticated, and has a healthy Docker engine with cluster (swarm) connectivity. |
-| **Hot standby (candidate master)** | Eligible node kept **as a swarm manager** (quorum member) so it can win an election without promotion latency. |
+| **Hot standby (candidate master)** | Eligible node kept **as a swarm manager** (quorum member) so Raft can fail over without a promotion step. |
 | **Node role (platform)** | `control` \| `worker` \| `both` (default `both`) — a **placement preference**, not a hard partition. |
 | **Quorum** | Odd number of swarm managers, default `min(3, nodeCount)`. |
-| **Mesh election term** | Monotonic epoch stored in shared PostgreSQL (`cluster.master.term`). Larger term wins; prevents split-brain. |
+| ~~**Mesh election term**~~ | Removed with the election (`CLUSTER-014`); Raft owns terms. |
 
 ## 3. Target topology
 
@@ -77,7 +77,7 @@ graph TB
 Key properties:
 
 - **All nodes are workers AND control-plane hosts.** The swarm managers (quorum) additionally run the Raft control plane, but still schedule user workloads. There are no dedicated worker-only nodes (see `04-node-sharing-and-placement.md`).
-- **Exactly one controlling manager** at a time, guarded by a CAS record + term in shared PG. Swarm's own Raft leader may differ transiently; platform writes always go through the elected master.
+- **Exactly one leader** at a time: the swarm's Raft leader. No platform CAS, no platform term (`CLUSTER-014` deleted the election); cluster-level decisions read the engine snapshot rather than a locally claimed "master" row.
 - **The mesh is the control plane** for the platform: node discovery, heartbeats, stream routing, secret sharing (join tokens), and election.
 - **Swarm is the execution backend** for user services and (in multi-node prod) the platform services themselves.
 

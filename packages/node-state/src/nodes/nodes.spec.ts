@@ -508,12 +508,59 @@ describe('ClusterNodeInventoryRepository', () => {
         await run(repository.upsertFromEngine(engineNode('a')))
         await run(repository.upsertFromEngine(engineNode('b')))
 
-        expect(await run(repository.markMissingNodeDown(['a']))).toBe(1)
+        // The sweep starts after both rows already exist and are visible in it.
+        const sweepStartedAt = new Date(Date.now() + 1).toISOString()
+        expect(
+            await run(repository.markMissingNodeDown(['a'], sweepStartedAt))
+        ).toBe(1)
 
         const states = Object.fromEntries(
             (await run(repository.list())).map((row) => [row.nodeId, row.state])
         )
         expect(states).toEqual({ a: 'active', b: 'down' })
+    })
+
+    it('leaves a node another sweep re-observed alone (no false node.down)', async () => {
+        // The read-then-write version listed the rows, then wrote each unseen one to `down`
+        // unconditionally: a concurrent sweep's fresh `active` row was clobbered, and the
+        // transition subscriber announced a node that had never left. The sweep's start instant
+        // is now part of the condition, so a newer observation cannot be overwritten.
+        const repository = new ClusterNodeInventoryRepository.live(database)
+        await run(repository.upsertFromEngine(engineNode('a')))
+
+        const sweepStartedAt = new Date().toISOString()
+        // Another sweep re-observes `a` after this sweep began.
+        await run(repository.upsertFromEngine(engineNode('a')))
+
+        expect(
+            await run(repository.markMissingNodeDown([], sweepStartedAt))
+        ).toBe(0)
+        expect(await run(repository.findByNodeId('a'))).toEqual(
+            expect.objectContaining({ state: 'active' })
+        )
+    })
+
+    it('is a no-op on a node already marked down', async () => {
+        const repository = new ClusterNodeInventoryRepository.live(database)
+        await run(repository.upsertFromEngine(engineNode('a')))
+
+        const sweepStartedAt = new Date(Date.now() + 1).toISOString()
+        expect(
+            await run(repository.markMissingNodeDown([], sweepStartedAt))
+        ).toBe(1)
+        expect(
+            await run(repository.markMissingNodeDown([], sweepStartedAt))
+        ).toBe(0)
+    })
+
+    it('drops the row of a node removed from the swarm (idempotent)', async () => {
+        const repository = new ClusterNodeInventoryRepository.live(database)
+        await run(repository.upsertFromEngine(engineNode('a')))
+
+        expect(await run(repository.deleteByNodeId('a'))).toBe(1)
+        expect(await run(repository.findByNodeId('a'))).toBeNull()
+        // A removed node re-run is the desired end state, not a failure.
+        expect(await run(repository.deleteByNodeId('a'))).toBe(0)
     })
 
     it('is empty, not an error, when listed before the schema exists', async () => {

@@ -111,6 +111,26 @@ describe('ServiceClient', () => {
         )
     })
 
+    it('carries a claim on the claim client and never reuses it, since a claim is per call', async () => {
+        const ServiceClient = await load(undefined)
+        const clients = new ServiceClient.live()
+        const client = clients.claimClientFor(
+            'project',
+            contract as never,
+            'claim-1'
+        ) as unknown as PingClient
+
+        await client.ping()
+
+        const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit]
+        expect(new Headers(init.headers).get('x-actor-claim')).toBe('claim-1')
+        expect(
+            clients.claimClientFor('project', contract as never, 'claim-1')
+        ).not.toBe(
+            clients.claimClientFor('project', contract as never, 'claim-2')
+        )
+    })
+
     it('carries the caller credential on a per-call client instead of going anonymous', async () => {
         const ServiceClient = await load(undefined)
         const clients = new ServiceClient.live()

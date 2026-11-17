@@ -86,6 +86,8 @@ export const templateSetResolveInputSchema = z.object({
             route: templateResolverChainInputSchema.optional(),
             preview: templateResolverChainInputSchema.optional(),
             dependency: templateResolverChainInputSchema.optional(),
+            app: templateResolverChainInputSchema.optional(),
+            database: templateResolverChainInputSchema.optional(),
         })
         .partial(),
 })
@@ -102,6 +104,8 @@ export const templateSetResolveResultSchema = z.object({
         route: templateResolveResultSchema.optional(),
         preview: templateResolveResultSchema.optional(),
         dependency: templateResolveResultSchema.optional(),
+        app: templateResolveResultSchema.optional(),
+        database: templateResolveResultSchema.optional(),
     }),
     issues: z.array(templateValidationIssueSchema).default([]),
 })

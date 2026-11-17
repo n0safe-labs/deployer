@@ -1,0 +1,250 @@
+import type {
+    ManagedDatabaseEngine,
+    SwarmServiceSpecInput,
+} from '@deployer/contracts-entities'
+
+/** Where each engine keeps its data inside the container. */
+export const DATABASE_DATA_PATHS = Object.freeze({
+    postgres: '/var/lib/postgresql/data',
+    mysql: '/var/lib/mysql',
+    mariadb: '/var/lib/mysql',
+    mongodb: '/data/db',
+    redis: '/data',
+} satisfies Record<ManagedDatabaseEngine, string>)
+
+/** The env var each engine reads for the generated password (also used by the dump commands). */
+export const DATABASE_PASSWORD_ENV = Object.freeze({
+    postgres: 'POSTGRES_PASSWORD',
+    mysql: 'MYSQL_PASSWORD',
+    mariadb: 'MARIADB_PASSWORD',
+    mongodb: 'MONGO_INITDB_ROOT_PASSWORD',
+    redis: 'REDIS_PASSWORD',
+} satisfies Record<ManagedDatabaseEngine, string>)
+
+export const MANAGED_DATABASE_OVERLAY = 'deployer-managed-databases'
+
+export function managedDatabaseVolumeName(serviceId: string): string {
+    return `deployer-db-${serviceId.replace(/-/g, '').slice(0, 16)}`
+}
+
+export function managedDatabaseServiceName(
+    projectId: string,
+    name: string
+): string {
+    return `db-${projectId.slice(0, 8)}-${name}`
+        .toLowerCase()
+        .replace(/[^a-z0-9-]/g, '-')
+        .slice(0, 63)
+}
+
+/**
+ * The engine's own environment. Values come from the caller, which generated
+ * and SEALED them; this function only names them the way each image expects.
+ */
+export function databaseEnvironment(
+    engine: ManagedDatabaseEngine,
+    input: {
+        readonly databaseName: string
+        readonly username: string
+        readonly password: string
+    }
+): string[] {
+    switch (engine) {
+        case 'postgres':
+            return [
+                `POSTGRES_DB=${input.databaseName}`,
+                `POSTGRES_USER=${input.username}`,
+                `POSTGRES_PASSWORD=${input.password}`,
+            ]
+        case 'mysql':
+            return [
+                `MYSQL_DATABASE=${input.databaseName}`,
+                `MYSQL_USER=${input.username}`,
+                `MYSQL_PASSWORD=${input.password}`,
+                // ponytail: the root account shares the generated password. Split it
+                // when an operator asks for separate root credentials (FEAT-007).
+                `MYSQL_ROOT_PASSWORD=${input.password}`,
+            ]
+        case 'mariadb':
+            return [
+                `MARIADB_DATABASE=${input.databaseName}`,
+                `MARIADB_USER=${input.username}`,
+                `MARIADB_PASSWORD=${input.password}`,
+                `MARIADB_ROOT_PASSWORD=${input.password}`,
+            ]
+        case 'mongodb':
+            return [
+                `MONGO_INITDB_DATABASE=${input.databaseName}`,
+                `MONGO_INITDB_ROOT_USERNAME=${input.username}`,
+                `MONGO_INITDB_ROOT_PASSWORD=${input.password}`,
+            ]
+        case 'redis':
+            return [`REDIS_PASSWORD=${input.password}`]
+    }
+}
+
+function databaseArgs(
+    engine: ManagedDatabaseEngine,
+    password: string
+): string[] {
+    // Redis has no image-level password variable; `requirepass` is the only way.
+    return engine === 'redis'
+        ? ['redis-server', '--requirepass', password, '--appendonly', 'yes']
+        : []
+}
+
+function databaseHealthcheck(
+    engine: ManagedDatabaseEngine,
+    input: { readonly databaseName: string; readonly username: string }
+): { test: string[]; intervalMs: number; timeoutMs: number; retries: number; startPeriodMs: number } {
+    const test =
+        engine === 'postgres'
+            ? ['CMD-SHELL', `pg_isready -U ${input.username} -d ${input.databaseName}`]
+            : engine === 'mysql'
+              ? ['CMD-SHELL', 'mysqladmin ping -h 127.0.0.1 --silent']
+              : engine === 'mariadb'
+                ? ['CMD-SHELL', 'healthcheck.sh --connect --innodb_initialized']
+                : engine === 'mongodb'
+                  ? ['CMD-SHELL', "mongosh --quiet --eval 'db.adminCommand(\"ping\")'"]
+                  : ['CMD-SHELL', 'redis-cli ping']
+    return {
+        test,
+        intervalMs: 10_000,
+        timeoutMs: 5_000,
+        retries: 12,
+        startPeriodMs: 10_000,
+    }
+}
+
+/**
+ * A managed database as a swarm service: one replica, a named data volume, a
+ * healthcheck, and NO host publish unless the caller asked for one (which the
+ * platform expires). Pure data; the provisioner is what makes the engine match.
+ */
+export function buildManagedDatabaseSpec(input: {
+    readonly engine: ManagedDatabaseEngine
+    readonly serviceName: string
+    readonly image: string
+    readonly port: number
+    readonly volumeName: string
+    readonly databaseName: string
+    readonly username: string
+    readonly password: string
+    readonly publicPort?: number | null
+    readonly labels?: Record<string, string>
+}): SwarmServiceSpecInput {
+    return {
+        name: input.serviceName,
+        image: input.image,
+        mode: 'replicated',
+        replicas: 1,
+        env: databaseEnvironment(input.engine, input),
+        command: [],
+        args: databaseArgs(input.engine, input.password),
+        labels: {
+            'deployer.managed': 'true',
+            'deployer.managed_kind': 'database',
+            'deployer.database_engine': input.engine,
+            ...(input.labels ?? {}),
+        },
+        containerLabels: {},
+        mounts: [
+            {
+                type: 'volume',
+                source: input.volumeName,
+                target: DATABASE_DATA_PATHS[input.engine],
+                readOnly: false,
+            },
+        ],
+        placementPreferences: [],
+        placementConstraints: [],
+        resourcesLimits: {},
+        resourcesReservations: {},
+        networks: [
+            {
+                target: MANAGED_DATABASE_OVERLAY,
+                aliases: [input.serviceName],
+            },
+        ],
+        healthcheck: databaseHealthcheck(input.engine, input),
+        // The data directory is exclusive: a replacement task must never run
+        // beside the old one, or a fresh volume initialises over a live one.
+        updateConfig: {
+            parallelism: 1,
+            delayMs: 0,
+            order: 'stop-first',
+            failureAction: 'rollback',
+        },
+        endpointMode: 'dnsrr',
+        stopGracePeriodSeconds: 60,
+        endpointPorts:
+            input.publicPort === undefined || input.publicPort === null
+                ? []
+                : [
+                      {
+                          targetPort: input.port,
+                          publishedPort: input.publicPort,
+                          protocol: 'tcp',
+                          publishMode: 'ingress',
+                      },
+                  ],
+    }
+}
+
+/** The URI a caller pastes into an application. */
+export function databaseConnectionString(input: {
+    readonly engine: ManagedDatabaseEngine
+    readonly host: string
+    readonly port: number
+    readonly databaseName: string
+    readonly username: string
+    readonly password: string
+}): string {
+    const user = encodeURIComponent(input.username)
+    const password = encodeURIComponent(input.password)
+    const host = `${input.host}:${String(input.port)}`
+    switch (input.engine) {
+        case 'postgres':
+            return `postgresql://${user}:${password}@${host}/${input.databaseName}`
+        case 'mysql':
+        case 'mariadb':
+            return `mysql://${user}:${password}@${host}/${input.databaseName}`
+        case 'mongodb':
+            return `mongodb://${user}:${password}@${host}/${input.databaseName}?authSource=admin`
+        case 'redis':
+            return `redis://:${password}@${host}`
+    }
+}
+
+/**
+ * The command that writes a dump to stdout, base64-encoded so the exec channel
+ * (which transports text) cannot corrupt binary output. Runs INSIDE the
+ * database container, so the credentials are the ones already in its env.
+ */
+export function databaseDumpCommand(
+    engine: ManagedDatabaseEngine
+): string[] {
+    const shell = (script: string) => ['sh', '-c', script]
+    switch (engine) {
+        case 'postgres':
+            return shell(
+                'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc 2>/dev/null | base64'
+            )
+        case 'mysql':
+            return shell(
+                'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump --single-transaction -u "$MYSQL_USER" "$MYSQL_DATABASE" 2>/dev/null | base64'
+            )
+        case 'mariadb':
+            return shell(
+                'MYSQL_PWD="$MARIADB_PASSWORD" mariadb-dump --single-transaction -u "$MARIADB_USER" "$MARIADB_DATABASE" 2>/dev/null | base64'
+            )
+        case 'mongodb':
+            return shell(
+                'mongodump --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive 2>/dev/null | base64'
+            )
+        case 'redis':
+            return shell(
+                'redis-cli --no-auth-warning -a "$REDIS_PASSWORD" --rdb /tmp/backup.rdb 2>/dev/null >/dev/null && base64 /tmp/backup.rdb && rm -f /tmp/backup.rdb'
+            )
+    }
+}

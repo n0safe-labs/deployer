@@ -15,7 +15,9 @@
  */
 
 import type {
+    SwarmConfigRef,
     SwarmHealthcheckConfig,
+    SwarmSecretRef,
     SwarmServiceSpecInput,
     SwarmUpdateConfig,
 } from '@deployer/contracts-entities'
@@ -47,6 +49,12 @@ export function toDockerServiceSpec(
                       ReadOnly: m.readOnly,
                   })),
               }
+            : {}),
+        ...(input.secrets && input.secrets.length > 0
+            ? { Secrets: input.secrets.map(toSecretReference) }
+            : {}),
+        ...(input.configs && input.configs.length > 0
+            ? { Configs: input.configs.map(toConfigReference) }
             : {}),
         ...(input.healthcheck
             ? { HealthCheck: toHealthConfig(input.healthcheck) }
@@ -165,6 +173,33 @@ export function toDockerServiceSpec(
                       })),
                   }
                 : {}),
+        },
+    }
+}
+
+/**
+ * Docker mounts a secret at `/run/secrets/<File.Name>` unless the name is an
+ * absolute path. Emitting the default name explicitly keeps the mount point the
+ * documented one instead of an engine default we do not control.
+ */
+function toSecretReference(ref: SwarmSecretRef): Docker.SecretReference {
+    return {
+        SecretName: ref.source,
+        File: {
+            Name: ref.target ?? ref.source,
+            ...(ref.uid !== undefined ? { UID: ref.uid } : {}),
+            ...(ref.gid !== undefined ? { GID: ref.gid } : {}),
+            ...(ref.mode !== undefined ? { Mode: ref.mode } : {}),
+        },
+    }
+}
+
+function toConfigReference(ref: SwarmConfigRef): Docker.ConfigReference {
+    return {
+        ConfigName: ref.source,
+        File: {
+            Name: ref.target ?? ref.source,
+            Mode: ref.mode,
         },
     }
 }

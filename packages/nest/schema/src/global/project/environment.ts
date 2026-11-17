@@ -313,6 +313,14 @@ export const environmentServices = pgTable('environment_services', {
 // Variable templates - reusable variable configurations
 export const variableTemplates = pgTable('variable_templates', {
     id: uuid('id').primaryKey().defaultRandom(),
+    /**
+     * The owning project (PROJ-008). NULL means a platform-curated/global
+     * template: readable by every project, editable by none — only a template
+     * whose `projectId` matches may be updated or deleted by that project.
+     */
+    projectId: uuid('project_id').references(() => projects.id, {
+        onDelete: 'cascade',
+    }),
     name: text('name').notNull(),
     description: text('description'),
     // Template content

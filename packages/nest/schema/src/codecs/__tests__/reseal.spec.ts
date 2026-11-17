@@ -375,6 +375,35 @@ describe('resealEncryptedColumns', () => {
         )
     })
 
+    it('seals URL-shaped plaintext instead of mistaking its segments for ciphertext (ARCH-013)', async () => {
+        // The retired `backfill-env-secrets` used a "four `:`-segments" heuristic
+        // and therefore SKIPPED a plaintext database URL — then every read threw.
+        // The explicit `enc:v1:` marker is the whole fix; this pins it.
+        const url = 'postgres://user:pass@db.internal:5432/app'
+        const rows = new Map([['1', url]])
+        m.codec.configureSealing(sealer)
+
+        const report = await m.reseal.resealEncryptedColumns(
+            memoryStore(rows),
+            [target],
+            { dryRun: false }
+        )
+        expect(report.columns[0]).toMatchObject({
+            unrecognised: ['1'],
+            resealed: 0,
+        })
+        expect(rows.get('1')).toBe(url)
+
+        const sealed = await m.reseal.resealEncryptedColumns(
+            memoryStore(rows),
+            [target],
+            { dryRun: false, sealPlaintext: true }
+        )
+        expect(sealed.totalRemaining).toBe(0)
+        expect(rows.get('1')).toMatch(/^enc:v1:/)
+        expect(m.codec.decryptSecret(rows.get('1') ?? '')).toBe(url)
+    })
+
     it('refuses to run when no sealing codec is configured (it would upgrade nothing)', async () => {
         const store = memoryStore(seeded())
 
@@ -642,5 +671,88 @@ describe('countStoredKeys and rewriteToKey: moving rows to the current generatio
                 dryRun: false,
             })
         ).rejects.toThrow('does not seal under column:9')
+    })
+})
+
+describe('jsonb env columns (PROJ-020)', () => {
+    it('finds an encryptedJson column by probing and marks it as jsonb', async () => {
+        const { codec, reseal } = await fresh()
+        codec.configureSchemaCodecs({ sealing: sealer })
+        const table = pgTable('services_probe', {
+            id: text('id').primaryKey(),
+            environmentVariables: codec
+                .encryptedJson('environment_variables')
+                .$type<Record<string, string>>(),
+        })
+
+        expect(reseal.findEncryptedColumns({ table }).targets).toEqual([
+            {
+                table: 'services_probe',
+                column: 'environment_variables',
+                primaryKey: 'id',
+                type: 'jsonb',
+            },
+        ])
+    })
+
+    it('treats an unsealed jsonb row as plaintext, never as legacy ciphertext', async () => {
+        const { codec, reseal } = await fresh()
+        codec.configureSchemaCodecs({ sealing: sealer })
+        // A pre-codec row: one jsonb OBJECT, rendered to text by the store.
+        const plain = JSON.stringify({ A: '1', B: '2' })
+        const store = {
+            readUnsealed: (_t: unknown, afterId: string | null) =>
+                Promise.resolve(
+                    afterId === null ? [{ id: '1', value: plain }] : []
+                ),
+            replace: () => Promise.resolve(true),
+            countUnsealed: () => Promise.resolve(0),
+            countByKey: () => Promise.resolve({}),
+            readNotUnderKey: () => Promise.resolve([]),
+        }
+
+        const report = await reseal.resealEncryptedColumns(
+            store,
+            [
+                {
+                    table: 'services',
+                    column: 'environment_variables',
+                    primaryKey: 'id',
+                    type: 'jsonb' as const,
+                },
+            ],
+            { dryRun: true, sealPlaintext: true }
+        )
+
+        // `plain` splits into four ':' parts only by accident; a jsonb column
+        // must never decode a JSON object as the old hex ciphertext.
+        expect(report.columns[0]?.unrecognised).toEqual([])
+        expect(report.columns[0]?.scanned).toBe(1)
+    })
+
+    it('reads and writes a jsonb target through #>> and to_jsonb', async () => {
+        const { reseal } = await fresh()
+        const queries: string[] = []
+        const store = new reseal.PgResealStore({
+            query: (text: string) => {
+                queries.push(text)
+                return Promise.resolve({ rows: [] })
+            },
+        })
+        const target = {
+            table: 'services',
+            column: 'environment_variables',
+            primaryKey: 'id',
+            type: 'jsonb' as const,
+        }
+
+        await store.readUnsealed(target, null, 10)
+        await store.replace(target, '1', 'old', 'new')
+
+        expect(queries[0]).toContain(`("environment_variables" #>> '{}')`)
+        expect(queries[1]).toContain(
+            `SET "environment_variables" = to_jsonb($1::text)`
+        )
+        expect(queries[1]).toContain(`("environment_variables" #>> '{}') = $3`)
     })
 })

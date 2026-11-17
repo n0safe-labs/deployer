@@ -102,7 +102,9 @@ export function joinDraftToSelection(draft: SwarmParticipationDraft) {
  *  node either founds the cluster or joins one. */
 const MODES_BY_CONTEXT: Record<
     SwarmParticipationContext,
-    SwarmParticipationMode[]
+    // Non-empty on purpose: the first entry is the fallback when the draft's mode is not offered here, and a tuple
+    // makes that a compile-time fact instead of a `!` at the use site.
+    readonly [SwarmParticipationMode, ...SwarmParticipationMode[]]
 > = {
     founding: ['create'],
     joining: ['join'],
@@ -205,7 +207,7 @@ export function SwarmParticipationForm({
     const showModePicker = modes.length > 1
     const effectiveMode: SwarmParticipationMode = modes.includes(draft.mode)
         ? draft.mode
-        : modes[0]!
+        : modes[0]
     const joinFieldsVisible = effectiveMode === 'join'
 
     const selectedPolicy =

@@ -75,6 +75,7 @@ const mockEnvironment = {
 
 const mockTemplate = {
     id: 'tmpl-1',
+    projectId: 'proj-1',
     name: 'Default Template',
     description: null,
     variables: [],
@@ -145,6 +146,7 @@ describe('ProjectService', () => {
             findAccessibleProjectIds: vi.fn(() => Effect.succeed([])),
             create: vi.fn(() => Effect.succeed(mockProject)),
             update: vi.fn(() => Effect.succeed(null)),
+            patchSettings: vi.fn(() => Effect.succeed(null)),
             delete: vi.fn(() => Effect.void),
             getProjectStats: vi.fn(() =>
                 Effect.succeed({ _count: {}, latestDeployment: null })
@@ -576,6 +578,49 @@ describe('ProjectService', () => {
                 )
             ).rejects.toThrow(ProjectConflict)
         })
+
+        /**
+         * The read above can pass in BOTH requests: the unique index on
+         * `(project_id, user_id)` is what decides, and its loser is the `null` this checks.
+         * Without it the two inserts created two memberships and two "invited" events.
+         */
+        it('lets exactly one of two concurrent invites win, with one event', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findUserByEmail.mockReturnValue(Effect.succeed(mockUser))
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed(null)
+            )
+            let stored: typeof mockCollaborator | null = null
+            repository.createCollaborator.mockImplementation(() => {
+                if (stored !== null) return Effect.succeed(null)
+                stored = mockCollaborator
+                return Effect.succeed(mockCollaborator)
+            })
+
+            const results = await Promise.allSettled([
+                run(
+                    service.inviteCollaborator('proj-1', 'user-1', {
+                        email: 'other@example.com',
+                        role: 'deployer',
+                    })
+                ),
+                run(
+                    service.inviteCollaborator('proj-1', 'user-1', {
+                        email: 'other@example.com',
+                        role: 'deployer',
+                    })
+                ),
+            ])
+
+            expect(
+                results.filter((result) => result.status === 'fulfilled')
+            ).toHaveLength(1)
+            const loser = results.find(
+                (result) => result.status === 'rejected'
+            ) as PromiseRejectedResult
+            expect(loser.reason).toBeInstanceOf(ProjectConflict)
+            expect(events.emitEffect).toHaveBeenCalledTimes(1)
+        })
     })
 
     // ========================================
@@ -731,6 +776,114 @@ describe('ProjectService', () => {
         })
     })
 
+    describe('template project scoping (PROJ-008)', () => {
+        it('lists only the templates the project may see (global + own)', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findTemplatesByProject.mockReturnValue(
+                Effect.succeed([mockTemplate])
+            )
+
+            await run(service.listVariableTemplates('proj-1', 'user-1'))
+
+            expect(repository.findTemplatesByProject).toHaveBeenCalledWith(
+                'proj-1'
+            )
+        })
+
+        it('creates the template under the project the caller was checked on', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+
+            await run(
+                service.createVariableTemplate('proj-1', 'user-1', {
+                    name: 'Local',
+                })
+            )
+
+            expect(repository.createTemplate).toHaveBeenCalledWith(
+                expect.objectContaining({ projectId: 'proj-1' })
+            )
+        })
+
+        it('hides another project template from get', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findTemplateById.mockReturnValue(
+                Effect.succeed({ ...mockTemplate, projectId: 'other-project' })
+            )
+
+            await expect(
+                run(service.getVariableTemplate('proj-1', 'user-1', 'tmpl-1'))
+            ).rejects.toThrow(ResourceNotFound)
+        })
+
+        it('reads a global (ownerless) template', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            const globalTemplate = { ...mockTemplate, projectId: null }
+            repository.findTemplateById.mockReturnValue(
+                Effect.succeed(globalTemplate)
+            )
+
+            await expect(
+                run(service.getVariableTemplate('proj-1', 'user-1', 'tmpl-1'))
+            ).resolves.toEqual(globalTemplate)
+        })
+
+        it('refuses to update another project template', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findTemplateById.mockReturnValue(
+                Effect.succeed({ ...mockTemplate, projectId: 'other-project' })
+            )
+
+            await expect(
+                run(
+                    service.updateVariableTemplate(
+                        'proj-1',
+                        'user-1',
+                        'tmpl-1',
+                        {
+                            name: 'Hijacked',
+                        }
+                    )
+                )
+            ).rejects.toThrow(ResourceNotFound)
+            expect(repository.updateTemplate).not.toHaveBeenCalled()
+        })
+
+        it('refuses to update a global template', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findTemplateById.mockReturnValue(
+                Effect.succeed({ ...mockTemplate, projectId: null })
+            )
+
+            await expect(
+                run(
+                    service.updateVariableTemplate(
+                        'proj-1',
+                        'user-1',
+                        'tmpl-1',
+                        {
+                            name: 'Hijacked',
+                        }
+                    )
+                )
+            ).rejects.toThrow(ResourceNotFound)
+            expect(repository.updateTemplate).not.toHaveBeenCalled()
+        })
+
+        it('refuses to delete another project template', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findTemplateById.mockReturnValue(
+                Effect.succeed({ ...mockTemplate, projectId: 'other-project' })
+            )
+
+            await expect(
+                run(
+                    service.deleteVariableTemplate('proj-1', 'user-1', 'tmpl-1')
+                )
+            ).rejects.toThrow(ResourceNotFound)
+            expect(repository.deleteTemplate).not.toHaveBeenCalled()
+        })
+    })
+
     describe('deleteVariableTemplate', () => {
         it('should delete a non-system template', async () => {
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
@@ -851,7 +1004,7 @@ describe('ProjectService', () => {
         })
 
         it('accepts a new secret on write and still never echoes it', async () => {
-            repository.update.mockReturnValue(
+            repository.patchSettings.mockReturnValue(
                 Effect.succeed({
                     ...projectWithSecrets,
                     settings: {
@@ -867,16 +1020,73 @@ describe('ProjectService', () => {
                 })
             )
 
-            expect(repository.update).toHaveBeenCalledWith(
-                'proj-1',
-                expect.objectContaining({
-                    settings: expect.objectContaining({
-                        basicAuthPassword: 'rotated',
-                    }),
-                })
-            )
+            expect(repository.patchSettings).toHaveBeenCalledWith('proj-1', {
+                basicAuthPassword: 'rotated',
+            })
             expect(result.basicAuthPassword).toBeNull()
             expect(result.hasBasicAuthPassword).toBe(true)
+        })
+    })
+
+    describe('settings writes — no lost update', () => {
+        /**
+         * The fake is the real statement: `settings = settings || patch` on the stored row, one
+         * statement per call. Two edits of DIFFERENT keys therefore both survive; the old
+         * read-merge-write gave each caller a snapshot without the other's key.
+         */
+        const withMergingStore = (initial: Record<string, unknown>) => {
+            let stored = initial
+            repository.findById.mockImplementation(() =>
+                Effect.succeed({ ...mockProject, settings: stored })
+            )
+            repository.patchSettings.mockImplementation(
+                (_id: string, patch: object) => {
+                    stored = { ...stored, ...patch }
+                    return Effect.succeed({
+                        ...mockProject,
+                        settings: stored,
+                    })
+                }
+            )
+            return () => stored
+        }
+
+        it('keeps both keys when two config edits run concurrently', async () => {
+            const read = withMergingStore({ autoDeployEnabled: true })
+
+            await Promise.all([
+                run(
+                    service.updateGeneralConfig('proj-1', 'user-1', {
+                        defaultBranch: 'trunk',
+                    })
+                ),
+                run(
+                    service.updateDeploymentConfig('proj-1', 'user-1', {
+                        autoCleanupDays: 7,
+                    })
+                ),
+            ])
+
+            expect(read()).toMatchObject({
+                autoDeployEnabled: true,
+                defaultBranch: 'trunk',
+                autoCleanupDays: 7,
+            })
+        })
+
+        it('patches the whole settings object, never a copy it read first', async () => {
+            withMergingStore({})
+
+            await run(
+                service.updateResourceConfig('proj-1', 'user-1', {
+                    defaultCpuLimit: '2',
+                })
+            )
+
+            expect(repository.patchSettings).toHaveBeenCalledWith('proj-1', {
+                defaultCpuLimit: '2',
+            })
+            expect(repository.update).not.toHaveBeenCalled()
         })
     })
 

@@ -76,6 +76,7 @@ export function DashboardServiceConfigurationGeneralView() {
             <PageSkeleton
                 blocks={3}
                 withStrip={false}
+                header={false}
                 label="Loading service configuration"
             />
         )

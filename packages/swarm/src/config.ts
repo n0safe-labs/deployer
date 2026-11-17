@@ -1,36 +1,5 @@
 import { Context, type Effect } from 'effect'
 
-import type {
-    ClusterMetricsProvider,
-    LeadershipEventSink,
-} from './election/swarm-leadership'
-
-/** The election's cadence and thresholds. */
-export type SwarmElectionConfig = {
-    readonly evalStableMs: number
-    readonly evalVolatileMs: number
-    readonly cooldownMs: number
-    readonly deltaMaster: number
-    readonly heartbeatTtlMs: number
-    readonly masterGraceMs: number
-}
-
-/**
- * The election cadence every app runs with.
- *
- * Not an environment key: these are properties of the protocol, not of an
- * install. An operator choosing a different heartbeat is choosing a different
- * failure model, which belongs in `node_mesh_config`, not in a container env.
- */
-export const DEFAULT_SWARM_ELECTION: SwarmElectionConfig = {
-    evalStableMs: 15_000,
-    evalVolatileMs: 5_000,
-    cooldownMs: 60_000,
-    deltaMaster: 0.25,
-    heartbeatTtlMs: 30_000,
-    masterGraceMs: 15_000,
-}
-
 export type SwarmJoinConfig = {
     /** The most managers the cluster aims to hold quorum with. */
     readonly quorumMax: number
@@ -56,10 +25,6 @@ export type SwarmParticipationDefaults = {
     readonly swarmManaged?: boolean
 }
 
-export class SwarmElectionConfigService extends Context.Service<
-    SwarmElectionConfigService,
-    SwarmElectionConfig
->()('swarm/ElectionConfig') {}
 export class SwarmJoinConfigService extends Context.Service<
     SwarmJoinConfigService,
     SwarmJoinConfig
@@ -82,20 +47,3 @@ export class SwarmBootPolicyService extends Context.Service<
     { readonly convergeOnBoot: boolean }
 >()('swarm/BootPolicy') {}
 
-/**
- * The seams a HOST supplies that are not data about the cluster.
- *
- * `convergeOnBoot` is an app decision; `metricsProvider` and `eventSink` are optional observers. They are
- * one service rather than three tags because they are always supplied together, by the same module, from
- * the same place — and a host that has none of them supplies `null`, which is a value, not an absence.
- */
-export type SwarmHostHooks = {
-    readonly convergeOnBoot: boolean
-    readonly metricsProvider: ClusterMetricsProvider | null
-    readonly eventSink: LeadershipEventSink | null
-}
-
-export class SwarmHostHooksService extends Context.Service<
-    SwarmHostHooksService,
-    SwarmHostHooks
->()('swarm/HostHooks') {}

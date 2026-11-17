@@ -7,6 +7,8 @@ import {
     formatShadowReport,
     recordShadowDecision,
     resetShadowReport,
+    shadowAreaReport,
+    shadowExitCriteria,
     shadowReport,
 } from './shadow-report'
 
@@ -142,5 +144,57 @@ describe('shadow disagreement report', () => {
         options?.onDecision?.(event())
 
         expect(shadowReport()).toMatchObject({ disagreements: 1 })
+    })
+})
+
+describe('shadow exit criteria (SEC-082)', () => {
+    afterEach(() => {
+        resetShadowReport()
+    })
+
+    it('refuses to flip an area that saw no decision at all', () => {
+        expect(shadowExitCriteria('user', null)).toEqual({
+            area: 'user',
+            ready: false,
+            reasons: ['no shadow decision recorded for this area'],
+        })
+    })
+
+    it('is not ready while the area still has a would-deny', () => {
+        recordShadowDecision(event())
+
+        expect(shadowAreaReport('user')).toMatchObject({ disagreements: 1 })
+        expect(shadowExitCriteria('user')).toEqual({
+            area: 'user',
+            ready: false,
+            reasons: ['1 would-deny'],
+        })
+    })
+
+    it('names undeclared calls as a separate reason', () => {
+        recordShadowDecision(event({ undeclared: true, actor: null }))
+
+        expect(shadowExitCriteria('user').reasons).toEqual([
+            '1 undeclared procedure calls',
+        ])
+    })
+
+    it('is ready when every decision is allowed and declared', () => {
+        recordShadowDecision(
+            event({
+                decision: {
+                    allowed: true,
+                    reason: 'granted by role admin',
+                    permission: 'user:list',
+                    scope: { kind: 'platform' },
+                },
+            })
+        )
+
+        expect(shadowExitCriteria('user')).toEqual({
+            area: 'user',
+            ready: true,
+            reasons: [],
+        })
     })
 })

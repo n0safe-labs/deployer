@@ -447,3 +447,72 @@ describe('generateEncryptionKey', () => {
         ).toThrowError(/Failed to decrypt/)
     })
 })
+
+describe('encryptedJson — the environment store (PROJ-020)', () => {
+    const env = { API_TOKEN: 'tok_live_abc123', LOG_LEVEL: 'debug' }
+
+    /** A configured module plus a table holding one `encryptedJson` column. */
+    async function envTable() {
+        const mod = await moduleWithKey()
+        mod.configureSealing(fakeSealer())
+        const table = pgTable('env_probe', {
+            id: text('id').primaryKey(),
+            environmentVariables: mod
+                .encryptedJson('environment_variables')
+                .$type<Record<string, string>>(),
+        })
+        return { mod, table, column: table.environmentVariables }
+    }
+
+    it('round-trips a map and stores ONE sealed envelope, not a readable object', async () => {
+        const { mod, table } = await envTable()
+
+        const { params } = drizzle
+            .mock()
+            .insert(table)
+            .values({ id: '1', environmentVariables: env })
+            .toSQL()
+
+        const stored = params[1]
+        expect(typeof stored).toBe('string')
+        // The parameter is a JSON string scalar: valid JSON for the jsonb cast.
+        const parsed = JSON.parse(stored as string)
+        expect(mod.isSealedValue(parsed)).toBe(true)
+        expect(parsed).not.toContain('tok_live_abc123')
+        // The KEYS are inside the envelope too — a key name leaks as much as a value.
+        expect(parsed).not.toContain('API_TOKEN')
+        expect(JSON.parse(mod.decryptSecret(parsed))).toEqual(env)
+    })
+
+    it('opens a sealed row back into the map', async () => {
+        const { column } = await envTable()
+        const stored = column.mapToDriverValue(env) as string
+
+        expect(column.mapFromDriverValue(JSON.parse(stored))).toEqual(env)
+    })
+
+    it('returns a pre-codec (plaintext object) row unchanged, so old rows stay readable', async () => {
+        const { column } = await envTable()
+
+        expect(column.mapFromDriverValue({ LEGACY: 'value' })).toEqual({
+            LEGACY: 'value',
+        })
+        expect(column.mapFromDriverValue(null)).toBeNull()
+    })
+
+    it('fails loudly rather than writing plaintext when no codec is configured', async () => {
+        const mod = await freshModule()
+        const table = pgTable('env_probe', {
+            id: text('id').primaryKey(),
+            environmentVariables: mod.encryptedJson('environment_variables'),
+        })
+
+        expect(() =>
+            drizzle
+                .mock()
+                .insert(table)
+                .values({ id: '1', environmentVariables: env })
+                .toSQL()
+        ).toThrowError(/configureSchemaCodecs/)
+    })
+})

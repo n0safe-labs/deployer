@@ -45,6 +45,8 @@ function createServiceHarness(options?: {
         data: { id: string | null }[]
         meta: { total: number; limit: number; offset: number; hasMore: boolean }
     }>
+    scanTimeoutMs?: number
+    relayRuntimeEvent?: (event: DockerRuntimeEvent) => void
 }) {
     // A PubSub stands in for the relay's Stream source: the tests publish into it and
     // the listener reads it.
@@ -61,7 +63,9 @@ function createServiceHarness(options?: {
     }
 
     const dockerRuntimeMeshRelayService = {
-        relayRuntimeEvent: vi.fn(),
+        relayRuntimeEvent: vi.fn(
+            options?.relayRuntimeEvent ?? (() => undefined)
+        ),
     }
 
     const dockerImagesApplicationService = {
@@ -98,7 +102,8 @@ function createServiceHarness(options?: {
         dockerRuntimeMeshRelayService,
         dockerImagesApplicationService as never,
         dockerImageSecurityRepository as never,
-        envService as never
+        envService as never,
+        options?.scanTimeoutMs
     )
 
     return {
@@ -445,6 +450,149 @@ describe('DockerImageAutoScanListenerService', () => {
             {
                 waitForCompletion: true,
             }
+        )
+
+        await Effect.runPromise(service.onModuleDestroy())
+    })
+
+    it('keeps scanning later images when one scan and its error report both throw', async () => {
+        const { service, runtimeEvents$, dockerImagesApplicationService } =
+            createServiceHarness({
+                listImagesImpl: async () => ({
+                    data: [{ id: 'sha256:broken' }, { id: 'sha256:good' }],
+                    meta: {
+                        total: 2,
+                        limit: 500,
+                        offset: 0,
+                        hasMore: false,
+                    },
+                }),
+                // The failure path's own reporter fails too: the queue must not reject.
+                relayRuntimeEvent: (event) => {
+                    if (event.action === 'scan_error') {
+                        throw new Error('relay down')
+                    }
+                },
+            })
+
+        ;(
+            dockerImagesApplicationService as {
+                ensureImageSecurityScan: ReturnType<typeof vi.fn>
+            }
+        ).ensureImageSecurityScan = vi
+            .fn()
+            .mockRejectedValueOnce(new Error('scan exploded'))
+            .mockResolvedValue({
+                started: true,
+                reason: 'started' as const,
+                imageId: 'sha256:good',
+            }) as ReturnType<typeof vi.fn>
+
+        await Effect.runPromise(service.onModuleInit())
+        await flushAsyncWork()
+
+        // The second image still ran after the first scan + its error report threw.
+        expect(
+            dockerImagesApplicationService.ensureImageSecurityScan
+        ).toHaveBeenCalledTimes(2)
+        expect(
+            dockerImagesApplicationService.ensureImageSecurityScan
+        ).toHaveBeenNthCalledWith(
+            2,
+            {
+                imageId: 'sha256:good',
+                forceScan: false,
+                maxCacheAgeMs: 21_600_000,
+            },
+            { waitForCompletion: true }
+        )
+
+        // And the drain flag was released, so a later event starts a new drain.
+        PubSub.publishUnsafe<DockerRuntimeEvent>(
+            dockerContainerRuntimeEventSchema.parse({
+                type: 'docker_event',
+                source: 'container',
+                action: 'start',
+                actorId: 'ctr-late',
+                actorAttributes: { meshNodeId: 'node-local' },
+                scope: null,
+                from: null,
+                eventId: 'evt-late',
+                nodeId: null,
+                timestamp: '2026-04-17T09:31:00.000Z',
+                timestampNano: null,
+                raw: {},
+                payload: {
+                    containerId: 'ctr-late',
+                    containerName: 'late',
+                    image: 'repo/late:latest',
+                    exitCode: null,
+                    signal: null,
+                },
+            })
+        )(runtimeEvents$)
+
+        await flushAsyncWork()
+
+        expect(
+            dockerImagesApplicationService.ensureImageSecurityScan
+        ).toHaveBeenCalledTimes(3)
+
+        await Effect.runPromise(service.onModuleDestroy())
+    })
+
+    it('gives up on a stuck scan and drains the next image', async () => {
+        const { service, dockerImagesApplicationService } =
+            createServiceHarness({
+                scanTimeoutMs: 20,
+                listImagesImpl: async () => ({
+                    data: [{ id: 'sha256:stuck' }, { id: 'sha256:next' }],
+                    meta: {
+                        total: 2,
+                        limit: 500,
+                        offset: 0,
+                        hasMore: false,
+                    },
+                }),
+            })
+
+        ;(
+            dockerImagesApplicationService as {
+                ensureImageSecurityScan: ReturnType<typeof vi.fn>
+            }
+        ).ensureImageSecurityScan = vi
+            .fn()
+            .mockImplementationOnce(() => new Promise(() => undefined))
+            .mockResolvedValue({
+                started: true,
+                reason: 'started' as const,
+                imageId: 'sha256:next',
+            }) as ReturnType<typeof vi.fn>
+
+        await Effect.runPromise(service.onModuleInit())
+        await flushAsyncWork()
+
+        expect(
+            dockerImagesApplicationService.ensureImageSecurityScan
+        ).toHaveBeenCalledTimes(1)
+
+        // Let the watchdog fire (20 ms) with margin.
+        await new Promise((resolve) => setTimeout(resolve, 80))
+        await flushAsyncWork()
+
+        expect(
+            dockerImagesApplicationService.ensureImageSecurityScan
+        ).toHaveBeenCalledTimes(2)
+        expect(
+            dockerImagesApplicationService.ensureImageSecurityScan
+        ).toHaveBeenNthCalledWith(
+            2,
+            {
+                imageId: 'sha256:next',
+                forceScan: false,
+                maxCacheAgeMs: 21_600_000,
+            },
+            { waitForCompletion: true }
         )
 
         await Effect.runPromise(service.onModuleDestroy())

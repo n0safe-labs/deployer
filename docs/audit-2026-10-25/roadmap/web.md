@@ -311,7 +311,8 @@ Counts are in the final line of this file.
     - Why/Problem: previews page exists but has no TTL/owner/extend/destroy; deployment list should group previews; "Preview removed" on PR close.
     - Do: per-project preview list with TTL countdown, PR link, extend/destroy, grouped in deployments list.
     - Done when: previews can be managed from one page.
-    - Status: todo · Verified-in-code: partial · Source: ideas-deploy.md#4 item 22, journeys.md#J2 UX
+    - Done 2026-11-17 — `dashboard/projects/[projectId]/previews` (`route.info.ts`, `page.tsx`, `previews-view.tsx`) lists the fleet read model (`orpc.previews.listProjectPreviews`) with TTL countdown, PR link/branch, deployment status and a resource chip (`containerImage` labelled, `containerName` on hover), `+1 day` extend (`extendPreview`) and a confirmed destroy (`destroyPreview`, `confirm: true` enforced by the contract, idempotent via `alreadyGone`). Hooks: `src/domains/previews/{endpoints,hooks}.ts`. Section nav gained `Previews`. Remaining: grouping previews inside the deployments list.
+    - Status: partial · Verified-in-code: yes · Source: ideas-deploy.md#4 item 22, journeys.md#J2 UX
 - [ ] `WEB-049` **Dependency editor UI (add/remove edges, required/optional, waves, failure-isolation, cascade preview)** · NEW · P2 · M · Deps: none · See also: `PROJ-090`
     - Why/Problem: dependency graph is read-only; add/remove hooks exist unused; cascade-deploy plan not shown.
     - Do: edge editor with cycle feedback, DAG with waves, isolation policy, dry-run cascade.
@@ -339,6 +340,7 @@ Counts are in the final line of this file.
 
 - [x] `WEB-053` **Env editor upgrade: `.env` paste/import/export, secret type, per-env values, reveal-all, search, history, copy between envs** · ENHANCE · P1 · L · Deps: `WEB-002` · See also: `PROJ-028`
     - Done 2026-11-16 — environment rows support paste/import/export of `.env`, search, reveal and copy, with the same safe parser/serializer used by tests; secret write-only semantics still depend on PROJ-021.
+    - 2026-11-17 — per-environment editing landed with PROJ-024: the environment-detail page edits its own layer (`configuration/environments/[environmentId]/_components/environment-variables-card.tsx`; blank secret field keeps the stored value because reads never return it, secrets stay write-only) and the service env page renders a "Resolved per environment" matrix (`.../services/[serviceId]/configuration/environment/_components/resolved-environments-card.tsx`) showing the winning layer per key, masked secrets, dependency-link refs and the missing/required report. Contract: `listEnvironmentVariables` / `updateEnvironmentVariables` / `resolveServiceEnvironmentVariables` (`@deployer/project-contracts`).
     - Why/Problem: plain key/value; values masked by `type=password` only but returned in clear; no `.env`, no secret type, no per-env values (prefix convention), no diff/versioning (`configuration/environment/page.tsx`). Backend encryption/masking is PROJ/SEC.
     - Do: bulk paste/import/export, secret (write-only, show-once, masked on read), build vs runtime flag, per-environment layers with diff, "used by" and drift warnings across envs, copy between envs, comments, references `${{db.URL}}`, "last changed by X 3 min ago", shared-variable hierarchy view.
     - Done when: a secret value never reaches the browser after save and `.env` round-trips.
@@ -750,7 +752,8 @@ Counts are in the final line of this file.
     - Why/Problem: no test proves destructive controls disappear for viewers.
     - Do: component/state tests asserting hidden/disabled controls per role.
     - Done when: matrix test fails if a destructive control renders for a viewer.
-    - Status: todo · Verified-in-code: no · Source: journeys.md#J2/J6 acceptance
+    - Status: done (2026-11-17, capability level) · Verified-in-code: yes · Source: journeys.md#J2/J6 acceptance
+    - Progress (2026-11-17): `apps/web/src/lib/access/page-role-matrix.test.ts` reads the `useCan('…')` / `useProjectCan(id, '…')` call sites out of `src/app/dashboard/**` and asserts (a) every gated permission exists in the catalog, (b) each of the four named areas gates at least one mutating control, (c) `viewer` (platform) and `member` (project) reach none of the mutating ones through the same `can()` + `capabilitiesOfRole()` the components use. A source-scanning test rather than a rendered-DOM one: the boundary it protects is the catalog both sides read, and rendering every page needs a Next harness with API mocks. A control that asks nothing is invisible to a scan — the server matrix (`SEC-038`) covers that half.
 - [x] `WEB-122` **Regression tests for the five known bugs (env link, rollback body, cluster confirm, service status, logs tab)** · NEW · P1 · S · Deps: `WEB-001`,`WEB-002`,`WEB-003`,`WEB-004`,`WEB-005`
     - Done 2026-11-15 — all five known bugs now have a regression test: env Config link, rollback body, cluster last-manager confirm, service status, and the logs viewer/page empty and stream-ended states (four viewer states + page copy).
     - Why/Problem: bugs shipped with 61 web tests present.
@@ -805,6 +808,12 @@ Counts are in the final line of this file.
     - Do: header indicator with running/queued count and a slide-in streaming the selected deployment's log; hidden/debug line toggle.
     - Done when: a running deploy can be followed from any dashboard page.
     - Status: todo · Verified-in-code: no · Source: bench-coolify.md#1 row UX
+- [ ] `WEB-131` **Config-source page: repository, commit history, diff vs live, plan preview, apply, rollback, drift, managed-by-file lock** · NEW · P1 · M · Deps: `FEAT-160`,`PROJ-029`,`PROJ-164`
+    - Partial 2026-11-17 — `configuration/source/` is a server-first `page({loader,fallback})` prefetching status, history and the head plan: repository card (provider/branch/layout root/last sync/live revision), drift banner, history with author/sha/date + signature state, diff vs live, plan preview (per-action field changes + the PROJ-164 resolved dependency graph), apply and rollback that both echo the previewed `planHash`, and a "managed by file" lock list (`managed-field-lock.tsx`). Settings links to it. Data layer `domains/config-source/*` is typed against the PLANNED `configSource.{status,history,diff,plan,apply,rollback}` procedures and reuses the authenticated client; the API does not serve them yet, so the page renders a named gap state (`_utils/config-source.ts` classifies "procedure missing" vs a served domain 404; `config-source.test.ts`, 6 cases). Lint, type-check and formatting are clean on these files, the 6-case util spec passes, and the production build emitted the route (`local:build` exit 0). Residual: the procedures, org-scope page, signature/authorization enforcement.
+    - Why/Problem: the UI had no view of the committed desired state, its drift from live, or a way to apply/roll back a commit; file-owned fields had no visible lock.
+    - Do: renderer + hooks for the config-source contract; never derive a plan, a diff or a dependency mode client-side.
+    - Done when: a commit's plan can be reviewed and applied, or rolled back to, from this page against a real backend.
+    - Status: partial 2026-11-17 (web surface done; backend not served) · Verified-in-code: partial · Source: user requirement 2026-11-17; FEAT-160
 
 ## Decisions needed
 
@@ -817,10 +826,10 @@ Counts are in the final line of this file.
 - [ ] DEC-WEB-7 Visual dialect — options: glass cards (new fleet pages) / flat cards (old pages) — recommendation: pick the fleet dialect and migrate old project/service pages.
 - [ ] DEC-WEB-8 Public landing page — options: keep static marketing / redirect to signin — recommendation: redirect for a private console unless marketing is wanted.
 - [ ] DEC-WEB-9 Docker stacks/registries/events pages — options: build / remove claims — recommendation: registries UI yes (multi-node blocker), stacks later, events covered by activity page.
-- [ ] DEC-WEB-10 Whether UI may edit resources managed by `deployer.yaml` — options: block edits / allow with drift badge — recommendation: block with "managed by file" lock (pairs with IDEA decision).
+- [x] DEC-WEB-10 Whether UI may edit resources managed by `deployer.yaml` — options: block edits / allow with drift badge — decided 2026-11-17: block with a "managed by file" lock (`managedFields` from the API, lock badges in `configuration/source/_components/managed-field-lock.tsx`); the API must still refuse writes — the UI marking is presentation.
 - [ ] DEC-WEB-11 Adopt `bff.*` screen procedures as the default page data source — options: adopt everywhere / keep per-domain hooks — recommendation: adopt for dashboard, project detail, service detail; delete unused composers.
 
-Counts: 130 items. Priority: P0 6, P1 40, P2 41, P3 43. Type: FIX 21, ENHANCE 48, NEW 61. 11 decisions.
+Counts: 131 items. Priority: P0 6, P1 41, P2 41, P3 43. Type: FIX 21, ENHANCE 48, NEW 62. 11 decisions.
 
 > Coverage pass: 2026-10-26 — 4 items added, 22 deps resolved
 

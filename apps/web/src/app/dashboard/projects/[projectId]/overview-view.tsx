@@ -91,7 +91,13 @@ export function DashboardProjectOverviewView() {
     )
 
     if (projectQuery.isLoading)
-        return <PageSkeleton label="Loading project" blocks={1} />
+        return (
+            <PageSkeleton
+                label="Loading project"
+                blocks={1}
+                header={false}
+            />
+        )
 
     const firstError =
         projectQuery.error ??

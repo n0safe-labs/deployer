@@ -3,6 +3,7 @@ import { Effect } from 'effect'
 import { AppLifecycle, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
 
 import { EventLogUnavailable, type EventLogStoreShape } from '@deployer/events'
+import { resolveNodeId } from '@deployer/env'
 import {
     createGlobalModule,
     EffectHost,
@@ -12,10 +13,13 @@ import {
     type EffectHostShape,
 } from '@deployer/nest-effect'
 
+import { GLOBAL_DATABASE_POOL } from '../database/database-connection'
 import { DatabaseModule } from '../database/database.module'
 import { DatabasePort } from '../database/storage'
 
 import { BaseEventService, CoreEventStreamPoolService } from './base/index'
+import { OutboxEventBridge } from './bus/outbox-event-bridge.service'
+import { PostgresEventBus } from './bus/postgres-event-bus.service'
 import { EventConsumerRegistry } from './consumers/event-consumer-registry'
 import { LocalEventOutboxDispatcherService } from './outbox/local-event-outbox-dispatcher.service'
 import {
@@ -30,8 +34,11 @@ import { CoreEventStreamRepository } from './repositories/core-event-stream.repo
 import { CoreEventSyncService } from './services/core-event-sync.service'
 
 import type { CoreEventStreamPoolServiceShape } from './base/index'
+import type { EventConsumerRegistryShape } from './consumers/event-consumer-registry'
+import type { PostgresEventBusShape } from './bus/postgres-event-bus.service'
 import type { CoreEventStreamRepositoryShape } from './repositories/core-event-stream.repository'
 import type { Context } from 'effect'
+import type { Pool } from 'pg'
 
 /** The log repository as the journal's Effect store: a failure becomes an `EventLogUnavailable` carrying the original error. */
 const asEventLogStore = (
@@ -123,22 +130,42 @@ export const EventsModule = createGlobalModule({
             },
         },
         {
+            provide: PostgresEventBus,
+            useFactory: (
+                pool: Pool,
+                outbox: LocalEventOutboxRepositoryShape
+            ) => new PostgresEventBus.live(pool, resolveNodeId(), outbox),
+            inject: [GLOBAL_DATABASE_POOL, LocalEventOutboxRepository],
+        },
+        {
+            provide: OutboxEventBridge,
+            useFactory: (
+                bus: PostgresEventBusShape,
+                consumers: EventConsumerRegistryShape
+            ) => new OutboxEventBridge.live(bus, consumers),
+            inject: [PostgresEventBus, EventConsumerRegistry],
+        },
+        serviceLifecycle(OutboxEventBridge),
+        {
             provide: LocalEventOutboxDispatcherService,
             useFactory: (
                 outbox: LocalEventOutboxRepositoryShape,
                 lifecycle: AppLifecycleShape,
-                consumers: EventConsumerRegistry['Service']
+                consumers: EventConsumerRegistry['Service'],
+                bus: PostgresEventBusShape
             ) =>
                 new LocalEventOutboxDispatcherService.live(
                     outbox,
                     lifecycle,
                     undefined,
-                    consumers
+                    consumers,
+                    bus
                 ),
             inject: [
                 LocalEventOutboxRepository,
                 AppLifecycle,
                 EventConsumerRegistry,
+                PostgresEventBus,
             ],
         },
         serviceLifecycle(LocalEventOutboxDispatcherService),
@@ -175,5 +202,6 @@ export const EventsModule = createGlobalModule({
         CoreEventSyncService,
         LocalEventOutboxDispatcherService,
         EventConsumerRegistry,
+        PostgresEventBus,
     ],
 })

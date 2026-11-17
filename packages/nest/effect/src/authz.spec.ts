@@ -10,6 +10,7 @@ import {
     Authz,
     access,
     authzConfigured,
+    authzErrorResponse,
     authzGate,
     authzLive,
     configureAuthz,
@@ -186,27 +187,40 @@ describe('authz gate', () => {
         ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
     })
 
-    it('logs an undeclared procedure without blocking, and never invents a permission for it', async () => {
+    it('default-denies an undeclared procedure in enforce and logs it in shadow', async () => {
         const events: DecisionEvent[] = []
         const done = vi.fn((result?: unknown) => result)
-        const gate = authzGate({
-            store,
-            mode: 'enforce',
-            onDecision: (event) => events.push(event),
+        const run = (mode: 'shadow' | 'enforce') =>
+            authzGate({
+                store,
+                mode,
+                onDecision: (event) => events.push(event),
+            })(
+                {
+                    procedure: {},
+                    context: caller('viewer'),
+                    path: [],
+                    next: done,
+                },
+                undefined
+            )
+
+        // Enforce refuses a declaration-free procedure as a misconfiguration, so a controller that bypassed the access
+        // middleware cannot quietly stay open.
+        await expect(run('enforce')).rejects.toMatchObject({
+            code: 'INTERNAL_SERVER_ERROR',
+        })
+        expect(done).not.toHaveBeenCalled()
+        expect(events[0]).toMatchObject({
+            undeclared: true,
+            enforced: true,
+            decision: { allowed: false },
         })
 
-        await gate(
-            {
-                procedure: {},
-                context: caller('viewer'),
-                path: [],
-                next: done,
-            },
-            undefined
-        )
-
+        // Shadow records the same would-deny and lets the migration continue observable.
+        await run('shadow')
         expect(done).toHaveBeenCalled()
-        expect(events[0]).toMatchObject({ undeclared: true, enforced: false })
+        expect(events[1]).toMatchObject({ undeclared: true, enforced: false })
     })
 
     it('is the gate `procedure()` appends, on a real contract declaration', async () => {
@@ -331,21 +345,90 @@ describe('Authz service', () => {
         expect(capabilities).toHaveBeenCalledTimes(1)
     })
 
-    it('fails `require` with the typed denial', async () => {
+    it('fails `require` with the typed denial, or conceals when read is not held', async () => {
+        const run = (store: PermissionStore, permission: Permission) =>
+            Effect.gen(function* () {
+                const authz = yield* Authz
+                yield* authz.require({
+                    actor: { id: 'u1', role: 'viewer' },
+                    permission,
+                    scope: { kind: 'platform' },
+                })
+            }).pipe(Effect.provide(layer(store)))
+
+        // `viewer` holds no `container:read`, so the refusal must not reveal that the container exists (`DEC-AUTH-14`).
+        await expect(
+            Effect.runPromise(run(store, 'container:exec'))
+        ).rejects.toMatchObject({ _tag: 'NotFoundConcealed' })
+
+        // Read is held, the ACTION is not: that is a 403, and the typed denial names the requirement.
+        const reader: PermissionStore = {
+            capabilities: async (actor) =>
+                platformRoleStore().capabilities(actor, { kind: 'platform' }),
+            snapshot: async () => ({ epoch: 0, roles: [] }),
+        }
+        await expect(
+            Effect.runPromise(run(reader, 'user:update'))
+        ).rejects.toMatchObject({
+            _tag: 'AuthzDenied',
+            permission: 'user:update',
+        })
+    })
+
+    it('fails closed when the store throws, instead of deciding from nothing', async () => {
+        const broken: PermissionStore = {
+            capabilities: async () => Promise.reject(new Error('db down')),
+            snapshot: async () => ({ epoch: 0, roles: [] }),
+        }
+
         const program = Effect.gen(function* () {
             const authz = yield* Authz
-            yield* authz.require({
+            return yield* authz.check({
                 actor: { id: 'u1', role: 'viewer' },
-                permission: 'container:exec',
+                permission: 'user:get',
                 scope: { kind: 'platform' },
             })
         })
 
         await expect(
-            Effect.runPromise(program.pipe(Effect.provide(layer(store))))
+            Effect.runPromise(program.pipe(Effect.provide(layer(broken))))
         ).rejects.toMatchObject({
-            _tag: 'AuthzDenied',
-            permission: 'container:exec',
+            _tag: 'AuthzUnavailable',
+            kind: 'dependency_missing',
+        })
+    })
+})
+
+describe('authzErrorResponse (SEC-057)', () => {
+    it('maps every typed refusal to one wire answer, and refuses an unknown tag', () => {
+        expect(authzErrorResponse({ _tag: 'AuthzDenied' })).toEqual({
+            code: 'FORBIDDEN',
+            status: 403,
+        })
+        expect(authzErrorResponse({ _tag: 'NotFoundConcealed' })).toEqual({
+            code: 'NOT_FOUND',
+            status: 404,
+        })
+        expect(authzErrorResponse({ _tag: 'StepUpRequired' })).toEqual({
+            code: 'STEP_UP_REQUIRED',
+            status: 401,
+        })
+        expect(authzErrorResponse({ _tag: 'ApprovalRequired' })).toEqual({
+            code: 'APPROVAL_REQUIRED',
+            status: 403,
+        })
+        expect(authzErrorResponse({ _tag: 'QuotaExceeded' })).toEqual({
+            code: 'TOO_MANY_REQUESTS',
+            status: 429,
+        })
+        expect(authzErrorResponse({ _tag: 'AuthzUnavailable' })).toEqual({
+            code: 'SERVICE_UNAVAILABLE',
+            status: 503,
+        })
+        // An unmapped error is a refusal, never a pass.
+        expect(authzErrorResponse({ _tag: 'SomethingNew' })).toEqual({
+            code: 'FORBIDDEN',
+            status: 403,
         })
     })
 })

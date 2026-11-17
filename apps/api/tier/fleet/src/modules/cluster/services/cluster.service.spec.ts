@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Exit, Layer } from 'effect'
+import { Cause, Context, Effect, Exit } from 'effect'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 import type { ClusterSnapshot } from '@deployer/contracts-entities'
@@ -15,8 +15,10 @@ import {
 } from '@deployer/swarm'
 
 import {
-    ClusterNodeRepoPort,
+    MeshMemberRevokePort,
+    NodeEventPort,
     NodeInventoryPort,
+    NodeNetworkConfigPort,
     SwarmClusterPort,
     SwarmFleetPort,
     SwarmParticipationPort,
@@ -87,7 +89,13 @@ const snapshot: ClusterSnapshot = {
         labels: {},
         lastHeartbeatAt: null,
     },
-    master: null,
+    master: {
+        nodeId: 'n1',
+        term: 1,
+        electedAt: '2026-09-04T00:00:00Z',
+        heartbeatAt: '2026-09-04T00:00:00Z',
+        reason: 'raft_leader',
+    },
     membership: {
         nodeId: 'n1',
         state: 'active',
@@ -111,24 +119,6 @@ const inventoryRow = {
     updatedAt: '2026-09-04T00:00:00Z',
 }
 
-const nodeRow = {
-    id: 1,
-    clusterId: 'c1',
-    localNodeState: 'active',
-    swarmRole: 'manager',
-    platformRole: 'both',
-    isMaster: true,
-    isIngress: false,
-    availability: 'active',
-    nodeCount: 2,
-    managerCount: 1,
-    masterNodeId: 'n1',
-    masterTerm: 3,
-    joinTokenWorker: null,
-    joinTokenManager: null,
-    lastHeartbeatAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-}
 
 describe('ClusterService', () => {
     let service: ReturnType<
@@ -152,16 +142,19 @@ describe('ClusterService', () => {
         listTasks: ReturnType<typeof vi.fn>
         getNodeResources: ReturnType<typeof vi.fn>
     }
-    let nodeRepo: { find: ReturnType<typeof vi.fn> }
     let inventoryRepo: {
         list: ReturnType<typeof vi.fn>
         upsertAllFromEngine: ReturnType<typeof vi.fn>
         upsertFromEngine: ReturnType<typeof vi.fn>
+        deleteByNodeId: ReturnType<typeof vi.fn>
     }
     let participation: {
         view: ReturnType<typeof vi.fn>
         applyConfig: ReturnType<typeof vi.fn>
     }
+    let mesh: { revokeMeshMember: ReturnType<typeof vi.fn> }
+    let networkConfig: { deleteByNodeId: ReturnType<typeof vi.fn> }
+    let nodeEvents: { enqueue: ReturnType<typeof vi.fn> }
     /**
      * The ENGINE's label map, mutated by `updateSwarmNodeLabels` exactly like
      * the daemon replaces `NodeSpec.Labels`. Tests assert against the ENGINE
@@ -244,7 +237,6 @@ describe('ClusterService', () => {
                 })
             ),
         }
-        nodeRepo = { find: vi.fn().mockReturnValue(Effect.succeed(nodeRow)) }
         inventoryRepo = {
             list: vi.fn().mockReturnValue(Effect.succeed([inventoryRow])),
             upsertAllFromEngine: vi.fn().mockReturnValue(Effect.succeed(1)),
@@ -253,11 +245,15 @@ describe('ClusterService', () => {
                 .mockImplementation((row) =>
                     Effect.succeed({ nodeId: row.nodeId })
                 ),
+            deleteByNodeId: vi.fn().mockReturnValue(Effect.succeed(1)),
         }
         participation = {
             view: vi.fn().mockReturnValue(Effect.succeed({})),
             applyConfig: vi.fn().mockReturnValue(Effect.succeed({})),
         }
+        mesh = { revokeMeshMember: vi.fn().mockReturnValue(Effect.void) }
+        networkConfig = { deleteByNodeId: vi.fn().mockReturnValue(Effect.succeed(1)) }
+        nodeEvents = { enqueue: vi.fn().mockReturnValue(Effect.void) }
         service = provideTo<ClusterServiceShape, SwarmPortNeeds>(
             new ClusterService.live(),
             (effect) =>
@@ -269,13 +265,18 @@ describe('ClusterService', () => {
                         participation as never
                     ),
                     Effect.provideService(
-                        ClusterNodeRepoPort,
-                        nodeRepo as never
-                    ),
-                    Effect.provideService(
                         NodeInventoryPort,
                         inventoryRepo as never
-                    )
+                    ),
+                    Effect.provideService(
+                        MeshMemberRevokePort,
+                        mesh as never
+                    ),
+                    Effect.provideService(
+                        NodeNetworkConfigPort,
+                        networkConfig as never
+                    ),
+                    Effect.provideService(NodeEventPort, nodeEvents as never)
                 )
         )
     })
@@ -325,18 +326,23 @@ describe('ClusterService', () => {
         expect(nodes).toHaveLength(1)
     })
 
-    it('getMaster returns the persisted elected master with healthy state', async () => {
+    it('getMaster reports the Raft leader the engine names', async () => {
         const master = await run(service.getMaster())
         expect(master).toMatchObject({
             nodeId: 'n1',
-            term: 3,
+            term: 1,
+            reason: 'raft_leader',
             state: 'healthy',
         })
     })
 
-    it('getMaster returns null when no master is elected', async () => {
-        nodeRepo.find.mockReturnValue(
-            Effect.succeed({ ...nodeRow, masterNodeId: null })
+    it('getMaster returns null when no cluster is active', async () => {
+        swarm.getLocalClusterSnapshot.mockReturnValue(
+            Effect.succeed({
+                ...snapshot,
+                localNodeState: 'inactive',
+                master: null,
+            })
         )
         await expect(run(service.getMaster())).resolves.toBeNull()
     })
@@ -459,9 +465,15 @@ describe('ClusterService', () => {
             ])
         )
 
-        await expect(run(service.removeNode('w1', false))).resolves.toEqual({
+        await expect(
+            run(service.removeNode('w1', false))
+        ).resolves.toMatchObject({
             nodeId: 'w1',
             removed: true,
+            stages: expect.arrayContaining([
+                { step: 'drain', status: 'done', detail: null },
+                { step: 'node-remove', status: 'done', detail: null },
+            ]),
         })
         expect(swarm.updateSwarmNodeAvailability).toHaveBeenCalledWith(
             'w1',
@@ -495,11 +507,73 @@ describe('ClusterService', () => {
             Effect.succeed([engineNode('n1', 'manager')])
         )
 
-        await expect(run(service.removeNode('gone', true))).resolves.toEqual({
+        await expect(
+            run(service.removeNode('gone', true))
+        ).resolves.toMatchObject({
             nodeId: 'gone',
             removed: true,
+            stages: expect.arrayContaining([
+                {
+                    step: 'drain',
+                    status: 'skipped',
+                    detail: 'node is not in the swarm',
+                },
+                {
+                    step: 'node-remove',
+                    status: 'skipped',
+                    detail: 'already absent',
+                },
+            ]),
         })
         expect(swarm.removeSwarmNode).not.toHaveBeenCalled()
+        // The cleanup still runs: a resumed removal finishes what an earlier run left behind.
+        expect(mesh.revokeMeshMember).toHaveBeenCalledWith(
+            'gone',
+            'node removed from the cluster'
+        )
+        expect(networkConfig.deleteByNodeId).toHaveBeenCalledWith('gone')
+    })
+
+    it('reports a cleanup failure instead of failing the removal', async () => {
+        swarm.listSwarmNodes.mockReturnValue(
+            Effect.succeed([
+                engineNode('n1', 'manager'),
+                engineNode('w1', 'worker'),
+            ])
+        )
+        mesh.revokeMeshMember.mockReturnValue(
+            Effect.fail(new Error('the node door did not answer'))
+        )
+
+        const result = await run(service.removeNode('w1', false))
+
+        expect(result.removed).toBe(true)
+        expect(result.stages).toContainEqual({
+            step: 'mesh-revoke',
+            status: 'failed',
+            detail: 'the node door did not answer',
+        })
+        expect(swarm.removeSwarmNode).toHaveBeenCalledWith('w1', false)
+    })
+
+    it('treats a mesh member the agent already forgot as done on a re-run', async () => {
+        swarm.listSwarmNodes.mockReturnValue(
+            Effect.succeed([engineNode('n1', 'manager')])
+        )
+        mesh.revokeMeshMember.mockReturnValue(
+            Effect.fail(new Error('No mesh member w1'))
+        )
+
+        const result = await run(service.removeNode('w1', false))
+
+        expect(result.stages).toContainEqual({
+            step: 'mesh-revoke',
+            status: 'skipped',
+            detail: 'already absent from the mesh',
+        })
+        expect(nodeEvents.enqueue).toHaveBeenCalledWith(
+            expect.objectContaining({ topic: 'node.removed' })
+        )
     })
 
     it('leaving an inactive engine is a no-op', async () => {

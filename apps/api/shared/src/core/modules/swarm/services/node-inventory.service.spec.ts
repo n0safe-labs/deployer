@@ -96,10 +96,11 @@ describe('NodeInventoryService', () => {
         expect(repository.upsertFromEngine).toHaveBeenCalledWith(
             expect.objectContaining({ nodeId: 'n1', hostname: 'host-n1' })
         )
-        expect(repository.markMissingNodeDown).toHaveBeenCalledWith([
-            'n1',
-            'n2',
-        ])
+        expect(repository.markMissingNodeDown).toHaveBeenCalledWith(
+            ['n1', 'n2'],
+            // The sweep's start instant, so a node another sweep touched is never marked down.
+            expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/u)
+        )
     })
 
     it('returns 0 when the engine is not in an active cluster', async () => {

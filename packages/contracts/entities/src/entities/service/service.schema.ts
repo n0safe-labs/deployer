@@ -37,6 +37,12 @@ export const serviceObjectShape = z.object({
     builderConfig: serviceRunnerConfigUnionSchema.nullable(),
     port: z.number().int().nullable(),
     environmentVariables: z.record(z.string(), z.string()).nullable(),
+    /**
+     * Keys of `environmentVariables` whose value is SECRET (PROJ-021): those
+     * values come back masked and are replaced only when a new one is sent.
+     * Optional so the many fixtures that predate the field keep type-checking.
+     */
+    secretEnvironmentVariables: z.array(z.string()).nullable().optional(),
     resourceLimits: z
         .object({
             memory: z.string().optional(),

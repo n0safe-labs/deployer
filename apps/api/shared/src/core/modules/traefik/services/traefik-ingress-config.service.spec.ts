@@ -147,6 +147,7 @@ describe('TraefikIngressConfigService', () => {
                 hosts: ['shop.example.com'],
                 visibility: 'public',
                 source: 'deployment',
+                basePath: null,
                 target: { kind: 'container', name: 'shop-web-1', port: 3000 },
             },
         ]
@@ -181,6 +182,7 @@ describe('TraefikIngressConfigService', () => {
                 hosts: ['api.deployer.localhost', 'shop.example.com'],
                 visibility: 'public',
                 source: 'custom-domain',
+                basePath: null,
                 target: { kind: 'container', name: 'shadow-1', port: 3000 },
             },
         ]

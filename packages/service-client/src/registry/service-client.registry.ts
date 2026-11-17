@@ -20,7 +20,9 @@ import type { ContractRouterClient, RouterContract } from '@orpc/contract'
  * on caching below). Reading them at call time is what keeps one client instance
  * usable by every caller without leaking one caller's session into another's call.
  */
-export type ServiceRequestHeaderProvider = () => Record<string, string>
+export type ServiceRequestHeaderProvider = (
+    service: string
+) => Record<string, string>
 
 /**
  * Resolves a service name to the origin it answers on.
@@ -205,7 +207,9 @@ export class ServiceClientRegistry implements ServiceClientBinder {
                 fetch: makeServiceFetch({
                     service,
                     origin: this.originFor(service),
-                    headers: () => this.options.headers?.() ?? {},
+                    // The service name is passed on because an actor claim is AUDIENCE-BOUND: the header provider mints a
+                    // token for the exact peer this call reaches, and one client serves every peer.
+                    headers: () => this.options.headers?.(service) ?? {},
                 }),
             }),
             {

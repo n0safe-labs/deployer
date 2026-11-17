@@ -17,6 +17,7 @@
         "@n0safe/envcli": "^1.0.2",
         "@n0safe/rununtil": "^1.0.5",
         "@n0safe/trycli": "^1.0.4",
+        "@playwright/test": "1.64.0",
         "@tsc-rs/linux-x64": "0.6.0",
         "@types/bun": "catalog:build",
         "@vitest/coverage-v8": "catalog:testing",
@@ -476,6 +477,7 @@
       "version": "1.0.0",
       "dependencies": {
         "@deployer/auth": "*",
+        "@deployer/bff-contracts": "*",
         "@deployer/contracts-common": "*",
         "@deployer/contracts-entities": "*",
         "@deployer/effect-infra": "*",
@@ -489,6 +491,7 @@
         "@deployer/orchestrator": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/project-contracts": "*",
+        "@deployer/runtime-contracts": "*",
         "@deployer/shared": "*",
         "@n0safe-labs/effect-core": "^1.0.0",
         "@n0safe-labs/errors": "^1.0.0",
@@ -507,6 +510,7 @@
         "express": "catalog:api:nest",
         "reflect-metadata": "catalog:api:nest",
         "rxjs": "catalog:api:nest",
+        "yaml": "catalog:utils",
         "zod": "catalog:utils",
       },
       "devDependencies": {
@@ -585,6 +589,27 @@
         "unplugin-swc": "^1.5.9",
         "vitest": "catalog:testing",
         "zod": "catalog:utils",
+      },
+    },
+    "apps/cli": {
+      "name": "@deployer/cli",
+      "version": "0.1.0",
+      "bin": {
+        "deployer": "./src/main.ts",
+      },
+      "dependencies": {
+        "commander": "catalog:utils",
+      },
+      "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@types/bun": "catalog:build",
+        "@types/node": "catalog:build",
+        "eslint": "catalog:linting",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing",
       },
     },
     "apps/doc": {
@@ -2833,6 +2858,8 @@
 
     "@deployer/bff-contracts": ["@deployer/bff-contracts@workspace:packages/contracts/bff"],
 
+    "@deployer/cli": ["@deployer/cli@workspace:apps/cli"],
+
     "@deployer/config-eslint": ["@deployer/config-eslint@workspace:tooling/config-eslint"],
 
     "@deployer/config-vitest": ["@deployer/config-vitest@workspace:tooling/config-vitest"],
@@ -3628,6 +3655,8 @@
     "@pkgjs/parseargs": ["@pkgjs/parseargs@0.11.0", "", {}, "sha512-+1VkjdD0QBLPodGrJUeqarH8VAIvQODIbwh9XpP5Syisf7YoQgsJKPNFoqqLQlu+VQ/tVSshMR6loPMn8U+dPg=="],
 
     "@pkgr/core": ["@pkgr/core@0.3.6", "", {}, "sha512-SEeaJLb3qBNF/OaXnaR1NmmBbFYk1zC0ZH/52fATcRPLFg/p791YrcyFFy44Bo9sLaGuSuLp5Q6axbb/O+v/RA=="],
+
+    "@playwright/test": ["@playwright/test@1.64.0", "", { "dependencies": { "playwright": "1.64.0" }, "bin": { "playwright": "cli.js" } }, "sha512-oTN9FNYuN6bqQMwiho6jJKLCG2/QOYCixGXuCjRmzOq23eODeukuY2XiAVoVpAECbuezMt1MHQjAiQxK8F+Y+g=="],
 
     "@pnpm/config.env-replace": ["@pnpm/config.env-replace@1.1.0", "", {}, "sha512-htyl8TWnKL7K/ESFa1oW2UB5lVDxuF5DpM7tBi6Hu2LNL3mWkIzNLG6N4zoCUP1lCKNxWy/3iu8mS8MvToGd6w=="],
 

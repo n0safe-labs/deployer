@@ -41,11 +41,13 @@ function oneRoutineRouter(name: string) {
  * `resolveOrigin` returns a fixed origin so the recorded URL differs only by the
  * procedure path — the part the contract decides.
  */
-function makeRegistry() {
+function makeRegistry(
+    headers: (service: string) => Record<string, string> = () => ({})
+) {
     const requested: string[] = []
     const registry = new ServiceClientRegistry({
         resolveOrigin: () => 'http://svc.test',
-        headers: () => ({}),
+        headers,
     })
 
     // The link is built inside the registry, so the stub replaces the global fetch it
@@ -236,5 +238,25 @@ describe('ServiceClientRegistry — contract-scoped client cache', () => {
 
             expect(link).toHaveBeenCalledTimes(2)
         })
+    })
+
+    it('tells the header provider WHICH service the call reaches, so a claim can be audience-bound', async () => {
+        const seen: string[] = []
+        const { registry, restore } = makeRegistry((service) => {
+            seen.push(service)
+            return {}
+        })
+        try {
+            const client = registry.bind(
+                'project',
+                oneRoutineRouter('alpha')
+            ) as unknown as { alpha: (i: unknown) => Promise<unknown> }
+
+            await client.alpha({})
+
+            expect(seen).toEqual(['project'])
+        } finally {
+            restore()
+        }
     })
 })

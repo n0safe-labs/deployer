@@ -44,3 +44,7 @@ services:
       # The process that hosts the wizard's server surface. `/setup/*` is
       # forwarded here byte-for-byte (SSE included).
       ORCHESTRATOR_URL: ${ORCHESTRATOR_URL:-http://svc-orchestrator:3100}
+      # SETUP-003 — the one-time operator claim token. Empty means "generate one
+      # at boot and log it"; the installer writes a value into `.env` so the
+      # claim URL can be printed alongside the SSH-tunnel instructions.
+      SETUP_CLAIM_TOKEN: ${SETUP_CLAIM_TOKEN:-}

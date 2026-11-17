@@ -96,9 +96,23 @@ function extractHost(fullDomain: string | null | undefined): string | null {
     }
 }
 
+/** The prefix-stripping middleware a mapping with a `basePath` needs, named after its route. */
+const STRIP_PREFIX = 'strip-prefix'
+
 /** The read routes a domain adds to the configuration, before lanes are applied. */
-const toLaneRoute = (route: SupervisedRoute, apiBackendUrl: string) => {
+const toLaneRoute = (
+    route: SupervisedRoute,
+    apiBackendUrl: string,
+    middlewares: Record<string, unknown>
+) => {
     const service = `${route.name}-svc`
+    // A mapping on `/api` routes that prefix and strips it: the container keeps serving `/`, the host sees `/api`.
+    const strip =
+        route.basePath === null ? null : `${STRIP_PREFIX}-${route.name}`
+    if (strip !== null)
+        middlewares[strip] = {
+            stripPrefix: { prefixes: [route.basePath] },
+        }
     return {
         service,
         url:
@@ -111,6 +125,14 @@ const toLaneRoute = (route: SupervisedRoute, apiBackendUrl: string) => {
             publicHosts: route.hosts,
             visibility: route.visibility,
             service,
+            ...(route.basePath === null
+                ? {}
+                : {
+                      ruleSuffix: `&& PathPrefix(\`${route.basePath}\`)`,
+                      middlewares: strip === null ? [] : [strip],
+                      // The prefix rule is narrower than a bare host rule on the same host: give it the win.
+                      priority: 1000 + route.basePath.length,
+                  }),
         } satisfies LaneRoute,
     }
 }
@@ -195,7 +217,8 @@ class TraefikIngressConfigServiceImpl {
     /** DB-driven routes: global address, deployments, previews. Empty before the global DB exists. */
     private domainRoutes(
         apiBackendUrl: string,
-        services: Record<string, string>
+        services: Record<string, string>,
+        middlewares: Record<string, unknown>
     ) {
         return Effect.gen(function* () {
             const routesSource = yield* PlatformRoutesSource
@@ -206,7 +229,7 @@ class TraefikIngressConfigServiceImpl {
                     service,
                     url,
                     route: laneRoute,
-                } = toLaneRoute(route, apiBackendUrl)
+                } = toLaneRoute(route, apiBackendUrl, middlewares)
                 services[service] = url
                 return laneRoute
             })
@@ -369,7 +392,11 @@ class TraefikIngressConfigServiceImpl {
             }
 
             const claimed = new Set<string>([...extraWebHosts, ...reserved])
-            for (const route of yield* this.domainRoutes(apiUrl, services)) {
+            for (const route of yield* this.domainRoutes(
+                apiUrl,
+                services,
+                middlewares
+            )) {
                 const kept = withoutReservedHosts(route, reserved)
                 if (kept === null) {
                     yield* Effect.logWarning(

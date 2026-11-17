@@ -20,12 +20,19 @@ import {
 import {
     serviceDependenciesContract,
     serviceGetDependenciesContract,
+    serviceDependencyGraphContract,
     serviceAddDependencyContract,
+    serviceUpdateDependencyContract,
     serviceRemoveDependencyContract,
+    serviceDependencyTargetConfigSchema,
+    serviceDependencyTargetModeSchema,
+    defaultServiceDependencyTargetConfig,
+    type ServiceDependencyTargetConfig,
 } from './dependencies'
 import {
     serviceLifecycleContract,
     serviceToggleActiveContract,
+    serviceDeletionImpactContract,
 } from './lifecycle'
 import {
     serviceNetworkContract,
@@ -78,12 +85,18 @@ export {
     serviceDeleteContract,
     serviceLifecycleContract,
     serviceToggleActiveContract,
+    serviceDeletionImpactContract,
     serviceChildrenContract,
     serviceSubtreeContract,
     serviceDependenciesContract,
     serviceGetDependenciesContract,
+    serviceDependencyGraphContract,
     serviceAddDependencyContract,
+    serviceUpdateDependencyContract,
     serviceRemoveDependencyContract,
+    serviceDependencyTargetConfigSchema,
+    serviceDependencyTargetModeSchema,
+    defaultServiceDependencyTargetConfig,
     serviceStreamsContract,
     serviceQueryStreamContract,
     serviceStreamEventTypeSchema,
@@ -97,6 +110,7 @@ export type {
     ServiceUpdateInput,
     ServiceStreamEvent,
     ServiceStreamQueryInput,
+    ServiceDependencyTargetConfig,
 }
 
 export {

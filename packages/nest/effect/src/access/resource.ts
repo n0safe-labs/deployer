@@ -13,6 +13,7 @@ import { type AccessArgs } from './context'
 import { evaluate } from './decision'
 import { DecisionLedger } from './ledger'
 import { AccessPolicy } from './policy'
+import { SubjectCapabilities } from './subject'
 import {
     EnvironmentScope,
     NodeScope,
@@ -92,6 +93,10 @@ export type RequirementSpec = {
     readonly defaultKey: string | null
     readonly name: string
     readonly orSelf: boolean
+    /** The input field holding a list of ids (`.onEach("serviceIds")`): every one must pass. */
+    readonly each: string | null
+    /** `.notAbove()`: the subject's effective permissions must be a strict subset of the caller's. */
+    readonly notAbove: boolean
 }
 
 declare const requirementTypes: unique symbol
@@ -115,6 +120,7 @@ export class RequirementBuilder<
     N extends string,
     K extends ScopeKind,
     DK extends string | undefined = undefined,
+    NB extends boolean = false,
 > {
     /**
      * `input` is a function parameter on purpose: a requirement that needs LESS of the input is usable where more is
@@ -147,13 +153,13 @@ export class RequirementBuilder<
      * platform resource the id is the *subject* (the user acted on), not a scope: it is only used by `.orSelf()` and by
      * rules that compare it with the caller. It replaces the resource's default id field.
      */
-    on(value: string): RequirementBuilder<P, object, N, K>
+    on(value: string): RequirementBuilder<P, object, N, K, undefined, NB>
     on<I extends object>(
         mapping: (args: AccessArgs<I>) => string
-    ): RequirementBuilder<P, I, N, K>
+    ): RequirementBuilder<P, I, N, K, undefined, NB>
     on(
         source: string | ((args: AccessArgs<never>) => string)
-    ): RequirementBuilder<P, never, N, K> {
+    ): RequirementBuilder<P, never, N, K, undefined, NB> {
         // A value is what the inferred form hands over (`accessRequired(({ input }) => X.can('get').on(input.params.id))`: the
         // function around the requirement already ran on this request). A function is the explicit form, evaluated per request.
         // The request's input IS the mapping's `I` by the time it runs (the contract validated it); the builder stores the
@@ -168,8 +174,58 @@ export class RequirementBuilder<
     /** The name the proof takes in `context.access`; required when two requirements share a resource. */
     as<const Name extends string>(
         name: Name
-    ): RequirementBuilder<P, Input, Name, K, DK> {
+    ): RequirementBuilder<P, Input, Name, K, DK, NB> {
         return new RequirementBuilder({ ...this.spec, name }, this.mapping)
+    }
+
+    /**
+     * `.onEach("serviceIds")`: one requirement over a LIST of ids; every one must pass.
+     *
+     * The refusal names the ids that failed, so a bulk operation says which element it refused instead of only that one
+     * of them did. An empty list passes vacuously: nothing was asked of a scope.
+     */
+    onEach<const Key extends string>(
+        key: Key
+    ): RequirementBuilder<
+        P,
+        { readonly [F in Key]: readonly string[] },
+        N,
+        K,
+        DK,
+        NB
+    > {
+        if (this.spec.scope === 'platform') {
+            throw new Error(
+                `${this.spec.permission}: .onEach() needs a scope per id; a platform requirement has none`
+            )
+        }
+        return new RequirementBuilder(
+            {
+                ...this.spec,
+                key: null,
+                mapped: false,
+                each: key,
+            },
+            null
+        )
+    }
+
+    /**
+     * The subset rule (design §6.3): the subject this requirement names must hold strictly fewer permissions than the
+     * caller, so an account can never act on a peer or a superior.
+     *
+     * The subject's capabilities come from the `SubjectCapabilities` plugin (identity provides it); the caller's from the
+     * same snapshot `AccessPolicy` decides with.
+     */
+    notAbove(): RequirementBuilder<P, Input, N, K, DK, true> {
+        // The subject's id: what `.on(...)` mapped, else the resource's default field (`userId` for a user).
+        const key = this.spec.mapped
+            ? this.spec.key
+            : (this.spec.key ?? this.spec.defaultKey)
+        return new RequirementBuilder(
+            { ...this.spec, key, notAbove: true },
+            this.mapping
+        )
     }
 
     /** Pass when the id in the input is the caller's own, with no permission needed. */
@@ -178,7 +234,8 @@ export class RequirementBuilder<
         Input & (DK extends string ? NestedInput<DK> : object),
         N,
         K,
-        DK
+        DK,
+        NB
     > {
         const key = this.spec.mapped
             ? 'mapped'
@@ -205,7 +262,8 @@ export type AnyRequirement = RequirementBuilder<
     never,
     string,
     ScopeKind,
-    string | undefined
+    string | undefined,
+    boolean
 >
 
 /** The input a list of requirements needs: every requirement's input, together. */
@@ -216,7 +274,8 @@ export type InputOf<Rs extends readonly AnyRequirement[]> = UnionToIntersection<
               infer I,
               string,
               ScopeKind,
-              string | undefined
+              string | undefined,
+              boolean
           >
             ? I
             : never
@@ -229,7 +288,8 @@ export type NameOf<R> =
         never,
         infer N,
         ScopeKind,
-        string | undefined
+        string | undefined,
+        boolean
     >
         ? N
         : never
@@ -239,7 +299,8 @@ export type PermissionOfRequirement<R> =
         never,
         string,
         ScopeKind,
-        string | undefined
+        string | undefined,
+        boolean
     >
         ? P
         : never
@@ -249,14 +310,39 @@ export type KindOf<R> =
         never,
         string,
         infer K,
-        string | undefined
+        string | undefined,
+        boolean
     >
         ? K
+        : never
+
+/** The requirement list uses `.notAbove()`: the subject-capabilities plugin joins the procedure's `R`. */
+export type NotAboveOf<Rs extends readonly AnyRequirement[]> =
+    Rs[number] extends infer R
+        ? R extends RequirementBuilder<
+              Permission,
+              never,
+              string,
+              ScopeKind,
+              string | undefined,
+              infer B
+          >
+            ? B extends true
+                ? true
+                : never
+            : never
         : never
 
 /** The scope plugins a requirement list needs from the Effect context: the `R` the middleware adds to a procedure. */
 export type ScopeServicesOf<Rs extends readonly AnyRequirement[]> =
     ScopeServiceOf<KindOf<Rs[number]>>
+
+/** `.notAbove()` in the list adds the subject-capabilities plugin to the procedure's `R`. */
+export type SubjectServicesOf<Rs extends readonly AnyRequirement[]> = [
+    NotAboveOf<Rs>,
+] extends [never]
+    ? never
+    : SubjectCapabilities
 
 /** The input a requirement on `K` found under `Key` demands. A platform resource has no id until `.on(...)`. */
 type DefaultInput<
@@ -378,6 +464,8 @@ export function defineResource<
             defaultKey: idKey ?? null,
             name,
             orSelf: false,
+            each: null,
+            notAbove: false,
         }
         return Effect.gen(function* () {
             const actor = yield* CurrentActor
@@ -447,6 +535,8 @@ export function defineResource<
                 defaultKey: idKey ?? null,
                 name,
                 orSelf: false,
+                each: null,
+                notAbove: false,
             })
         },
     }

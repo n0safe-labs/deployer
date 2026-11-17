@@ -9,15 +9,19 @@ import { RuntimeInvalid } from '../../core/runtime.errors'
 import { DelegatedRunner } from './base/delegated-runner'
 import { prepareBuildpackExecutionInput } from './buildpack/buildpack-runtime-runner.service'
 import {
+    ComposeRuntimeRunner,
+    type ComposeRunnerServices,
+} from './compose/compose-runtime-runner.service'
+import {
     DockerRuntimeRunner,
     type DockerRuntimeRunnerRequirements,
 } from './docker/docker-runtime-runner.service'
-import { prepareDockerComposeExecutionInput } from './docker-compose/docker-compose-runtime-runner.service'
 import { prepareDockerfileExecutionInput } from './dockerfile/dockerfile-runtime-runner.service'
 import { prepareNixpacksExecutionInput } from './nixpacks/nixpacks-runtime-runner.service'
 import { prepareRailpackExecutionInput } from './railpack/railpack-runtime-runner.service'
 import { RunnerEnvPort } from './runners.ports'
 import { prepareStaticSiteExecutionInput } from './static/static-runtime-runner.service'
+import { SwarmComposeRealizer } from './swarm/swarm-compose-realizer.service'
 import { SwarmRuntimeRunner } from './swarm/swarm-runtime-runner.service'
 
 import type {
@@ -29,7 +33,11 @@ import type {
 /**
  * Picks the runner for a deployment's runner kind and runs it.
  *
- * All seven runners are listed here. `null` and `undefined` mean the default, `docker`.
+ * ── THE DEFAULT ───────────────────────────────────────────────────────────
+ * `null`/`undefined` used to mean `docker` unconditionally, which silently ran
+ * a single container on a swarm cluster — no rolling update, no rollback, no
+ * multi-node placement. The default is now derived from the engine: on an
+ * active swarm it is `swarm`, otherwise `docker`. An explicit kind always wins.
  */
 export type RuntimeRunnerRegistryShape = {
     readonly execute: (
@@ -43,6 +51,9 @@ export type RunnerRegistryServices =
     | DockerRuntimeRunner
     | DockerRuntimeRunnerRequirements
     | SwarmRuntimeRunner
+    | ComposeRuntimeRunner
+    | ComposeRunnerServices
+    | SwarmComposeRealizer
     | DockerEngine
     | TraefikService
     | SwarmCluster
@@ -61,7 +72,8 @@ export class RuntimeRunnerRegistry extends Context.Service<
             Effect.gen(function* () {
                 const docker = yield* DockerRuntimeRunner
                 const swarm = yield* SwarmRuntimeRunner
-                const normalizedRunner = (runnerKind ?? 'docker').toLowerCase()
+                const compose = yield* ComposeRuntimeRunner
+                const normalizedRunner = yield* resolveRunnerKind(runnerKind)
                 const all: readonly DeploymentRuntimeRunner<RunnerRegistryServices>[] =
                     [
                         docker,
@@ -70,11 +82,7 @@ export class RuntimeRunnerRegistry extends Context.Service<
                             docker,
                             prepareDockerfileExecutionInput
                         ),
-                        new DelegatedRunner(
-                            'docker_compose',
-                            docker,
-                            prepareDockerComposeExecutionInput
-                        ),
+                        compose,
                         new DelegatedRunner(
                             'nixpacks',
                             docker,
@@ -111,4 +119,41 @@ export class RuntimeRunnerRegistry extends Context.Service<
                 return yield* selectedRunner.executeRuntime(input)
             })
     }
+}
+
+/**
+ * The runner kind to execute.
+ *
+ * ── THE DEFAULT ───────────────────────────────────────────────────────────
+ * `null`/`undefined`/`docker` all mean "the platform default": on an active
+ * swarm that is `swarm` (rolling update, rollback, multi-node placement), on a
+ * lone engine it is `docker`. `docker` is included because the plan and the
+ * queue worker still spell the unset case as `'docker'`; on a swarm cluster
+ * that literal is the default, not a request for a single container. Every
+ * other explicit kind wins.
+ */
+const DEFAULT_KINDS = new Set(['docker'])
+
+const resolveRunnerKind = (
+    runnerKind: string | null | undefined
+): Effect.Effect<string, never, DockerEngine | SwarmCluster> => {
+    const normalized = runnerKind?.trim().toLowerCase() ?? ''
+    if (normalized.length > 0 && !DEFAULT_KINDS.has(normalized)) {
+        return Effect.succeed(normalized)
+    }
+    return Effect.gen(function* () {
+        const engine = yield* DockerEngine
+        const cluster = yield* SwarmCluster
+        const active = yield* cluster
+            .assertClusterReady()
+            .pipe(
+                Effect.provideService(DockerEngine, engine),
+                Effect.as(true),
+                Effect.catch(() => Effect.succeed(false))
+            )
+        yield* Effect.logDebug(
+            `No explicit runner kind; defaulting to '${active ? 'swarm' : 'docker'}' (swarm active=${String(active)})`
+        )
+        return active ? 'swarm' : 'docker'
+    })
 }

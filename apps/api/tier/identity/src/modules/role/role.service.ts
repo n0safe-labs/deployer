@@ -40,6 +40,15 @@ export type RoleServiceShape = {
     readonly isKnownPlatformRole: (
         name: string
     ) => Effect.Effect<boolean, never, DatabasePort>
+    /**
+     * The platform role row a grant would hand out, so `Grants` can cap it by the permissions the role REALLY holds.
+     *
+     * Read from the table, not the snapshot: a stale snapshot would resolve a custom role to no permissions, which passes
+     * every subset check (`SEC-054`).
+     */
+    readonly platformRole: (
+        name: string
+    ) => Effect.Effect<RoleRow | null, never, DatabasePort>
     readonly list: (
         scope: ScopeKind | undefined
     ) => Effect.Effect<
@@ -162,6 +171,12 @@ export class RoleService extends Context.Service<
             return this.repository.isKnownPlatformRole(name)
         }
 
+        platformRole(
+            name: string
+        ): ReturnType<RoleServiceShape['platformRole']> {
+            return this.repository.findPlatformByName(name)
+        }
+
         list(
             scope: ScopeKind | undefined
         ): ReturnType<RoleServiceShape['list']> {
@@ -225,7 +240,8 @@ export class RoleService extends Context.Service<
                         permissions: created.permissions,
                     },
                 })
-                yield* repository.bumpEpoch()
+                // The row and the epoch bump committed together in the repository; reload the
+                // snapshot this process serves so its next decision uses the new catalogue.
                 const catalogue = yield* repository.loadCatalogue()
                 installRoleSnapshot(catalogue.epoch, catalogue.roles)
 
@@ -283,7 +299,6 @@ export class RoleService extends Context.Service<
                         to: updated.permissions,
                     },
                 })
-                yield* repository.bumpEpoch()
                 const catalogue = yield* repository.loadCatalogue()
                 installRoleSnapshot(catalogue.epoch, catalogue.roles)
 
@@ -318,20 +333,19 @@ export class RoleService extends Context.Service<
                     )
                 }
 
-                // Deleting a role out from under its holders would leave `user.role` naming nothing, and every capability
-                // check for those accounts would silently deny.
-                const holders = yield* repository.countUsersWithRole(
-                    current.name
-                )
-                if (holders > 0) {
+                // The delete refuses while an account holds the name, and bumps the epoch, in the
+                // repository's own transaction: a grant racing this cannot leave a dangling role.
+                const outcome = yield* repository.delete(id)
+                if (outcome === 'held') {
                     return yield* Effect.fail(
                         new RoleInvalid({
-                            reason: `${String(holders)} account(s) still hold "${current.name}"`,
+                            reason: `accounts still hold "${current.name}"`,
                         })
                     )
                 }
-
-                yield* repository.delete(id)
+                if (outcome === 'missing') {
+                    return yield* Effect.fail(new RoleNotFound({ id }))
+                }
 
                 const audit = yield* AuditService
                 yield* audit.record({
@@ -340,7 +354,6 @@ export class RoleService extends Context.Service<
                     detail: { role: current.name },
                 })
 
-                yield* repository.bumpEpoch()
                 const catalogue = yield* repository.loadCatalogue()
                 installRoleSnapshot(catalogue.epoch, catalogue.roles)
             })

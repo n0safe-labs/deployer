@@ -74,6 +74,71 @@ describe('RosterGossip', () => {
         expect(await readSetting(b, 'node.doors')).toBe('{"v":3}')
     })
 
+    it('refuses a setting from a member with no capability for its prefix (IDEA-004)', async () => {
+        const b = meshFixture({ nodeId: 'B', advertise: 'ws://b' })
+        const a = meshFixture({
+            nodeId: 'A',
+            addresses: { 'ws://b': linkInto(b) },
+        })
+        // B's policy grants nothing to A, so A's `node.doors` write must not land on B.
+        await b.run(
+            Effect.flatMap(AgentStore, (store) =>
+                store.putSetting(
+                    'roster.authority',
+                    JSON.stringify({
+                        version: 1,
+                        capabilities: { B: ['settings:node'] },
+                        quorum: { revoke: 1 },
+                    }),
+                    1_000
+                )
+            )
+        )
+        await a.run(
+            Effect.flatMap(AgentStore, (store) =>
+                store.putSetting('node.doors', '{"v":1}', 2_000)
+            )
+        )
+
+        await a.run(new RosterGossip.live().seed('ws://b'))
+
+        expect(await readSetting(b, 'node.doors')).toBeUndefined()
+    })
+
+    it('keeps credential-bearing settings off the gossip channel when secrets are local (NET-007)', async () => {
+        const previous = process.env.MESH_ROSTER_SECRETS
+        process.env.MESH_ROSTER_SECRETS = 'local'
+        try {
+            const b = meshFixture({ nodeId: 'B', advertise: 'ws://b' })
+            const a = meshFixture({
+                nodeId: 'A',
+                addresses: { 'ws://b': linkInto(b) },
+            })
+            await a.run(
+                Effect.flatMap(AgentStore, (store) =>
+                    store.putSetting(
+                        'edge.cloudflare-tunnel',
+                        '{"token":"secret"}',
+                        1_000
+                    )
+                )
+            )
+            await a.run(
+                Effect.flatMap(AgentStore, (store) =>
+                    store.putSetting('node.doors', '{"v":1}', 1_000)
+                )
+            )
+
+            await a.run(new RosterGossip.live().seed('ws://b'))
+
+            expect(await readSetting(b, 'edge.cloudflare-tunnel')).toBeUndefined()
+            expect(await readSetting(b, 'node.doors')).toBe('{"v":1}')
+        } finally {
+            if (previous === undefined) delete process.env.MESH_ROSTER_SECRETS
+            else process.env.MESH_ROSTER_SECRETS = previous
+        }
+    })
+
     it('teaches both sides in one exchange: the replicas and the agents each one knows', async () => {
         const b = meshFixture({ nodeId: 'B', advertise: 'ws://b' })
         await b.seed(runtime('runtime-b', 'B'))
@@ -244,6 +309,7 @@ describe('RosterGossip', () => {
                         address: `ws://${nodeId.toLowerCase()}`,
                         overlay: null,
                         labels: {},
+                        freshLinks: [],
                     },
                     replicas: [],
                     agents: [],
@@ -263,6 +329,7 @@ describe('RosterGossip', () => {
                 labels,
             }))
 
+
         it('advertises the overlay it stored, in its own entry and in the agents it lists', async () => {
             const b = meshFixture({ nodeId: 'B', advertise: 'ws://B' })
             const a = meshFixture({
@@ -281,18 +348,21 @@ describe('RosterGossip', () => {
                 address: 'ws://a',
                 overlay,
                 labels: {},
+                freshLinks: [],
             })
             expect(advertised.agents).toContainEqual({
                 nodeId: 'A',
                 address: 'ws://a',
                 overlay,
                 labels: {},
+                freshLinks: [],
             })
             expect(advertised.agents).toContainEqual({
                 nodeId: 'B',
                 address: 'ws://B',
                 overlay: null,
                 labels: {},
+                freshLinks: [],
             })
         })
 
@@ -314,6 +384,7 @@ describe('RosterGossip', () => {
                 address: 'ws://B',
                 overlay,
                 labels: {},
+                freshLinks: [],
             })
 
             await a.run(new RosterGossip.live().round())
@@ -376,6 +447,7 @@ describe('RosterGossip', () => {
                         address: `ws://${nodeId.toLowerCase()}`,
                         overlay: null,
                         labels: {},
+                        freshLinks: [],
                     },
                     replicas: [],
                     agents: [],
@@ -430,6 +502,7 @@ describe('RosterGossip', () => {
                         address: `ws://${nodeId.toLowerCase()}`,
                         overlay: null,
                         labels: {},
+                        freshLinks: [],
                     },
                     replicas: [],
                     agents: [],
@@ -701,6 +774,7 @@ describe('RosterGossip', () => {
                 address: `ws://${from.toLowerCase()}`,
                 overlay: null,
                 labels: {},
+                freshLinks: [],
             },
             replicas: [],
             agents: [],

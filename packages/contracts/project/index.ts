@@ -4,13 +4,17 @@
 // nothing else, so the contract cannot drift from the implementation. The BFF
 // composes this into its public router.
 
+export * from './modules/config-repo'
 export * from './modules/domain'
+export * from './modules/manifest'
 export * from './modules/project'
 export * from './modules/service'
 
 import { oc } from '@orpc/contract'
 
+import { configRepoContract } from './modules/config-repo'
 import { domainContract } from './modules/domain'
+import { manifestContract } from './modules/manifest'
 import { projectContract } from './modules/project'
 import { serviceContract } from './modules/service'
 
@@ -27,7 +31,9 @@ import { serviceContract } from './modules/service'
  * (`project.user.findById`) stays valid and matches the HTTP route.
  */
 export const projectServiceContract = oc.router({
+    configRepo: configRepoContract,
     domain: domainContract,
+    manifest: manifestContract,
     project: projectContract,
     service: serviceContract,
 })

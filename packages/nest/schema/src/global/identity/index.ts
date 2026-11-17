@@ -1,5 +1,6 @@
 export * from './approval'
 export * from './audit'
+export * from './authz'
 export * from './authz-epoch'
 export * from './invitation'
 export * from './role'

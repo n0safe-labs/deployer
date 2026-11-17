@@ -67,6 +67,25 @@ export function useCheckDomainGate() {
     )
 }
 
+// ─── Certificate inventory (NET-032) ───────────────────────────────────────
+
+/** Every probed domain certificate, as last observed by the sweep. */
+export function useCertificates() {
+    return useQuery(
+        reachabilityEndpoints.listCertificates.queryOptions({ input: {} })
+    )
+}
+
+/** Probe every verified domain now; the daily sweep does this otherwise. */
+export function useRefreshCertificates() {
+    return useMutation(
+        reachabilityEndpoints.refreshCertificates.mutationOptions({
+            onSuccess:
+                enhancedReachability.refreshCertificates.withInvalidationOnSuccess(),
+        })
+    )
+}
+
 // ─── Ingress lanes (local · private · public) and the mesh under them ──────
 
 /**

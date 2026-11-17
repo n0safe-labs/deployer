@@ -6,6 +6,7 @@ import {
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
+import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
 import { CoreReachabilityModule } from '@deployer/shared/core/modules/reachability/core-reachability.module'
 
 import {
@@ -34,6 +35,7 @@ export class DomainModule extends createModuleContext({
         CoreDomainModule,
         ProjectCoreModule,
         ConfigurationCoreModule,
+        CorePlatformIngressModule,
         CoreReachabilityModule,
     ],
     controllers: [ProjectDomainController, ServiceDomainController],

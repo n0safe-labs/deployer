@@ -24,6 +24,11 @@ import {
 import { projectCreateContract } from './create'
 import { projectDeleteContract } from './delete'
 import {
+    projectListEnvironmentVariablesContract,
+    projectResolveServiceEnvironmentVariablesContract,
+    projectUpdateEnvironmentVariablesContract,
+} from './environment-variables'
+import {
     projectCreateDeploymentRuleContract,
     projectDeleteDeploymentRuleContract,
     projectListDeploymentRulesContract,
@@ -83,6 +88,12 @@ export const projectContract = oc
         updateEnvironment: projectUpdateEnvironmentContract,
         deleteEnvironment: projectDeleteEnvironmentContract,
         cloneEnvironment: projectCloneEnvironmentContract,
+        // Per-environment variables (project default < dependency < environment
+        // < service < preview). Secrets stay refs; see EFF-258.
+        listEnvironmentVariables: projectListEnvironmentVariablesContract,
+        updateEnvironmentVariables: projectUpdateEnvironmentVariablesContract,
+        resolveServiceEnvironmentVariables:
+            projectResolveServiceEnvironmentVariablesContract,
         // Service × environment links (which services participate in which env)
         listServiceEnvironmentLinks: projectListServiceEnvironmentLinksContract,
         upsertServiceEnvironmentLink:
@@ -130,6 +141,7 @@ export * from './update'
 export * from './delete'
 export * from './collaborators'
 export * from './environments'
+export * from './environment-variables'
 export * from './service-environment-links'
 export * from './templates'
 export * from './config'

@@ -151,7 +151,6 @@ export function DeploymentConfigCard({ projectId }: { projectId: string }) {
                             id="dep-cleanup"
                             label="Auto cleanup (days)"
                             value={d.autoCleanupDays}
-                            inert="deployment.autoCleanupDays"
                             onChange={(v) => {
                                 set({ ...d, autoCleanupDays: v })
                             }}
@@ -160,7 +159,6 @@ export function DeploymentConfigCard({ projectId }: { projectId: string }) {
                             id="dep-maxprev"
                             label="Max preview envs"
                             value={d.maxPreviewEnvironments}
-                            inert="deployment.maxPreviewEnvironments"
                             onChange={(v) => {
                                 set({ ...d, maxPreviewEnvironments: v })
                             }}

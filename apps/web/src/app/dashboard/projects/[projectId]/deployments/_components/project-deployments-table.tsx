@@ -61,7 +61,7 @@ export function ProjectDeploymentsTable({
 }) {
     return (
         <div className="overflow-x-auto rounded-lg border">
-            <Table>
+            <Table aria-label="Deployments of this service">
                 <TableHeader className="bg-card sticky top-0">
                     <TableRow>
                         <TableHead>Service</TableHead>

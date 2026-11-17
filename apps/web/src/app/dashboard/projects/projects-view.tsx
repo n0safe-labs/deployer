@@ -343,7 +343,7 @@ export function DashboardProjectsView() {
                             />
                         ) : (
                             <div className="overflow-x-auto rounded-lg border">
-                                <Table>
+                                <Table aria-label="Projects">
                                     <TableHeader className="bg-card sticky top-0">
                                         <TableRow>
                                             <TableHead>Project</TableHead>

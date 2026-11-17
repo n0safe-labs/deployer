@@ -3,6 +3,7 @@ import { Context, Effect } from 'effect'
 import { AgentStore, type AgentStoreError } from '../local/agent-store'
 import { NodeAgents } from '../modules/mesh/services/node-agents.service'
 import { NodeIdentity } from '../modules/mesh/services/node-identity.service'
+import { RelayMetrics } from '../modules/mesh/services/relay-metrics.service'
 import { AdvertisedAddress } from '../modules/mesh/services/roster-gossip.service'
 
 import { chooseEndpoint, discoverReflexiveAddress } from './endpoint-discovery'
@@ -11,13 +12,20 @@ import {
     OVERLAY_PREFIX_LENGTH,
     OVERLAY_SALT_SECRET,
     OVERLAY_SELF_SECRET,
+    RELAY_FRESH_LINKS_SECRET,
     WIREGUARD_KEEPALIVE_SECONDS,
     WIREGUARD_PRIVATE_KEY_SECRET,
     WIREGUARD_PUBLIC_KEY_SECRET,
     type OverlaySelf,
     settleOverlayAddress,
 } from './overlay'
-import { renderWireguardConfig, type PlannedPeer } from './wireguard'
+import { RelayForwarder } from './relay-forwarder'
+import { RELAY_MTU, chooseRelay, relayedEndpoint } from './relay-plan'
+import {
+    freshHandshakeKeys,
+    renderWireguardConfig,
+    type PlannedPeer,
+} from './wireguard'
 import {
     type HostCommands,
     type WireguardCommandError,
@@ -32,6 +40,8 @@ export class OverlaySettings extends Context.Service<
         readonly listenPort: number
         readonly declared: readonly string[]
         readonly stunServers: readonly string[]
+        /** Whether this member serves as a UDP relay for partitioned pairs (NET-073). */
+        readonly relayForwarder: boolean
     }
 >()('node-agent/OverlaySettings') {}
 
@@ -103,6 +113,8 @@ export class WireguardTick extends Context.Service<
             | WireguardDriver
             | HostCommands
             | WireguardPaths
+            | RelayForwarder
+            | RelayMetrics
         >
     }
 >()('node-agent/WireguardTick') {
@@ -179,10 +191,43 @@ export class WireguardTick extends Context.Service<
                         String(settled.salt)
                     )
 
+                // NET-073: a peer this node cannot reach directly is dialled through a member that is fresh to both.
+                // The candidate set is every other known member; `chooseRelay` refuses chains and picks by node id.
+                const freshById = new Map(
+                    known.map((agent) => [agent.nodeId, agent.freshLinks])
+                )
+                const candidates = others.map((agent) => ({
+                    nodeId: agent.nodeId,
+                    meshAddress: agent.overlay.meshAddress,
+                    freshLinks: freshById.get(agent.nodeId) ?? [],
+                }))
+                const relayed = new Map<string, string>()
+                for (const agent of others) {
+                    if (!settings.relayForwarder) break
+                    const relay = chooseRelay({
+                        selfId: identity.nodeId,
+                        targetId: agent.nodeId,
+                        targetUnreachable: yield* agents.isUnreachable(
+                            agent.nodeId
+                        ),
+                        candidates,
+                    })
+                    if (relay !== null) {
+                        relayed.set(
+                            agent.nodeId,
+                            relayedEndpoint(
+                                relay,
+                                agent.overlay.wireguardKey
+                            )
+                        )
+                    }
+                }
+
                 const peers: readonly PlannedPeer[] = others.map((agent) => ({
                     wireguardKey: agent.overlay.wireguardKey,
                     allowedIps: [`${agent.overlay.meshAddress}/32`],
-                    endpoint: agent.overlay.endpoint,
+                    endpoint:
+                        relayed.get(agent.nodeId) ?? agent.overlay.endpoint,
                     persistentKeepaliveSeconds: WIREGUARD_KEEPALIVE_SECONDS,
                 }))
 
@@ -198,9 +243,23 @@ export class WireguardTick extends Context.Service<
                     JSON.stringify(self)
                 )
 
+                // Serve as a relay for every peer this node can reach: if two other members pick this one, the port is
+                // already bound and forwarding. Idempotent, so a quiet pass touches no socket.
+                if (settings.relayForwarder) {
+                    const forwarder = yield* RelayForwarder
+                    for (const agent of others) {
+                        yield* forwarder.ensure({
+                            bindAddress: settled.address,
+                            targetKey: agent.overlay.wireguardKey,
+                            endpoint: agent.overlay.endpoint,
+                        })
+                    }
+                }
+
                 yield* driver.ensureInterface(
                     settled.address,
-                    OVERLAY_PREFIX_LENGTH
+                    OVERLAY_PREFIX_LENGTH,
+                    relayed.size > 0 ? RELAY_MTU : undefined
                 )
                 yield* driver.syncConfig(
                     renderWireguardConfig({
@@ -208,6 +267,20 @@ export class WireguardTick extends Context.Service<
                         listenPort: settings.listenPort,
                         peers,
                     })
+                )
+
+                // Publish the fresh-handshake set this member can relay for: the fact the next relay decision reads.
+                const dumpAfter = yield* driver.dump()
+                const freshKeys = freshHandshakeKeys(dumpAfter, Date.now())
+                yield* store.putSecret(
+                    RELAY_FRESH_LINKS_SECRET,
+                    JSON.stringify(
+                        others
+                            .filter((agent) =>
+                                freshKeys.has(agent.overlay.wireguardKey)
+                            )
+                            .map((agent) => agent.nodeId)
+                    )
                 )
 
                 return {

@@ -77,7 +77,7 @@ describe('DeploymentEventTriggerService', () => {
 
         expect(
             deploymentService.triggerDeploymentAsSystem
-        ).toHaveBeenCalledWith(input)
+        ).toHaveBeenCalledWith(input, 'github-push')
         expect(result).toEqual({
             dispatched: true,
             sourceId: 'github-push',

@@ -7,9 +7,11 @@ import {
     type NodeAgentEnv,
     resolveAdvertisedAddress,
     resolveCallTimeoutMs,
+    resolveDataDir,
     resolveDeclaredAddresses,
     resolveDoorImage,
     resolveGossipFanout,
+    resolveRelayForwarder,
     resolveRelaySettings,
     resolveStunServers,
     resolveWireguardPort,
@@ -27,6 +29,7 @@ import {
     DoorsTick,
 } from '../../network/doors/doors-tick.service'
 import { DoorImage } from '../../network/doors/doors.setting'
+import { RelayForwarder } from '../../network/relay-forwarder'
 import {
     OverlaySettings,
     WireguardTick,
@@ -37,10 +40,14 @@ import {
     WireguardPaths,
 } from '../../network/wireguard.service'
 import { NodeDoorController } from '../node/node-door.controller'
+import { ImageBlobStore } from '../node/services/image-blob-store.service'
+import { ImageDistribution } from '../node/services/image-distribution.service'
 import { NodeStatus } from '../node/services/node-status.service'
+import { SealedSecrets } from '../node/services/sealed-secrets.service'
 
 import { AccessController } from './controllers/access.controller'
 import { DirectoryController } from './controllers/directory.controller'
+import { ImagesController } from './controllers/images.controller'
 import { RelayController } from './controllers/relay.controller'
 import { RosterController } from './controllers/roster.controller'
 import { MeshDirectoryRepository } from './repositories/directory.repository'
@@ -65,6 +72,8 @@ import { PendingSeeds } from './services/pending-seeds.service'
 import { RelayMetrics } from './services/relay-metrics.service'
 import { RelaySettings } from './services/relay-settings.service'
 import { MeshRelay } from './services/relay.service'
+import { RosterAuthority } from './services/roster-authority.service'
+import { RosterQuorum } from './services/roster-quorum.service'
 import {
     ReplicaLinks,
     replicaLinksOver,
@@ -103,6 +112,7 @@ export class MeshDomainModule extends createModuleContext({
     controllers: [
         AccessController,
         DirectoryController,
+        ImagesController,
         RelayController,
         RosterController,
         NodeDoorController,
@@ -151,6 +161,8 @@ export class MeshDomainModule extends createModuleContext({
         },
         { provide: AgentLoad, useClass: AgentLoad.live },
         { provide: RosterGossip, useClass: RosterGossip.live },
+        { provide: RosterAuthority, useClass: RosterAuthority.live },
+        { provide: RosterQuorum, useClass: RosterQuorum.live },
         { provide: FleetSecrets, useClass: FleetSecrets.live },
         { provide: PlatformSecretSync, useClass: PlatformSecretSync.live },
         { provide: PlatformSecretOps, useClass: PlatformSecretOps.live },
@@ -159,6 +171,21 @@ export class MeshDomainModule extends createModuleContext({
         { provide: CredentialRotation, useClass: CredentialRotation.live },
         { provide: AccessChecks, useClass: AccessChecks.live },
         { provide: NodeStatus, useClass: NodeStatus.live },
+        { provide: SealedSecrets, useClass: SealedSecrets.live },
+        {
+            // The digest-addressed blobs live on the node's data volume, beside its store and socket.
+            provide: ImageBlobStore,
+            inject: [ConfigService],
+            useFactory: (config: ConfigService<NodeAgentEnv, true>) =>
+                new ImageBlobStore.live(
+                    resolveDataDir({
+                        NODE_AGENT_DATA_DIR: config.get('NODE_AGENT_DATA_DIR', {
+                            infer: true,
+                        }),
+                    })
+                ),
+        },
+        { provide: ImageDistribution, useClass: ImageDistribution.live },
         { provide: DockerSocket, useClass: DockerSocket.live },
         {
             provide: DockerEngine,
@@ -205,8 +232,14 @@ export class MeshDomainModule extends createModuleContext({
                         infer: true,
                     }),
                 }),
+                relayForwarder: resolveRelayForwarder({
+                    MESH_RELAY_FORWARDER: config.get('MESH_RELAY_FORWARDER', {
+                        infer: true,
+                    }),
+                }),
             }),
         },
+        { provide: RelayForwarder, useClass: RelayForwarder.live },
         { provide: WireguardTick, useClass: WireguardTick.live },
         {
             provide: AdvertisedAddress,

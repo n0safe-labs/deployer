@@ -72,6 +72,16 @@ const staticSiteAdvancedSchema = z
     })
     .strict()
 
+const swarmAdvancedSchema = z
+    .object({
+        /**
+         * Traefik converges from swarm service labels, so a host-port publish is not
+         * used; present only so an operator can name the service explicitly.
+         */
+        containerName: z.string().min(1).optional(),
+    })
+    .strict()
+
 // ─── Union members — one per runner kind (plain objects, NO .extend()) ─────
 
 export const dockerRuntimeRunnerOptionsSchema = z
@@ -129,6 +139,14 @@ export const staticRuntimeRunnerOptionsSchema = z
     })
     .strict()
 
+export const swarmRuntimeRunnerOptionsSchema = z
+    .object({
+        runner: z.literal('swarm'),
+        ...executionLevelOptionsShape,
+        swarm: swarmAdvancedSchema.optional(),
+    })
+    .strict()
+
 // ─── The discriminated union — SSOT dispatch type ──────────────────────────
 
 export const runtimeRunnerOptionsSchema = z.discriminatedUnion('runner', [
@@ -139,6 +157,7 @@ export const runtimeRunnerOptionsSchema = z.discriminatedUnion('runner', [
     buildpackRuntimeRunnerOptionsSchema,
     railpackRuntimeRunnerOptionsSchema,
     staticRuntimeRunnerOptionsSchema,
+    swarmRuntimeRunnerOptionsSchema,
 ])
 
 export type RuntimeRunnerOptions = z.infer<typeof runtimeRunnerOptionsSchema>
@@ -151,6 +170,7 @@ export const RUNTIME_RUNNER_KINDS = [
     'buildpack',
     'railpack',
     'static',
+    'swarm',
 ] as const
 export type RuntimeRunnerKind = (typeof RUNTIME_RUNNER_KINDS)[number]
 

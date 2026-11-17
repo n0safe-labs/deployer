@@ -41,8 +41,11 @@ export {
     type PreviewBackendResolution,
     previewLinkedServiceSchema,
     type PreviewLinkedService,
+    previewDatabaseStrategySchema,
+    type PreviewDatabaseStrategy,
 } from './entities/configuration/index'
 export * from './entities/project/index'
+export * from './entities/database/index'
 export {
     serviceSchema,
     serviceObjectShape,

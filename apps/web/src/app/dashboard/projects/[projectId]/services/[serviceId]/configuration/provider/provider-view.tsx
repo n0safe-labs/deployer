@@ -232,6 +232,7 @@ export function DashboardServiceConfigurationProviderView() {
             <PageSkeleton
                 blocks={2}
                 withStrip={false}
+                header={false}
                 label="Loading provider configuration"
             />
         )

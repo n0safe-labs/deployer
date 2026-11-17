@@ -6,6 +6,7 @@ import {
     jsonb,
     pgEnum,
     varchar,
+    text,
     unique,
     index,
 } from 'drizzle-orm/pg-core'
@@ -103,6 +104,48 @@ export const projectDomains = pgTable(
                 'project_domains_verification_status_idx'
             ).on(table.verificationStatus),
         },
+    ]
+)
+
+// ==========================================
+// DOMAIN CERTIFICATES
+// The TLS certificate inventory (NET-032): one row per domain the platform has
+// probed, fed by a real handshake, never by a claim. `missing` is an honest
+// state, not an error: no certificate was presented (or the host did not
+// answer), and `lastError` says which.
+// ==========================================
+
+export const domainCertificates = pgTable(
+    'domain_certificates',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        projectDomainId: uuid('project_domain_id')
+            .notNull()
+            .references(() => projectDomains.id, { onDelete: 'cascade' }),
+        /** The FQDN that was probed (`www.example.com`), lowercased. */
+        host: varchar('host', { length: 255 }).notNull(),
+        status: text('status', {
+            enum: ['valid', 'expiring', 'expired', 'missing'],
+        })
+            .notNull()
+            .default('missing'),
+        issuer: text('issuer'),
+        subject: text('subject'),
+        notBefore: timestamp('not_before'),
+        notAfter: timestamp('not_after'),
+        /** Why the last probe could not read a certificate, or null. */
+        lastError: text('last_error'),
+        lastCheckedAt: timestamp('last_checked_at').notNull().defaultNow(),
+        createdAt: timestamp('created_at').notNull().defaultNow(),
+        updatedAt: timestamp('updated_at').notNull().defaultNow(),
+    },
+    (table) => [
+        unique('domain_certificates_domain_host_unique').on(
+            table.projectDomainId,
+            table.host
+        ),
+        index('domain_certificates_not_after_idx').on(table.notAfter),
+        index('domain_certificates_status_idx').on(table.status),
     ]
 )
 

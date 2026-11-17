@@ -62,11 +62,12 @@ of them back would let this app drift into doing the work again.
 If a feature seems to need one of these, it belongs in the orchestrator, not
 here. Say so instead of widening this app's permissions.
 
-## The environment contract is four keys
+## The environment contract is five keys
 
-`setupEnvSchema` (`src/config/env/env.schema.ts`) is the whole contract and every
-key is REQUIRED — a missing value fails at boot instead of serving a UI that
-cannot reach its backend:
+`setupEnvSchema` (`src/config/env/env.schema.ts`) is the whole contract. The four
+routing keys are REQUIRED — a missing value fails at boot instead of serving a UI
+that cannot reach its backend. `SETUP_CLAIM_TOKEN` is optional BY DESIGN (empty
+means "mint one and log the claim URL"), so a dev boot still works:
 
 | Key | Used for |
 | --- | --- |
@@ -74,6 +75,13 @@ cannot reach its backend:
 | `APP_PORT` | the port this process binds |
 | `ORCHESTRATOR_URL` | where `/setup/*` is forwarded |
 | `SETUP_API_URL` | where `/api/auth/*` is forwarded |
+| `SETUP_CLAIM_TOKEN` | the one-time operator claim (SETUP-003); minted + logged when empty |
+
+`SETUP_CLAIM_TOKEN` is an EDGE guard, not app auth: no user, no session, no
+database. `src/middleware/setup-claim.ts` compares the value against the
+`?claim=` link / `x-setup-claim` header / `deployer_setup_claim` cookie before
+forwarding `trigger`, `probe`, `mesh` and hint dismissal. It does not learn the
+shape of a `/setup/*` call — it lets the request through unchanged.
 
 Everything else (`SETUP_MODE`, `MANAGED_*`, `NODE_LOCAL_DB_*`, `AUTH_SECRET`,
 image tags) belongs to the orchestrator's `apiEnvSchema`. Never read a key from

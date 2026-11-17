@@ -22,6 +22,10 @@ import {
     type PreviewEnvironmentStoreShape,
 } from '../repositories/preview-environment.repository'
 
+import {
+    DeploymentTriggerGateway,
+    type DeploymentTriggerGatewayShape,
+} from './deployment-trigger.gateway'
 import { PreviewProvisioningService } from './preview-provisioning.service'
 
 const input = {
@@ -50,6 +54,57 @@ function setup() {
             Effect.succeed<{ id: string } | null>({ id: 'dep-1' })
         ),
         upsertPreview: vi.fn(() => Effect.void),
+        // PROJ-071 / DEPLOY-108: project policy, quota and the managed row actions.
+        findPolicyForService: vi.fn(() =>
+            Effect.succeed({ ttlHours: 72, maxPreviews: 5 })
+        ),
+        findActiveBySubdomain: vi.fn(() =>
+            Effect.succeed<{
+                id: string
+                deploymentId: string
+                serviceId: string
+                fullDomain: string
+            } | null>({
+                id: 'pv-1',
+                deploymentId: 'dep-1',
+                serviceId: 'svc-1',
+                fullDomain: 'pr-7.example.com',
+            })
+        ),
+        countActiveForServiceProject: vi.fn(() => Effect.succeed(0)),
+        findById: vi.fn(() =>
+            Effect.succeed<{
+                id: string
+                deploymentId: string
+                serviceId: string
+                subdomain: string
+                fullDomain: string
+                expiresAt: Date | null
+                isActive: boolean
+            } | null>({
+                id: 'pv-1',
+                deploymentId: 'dep-1',
+                serviceId: 'svc-1',
+                subdomain: 'pr-7',
+                fullDomain: 'pr-7.example.com',
+                expiresAt: new Date('2030-01-08T00:00:00Z'),
+                isActive: true,
+            })
+        ),
+        extendExpiry: vi.fn(() => Effect.succeed({ id: 'pv-1' })),
+        deactivateById: vi.fn(() => Effect.void),
+        listByProject: vi.fn(() => Effect.succeed([])),
+    }
+    const gateway = {
+        relay: vi.fn(),
+        teardownPreview: vi.fn(() =>
+            Effect.succeed({
+                deploymentId: 'dep-1',
+                cancelled: true,
+                resourceRemoved: true,
+                alreadyGone: false,
+            })
+        ),
     }
     const routing = {
         resolveServiceUrls: vi.fn(() =>
@@ -126,10 +181,14 @@ function setup() {
                 Effect.provideService(
                     CloudflareDnsProviderService,
                     dns as unknown as CloudflareDnsProviderServiceShape
+                ),
+                Effect.provideService(
+                    DeploymentTriggerGateway,
+                    gateway as unknown as DeploymentTriggerGatewayShape
                 )
             ) as Effect.Effect<unknown>
     )
-    return { service, store, routing, accessPoint, dns }
+    return { service, store, routing, accessPoint, dns, gateway }
 }
 
 describe('PreviewProvisioningService', () => {
@@ -289,6 +348,7 @@ describe('PreviewProvisioningService', () => {
                 },
                 routeApplied: true,
                 recorded: false,
+                resourceRemoved: true,
             })
             expect(t.dns.deleteRecord).toHaveBeenCalledWith(
                 account,
@@ -298,6 +358,7 @@ describe('PreviewProvisioningService', () => {
             expect(t.store.deactivateByFullDomain).toHaveBeenCalledWith(
                 'pr-7.example.com'
             )
+            expect(t.gateway.teardownPreview).toHaveBeenCalledWith('dep-1')
         })
 
         it('still marks the row inactive when the route and the DNS cleanup fail', async () => {
@@ -356,6 +417,41 @@ describe('PreviewProvisioningService', () => {
                     fullDomain: 'pr-7.example.com',
                 },
             ])
+        })
+
+        it('extends from the current expiry when it is still in the future', async () => {
+            const result = await Effect.runPromise(
+                t.service.extendPreview('pv-1', 24)
+            )
+            const expected = new Date(
+                new Date('2030-01-08T00:00:00Z').getTime() + 24 * 3_600_000
+            ).toISOString()
+            expect(result).toMatchObject({
+                previewId: 'pv-1',
+                expiresAt: expected,
+                alreadyGone: false,
+            })
+            expect(t.store.extendExpiry).toHaveBeenCalledWith(
+                'pv-1',
+                new Date(expected)
+            )
+        })
+
+        it('destroys idempotently: second call answers alreadyGone', async () => {
+            const first = await Effect.runPromise(
+                t.service.destroyPreview('pv-1')
+            )
+            expect(first).toMatchObject({
+                destroyed: true,
+                resourceRemoved: true,
+                alreadyGone: false,
+            })
+            expect(t.gateway.teardownPreview).toHaveBeenCalledWith('dep-1')
+
+            t.store.findById.mockReturnValue(Effect.succeed(null))
+            expect(
+                await Effect.runPromise(t.service.destroyPreview('pv-1'))
+            ).toMatchObject({ destroyed: false, alreadyGone: true })
         })
 
         it('expires a preview through the same cleanup, with the TTL reason', async () => {

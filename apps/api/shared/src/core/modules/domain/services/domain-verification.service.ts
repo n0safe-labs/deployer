@@ -100,10 +100,16 @@ type TxtLookup =
     | { status: 'missing'; observed: string[] }
     | { status: 'unknown'; observed: string[]; error: string }
 
+/** Resolve a TXT name; injectable so a test can point a real resolver at a scripted DNS server. */
+export type TxtResolver = (name: string) => Promise<string[][]>
+
 /** A DNS lookup distinguishes "the record is absent" (definitive) from "DNS did not answer" (retry). */
-const lookupTxt = (recordName: string): Effect.Effect<TxtLookup> =>
+const lookupTxt = (
+    recordName: string,
+    resolveTxt: TxtResolver
+): Effect.Effect<TxtLookup> =>
     Effect.tryPromise(async () => {
-        const records = await dns.resolveTxt(recordName)
+        const records = await resolveTxt(recordName)
         return records.map((record) => record.join(''))
     }).pipe(
         Effect.map((observed): TxtLookup => ({ status: 'found', observed })),
@@ -140,7 +146,9 @@ export class DomainVerificationService extends Context.Service<
             private readonly projectDomains: ProjectDomainRepositoryShape,
             private readonly database: Context.Service.Shape<
                 typeof DatabasePort
-            >
+            >,
+            private readonly resolveTxt: TxtResolver = (name) =>
+                dns.resolveTxt(name)
         ) {}
 
         generateVerificationToken(registeredDomain: string): string {
@@ -179,7 +187,7 @@ export class DomainVerificationService extends Context.Service<
                 }
 
                 const recordName = `_deployer-verify.${projectDomain.domain}`
-                const lookup = yield* lookupTxt(recordName)
+                const lookup = yield* lookupTxt(recordName, this.resolveTxt)
                 const verified =
                     lookup.status === 'found' &&
                     lookup.observed.includes(projectDomain.verificationToken)

@@ -22,6 +22,11 @@ import {
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 import type { ServiceCreateInput } from '@deployer/project-contracts/modules/service/crud/create'
 import type { ServiceUpdateInput } from '@deployer/project-contracts/modules/service/crud/update'
+import type { ServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
+import {
+    defaultServiceDependencyTargetConfig,
+    readServiceDependencyTargetConfig,
+} from '@deployer/project-contracts/modules/service/dependencies/shared'
 import type { ServiceListInput } from '@deployer/project-contracts/modules/service/list'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
 import { TraefikConfigBuilder } from '@deployer/shared/core/modules/traefik/config-builder/builders/index'
@@ -32,6 +37,12 @@ import { attempt } from '@/modules/project/project-effects'
 
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
+import {
+    maskEnvValues,
+    mergeEnvironmentUpdate,
+    normalizeSecretKeys,
+    stripMaskedEnvValues,
+} from '@project/modules/service/services/env-secrets'
 
 type ServiceRow = typeof services.$inferSelect
 
@@ -70,6 +81,14 @@ function toDto(row: ServiceRow) {
         : null
     return {
         ...row,
+        // PROJ-021: the ONLY read seam for a service row. Secrets leave masked,
+        // and the key list says which entries are masked; every internal
+        // consumer that needs values reads the table directly (svc-runtime).
+        environmentVariables: maskEnvValues(
+            row.environmentVariables,
+            row.secretEnvironmentVariables
+        ),
+        secretEnvironmentVariables: row.secretEnvironmentVariables ?? null,
         providerConfig,
         builderConfig,
         traefikConfig:
@@ -263,7 +282,14 @@ async function insertChildrenRecursive(
                 providerConfig: child.providerConfig ?? null,
                 builderConfig: child.builderConfig ?? null,
                 port: child.port ?? null,
-                environmentVariables: child.environmentVariables ?? null,
+                // A mask echoed from a clone/import has no stored value to keep.
+                environmentVariables: stripMaskedEnvValues(
+                    child.environmentVariables ?? null
+                ),
+                secretEnvironmentVariables: normalizeSecretKeys(
+                    child.secretEnvironmentVariables,
+                    stripMaskedEnvValues(child.environmentVariables ?? null)
+                ),
                 resourceLimits: child.resourceLimits ?? null,
                 healthCheckPath: child.healthCheckPath ?? '/health',
                 healthCheckInterval: child.healthCheckInterval ?? 30,
@@ -536,8 +562,15 @@ export class ServiceStoreImpl {
                                 providerConfig: input.providerConfig ?? null,
                                 builderConfig: input.builderConfig ?? null,
                                 port: input.port ?? null,
-                                environmentVariables:
-                                    input.environmentVariables ?? null,
+                                environmentVariables: stripMaskedEnvValues(
+                                    input.environmentVariables ?? null
+                                ),
+                                secretEnvironmentVariables: normalizeSecretKeys(
+                                    input.secretEnvironmentVariables,
+                                    stripMaskedEnvValues(
+                                        input.environmentVariables ?? null
+                                    )
+                                ),
                                 resourceLimits: input.resourceLimits ?? null,
                                 healthCheckPath:
                                     input.healthCheckPath ?? '/health',
@@ -680,6 +713,8 @@ export class ServiceStoreImpl {
                     const {
                         traefikConfig: rawTraefikConfig,
                         metadata,
+                        environmentVariables: incomingEnv,
+                        secretEnvironmentVariables: incomingSecretKeys,
                         ...restInput
                     } = input
                     const rows = await (async (tx: typeof db) => {
@@ -691,6 +726,16 @@ export class ServiceStoreImpl {
                         if (!current) {
                             return []
                         }
+
+                        // PROJ-021: a secret the caller echoed back masked keeps
+                        // the stored value; a new value (or a new key) is written.
+                        const environment = mergeEnvironmentUpdate({
+                            environmentVariables: incomingEnv,
+                            secretEnvironmentVariables: incomingSecretKeys,
+                            current: current.environmentVariables,
+                            currentSecretKeys:
+                                current.secretEnvironmentVariables,
+                        })
 
                         // Reparenting: compute the new depth/path and re-stamp the whole subtree.
                         let newDepth = current.depth
@@ -729,6 +774,7 @@ export class ServiceStoreImpl {
                             .update(services)
                             .set({
                                 ...restInput,
+                                ...environment,
                                 ...(input.parentId !== undefined
                                     ? { parentId: input.parentId ?? null }
                                     : {}),
@@ -915,7 +961,59 @@ export class ServiceStoreImpl {
                     dependsOnServiceId: r.dep.dependsOnServiceId,
                     dependsOnService: r.dependsOnService,
                     isRequired: r.dep.isRequired,
+                    targetConfig: readServiceDependencyTargetConfig(
+                        r.dep.targetConfig
+                    ),
                     createdAt: r.dep.createdAt.toISOString(),
+                }))
+            })
+        })
+    }
+
+    /**
+     * Every dependency edge in one project, with the target's name/active state.
+     *
+     * One query for the whole graph: the resolver walks it locally, and the
+     * delete guard asks the same rows who requires the service.
+     */
+    listDependencyEdges(projectId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const rows = await db
+                    .select({
+                        dep: serviceDependencies,
+                        dependsOnName: services.name,
+                        dependsOnIsActive: services.isActive,
+                    })
+                    .from(serviceDependencies)
+                    .innerJoin(
+                        services,
+                        eq(services.id, serviceDependencies.dependsOnServiceId)
+                    )
+                    .where(eq(services.projectId, projectId))
+
+                // The consumer's own row is not joined above (the join binds the
+                // target), so read the project's names once and map them in.
+                const names = new Map(
+                    (
+                        await db
+                            .select({ id: services.id, name: services.name })
+                            .from(services)
+                            .where(eq(services.projectId, projectId))
+                    ).map((row) => [row.id, row.name])
+                )
+
+                return rows.map((r) => ({
+                    serviceId: r.dep.serviceId,
+                    serviceName: names.get(r.dep.serviceId) ?? '',
+                    dependsOnServiceId: r.dep.dependsOnServiceId,
+                    dependsOnName: r.dependsOnName,
+                    dependsOnIsActive: r.dependsOnIsActive,
+                    isRequired: r.dep.isRequired,
+                    targetConfig: readServiceDependencyTargetConfig(
+                        r.dep.targetConfig
+                    ),
                 }))
             })
         })
@@ -924,14 +1022,20 @@ export class ServiceStoreImpl {
     addDependency(
         serviceId: string,
         dependsOnServiceId: string,
-        isRequired: boolean
+        isRequired: boolean,
+        targetConfig: ServiceDependencyTargetConfig = defaultServiceDependencyTargetConfig
     ) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             const row = yield* attempt(async () => {
                 const [row] = await db
                     .insert(serviceDependencies)
-                    .values({ serviceId, dependsOnServiceId, isRequired })
+                    .values({
+                        serviceId,
+                        dependsOnServiceId,
+                        isRequired,
+                        targetConfig,
+                    })
                     .returning()
                 return row
             })
@@ -945,6 +1049,54 @@ export class ServiceStoreImpl {
                 serviceId: row.serviceId,
                 dependsOnServiceId: row.dependsOnServiceId,
                 isRequired: row.isRequired,
+                targetConfig: readServiceDependencyTargetConfig(
+                    row.targetConfig
+                ),
+                createdAt: row.createdAt.toISOString(),
+            }
+        })
+    }
+
+    /** PROJ-164: edit requiredness / target policy of an existing edge. */
+    updateDependency(
+        dependencyId: string,
+        serviceId: string,
+        patch: {
+            isRequired?: boolean
+            targetConfig?: ServiceDependencyTargetConfig
+        }
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            const row = yield* attempt(async () => {
+                const [row] = await db
+                    .update(serviceDependencies)
+                    .set({
+                        ...(patch.isRequired !== undefined
+                            ? { isRequired: patch.isRequired }
+                            : {}),
+                        ...(patch.targetConfig !== undefined
+                            ? { targetConfig: patch.targetConfig }
+                            : {}),
+                    })
+                    .where(
+                        and(
+                            eq(serviceDependencies.id, dependencyId),
+                            eq(serviceDependencies.serviceId, serviceId)
+                        )
+                    )
+                    .returning()
+                return row
+            })
+            if (!row) return null
+            return {
+                id: row.id,
+                serviceId: row.serviceId,
+                dependsOnServiceId: row.dependsOnServiceId,
+                isRequired: row.isRequired,
+                targetConfig: readServiceDependencyTargetConfig(
+                    row.targetConfig
+                ),
                 createdAt: row.createdAt.toISOString(),
             }
         })

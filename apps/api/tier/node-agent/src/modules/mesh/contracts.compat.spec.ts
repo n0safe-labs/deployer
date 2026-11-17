@@ -98,6 +98,8 @@ describe('meshNodeStatusSchema', () => {
             forwarded: 0,
             noRoute: 0,
             unreachable: 0,
+            udpRelayed: 0,
+            udpDropped: 0,
         })
         // The advertised address was added after the door: an older agent answers without it, and "" means "not advertised".
         expect(meshNodeStatusSchema.parse(status).advertiseAddress).toBe('')

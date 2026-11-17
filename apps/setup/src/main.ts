@@ -7,6 +7,7 @@ import { GateTimeoutError, waitForGate } from '@deployer/orchestrator'
 import {
     createSetupApp,
     SETUP_PORT,
+    setupClaim,
     setupEnv,
     setupPublicUrl,
 } from './app.config'
@@ -61,6 +62,13 @@ async function bootstrap(): Promise<void> {
     // operator needs to know where to point a browser, and the port is internal.
     log.info(
         `🔧 Setup app listening on :${String(SETUP_PORT)} — open http://${setupPublicUrl()}`
+    )
+    // SETUP-003 — the claim link is the only thing that authorises the wizard,
+    // so it must be impossible to miss. A generated token is printed here
+    // because nothing else carries it; an installer-supplied one is printed too,
+    // so the operator does not have to re-read `.env` mid-install.
+    log.info(
+        `🔑 Claim URL: http://${setupPublicUrl()}/?claim=${setupClaim.token}${setupClaim.generated ? ' (generated for this process)' : ''}`
     )
     log.info(
         '⏳ Awaiting setup — GET /setup/health is proxied to the orchestrator'

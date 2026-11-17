@@ -5,12 +5,14 @@ import {
     LayoutGrid,
     Network,
     Route as RouteIcon,
+    ShieldCheck,
     Waypoints,
 } from 'lucide-react'
 
 import { SectionNav, type SectionNavItem } from '@/components/dashboard'
 import {
     AuthDashboardNetwork,
+    AuthDashboardNetworkCertificates,
     AuthDashboardNetworkDns,
     AuthDashboardNetworkDomains,
     AuthDashboardNetworkIngress,
@@ -37,6 +39,11 @@ const ITEMS: readonly SectionNavItem[] = [
     { title: 'Mesh', route: AuthDashboardNetworkMesh, icon: Waypoints },
     { title: 'DNS', route: AuthDashboardNetworkDns, icon: Network },
     { title: 'Domains', route: AuthDashboardNetworkDomains, icon: Globe },
+    {
+        title: 'Certificates',
+        route: AuthDashboardNetworkCertificates,
+        icon: ShieldCheck,
+    },
 ]
 
 export function NetworkNav() {

@@ -23,6 +23,7 @@ import { RuntimeNotFound } from '../../../../../core/runtime.errors'
 
 import { execInContainer } from './container-exec'
 import {
+    TERMINAL_SESSION_IDLE_TIMEOUT_MS,
     TERMINAL_SESSION_RETAIN_MS,
     emitTerminalEvent,
     escapeShellArg,
@@ -40,6 +41,10 @@ import {
 export class TerminalSessionManager {
     private readonly terminalSessions = new Map<string, TerminalSession>()
     private readonly terminalSessionCleanupTimers = new Map<
+        string,
+        ReturnType<typeof setTimeout>
+    >()
+    private readonly terminalIdleTimers = new Map<
         string,
         ReturnType<typeof setTimeout>
     >()
@@ -69,12 +74,16 @@ export class TerminalSessionManager {
             }
         }
 
-        // 2. Clear every per-session retain timer (no further deletes will run)
+        // 2. Clear every per-session retain and idle timer
         for (const timer of this.terminalSessionCleanupTimers.values()) {
+            clearTimeout(timer)
+        }
+        for (const timer of this.terminalIdleTimers.values()) {
             clearTimeout(timer)
         }
 
         this.terminalSessionCleanupTimers.clear()
+        this.terminalIdleTimers.clear()
         this.terminalSessions.clear()
     }
 
@@ -137,6 +146,7 @@ export class TerminalSessionManager {
             `Opening terminal session on ${input.containerId}...`
         )
         session.attachPromise = this.initializeTerminalSession(session)
+        this.armIdleTimer(session)
 
         return {
             sessionId,
@@ -197,6 +207,7 @@ export class TerminalSessionManager {
             })
 
         await session.queue
+        this.armIdleTimer(session)
 
         return {
             ok: true as const,
@@ -295,6 +306,7 @@ export class TerminalSessionManager {
                 return
             }
 
+            this.armIdleTimer(session)
             emitTerminalEvent(session, 'output', data)
         })
 
@@ -470,6 +482,28 @@ export class TerminalSessionManager {
         ])
     }
 
+/**
+     * (Re)arms the idle timer for `session`. Restarting on activity is what keeps a
+     * watched stream alive: only a session with no input AND no output is idle.
+     */
+    private armIdleTimer(session: TerminalSession): void {
+        if (session.closed) return
+        const existing = this.terminalIdleTimers.get(session.sessionId)
+        if (existing) {
+            clearTimeout(existing)
+        }
+        const timer = setTimeout(() => {
+            this.terminalIdleTimers.delete(session.sessionId)
+            this.finalizeTerminalSession(session, {
+                statusMessage: 'Session closed after inactivity',
+                destroyStream: true,
+            })
+        }, TERMINAL_SESSION_IDLE_TIMEOUT_MS)
+        // A pending shell must not hold the process open.
+        timer.unref?.()
+        this.terminalIdleTimers.set(session.sessionId, timer)
+    }
+
     /** Runs `command` in the container; a non-zero exit is a failure carrying the output. */
     private finalizeTerminalSession(
         session: TerminalSession,
@@ -501,6 +535,12 @@ export class TerminalSessionManager {
 
         session.stream = null
         Effect.runSync(PubSub.shutdown(session.events))
+
+        const idleTimer = this.terminalIdleTimers.get(session.sessionId)
+        if (idleTimer) {
+            clearTimeout(idleTimer)
+            this.terminalIdleTimers.delete(session.sessionId)
+        }
 
         const existingTimer = this.terminalSessionCleanupTimers.get(
             session.sessionId

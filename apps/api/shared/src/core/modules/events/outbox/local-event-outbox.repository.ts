@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
+import {
+    eventConsumerDeliveries,
+    localEventOutbox,
+} from '@deployer/nest-schema/global/runtime/runtime'
 
 import {
     DatabasePort,
@@ -56,6 +59,19 @@ export type LocalEventOutboxRepositoryShape = {
     readonly findById: (
         id: string
     ) => Effect.Effect<OutboxRow | null, StorageFailure>
+    /** The row carrying an envelope's event id — what a LISTEN/NOTIFY message names. */
+    readonly findByEventId: (
+        eventId: string
+    ) => Effect.Effect<OutboxRow | null, StorageFailure>
+    /** Named consumers that already handled this row (durable cursors, `ARCH-062`). */
+    readonly deliveredConsumers: (
+        outboxId: string
+    ) => Effect.Effect<string[], StorageFailure>
+    /** Record that one consumer handled this row. Idempotent: a repeat is a no-op. */
+    readonly markConsumerDelivered: (
+        outboxId: string,
+        consumer: string
+    ) => Effect.Effect<void, StorageFailure>
     /** Load outbox items for a topic, optionally after a createdAt cursor. */
     readonly findByTopic: (
         topic: string,
@@ -192,13 +208,52 @@ export class LocalEventOutboxRepository extends Context.Service<
             ).pipe(Effect.map(([row]) => row ?? null))
         }
 
+        findByEventId(
+            eventId: string
+        ): ReturnType<LocalEventOutboxRepositoryShape['findByEventId']> {
+            return storage(this.database, (db) =>
+                db
+                    .select()
+                    .from(localEventOutbox)
+                    .where(eq(localEventOutbox.eventId, eventId))
+                    .limit(1)
+            ).pipe(Effect.map(([row]) => row ?? null))
+        }
+
+        deliveredConsumers(
+            outboxId: string
+        ): ReturnType<
+            LocalEventOutboxRepositoryShape['deliveredConsumers']
+        > {
+            return storage(this.database, (db) =>
+                db
+                    .select({ consumer: eventConsumerDeliveries.consumer })
+                    .from(eventConsumerDeliveries)
+                    .where(eq(eventConsumerDeliveries.outboxId, outboxId))
+            ).pipe(Effect.map((rows) => rows.map(({ consumer }) => consumer)))
+        }
+
+        markConsumerDelivered(
+            outboxId: string,
+            consumer: string
+        ): ReturnType<
+            LocalEventOutboxRepositoryShape['markConsumerDelivered']
+        > {
+            return storage(this.database, (db) =>
+                db
+                    .insert(eventConsumerDeliveries)
+                    .values({ outboxId, consumer })
+                    // A retry races the same marker: the unique index makes the second insert a no-op.
+                    .onConflictDoNothing()
+            ).pipe(Effect.asVoid)
+        }
+
         findByTopic(
             topic: string,
             options: Parameters<
                 LocalEventOutboxRepositoryShape['findByTopic']
             >[1]
-        ): ReturnType<LocalEventOutboxRepositoryShape['findByTopic']> {
-            return storage(this.database, (db) => {
+        ): ReturnType<LocalEventOutboxRepositoryShape['findByTopic']> {            return storage(this.database, (db) => {
                 const conditions = [eq(localEventOutbox.topic, topic)]
                 if (options.states && options.states.length > 0) {
                     conditions.push(

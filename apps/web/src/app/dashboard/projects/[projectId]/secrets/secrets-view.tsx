@@ -62,6 +62,7 @@ export function DashboardProjectSecretsView() {
             <PageSkeleton
                 blocks={2}
                 withStrip={false}
+                header={false}
                 label="Loading secret references"
             />
         )

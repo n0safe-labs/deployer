@@ -102,6 +102,9 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     access_requests: 'identity',
     access_request_votes: 'identity',
     authz_epoch: 'identity',
+    authz_roles: 'identity',
+    authz_grants: 'identity',
+    authz_policies: 'identity',
     auth_audit_events: 'identity',
     roles: 'identity',
     step_up_events: 'identity',
@@ -118,6 +121,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     service_dependencies: 'project',
     project_collaborators: 'project',
     project_domains: 'project',
+    domain_certificates: 'project',
     service_domain_mappings: 'project',
     project_scan_config: 'project',
     environments: 'project',
@@ -148,6 +152,8 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     docker_runtime_activities: 'runtime',
     deployment_queue_jobs: 'runtime',
     deployment_dead_letter_jobs: 'runtime',
+    deployment_runs: 'runtime',
+    deployment_run_resources: 'runtime',
     image_project_membership: 'runtime',
 
     // ── fleet: the machines this node knows about ───────────────────────────
@@ -161,6 +167,8 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     resource_ownership_index: 'fleet',
     node_network_config: 'fleet',
     dns_providers: 'fleet',
+    // Registry credentials (CLUSTER-050): fleet owns the row; the deploy path only reads it.
+    registries: 'fleet',
     provider_traefik_templates: 'fleet',
     service_traefik_templates: 'fleet',
 
@@ -282,6 +290,9 @@ export const AUTHZ_TABLES: readonly {
 }[] = [
     { table: 'roles', writer: 'identity' },
     { table: 'authz_epoch', writer: 'identity' },
+    { table: 'authz_roles', writer: 'identity' },
+    { table: 'authz_grants', writer: 'identity' },
+    { table: 'authz_policies', writer: 'identity' },
     { table: 'role_rules', writer: 'identity' },
 ]
 

@@ -8,6 +8,10 @@ import {
 import { templateCreateContract } from './create'
 import { templateDeleteContract } from './delete'
 import { templateFindByIdContract } from './findById'
+import {
+    templateInstallContract,
+    templateListInstallationsContract,
+} from './install'
 import { templateListContract } from './list'
 import {
     templateApplyVersionMigrationContract,
@@ -42,6 +46,8 @@ export const templateContract = oc
         listVersionMigrations: templateListVersionMigrationsContract,
         previewVersionMigration: templatePreviewVersionMigrationContract,
         applyVersionMigration: templateApplyVersionMigrationContract,
+        install: templateInstallContract,
+        listInstallations: templateListInstallationsContract,
     })
 
 export type TemplateContract = typeof templateContract
@@ -55,3 +61,4 @@ export * from './compatibility'
 export * from './validation'
 export * from './resolver'
 export * from './migration'
+export * from './install'

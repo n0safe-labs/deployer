@@ -58,6 +58,26 @@ const publicIpOutputSchema = z.object({
     ip: z.string().nullable(),
 })
 
+// ─── Certificate inventory (NET-032) ──────────────────────────────────────
+
+export const domainCertificateSchema = z.object({
+    id: z.string(),
+    projectDomainId: z.string(),
+    host: z.string(),
+    /** `missing` is honest: no certificate could be read, and `lastError` says why. */
+    status: z.enum(['valid', 'expiring', 'expired', 'missing']),
+    issuer: z.string().nullable(),
+    subject: z.string().nullable(),
+    notBefore: z.string().nullable(),
+    notAfter: z.string().nullable(),
+    lastError: z.string().nullable(),
+    lastCheckedAt: z.string(),
+})
+
+const domainCertificatesOutputSchema = z.object({
+    certificates: z.array(domainCertificateSchema),
+})
+
 // ─── Node Network Config (public IP + tunnel) ──────────────────────────────
 
 /**
@@ -256,6 +276,10 @@ const publicIpOps = standard.zod(publicIpOutputSchema, 'publicIp')
 const nodeNetworkOps = standard.zod(nodeNetworkConfigSchema, 'nodeNetwork')
 const nodeGateOps = standard.zod(nodeNetworkGateSchema, 'nodeNetworkGate')
 const ingressOps = standard.zod(ingressStateSchema, 'ingress')
+const certificatesOps = standard.zod(
+    domainCertificatesOutputSchema,
+    'domainCertificates'
+)
 
 // ─── Contracts ────────────────────────────────────────────────────────────
 
@@ -433,6 +457,26 @@ export const revokeMeshMemberContract = ingressOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Certificate inventory ────────────────────────────────────────────────
+
+/** Every probed domain certificate, with its real issuer/expiry or the reason none was read. */
+export const listCertificatesContract = certificatesOps
+    .list()
+    .path('/reachability/certificates')
+    .input(z.object({}))
+    .output(domainCertificatesOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Probe every verified domain now, instead of waiting for the daily sweep. */
+export const refreshCertificatesContract = certificatesOps
+    .create()
+    .path('/reachability/certificates/refresh')
+    .input(z.object({}))
+    .output(domainCertificatesOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const reachabilityContract = {
     check: checkReachabilityContract,
     getConfig: getReachabilityConfigContract,
@@ -443,6 +487,8 @@ export const reachabilityContract = {
     updateNodeNetworkConfig: updateNodeNetworkConfigContract,
     listNodeNetworkConfigs: listNodeNetworkConfigsContract,
     checkDomainGate: checkDomainGateContract,
+    listCertificates: listCertificatesContract,
+    refreshCertificates: refreshCertificatesContract,
     getPublicAccessPoint: getPublicAccessPointContract,
     watchPublicAccessPoint: watchPublicAccessPointContract,
     getIngress: getIngressContract,

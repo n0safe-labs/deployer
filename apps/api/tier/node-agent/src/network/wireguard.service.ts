@@ -95,10 +95,14 @@ export class WireguardPaths extends Context.Service<
 }
 
 export type WireguardDriverShape = {
-    /** Create the interface if needed and make `address/prefix` its only address. */
+    /**
+     * Create the interface if needed and make `address/prefix` its only address. `mtu` defaults to the direct-path MTU;
+     * a node planning a relayed peer lowers it so an inner WireGuard packet never has to fragment (NET-073).
+     */
     readonly ensureInterface: (
         address: string,
-        prefix: number
+        prefix: number,
+        mtu?: number
     ) => Effect.Effect<
         void,
         WireguardCommandError,
@@ -162,7 +166,7 @@ export class WireguardDriver extends Context.Service<
     WireguardDriverShape
 >()('node-agent/WireguardDriver') {
     static readonly kernel: WireguardDriverShape = {
-        ensureInterface: (address, prefix) =>
+        ensureInterface: (address, prefix, mtu) =>
             Effect.gen(function* () {
                 const paths = yield* WireguardPaths
                 const commands = yield* HostCommands
@@ -208,7 +212,7 @@ export class WireguardDriver extends Context.Service<
                     'dev',
                     name,
                     'mtu',
-                    String(MESH_INTERFACE_MTU),
+                    String(mtu ?? MESH_INTERFACE_MTU),
                     'up',
                 ])
             }),

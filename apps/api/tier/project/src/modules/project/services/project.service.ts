@@ -1,6 +1,4 @@
-import { Context, Effect, type Stream } from 'effect'
-
-import { isRecord } from '@n0safe-labs/type-guards'
+import { Context, Effect, Stream } from 'effect'
 
 import { environmentTriggerSchema } from '@deployer/contracts-common'
 import { environmentRulesSchema } from '@deployer/contracts-entities'
@@ -15,6 +13,7 @@ import { type Actor, isPlatformAdmin } from '@project/core/utils/actor.utils'
 import { ProjectEventService } from '@project/modules/project/services/project-event.service'
 
 import { projectRules } from '../domain/project.entity'
+import { readManifestLockFromMetadata } from '../domain/managed'
 import {
     ResourceNotFound,
     ProjectConflict,
@@ -34,6 +33,7 @@ import {
 
 import type {
     EnvironmentCreateInput,
+    ProjectUpdateInput,
     TemplateCreateInput,
     TemplateUpdateInput,
 } from '../repositories/project.repository.types'
@@ -50,6 +50,52 @@ type ProjectSettings = import('@deployer/contracts-entities').ProjectSettings
 type CollaboratorPermissions = import('zod/v4').infer<
     typeof import('@deployer/contracts-entities').collaboratorSchema
 >['permissions']
+
+/**
+ * The `deployer.yaml` lock, stored in `projects.metadata.manifest` (JSONB — no
+ * migration). The APPLIED manifest is kept beside its hash so drift is measured
+ * against the file that was applied, not against "roughly what is live"
+ * (`FEAT-087`, `DEC-FEAT-4`).
+ */
+export type ProjectManifestLock = {
+    managed: true
+    manifestHash: string
+    manifest: Record<string, unknown>
+    resolvedConfig: {
+        project: Record<string, unknown>
+        services: Record<string, Record<string, unknown>>
+    }
+    appliedAt: string
+    appliedBy: string
+}
+
+function readProjectManifestLock(
+    metadata: unknown
+): ProjectManifestLock | null {
+    return readManifestLockFromMetadata(metadata) as ProjectManifestLock | null
+}
+
+/** Dashboard writes are refused on a file-managed project; apply passes `manifest`. */
+type ManifestWriteOrigin = 'ui' | 'manifest'
+
+/** What the template ownership checks need — the row's owner, nothing else. */
+type TemplateOwnership = { projectId?: string | null; isSystem: boolean }
+
+/** Readable: a global (ownerless) template, or one this project owns. */
+function isTemplateVisibleTo(
+    template: TemplateOwnership,
+    projectId: string
+): boolean {
+    return template.projectId === null || template.projectId === projectId
+}
+
+/** Mutable: only a template THIS project owns; a global one has no owner. */
+function isTemplateOwnedBy(
+    template: TemplateOwnership,
+    projectId: string
+): boolean {
+    return template.projectId === projectId
+}
 
 /** The project use cases, composed as Effects over the store. */
 export class ProjectServiceImpl {
@@ -132,13 +178,34 @@ export class ProjectServiceImpl {
             description?: string | null
             baseDomain?: string | null
             settings?: Record<string, unknown> | null
-        }
+        },
+        origin: ManifestWriteOrigin = 'ui'
     ) {
         return Effect.gen(function* () {
-            yield* assertProjectAccess(id, requesterId, 'admin')
+            yield* assertProjectAccess(
+                id,
+                requesterId,
+                origin === 'manifest' ? 'manage' : 'admin'
+            )
 
             const projects = yield* ProjectStore
             const events = yield* ProjectEventService
+
+            // File-managed (`DEC-FEAT-4`): the manifest owns the project fields,
+            // so a dashboard write would be silently undone by the next apply.
+            const existing = yield* projects.findById(id)
+            if (!existing) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id })
+                )
+            }
+            if (origin === 'ui' && readProjectManifestLock(existing.metadata)) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'This project is managed by deployer.yaml. Edit the file and run apply; dashboard edits to file-managed projects are refused.',
+                    })
+                )
+            }
 
             const updated = yield* projects.update(id, {
                 name: data.name,
@@ -187,6 +254,16 @@ export class ProjectServiceImpl {
             yield* rule(() => {
                 projectRules.assertCanDelete(project, requesterId)
             })
+
+            // Removal never deletes (`FEAT-087`): a file-managed project leaves
+            // the platform by removing its manifest, not by a dashboard delete.
+            if (readProjectManifestLock(project.metadata)) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'This project is managed by deployer.yaml; removal never deletes. Remove the manifest and run apply, then delete it explicitly.',
+                    })
+                )
+            }
 
             // Deleting a project is destructive and irreversible: whoever lacks `project:delete` needs a second person's
             // approval for THIS id, consumed atomically before the delete (`SEC-072`).
@@ -275,6 +352,15 @@ export class ProjectServiceImpl {
                 permissions: data.permissions,
                 invitedBy: requesterId,
             })
+            // `null` is the database refusing a second membership: the read above can be stale
+            // when two invites of the same person race, and the unique index is what decides.
+            if (!collaborator) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'User is already a collaborator on this project',
+                    })
+                )
+            }
 
             yield* events.emitEffect(
                 'projectCollaboratorInvited',
@@ -450,13 +536,32 @@ export class ProjectServiceImpl {
             domainConfig?: unknown
             deploymentConfig?: unknown
             metadata?: unknown
-        }
+        },
+        origin: ManifestWriteOrigin = 'ui'
     ) {
         return Effect.gen(function* () {
-            yield* assertProjectAccess(projectId, requesterId, 'admin')
+            yield* assertProjectAccess(
+                projectId,
+                requesterId,
+                origin === 'manifest' ? 'manage' : 'admin'
+            )
 
             const projects = yield* ProjectStore
             const events = yield* ProjectEventService
+
+            // Environments are part of the manifest when the project is
+            // file-managed; an undeclared one is drift by construction.
+            const managedProject = yield* projects.findById(projectId)
+            if (
+                origin === 'ui' &&
+                readProjectManifestLock(managedProject?.metadata)
+            ) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'This project is managed by deployer.yaml; declare environments in the file and run apply.',
+                    })
+                )
+            }
 
             const created = yield* projects.createEnvironment({
                 projectId,
@@ -503,12 +608,25 @@ export class ProjectServiceImpl {
         projectId: string,
         requesterId: string,
         environmentId: string,
-        data: Record<string, unknown>
+        data: Record<string, unknown>,
+        origin: ManifestWriteOrigin = 'ui'
     ) {
         return Effect.gen(function* () {
-            yield* assertProjectAccess(projectId, requesterId, 'admin')
+            yield* assertProjectAccess(
+                projectId,
+                requesterId,
+                origin === 'manifest' ? 'manage' : 'admin'
+            )
 
             const projects = yield* ProjectStore
+            const project = yield* projects.findById(projectId)
+            if (origin === 'ui' && readProjectManifestLock(project?.metadata)) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'This project is managed by deployer.yaml; edit the file and run apply.',
+                    })
+                )
+            }
             const env = yield* projects.findEnvironmentById(environmentId)
             if (env?.projectId !== projectId) {
                 return yield* Effect.fail(
@@ -544,6 +662,15 @@ export class ProjectServiceImpl {
 
             const projects = yield* ProjectStore
             const events = yield* ProjectEventService
+
+            const project = yield* projects.findById(projectId)
+            if (readProjectManifestLock(project?.metadata)) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'This project is managed by deployer.yaml; removal never deletes. Edit the file and run apply.',
+                    })
+                )
+            }
 
             const env = yield* projects.findEnvironmentById(environmentId)
             if (env?.projectId !== projectId) {
@@ -678,7 +805,10 @@ export class ProjectServiceImpl {
             yield* assertProjectAccess(projectId, requesterId, 'read')
             const projects = yield* ProjectStore
             const template = yield* projects.findTemplateById(templateId)
-            if (!template) {
+            // PROJ-008: a global template (no owner) is readable everywhere; a
+            // project's own template is invisible to every other project. 404,
+            // not 403 — existence itself is not theirs to learn.
+            if (!template || !isTemplateVisibleTo(template, projectId)) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Template', id: templateId })
                 )
@@ -703,6 +833,8 @@ export class ProjectServiceImpl {
                 name: data.name,
                 description: data.description ?? null,
                 variables: data.variables as TemplateCreateInput['variables'],
+                // The template belongs to the project the caller was checked on.
+                projectId,
                 createdBy: requesterId,
             })
         })
@@ -724,6 +856,20 @@ export class ProjectServiceImpl {
 
             const template = yield* projects.findTemplateById(templateId)
             if (!template) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Template', id: templateId })
+                )
+            }
+            if (template.isSystem) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: 'Cannot modify a system template',
+                    })
+                )
+            }
+            // PROJ-008: a global template is read-only, and another project's
+            // template does not exist as far as this caller is concerned.
+            if (!isTemplateOwnedBy(template, projectId)) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Template', id: templateId })
                 )
@@ -763,6 +909,12 @@ export class ProjectServiceImpl {
                     new ProjectInvalid({
                         reason: 'Cannot delete a system template',
                     })
+                )
+            }
+            // PROJ-008: another project's template does not exist for this caller.
+            if (!isTemplateOwnedBy(template, projectId)) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Template', id: templateId })
                 )
             }
             yield* projects.deleteTemplate(templateId)
@@ -805,14 +957,9 @@ export class ProjectServiceImpl {
         }
     ) {
         return Effect.gen(function* () {
-            const project = yield* assertProjectAccess(
-                projectId,
-                requesterId,
-                'admin'
-            )
+            yield* assertProjectAccess(projectId, requesterId, 'admin')
             const projects = yield* ProjectStore
 
-            const currentSettings = (project.settings ?? {}) as ProjectSettings
             const settingsPatch: ProjectSettings = {}
             if (patch.defaultBranch !== undefined)
                 settingsPatch.defaultBranch = patch.defaultBranch
@@ -822,16 +969,17 @@ export class ProjectServiceImpl {
                 settingsPatch.enablePreviewEnvironments =
                     patch.enablePreviewEnvironments
 
-            const updateData: Parameters<typeof projects.update>[1] = {
-                settings: { ...currentSettings, ...settingsPatch },
-            }
-            if (patch.name !== undefined) updateData.name = patch.name
-            if (patch.description !== undefined)
-                updateData.description = patch.description
-            if (patch.baseDomain !== undefined)
-                updateData.baseDomain = patch.baseDomain
-
-            const updated = yield* projects.update(projectId, updateData)
+            // A JSONB merge on the stored row, not a copy read above: two people editing
+            // different settings concurrently must both survive (`patchSettings`).
+            const updated = yield* projects.patchSettings(
+                projectId,
+                settingsPatch,
+                {
+                    name: patch.name,
+                    description: patch.description,
+                    baseDomain: patch.baseDomain,
+                }
+            )
             if (!updated) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Project', id: projectId })
@@ -879,18 +1027,11 @@ export class ProjectServiceImpl {
         }
     ) {
         return Effect.gen(function* () {
-            const project = yield* assertProjectAccess(
-                projectId,
-                requesterId,
-                'admin'
-            )
+            yield* assertProjectAccess(projectId, requesterId, 'admin')
             const projects = yield* ProjectStore
 
-            const current = (project.settings ?? {}) as ProjectSettings
-            const merged = { ...current, ...patch }
-            const updated = yield* projects.update(projectId, {
-                settings: merged,
-            })
+            // JSONB merge on the stored row: a concurrent edit of a DIFFERENT key survives.
+            const updated = yield* projects.patchSettings(projectId, patch)
             if (!updated) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Project', id: projectId })
@@ -961,18 +1102,11 @@ export class ProjectServiceImpl {
         >
     ) {
         return Effect.gen(function* () {
-            const project = yield* assertProjectAccess(
-                projectId,
-                requesterId,
-                'admin'
-            )
+            yield* assertProjectAccess(projectId, requesterId, 'admin')
             const projects = yield* ProjectStore
 
-            const current = (project.settings ?? {}) as ProjectSettings
-            const merged = { ...current, ...patch }
-            const updated = yield* projects.update(projectId, {
-                settings: merged,
-            })
+            // JSONB merge on the stored row: a concurrent edit of a DIFFERENT key survives.
+            const updated = yield* projects.patchSettings(projectId, patch)
             if (!updated) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Project', id: projectId })
@@ -1046,18 +1180,11 @@ export class ProjectServiceImpl {
         >
     ) {
         return Effect.gen(function* () {
-            const project = yield* assertProjectAccess(
-                projectId,
-                requesterId,
-                'admin'
-            )
+            yield* assertProjectAccess(projectId, requesterId, 'admin')
             const projects = yield* ProjectStore
 
-            const current = (project.settings ?? {}) as ProjectSettings
-            const merged = { ...current, ...patch }
-            const updated = yield* projects.update(projectId, {
-                settings: merged,
-            })
+            // JSONB merge on the stored row: a concurrent edit of a DIFFERENT key survives.
+            const updated = yield* projects.patchSettings(projectId, patch)
             if (!updated) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Project', id: projectId })
@@ -1109,18 +1236,11 @@ export class ProjectServiceImpl {
         >
     ) {
         return Effect.gen(function* () {
-            const project = yield* assertProjectAccess(
-                projectId,
-                requesterId,
-                'admin'
-            )
+            yield* assertProjectAccess(projectId, requesterId, 'admin')
             const projects = yield* ProjectStore
 
-            const current = (project.settings ?? {}) as ProjectSettings
-            const merged = { ...current, ...patch }
-            const updated = yield* projects.update(projectId, {
-                settings: merged,
-            })
+            // JSONB merge on the stored row: a concurrent edit of a DIFFERENT key survives.
+            const updated = yield* projects.patchSettings(projectId, patch)
             if (!updated) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Project', id: projectId })
@@ -1173,18 +1293,11 @@ export class ProjectServiceImpl {
         >
     ) {
         return Effect.gen(function* () {
-            const project = yield* assertProjectAccess(
-                projectId,
-                requesterId,
-                'admin'
-            )
+            yield* assertProjectAccess(projectId, requesterId, 'admin')
             const projects = yield* ProjectStore
 
-            const current = (project.settings ?? {}) as ProjectSettings
-            const merged = { ...current, ...patch }
-            const updated = yield* projects.update(projectId, {
-                settings: merged,
-            })
+            // JSONB merge on the stored row: a concurrent edit of a DIFFERENT key survives.
+            const updated = yield* projects.patchSettings(projectId, patch)
             if (!updated) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Project', id: projectId })
@@ -1228,22 +1341,60 @@ export class ProjectServiceImpl {
             yield* assertProjectAccess(projectId, requesterId, 'admin')
             const projects = yield* ProjectStore
 
+            // Deprecated generic patch: same JSONB merge, so it cannot lose a concurrent edit.
+            const updated = yield* projects.patchSettings(projectId, patch)
+            if (!updated) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+            return updated.settings ?? patch
+        })
+    }
+
+    // ========================================
+    // FILE-MANAGED LOCK (`deployer.yaml`)
+    // ========================================
+
+    /** The manifest lock, or null when the project is dashboard-managed. */
+    getManifestLock(projectId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'read')
+            const projects = yield* ProjectStore
             const project = yield* projects.findById(projectId)
             if (!project) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Project', id: projectId })
                 )
             }
+            return readProjectManifestLock(project.metadata)
+        })
+    }
 
-            const current = isRecord(project.settings ?? {})
-                ? (project.settings ?? {})
-                : {}
-            const merged = { ...current, ...patch }
-
-            const updated = yield* projects.update(projectId, {
-                settings: merged,
-            })
-            return updated?.settings ?? merged
+    /**
+     * Write the applied manifest + its hash. `deploy` (not `admin`): applying a
+     * file is a deploy-level action, and this is the only path that writes it —
+     * no public procedure exposes it.
+     */
+    setManifestLock(
+        projectId: string,
+        requesterId: string,
+        lock: ProjectManifestLock
+    ) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'manage')
+            const projects = yield* ProjectStore
+            const project = yield* projects.findById(projectId)
+            if (!project) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+            const metadata = {
+                ...(project.metadata ?? {}),
+                manifest: lock,
+            } as NonNullable<ProjectUpdateInput['metadata']>
+            yield* projects.update(projectId, { metadata })
         })
     }
 
@@ -1256,7 +1407,7 @@ export class ProjectServiceImpl {
         input: ProjectStreamQueryInput,
         actor: Actor
     ): Effect.Effect<
-        Stream.Stream<SequencedProjectEvent, Error>,
+        Stream.Stream<SequencedProjectEvent, never>,
         Error,
         ProjectStore | ProjectEventService | CoreEventSync | DatabasePort
     > {
@@ -1276,7 +1427,10 @@ export class ProjectServiceImpl {
                     yield* projects.findAccessibleProjectIds(actor.userId)
                 )
             }
-            return yield* streamProjectEvents(input, visible)
+            const stream = yield* streamProjectEvents(input, visible)
+            // The contract's output is a non-failing stream: a mid-stream failure is a defect, not a
+            // rejected procedure (the SSE has already started).
+            return stream.pipe(Stream.orDie)
         })
     }
 }

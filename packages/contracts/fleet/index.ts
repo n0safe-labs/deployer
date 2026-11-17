@@ -10,6 +10,7 @@ export * from './modules/mesh'
 export * from './modules/nodes'
 export * from './modules/platform'
 export * from './modules/provider-schema'
+export * from './modules/previews'
 export * from './modules/providers'
 export * from './modules/reachability'
 export * from './modules/secret'
@@ -20,6 +21,7 @@ import { clusterContract } from './modules/cluster'
 import { nodesContract } from './modules/nodes'
 import { platformContract } from './modules/platform'
 import { providerSchemaContract } from './modules/provider-schema'
+import { previewsContract } from './modules/previews'
 import { providersContract } from './modules/providers'
 import { reachabilityContract } from './modules/reachability'
 import { secretContract } from './modules/secret'
@@ -41,6 +43,7 @@ export const fleetServiceContract = oc.router({
     nodes: nodesContract,
     platform: platformContract,
     providerSchema: providerSchemaContract,
+    previews: previewsContract,
     providers: providersContract,
     reachability: reachabilityContract,
     secrets: secretContract,

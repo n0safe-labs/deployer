@@ -8,11 +8,13 @@ import {
 import { templateCompatibilityValidationResultSchema } from './compatibility.schema'
 import {
     buildTemplateCreateSchema,
+    databaseTemplateCreateSchema,
     dependencyTemplateCreateSchema,
     deployTemplateCreateSchema,
     previewTemplateCreateSchema,
     providerTemplateCreateSchema,
     routeTemplateCreateSchema,
+    appTemplateCreateSchema,
     templateCreateInputSchema,
 } from './templates.schema'
 import { templateKindSchema } from './vocabulary.schema'
@@ -77,6 +79,8 @@ export const templateSetValidationInputSchema = z.object({
             route: z.lazy(() => routeTemplateCreateSchema).optional(),
             preview: z.lazy(() => previewTemplateCreateSchema).optional(),
             dependency: z.lazy(() => dependencyTemplateCreateSchema).optional(),
+            app: z.lazy(() => appTemplateCreateSchema).optional(),
+            database: z.lazy(() => databaseTemplateCreateSchema).optional(),
         })
         .partial(),
     context: templateSemanticValidationContextSchema.optional(),
@@ -96,6 +100,8 @@ export const templateSetValidationResultSchema = z.object({
         route: templateValidationResultSchema.optional(),
         preview: templateValidationResultSchema.optional(),
         dependency: templateValidationResultSchema.optional(),
+        app: templateValidationResultSchema.optional(),
+        database: templateValidationResultSchema.optional(),
     }),
 })
 export type TemplateSetValidationResult = z.infer<

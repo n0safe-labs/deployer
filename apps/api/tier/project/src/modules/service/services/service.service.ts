@@ -10,6 +10,8 @@ import type {
 } from '@deployer/contracts-entities'
 import type { ServiceCreateInput } from '@deployer/project-contracts/modules/service/crud/create'
 import type { ServiceUpdateInput } from '@deployer/project-contracts/modules/service/crud/update'
+import type { ServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
+import { defaultServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
 import type { ServiceListInput } from '@deployer/project-contracts/modules/service/list'
 import type {
     ServiceStreamEvent,
@@ -21,6 +23,11 @@ import type {
 } from '@deployer/shared/core/modules/configuration/schemas/runtime-configuration.schema'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
+import {
+    FILE_MANAGED_REMOVAL_REFUSAL,
+    FILE_MANAGED_SERVICE_REFUSAL,
+    isFileManagedServiceMetadata,
+} from '@/modules/project/domain/managed'
 import {
     projectRules,
     type ProjectAccess,
@@ -49,6 +56,16 @@ import {
     defaultRunnerConfig,
 } from './service-config-defaults'
 import {
+    describeServiceConfigIssues,
+    builderConfigIssues,
+    providerConfigIssues,
+    serviceConfigIssues,
+} from './service-config-validation'
+import {
+    requiredDependents,
+    resolveDependencyGraph,
+} from './service-dependency-graph'
+import {
     emptyEffectiveConfig,
     foldServiceChain,
     mergeServiceConfig,
@@ -57,6 +74,7 @@ import {
     ServiceEventService,
     type ServiceEventServiceImpl,
 } from './service-event.service'
+import { resolveServiceVolumes } from './service-volumes'
 
 type StreamEventWithMeta<T extends object> = T & {
     sequence: number
@@ -137,6 +155,43 @@ function assertServiceAccess(
         yield* assertProjectAccess(service.projectId, requesterId, access)
         return service
     })
+}
+
+/** Who is writing: the dashboard/API (`ui`) or `deployer.yaml` apply (`manifest`). */
+export type WriteOrigin = 'ui' | 'manifest'
+
+/**
+ * Refuse a dashboard write to a file-managed service (`FEAT-087`,
+ * `DEC-FEAT-4`). Only the manifest apply path passes `origin: 'manifest'`; no
+ * controller exposes that, so the lock cannot be bypassed over HTTP.
+ */
+function assertServiceWritable(
+    service: { name: string; metadata: Record<string, unknown> | null },
+    origin: WriteOrigin
+) {
+    if (origin === 'ui' && isFileManagedServiceMetadata(service.metadata)) {
+        return Effect.fail(
+            new ProjectConflict({
+                reason: `${FILE_MANAGED_SERVICE_REFUSAL} (service "${service.name}")`,
+            })
+        )
+    }
+    return Effect.void
+}
+
+/** Removal never deletes a file-managed resource, whoever asks. */
+function assertServiceRemovable(service: {
+    name: string
+    metadata: Record<string, unknown> | null
+}) {
+    if (isFileManagedServiceMetadata(service.metadata)) {
+        return Effect.fail(
+            new ProjectConflict({
+                reason: `${FILE_MANAGED_REMOVAL_REFUSAL} (service "${service.name}")`,
+            })
+        )
+    }
+    return Effect.void
 }
 
 /** A service row plus its resolved (ancestors folded down) configuration. */
@@ -688,6 +743,26 @@ export class ServiceServiceImpl {
             }
             yield* assertChildrenInProject(input, input.projectId)
 
+            // PROJ-040: whatever the client persists is what deploy will read.
+            // The contract's refinement cannot run on a `.partial()` update
+            // input, so the write path validates here. Server-filled defaults
+            // are exempt: `null`-ish means "not configured yet", deploy refuses
+            // with an actionable message instead.
+            const configIssues = serviceConfigIssues({
+                providerId: input.providerId,
+                providerConfig: input.providerConfig,
+                builderId: input.builderId,
+                builderConfig: input.builderConfig,
+                children: input.children ?? [],
+            })
+            if (configIssues.length > 0) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: describeServiceConfigIssues(configIssues),
+                    })
+                )
+            }
+
             // Resolve runtime config constraints for the root service, and fill
             // default provider/runner configs when not provided. Children are
             // resolved recursively — each sub-service is a REAL service row.
@@ -713,7 +788,8 @@ export class ServiceServiceImpl {
     updateService(
         id: string,
         input: Omit<ServiceUpdateInput, 'id'>,
-        requesterId: string
+        requesterId: string,
+        origin: WriteOrigin = 'ui'
     ) {
         return Effect.gen(function* () {
             const services = yield* ServiceStore
@@ -725,6 +801,47 @@ export class ServiceServiceImpl {
                 requesterId,
                 'deploy'
             )
+            yield* assertServiceWritable(existing, origin)
+
+            // PROJ-040: persist only a config that matches the provider/runner
+            // deploy will read. Checked whenever the pair is touched, including a
+            // provider switch that leaves the old config in place.
+            if (
+                input.providerId !== undefined ||
+                input.providerConfig !== undefined
+            ) {
+                const issue = providerConfigIssues(
+                    input.providerId ?? existing.providerId,
+                    input.providerConfig !== undefined
+                        ? input.providerConfig
+                        : existing.providerConfig
+                )
+                if (issue) {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: describeServiceConfigIssues([issue]),
+                        })
+                    )
+                }
+            }
+            if (
+                input.builderId !== undefined ||
+                input.builderConfig !== undefined
+            ) {
+                const issue = builderConfigIssues(
+                    input.builderId ?? existing.builderId,
+                    input.builderConfig !== undefined
+                        ? input.builderConfig
+                        : existing.builderConfig
+                )
+                if (issue) {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: describeServiceConfigIssues([issue]),
+                        })
+                    )
+                }
+            }
 
             // Reparenting: a service cannot be moved under itself or under one of
             // its own descendants (would create a cycle in the hierarchy).
@@ -947,6 +1064,30 @@ export class ServiceServiceImpl {
                 requesterId,
                 'admin'
             )
+            yield* assertServiceRemovable(existing)
+
+            // PROJ-091 gating: deleting a service that another service marks as a
+            // REQUIRED dependency would leave that cascade unbuildable. Refuse
+            // with names; optional dependents cascade away as before.
+            const edges = yield* services.listDependencyEdges(
+                existing.projectId
+            )
+            const blockers = requiredDependents(id, edges)
+            if (blockers.length > 0) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: `Service is a required dependency of ${blockers
+                            .map(
+                                (edge) =>
+                                    `'${edge.serviceName || edge.serviceId}'`
+                            )
+                            .join(
+                                ', '
+                            )}; remove or make those dependencies optional first`,
+                    })
+                )
+            }
+
             yield* services.delete(id)
 
             yield* events.emitEffect(
@@ -961,12 +1102,22 @@ export class ServiceServiceImpl {
         })
     }
 
-    toggleActive(id: string, isActive: boolean, requesterId: string) {
+    toggleActive(
+        id: string,
+        isActive: boolean,
+        requesterId: string,
+        origin: WriteOrigin = 'ui'
+    ) {
         return Effect.gen(function* () {
             const services = yield* ServiceStore
             const events = yield* ServiceEventService
 
-            yield* assertServiceAccess(id, requesterId, 'deploy')
+            const existing = yield* assertServiceAccess(
+                id,
+                requesterId,
+                'deploy'
+            )
+            yield* assertServiceWritable(existing, origin)
             const updated = yield* services.toggleActive(id, isActive)
             if (!updated) {
                 return yield* Effect.fail(
@@ -1040,7 +1191,9 @@ export class ServiceServiceImpl {
         serviceId: string,
         dependsOnServiceId: string,
         isRequired: boolean,
-        requesterId: string
+        targetConfig: ServiceDependencyTargetConfig | undefined,
+        requesterId: string,
+        origin: WriteOrigin = 'ui'
     ) {
         return Effect.gen(function* () {
             const services = yield* ServiceStore
@@ -1059,6 +1212,7 @@ export class ServiceServiceImpl {
                 requesterId,
                 'deploy'
             )
+            yield* assertServiceWritable(service, origin)
             const dependsOnService =
                 yield* loadServiceWithConfig(dependsOnServiceId)
 
@@ -1095,7 +1249,8 @@ export class ServiceServiceImpl {
             const created = yield* services.addDependency(
                 serviceId,
                 dependsOnServiceId,
-                isRequired
+                isRequired,
+                targetConfig ?? defaultServiceDependencyTargetConfig
             )
             yield* events.emitEffect(
                 'serviceDependencyAdded',
@@ -1112,10 +1267,20 @@ export class ServiceServiceImpl {
         })
     }
 
-    removeDependency(
+    /**
+     * PROJ-164: edit an edge. The policy is validated by the contract before it
+     * reaches here; the same cycle rule applies when requiredness changes because
+     * `isRequired` decides whether a cascade is gated on the target.
+     */
+    updateDependency(
         serviceId: string,
         dependencyId: string,
-        requesterId: string
+        patch: {
+            isRequired?: boolean
+            targetConfig?: ServiceDependencyTargetConfig
+        },
+        requesterId: string,
+        origin: WriteOrigin = 'ui'
     ) {
         return Effect.gen(function* () {
             const services = yield* ServiceStore
@@ -1126,6 +1291,121 @@ export class ServiceServiceImpl {
                 requesterId,
                 'deploy'
             )
+            yield* assertServiceWritable(service, origin)
+            const updated = yield* services.updateDependency(
+                dependencyId,
+                serviceId,
+                patch
+            )
+            if (!updated) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'ServiceDependency',
+                        id: dependencyId,
+                    })
+                )
+            }
+
+            yield* events.emitEffect(
+                'serviceDependencyAdded',
+                { serviceId },
+                {
+                    serviceId,
+                    projectId: service.projectId,
+                    dependsOnServiceId: updated.dependsOnServiceId,
+                    isRequired: updated.isRequired,
+                    timestamp: new Date().toISOString(),
+                }
+            )
+            return updated
+        })
+    }
+
+    /**
+     * PROJ-091 + PROJ-164: the stored graph as deploy consumes it — dependency
+     * order, waves, required/optional split, gating on required targets, and the
+     * per-edge target policy (deploy vs reuse vs link-only).
+     */
+    getDependencyGraph(serviceId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            const services = yield* ServiceStore
+
+            const service = yield* assertServiceAccess(
+                serviceId,
+                requesterId,
+                'read'
+            )
+            const edges = yield* services.listDependencyEdges(service.projectId)
+            return resolveDependencyGraph({
+                serviceId: service.id,
+                edges,
+            })
+        })
+    }
+
+    /**
+     * PROJ-100 confirmation + PROJ-044 volume lifecycle: what deleting this
+     * service destroys (project-owned facts only) and whether a required
+     * dependent blocks it.
+     */
+    getDeletionImpact(serviceId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            const services = yield* ServiceStore
+
+            const service = yield* assertServiceAccess(
+                serviceId,
+                requesterId,
+                'admin'
+            )
+            const children = yield* services.listChildren(service.id)
+            const edges = yield* services.listDependencyEdges(service.projectId)
+            const dependents = edges
+                .filter((edge) => edge.dependsOnServiceId === service.id)
+                .map((edge) => ({
+                    serviceId: edge.serviceId,
+                    name: edge.serviceName,
+                    isRequired: edge.isRequired,
+                }))
+
+            return {
+                serviceId: service.id,
+                projectId: service.projectId,
+                name: service.name,
+                children: children.map((child) => ({
+                    id: child.id,
+                    name: child.name,
+                })),
+                dependents,
+                requiredDependents: dependents
+                    .filter((dependent) => dependent.isRequired)
+                    .map((dependent) => dependent.serviceId),
+                volumes: resolveServiceVolumes(
+                    service.builderConfig &&
+                        'volumeMounts' in service.builderConfig
+                        ? service.builderConfig.volumeMounts
+                        : [],
+                    service.id
+                ),
+            }
+        })
+    }
+
+    removeDependency(
+        serviceId: string,
+        dependencyId: string,
+        requesterId: string,
+        origin: WriteOrigin = 'ui'
+    ) {
+        return Effect.gen(function* () {
+            const services = yield* ServiceStore
+            const events = yield* ServiceEventService
+
+            const service = yield* assertServiceAccess(
+                serviceId,
+                requesterId,
+                'deploy'
+            )
+            yield* assertServiceWritable(service, origin)
             yield* services.removeDependency(dependencyId, serviceId)
 
             yield* events.emitEffect(
@@ -1257,7 +1537,7 @@ export class ServiceServiceImpl {
                   )
                 : Stream.empty
 
-            return toSequencedStream({ replay, live })
+            return toSequencedStream({ replay, live }).pipe(Stream.orDie)
         })
     }
 

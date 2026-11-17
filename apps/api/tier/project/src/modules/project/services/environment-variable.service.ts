@@ -1,0 +1,460 @@
+import { Context, Effect } from 'effect'
+
+import type {
+    EnvironmentVariableEntry,
+    UpdateEnvironmentVariablesInput,
+} from '@deployer/project-contracts/modules/project/environment-variables/shared'
+import type { ResolvedPreviewNode } from '@deployer/project-contracts/modules/service/preview-topology/resolve'
+
+import {
+    ProjectForbidden,
+    ProjectInvalid,
+    ResourceNotFound,
+} from '../domain/project.errors'
+import {
+    EnvironmentVariableStore,
+    type EnvironmentDependencyEdge,
+    type EnvironmentVariableRecord,
+    type EnvServiceRecord,
+} from '../repositories/environment-variable.repository'
+import { ProjectStore } from '../repositories/project.repository'
+
+import { DatabasePort } from '@project/core/database/database.port'
+import { ProjectDb } from '@project/core/database/project-db'
+
+import { assertProjectAccess } from './project-access'
+import {
+    edgeTarget,
+    resolveEnvironmentGraph,
+    type EnvGraphNode,
+    type EnvLayerEntry,
+    type EnvLayers,
+    type EnvResolveFailure,
+} from './env-resolver'
+import { refuse, type AttemptFailure } from '../project-effects'
+
+function failureMessage(failure: EnvResolveFailure): string {
+    switch (failure.code) {
+        case 'missing_dependency':
+            return `Missing dependency '${failure.service}' for '${failure.key || 'the graph'}': ${failure.detail}`
+        case 'unknown_field':
+            return `Unresolved reference in '${failure.key}': ${failure.detail}`
+        case 'dependency_cycle':
+            return `Dependency cycle: ${failure.path.join(' → ')}`
+        case 'unresolved_reference':
+            return `Unresolved reference in '${failure.key}': ${failure.detail}`
+        case 'missing_port':
+            return `Cannot resolve '${failure.key}': ${failure.detail}`
+    }
+}
+
+function toEntry(row: EnvironmentVariableRecord): EnvironmentVariableEntry {
+    return {
+        key: row.key,
+        isSecret: row.isSecret,
+        value: row.isSecret ? null : row.value,
+        ref: `env:${row.id}`,
+        masked: row.isSecret ? '••••••' : row.value,
+        description: row.description,
+    }
+}
+
+function serviceLayer(service: EnvServiceRecord): readonly EnvLayerEntry[] {
+    const secrets = new Set(service.secretEnvironmentVariables ?? [])
+    return Object.entries(service.environmentVariables ?? {}).map(
+        ([key, value]) => ({
+            key,
+            value,
+            // PROJ-021: the service map's secret keys are masked by the same
+            // rule as the per-environment rows, so this layer cannot leak.
+            isSecret: secrets.has(key),
+        })
+    )
+}
+
+/** Per-environment variable use cases, composed as Effects over the stores. */
+export class EnvironmentVariableServiceImpl {
+    /** The environment layer for one environment (secrets masked). */
+    list(projectId: string, environmentId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'read')
+            const environments = yield* ProjectStore
+            const store = yield* EnvironmentVariableStore
+
+            const environment =
+                yield* environments.findEnvironmentById(environmentId)
+            if (!environment || environment.projectId !== projectId) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'Environment',
+                        id: environmentId,
+                    })
+                )
+            }
+
+            const rows = yield* refuse(store.findByEnvironment(environmentId))
+            return {
+                environmentId,
+                variables: rows.map(toEntry),
+            }
+        })
+    }
+
+    /** Replace the environment layer. */
+    replace(
+        projectId: string,
+        environmentId: string,
+        requesterId: string,
+        input: UpdateEnvironmentVariablesInput
+    ) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'manage')
+            const environments = yield* ProjectStore
+            const store = yield* EnvironmentVariableStore
+
+            const environment =
+                yield* environments.findEnvironmentById(environmentId)
+            if (!environment || environment.projectId !== projectId) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'Environment',
+                        id: environmentId,
+                    })
+                )
+            }
+
+            const seen = new Set<string>()
+            for (const variable of input.variables) {
+                if (seen.has(variable.key)) {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: `Duplicate environment variable '${variable.key}'`,
+                        })
+                    )
+                }
+                seen.add(variable.key)
+            }
+
+            // A masked secret arrives with `value: null`: keep the stored value
+            // for that key instead of overwriting it with an empty string. A
+            // NEW key cannot be null — there is nothing to keep.
+            const existingRows = yield* refuse(
+                store.findByEnvironment(environmentId)
+            )
+            const existingByKey = new Map(
+                existingRows.map((row) => [row.key, row])
+            )
+            const writes = input.variables.map((variable) => {
+                if (variable.value !== null) {
+                    return {
+                        key: variable.key,
+                        value: variable.value,
+                        isSecret: variable.isSecret,
+                        description: variable.description ?? null,
+                    }
+                }
+                const existing = existingByKey.get(variable.key)
+                return {
+                    key: variable.key,
+                    value: existing?.value ?? '',
+                    isSecret: variable.isSecret,
+                    description: variable.description ?? null,
+                }
+            })
+            const nullWithoutExisting = writes.find(
+                (write, index) =>
+                    input.variables[index]?.value === null &&
+                    !existingByKey.has(write.key)
+            )
+            if (nullWithoutExisting) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: `New environment variable '${nullWithoutExisting.key}' needs a value`,
+                    })
+                )
+            }
+
+            const rows = yield* refuse(
+                store.replaceForEnvironment(environmentId, writes, requesterId)
+            )
+            return {
+                environmentId,
+                variables: rows.map(toEntry),
+            }
+        })
+    }
+
+    /**
+     * The resolved matrix for one service: one column per environment, with
+     * the winning layer per key and the missing/required report. Secrets and
+     * dependency links stay refs; the release manifest can store ref + hash.
+     */
+    resolveForService(
+        projectId: string,
+        serviceId: string,
+        requesterId: string,
+        requiredKeys: readonly string[],
+        /**
+         * The preview engine's resolved hops, keyed by the DEPENDENCY's service
+         * id. Optional: when the preview agent has not run, the edge's own
+         * PROJ-164 policy decides. This resolver never re-implements preview
+         * topology — it imports the type and reads the hop.
+         */
+        previewNodes?: ReadonlyMap<string, ResolvedPreviewNode>
+    ) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'read')
+            const projectStore = yield* ProjectStore
+            const variableStore = yield* EnvironmentVariableStore
+
+            const project = yield* projectStore.findById(projectId)
+            if (!project) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+
+            const service = yield* refuse(variableStore.findService(serviceId))
+            if (!service || service.projectId !== projectId) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Service', id: serviceId })
+                )
+            }
+
+            const environments =
+                yield* projectStore.findEnvironmentsByProject(projectId)
+            const links =
+                yield* projectStore.findServiceEnvironmentLinksByProject(
+                    projectId
+                )
+            const projectDefaults = (
+                project.settings as
+                    | { defaultEnvironmentVariables?: Record<string, string> }
+                    | null
+                    | undefined
+            )?.defaultEnvironmentVariables
+
+            const projectLayer: EnvLayerEntry[] = Object.entries(
+                projectDefaults ?? {}
+            ).map(([key, value]) => ({ key, value }))
+
+            // Service + environment layer reads are memoized: a dependency
+            // shared by several consumers costs one query.
+            const serviceCache = new Map<string, EnvServiceRecord | null>()
+            const edgeCache = new Map<string, EnvironmentDependencyEdge[]>()
+            const variableCache = new Map<string, EnvironmentVariableRecord[]>()
+
+            const loadService = (id: string) => {
+                const cached = serviceCache.get(id)
+                if (cached !== undefined) return Effect.succeed(cached)
+                return refuse(variableStore.findService(id)).pipe(
+                    Effect.map((record) => {
+                        serviceCache.set(id, record)
+                        return record
+                    })
+                )
+            }
+
+            const loadEdges = (id: string) => {
+                const cached = edgeCache.get(id)
+                if (cached !== undefined) return Effect.succeed(cached)
+                return refuse(variableStore.findDependencyEdges(id)).pipe(
+                    Effect.map((edges) => {
+                        edgeCache.set(id, edges)
+                        return edges
+                    })
+                )
+            }
+
+            const loadVariables = (environmentId: string) => {
+                const cached = variableCache.get(environmentId)
+                if (cached !== undefined) return Effect.succeed(cached)
+                return refuse(
+                    variableStore.findByEnvironment(environmentId)
+                ).pipe(
+                    Effect.map((rows) => {
+                        variableCache.set(environmentId, rows)
+                        return rows
+                    })
+                )
+            }
+
+            const environmentByName = new Map(
+                environments.map((environment) => [
+                    environment.name,
+                    environment,
+                ])
+            )
+            const environmentById = new Map(
+                environments.map((environment) => [environment.id, environment])
+            )
+
+            /** Build the node for `serviceId` as it resolves inside `environmentId`. */
+            const buildNode = (
+                record: EnvServiceRecord,
+                environmentId: string
+            ) =>
+                Effect.gen(function* () {
+                    const edges = (yield* loadEdges(record.id)).map((edge) => ({
+                        ...edge,
+                        previewNode: previewNodes?.get(edge.dependsOnServiceId),
+                    }))
+                    const rows = yield* loadVariables(environmentId)
+                    const layers: EnvLayers = {
+                        project: projectLayer,
+                        environment: rows.map((row) => ({
+                            key: row.key,
+                            value: row.value,
+                            isSecret: row.isSecret,
+                            ref: `env:${row.id}`,
+                            description: row.description,
+                        })),
+                        service: serviceLayer(record),
+                    }
+                    const node: EnvGraphNode = {
+                        serviceId: record.id,
+                        name: record.name,
+                        port: record.port,
+                        customDomains: record.customDomains,
+                        edges,
+                        layers,
+                    }
+                    return node
+                })
+
+            /**
+             * Expand the graph for one target environment: every managed
+             * dependency, its edge policy deciding WHICH environment's rows it
+             * resolves against (`staging` → the named env, otherwise the same
+             * env as the consumer). External targets are not loaded: a
+             * reference into one must fail instead of inventing a value.
+             */
+            const buildGraph = (environmentId: string) =>
+                Effect.gen(function* () {
+                    const nodes = new Map<string, EnvGraphNode>()
+                    const environment = environmentById.get(environmentId)
+                    if (!environment) return nodes
+
+                    const expand = (
+                        record: EnvServiceRecord,
+                        targetEnvironmentId: string
+                    ): Effect.Effect<
+                        void,
+                        | ProjectForbidden
+                        | ProjectInvalid
+                        | ResourceNotFound
+                        | AttemptFailure,
+                        | DatabasePort
+                        | ProjectDb
+                        | ProjectStore
+                        | EnvironmentVariableStore
+                    > =>
+                        Effect.gen(function* () {
+                            if (nodes.has(record.id)) return
+                            const node = yield* buildNode(
+                                record,
+                                targetEnvironmentId
+                            )
+                            nodes.set(record.id, node)
+
+                            for (const edge of node.edges) {
+                                const target = edgeTarget(edge)
+                                if (target.kind === 'external') continue
+
+                                const dependency = yield* loadService(
+                                    edge.dependsOnServiceId
+                                )
+                                if (!dependency) continue
+
+                                let dependencyEnvironmentId =
+                                    targetEnvironmentId
+                                if (target.name !== null) {
+                                    const named =
+                                        environmentByName.get(target.name)
+                                    if (!named) {
+                                        return yield* Effect.fail(
+                                            new ProjectInvalid({
+                                                reason: `Dependency '${dependency.name}' targets environment '${target.name}', which does not exist in this project`,
+                                            })
+                                        )
+                                    }
+                                    dependencyEnvironmentId = named.id
+                                }
+                                yield* expand(
+                                    dependency,
+                                    dependencyEnvironmentId
+                                )
+                            }
+                        })
+
+                    yield* expand(service, environmentId)
+                    return nodes
+                })
+
+            const resolved = yield* Effect.forEach(
+                environments,
+                (environment) =>
+                    Effect.gen(function* () {
+                        const nodes = yield* buildGraph(environment.id)
+                        const link = links.find(
+                            (row) =>
+                                row.serviceId === service.id &&
+                                row.environmentId === environment.id
+                        )
+                        const resolution = resolveEnvironmentGraph(
+                            service.id,
+                            nodes,
+                            requiredKeys
+                        )
+                        if (!resolution.ok) {
+                            return yield* Effect.fail(
+                                new ProjectInvalid({
+                                    reason: failureMessage(resolution.failure),
+                                })
+                            )
+                        }
+                        return {
+                            environmentId: environment.id,
+                            environmentName: environment.name,
+                            environmentKind: environment.kind,
+                            linked: link !== undefined,
+                            enabled: link?.isEnabled ?? false,
+                            paused: !environment.isActive,
+                            layers: [...resolution.layers],
+                            entries: resolution.entries.map((entry) => ({
+                                key: entry.key,
+                                source: entry.source,
+                                isSecret: entry.isSecret,
+                                value: entry.value,
+                                ref: entry.ref,
+                                masked: entry.masked,
+                                hash: entry.hash,
+                                manifest: entry.manifest,
+                            })),
+                            missing: resolution.missing.map((missing) => ({
+                                key: missing.key,
+                                required: missing.required,
+                                reason: missing.reason,
+                                detail: missing.detail,
+                            })),
+                            hash: resolution.hash,
+                        }
+                    })
+            )
+
+            return { serviceId: service.id, environments: resolved }
+        })
+    }
+}
+
+/** The service's public surface is exactly the implementation's methods. */
+export type EnvironmentVariableServiceShape = EnvironmentVariableServiceImpl
+
+/** Effect key = NestJS token. */
+export class EnvironmentVariableService extends Context.Service<
+    EnvironmentVariableService,
+    EnvironmentVariableServiceShape
+>()('project/EnvironmentVariableService') {
+    static readonly live: EnvironmentVariableServiceShape =
+        new EnvironmentVariableServiceImpl()
+}

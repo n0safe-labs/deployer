@@ -140,6 +140,34 @@ export type SwarmNetworkAttachment = z.infer<
     typeof swarmNetworkAttachmentSchema
 >
 
+// ─── Secrets and configs (mounted files) ────────────────────────────────────
+
+/**
+ * One swarm secret mounted into the task container.
+ *
+ * `source` is the secret's name ON THE ENGINE (created through `SwarmSecrets`).
+ * `target` is where it lands: an absolute path, or a bare filename relative to
+ * Docker's default secrets dir. Omitted means `/run/secrets/<source>` — the
+ * engine's own default, so the default spelling never has to be guessed here.
+ */
+export const swarmSecretRefSchema = z.object({
+    source: z.string().min(1),
+    target: z.string().min(1).optional(),
+    uid: z.string().optional(),
+    gid: z.string().optional(),
+    /** File mode, octal (0o400). */
+    mode: z.number().int().min(0).max(0o777).optional(),
+})
+export type SwarmSecretRef = z.infer<typeof swarmSecretRefSchema>
+
+/** Same shape as a secret reference; configs carry no ownership, so no `uid`/`gid`. */
+export const swarmConfigRefSchema = z.object({
+    source: z.string().min(1),
+    target: z.string().min(1).optional(),
+    mode: z.number().int().min(0).max(0o777).optional(),
+})
+export type SwarmConfigRef = z.infer<typeof swarmConfigRefSchema>
+
 // ─── Linux capabilities ─────────────────────────────────────────────────────
 
 /**
@@ -172,6 +200,10 @@ export const swarmServiceSpecInputSchema = z.object({
     labels: z.record(z.string(), z.string()).default({}),
     containerLabels: z.record(z.string(), z.string()).default({}),
     mounts: z.array(swarmMountSchema).default([]),
+    /** Swarm secrets mounted into the task, by engine name. */
+    secrets: z.array(swarmSecretRefSchema).optional(),
+    /** Swarm configs mounted into the task, by engine name. */
+    configs: z.array(swarmConfigRefSchema).optional(),
     placementPreferences: z.array(swarmPlacementPreferenceSchema).default([]),
     placementConstraints: z.array(z.string()).default([]),
     /**

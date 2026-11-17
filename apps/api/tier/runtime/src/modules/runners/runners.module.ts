@@ -16,6 +16,7 @@ import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik
 import { DockerRuntimeRunner } from './docker/docker-runtime-runner.service'
 import { RunnerEnvPort } from './runners.ports'
 import { RuntimeRunnerRegistry } from './runtime-runner-registry.service'
+import { ComposeRuntimeRunner } from './compose/compose-runtime-runner.service'
 import { SwarmComposeRealizer } from './swarm/swarm-compose-realizer.service'
 import { SwarmRuntimeRunner } from './swarm/swarm-runtime-runner.service'
 
@@ -40,11 +41,14 @@ export class RunnersDomainModule extends createModuleContext({
         { provide: RunnerEnvPort, useExisting: EnvService },
         { provide: DockerRuntimeRunner, useClass: DockerRuntimeRunner.live },
         { provide: SwarmRuntimeRunner, useClass: SwarmRuntimeRunner.live },
+        // DEPLOY-047: the compose runner realizes the project as a swarm stack instead of
+        // delegating to the single-container runner.
+        { provide: ComposeRuntimeRunner, useClass: ComposeRuntimeRunner.live },
+        { provide: SwarmComposeRealizer, useClass: SwarmComposeRealizer.live },
         {
             provide: RuntimeRunnerRegistry,
             useClass: RuntimeRunnerRegistry.live,
         },
-        { provide: SwarmComposeRealizer, useClass: SwarmComposeRealizer.live },
     ],
     exports: [RuntimeRunnerRegistry],
 }) {}

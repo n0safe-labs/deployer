@@ -33,3 +33,12 @@ export {
     type EventConsumer,
     type EventConsumerRegistryShape,
 } from './consumers/event-consumer-registry'
+export {
+    PostgresEventBus,
+    DOMAIN_EVENT_CHANNEL,
+    type PostgresEventBusShape,
+} from './bus/postgres-event-bus.service'
+export {
+    OutboxEventBridge,
+    type OutboxEventBridgeShape,
+} from './bus/outbox-event-bridge.service'

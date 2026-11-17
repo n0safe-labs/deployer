@@ -2,8 +2,8 @@
  * @deployer/swarm — Docker Swarm cluster management as Effect.
  *
  * The cluster snapshot and bootstrap, the fleet view, node placement, this node's participation
- * (create, join, policy), the join grant a fleet gives a joining node, and the master election. They run
- * on `@deployer/docker`'s engine and `@deployer/node-state`; A Nest app provides each tag from `makeSwarmServices`.
+ * (create, join, policy) and the join grant a fleet gives a joining node. They run on
+ * `@deployer/docker`'s engine and `@deployer/node-state`; A Nest app provides each tag from `SwarmLayer`.
  */
 export {
     SwarmConflict,
@@ -13,23 +13,17 @@ export {
 } from './errors'
 
 export {
-    DEFAULT_SWARM_ELECTION,
     DEFAULT_SWARM_QUORUM_MAX,
     SwarmBootPolicyService,
-    SwarmElectionConfigService,
-    SwarmHostHooksService,
     SwarmJoinConfigService,
     SwarmParticipationDefaultsService,
 } from './config'
-export type { SwarmHostHooks } from './config'
 export type {
-    SwarmElectionConfig,
     SwarmJoinConfig,
     SwarmParticipationDefaults,
 } from './config'
 export type { SwarmBootstrapPorts } from './bootstrap/swarm-bootstrap'
 export type { SwarmJoinGrantPorts } from './join/swarm-join-grant'
-export type { SwarmLeadershipPorts } from './election/swarm-leadership'
 export type { SwarmParticipationPorts } from './participation/swarm-participation'
 
 export { SwarmLayer } from './swarm.layer'
@@ -67,29 +61,8 @@ export type {
 } from './placement/node-placement'
 
 export {
-    MASTER_CHANGED_EVENT,
-    SwarmElectionLive,
-    SwarmLeadership,
     SwarmLifecycle,
-} from './election/swarm-leadership'
-export type { SwarmLifecycleShape } from './election/swarm-leadership'
-export type {
-    ClusterMetricsProvider,
-    LeadershipEventSink,
-    MasterChangedEvent,
-    SwarmLeadershipShape,
-} from './election/swarm-leadership'
-export {
-    buildMasterScoreResult,
-    DEFAULT_MASTER_SCORER_WEIGHTS,
-    isEligibleAsMaster,
-    scoreCandidate,
-    selectMasterWinner,
-} from './election/master-scorer'
-export type {
-    MasterCandidateMetrics,
-    MasterScoreResult,
-    MasterScorerWeights,
-} from './election/master-scorer'
-export { isQuorumIntact, planQuorum } from './election/quorum-planner'
-export type { QuorumPlan } from './election/quorum-planner'
+    SwarmLifecycleLive,
+} from './bootstrap/swarm-lifecycle'
+export type { SwarmLifecycleShape } from './bootstrap/swarm-lifecycle'
+export { isQuorumIntact } from './cluster/quorum'

@@ -136,6 +136,8 @@ untouched (the target still authenticates the original caller); no hop sees a se
 | `MESH_RELAY_NEXT_HOP_ATTEMPTS` | `2` | Next hops tried per forwarding decision. |
 | `MESH_RELAY_UNREACHABLE_MS` | `30000` | How long a failed direct link is remembered. |
 | `MESH_DEBUG_RELAY` | unset | Logs each forwarding decision. |
+| `MESH_RELAY_FORWARDER` | unset (off) | Serves the UDP dataplane relay for partitioned pairs (NET-073). |
+| `MESH_ROSTER_SECRETS` | `replicate` | `local` keeps `edge.*`/`secret.*` settings off gossip (NET-007 interim; sealing is NET-077). |
 
 Deployment settings, not node configuration (the same rule as the other `MESH_*` knobs).
 
@@ -215,6 +217,30 @@ Boot / integration:
    and the old two-hop behaviour returns immediately.
 
 Effort: **2–3 engineer-days** (Phase 2 is the bulk; Phase 1 and 4 are hours). No schema migrations, no new dependency.
+
+## 7b. Dataplane relay-by-any-member (NET-073, 2026-11-17)
+
+Section 3 relays a CALL through agents. NET-073 adds the other half: relaying the overlay's UDP so two members that
+cannot complete a WireGuard handshake still get a tunnel.
+
+- **Addressing.** `network/relay-plan.ts` derives `relayPortFor(targetWireGuardKey)` from FNV-1a into 41000–49999, so
+  every member computes the same port with no negotiation. The caller sets the target peer's endpoint to
+  `<relay.meshAddress>:<port>`.
+- **Choosing.** A target is relayed only when the existing negative cache marks its direct link unreachable, and only
+  through a member whose `freshLinks` (a new advisory roster field, from `wg show dump`) contains BOTH this member and
+  the target. That is the no-chain rule. Ties break by node id, so both sides pick the same relay without a consensus
+  round. RTT ordering is the next step; the numbers arrive with NET-063.
+- **Forwarding.** `network/relay-forwarder.ts` binds one UDP socket per target on the relay's overlay address and one
+  ephemeral upstream socket per client, so replies land back on the right client. It never reads the payload: the inner
+  WireGuard handshake/traffic stays end-to-end encrypted and the relay sees ciphertext. Bounded by 64 clients/target,
+  an 8 MiB/s per-target cap, and idle eviction; drops are counted.
+- **Applying.** `WireguardTick` plans the relayed endpoint, lowers the interface MTU to `RELAY_MTU` (1280) when any peer
+  is relayed, and — with `MESH_RELAY_FORWARDER=1` — serves as a relay for every peer it can reach. A re-learn at a new
+  address clears the negative cache, so the next pass migrates back to the direct path.
+- **Observability.** `node.status.peers[].relayed` and `relay.udpRelayed` / `relay.udpDropped`, additive on the existing
+  `node.status.relay` counters.
+
+Not built yet: the netns/iptables symmetric-NAT e2e (the Done-when of NET-073) and RTT-based relay ordering.
 
 ## 8. Open questions
 

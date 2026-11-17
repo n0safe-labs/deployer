@@ -1,0 +1,35 @@
+{
+    "name": "@deployer/cli",
+    "version": "0.1.0",
+    "description": "Deployer command line: device-flow login, deploy, logs, status, rollback, exec and env. Talks to the public API only.",
+    "private": true,
+    "type": "module",
+    "bin": {
+        "deployer": "./src/main.ts"
+    },
+    "scripts": {
+        "format": "bun fmt .",
+        "format:check": "bun fmt --check .",
+        "lint": "bun lint --no-script --type-aware",
+        "lint:fix": "bun lint --no-script --fix --type-aware",
+        "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware",
+        "type-check": "bun check --no-script",
+        "test": "bun --bun vitest run",
+        "test:watch": "bun --bun vitest",
+        "start": "bun --bun src/main.ts"
+    },
+    "dependencies": {
+        "commander": "catalog:utils"
+    },
+    "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@types/bun": "catalog:build",
+        "@types/node": "catalog:build",
+        "eslint": "catalog:linting",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing"
+    }
+}

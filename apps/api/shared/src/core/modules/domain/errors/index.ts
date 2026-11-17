@@ -4,6 +4,7 @@
 export {
     DomainAlreadyExistsError,
     DomainNotVerifiedError,
+    DomainReservedHostError,
     DomainRoutingFailure,
 } from './domain-errors'
 

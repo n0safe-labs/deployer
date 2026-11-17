@@ -41,6 +41,28 @@ export type WireguardDump = {
     readonly peers: Readonly<Record<string, WireguardPeerStatus>>
 }
 
+/** A handshake older than this is not evidence that a path works right now (WireGuard rekeys every 2 minutes). */
+export const FRESH_HANDSHAKE_MS = 180_000
+
+/** The public keys this node has a fresh handshake with: the relay's candidate fact (NET-073). */
+export function freshHandshakeKeys(
+    dump: WireguardDump | null,
+    now: number,
+    windowMs: number = FRESH_HANDSHAKE_MS
+): ReadonlySet<string> {
+    const fresh = new Set<string>()
+    if (dump === null) return fresh
+    for (const [key, peer] of Object.entries(dump.peers)) {
+        if (
+            peer.latestHandshakeAt !== null &&
+            now - peer.latestHandshakeAt <= windowMs
+        ) {
+            fresh.add(key)
+        }
+    }
+    return fresh
+}
+
 /** Render the configuration `wg syncconf <iface> <file>` applies. */
 export function renderWireguardConfig(
     config: WireguardInterfaceConfig

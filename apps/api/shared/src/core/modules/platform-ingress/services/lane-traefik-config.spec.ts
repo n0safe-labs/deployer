@@ -179,6 +179,38 @@ describe('buildLaneTraefikConfig', () => {
         })
     })
 
+    it('serves several explicit public hosts under one path rule, stripping the prefix', () => {
+        const route: LaneRoute = {
+            ...internalApp,
+            visibility: 'public',
+            publicHosts: ['shop.example.com', 'store.example.com'],
+            labels: [],
+            ruleSuffix: '&& PathPrefix(`/api`)',
+            middlewares: ['strip-prefix-deploy-app'],
+        }
+        const { http } = buildLaneTraefikConfig({
+            lanes: allLanes(),
+            domains,
+            routes: [route],
+            services,
+            middlewares: {
+                'strip-prefix-deploy-app': {
+                    stripPrefix: { prefixes: ['/api'] },
+                },
+            },
+            tlsResolver: 'letsencrypt',
+            publicAcme: false,
+        })
+        expect(http.routers['deploy-app-public']?.rule).toBe(
+            '(Host(`shop.example.com`) || Host(`store.example.com`)) && PathPrefix(`/api`)'
+        )
+        expect(http.routers['deploy-app-public']?.middlewares).toEqual([
+            'strip-prefix-deploy-app',
+        ])
+        // No generated label, so only the public lane has a router; the custom hosts never leak onto private.
+        expect(Object.keys(http.routers)).toEqual(['deploy-app-public'])
+    })
+
     it('skips a route whose backend is unknown rather than emitting a dangling router', () => {
         const { http } = buildLaneTraefikConfig({
             lanes: defaultIngressLanes(),

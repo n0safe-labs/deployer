@@ -14,8 +14,6 @@
 export const NOT_ENFORCED_LABEL = 'Not enforced yet'
 
 export type InertSettingId =
-    | 'deployment.autoCleanupDays'
-    | 'deployment.maxPreviewEnvironments'
     | 'deployment.deploymentTimeout'
     | 'deployment.enableRollback'
     | 'deployment.requireApprovalForProduction'
@@ -42,14 +40,6 @@ export interface InertSetting {
 /** Kept as a record so a lookup cannot miss an id. */
 export const INERT_SETTINGS: Record<InertSettingId, Omit<InertSetting, 'id'>> =
     {
-        'deployment.autoCleanupDays': {
-            label: 'Auto cleanup (days)',
-            reason: 'Stored only: no cleanup sweep reads this value.',
-        },
-        'deployment.maxPreviewEnvironments': {
-            label: 'Max preview environments',
-            reason: 'Stored only: preview creation does not count or cap environments.',
-        },
         'deployment.deploymentTimeout': {
             label: 'Deployment timeout',
             reason: 'Stored only: the deploy runner uses its own timeout, not this field.',

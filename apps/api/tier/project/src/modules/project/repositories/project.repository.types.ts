@@ -36,7 +36,7 @@ export type ProjectCreateInput = Pick<ProjectRow, 'name' | 'ownerId'> & {
 export type ProjectUpdateInput = Partial<
     Pick<
         ProjectRow,
-        'name' | 'description' | 'baseDomain' | 'network' | 'settings'
+        'name' | 'description' | 'baseDomain' | 'network' | 'settings' | 'metadata'
     >
 >
 
@@ -87,6 +87,8 @@ export type TemplateCreateInput = {
     name: string
     description?: string | null
     variables?: TemplateRow['variables']
+    /** The owning project (PROJ-008). Absent/null writes a global template. */
+    projectId?: string | null
     createdBy: string
 }
 

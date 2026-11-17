@@ -182,7 +182,9 @@ export function createPaginationSchema<
         limit: z.coerce
             .number()
             .int()
-            .min(1)
+            // `minLimit` lives in the config: honouring one builder's config in the other is what keeps the two from
+            // validating the same contract differently (the Standard Schema builder uses it).
+            .min(paginationConfig.minLimit ?? 1)
             .max(paginationConfig.maxLimit ?? 100)
             .default(paginationConfig.defaultLimit ?? 10),
     }

@@ -20,6 +20,7 @@ import type { MeshDirectory } from './directory.service'
 import type { NodeAgents } from './node-agents.service'
 import type { NodeIdentity } from './node-identity.service'
 import type { PendingSeeds } from './pending-seeds.service'
+import type { RosterAuthority } from './roster-authority.service'
 import type { NodeLabels } from '../../node/services/node-labels.service'
 import type { MeshDirectoryRepository } from '../repositories/directory.repository'
 
@@ -37,6 +38,7 @@ type Deps =
     | AgentLinkFactory
     | MeshDirectoryRepository
     | NodeLabels
+    | RosterAuthority
 
 export type JoinTokensShape = {
     /**

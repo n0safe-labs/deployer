@@ -88,6 +88,12 @@ export type SwarmSecretsShape = {
         options: SwarmDataObject
     ) => Effect.Effect<DockerodeSecretSummary, DockerError>
     readonly list: () => Effect.Effect<DockerodeSecretSummary[], DockerError>
+    /** One secret by id or name; `DockerNotFound` when there is none. */
+    readonly inspect: (
+        idOrName: string
+    ) => Effect.Effect<DockerodeSecretSummary, DockerError>
+    /** Removes it. One that is already gone counts as removed. */
+    readonly remove: (idOrName: string) => Effect.Effect<void, DockerError>
 }
 
 export type SwarmConfigsShape = {
@@ -95,6 +101,10 @@ export type SwarmConfigsShape = {
         options: SwarmDataObject
     ) => Effect.Effect<DockerodeConfigSummary, DockerError>
     readonly list: () => Effect.Effect<DockerodeConfigSummary[], DockerError>
+    readonly inspect: (
+        idOrName: string
+    ) => Effect.Effect<DockerodeConfigSummary, DockerError>
+    readonly remove: (idOrName: string) => Effect.Effect<void, DockerError>
 }
 
 const encode = (options: SwarmDataObject) => ({
@@ -327,6 +337,33 @@ export class SwarmSecrets extends Context.Service<
                 )
             })()
         }
+
+        inspect(
+            idOrName: string
+        ): Effect.Effect<DockerodeSecretSummary, DockerError> {
+            const { client } = this
+            return Effect.fn('DockerSwarmSecrets.inspect')(function* () {
+                return yield* engineCall(
+                    `inspect Swarm secret ${idOrName}`,
+                    async () =>
+                        dockerodeSecretSummarySchema.parse(
+                            await client.getSecret(idOrName).inspect()
+                        ),
+                    `swarm secret '${idOrName}'`
+                )
+            })()
+        }
+
+        remove(idOrName: string): Effect.Effect<void, DockerError> {
+            const { client } = this
+            return Effect.fn('DockerSwarmSecrets.remove')(function* () {
+                yield* engineCall(
+                    `remove Swarm secret ${idOrName}`,
+                    () => client.getSecret(idOrName).remove(),
+                    `swarm secret '${idOrName}'`
+                ).pipe(Effect.catchTag('DockerNotFound', () => Effect.void))
+            })()
+        }
     }
 }
 
@@ -364,6 +401,33 @@ export class SwarmConfigs extends Context.Service<
                         .array(dockerodeConfigSummarySchema)
                         .parse(await client.listConfigs())
                 )
+            })()
+        }
+
+        inspect(
+            idOrName: string
+        ): Effect.Effect<DockerodeConfigSummary, DockerError> {
+            const { client } = this
+            return Effect.fn('DockerSwarmConfigs.inspect')(function* () {
+                return yield* engineCall(
+                    `inspect Swarm config ${idOrName}`,
+                    async () =>
+                        dockerodeConfigSummarySchema.parse(
+                            await client.getConfig(idOrName).inspect()
+                        ),
+                    `swarm config '${idOrName}'`
+                )
+            })()
+        }
+
+        remove(idOrName: string): Effect.Effect<void, DockerError> {
+            const { client } = this
+            return Effect.fn('DockerSwarmConfigs.remove')(function* () {
+                yield* engineCall(
+                    `remove Swarm config ${idOrName}`,
+                    () => client.getConfig(idOrName).remove(),
+                    `swarm config '${idOrName}'`
+                ).pipe(Effect.catchTag('DockerNotFound', () => Effect.void))
             })()
         }
     }

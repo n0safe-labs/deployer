@@ -7,13 +7,14 @@ import type { Decision, Permission, ScopeKind } from '@deployer/auth/authz'
 import { effectMiddleware } from '../effect-middleware'
 
 import { type AccessArgs, type AuthenticatedContext } from './context'
-import { evaluate } from './decision'
+import { evaluate, type LineageOf } from './decision'
 import { describe } from './descriptor'
-import { Forbidden, Unauthenticated } from './errors'
+import { AccessDenied, Forbidden, Unauthenticated } from './errors'
+import { AccessPolicy } from './policy'
 import { RequirementBuilder, resolverService } from './resource'
+import { isStrictSubset, SubjectCapabilities } from './subject'
 
 import type { Marked } from '../requirements'
-import type { AccessPolicy } from './policy'
 import type {
     EnvironmentScope,
     NodeScope,
@@ -31,6 +32,7 @@ import type {
     PermissionOfRequirement,
     RequirementSpec,
     ScopeServicesOf,
+    SubjectServicesOf,
 } from './resource'
 
 /**
@@ -45,6 +47,8 @@ export type AccessEntry<P extends Permission, K extends ScopeKind> = {
     readonly scope: ScopeRef & { readonly kind: K }
     /** The id from the input, when the requirement was located by one. */
     readonly id: string | undefined
+    /** `.onEach(...)`: every id the requirement covered, when it named a list. */
+    readonly ids?: readonly string[]
     /** `permission` when the catalog decided, `self` for an id that is the caller's, `off` when `AUTHZ_MODE=off`. */
     readonly via: 'permission' | 'self' | 'off'
     readonly decision: Decision | null
@@ -159,7 +163,12 @@ function specsOfMapping(
 
 /** Everything the access checks may ask of the request's Effect context; only the kinds a requirement uses are REQUIRED of a module. */
 type AccessDeps =
-    AccessPolicy | ProjectScope | EnvironmentScope | ServiceScope | NodeScope
+    | AccessPolicy
+    | ProjectScope
+    | EnvironmentScope
+    | ServiceScope
+    | NodeScope
+    | SubjectCapabilities
 
 /** The caller as the decision knows them. No validated actor is a 401: it means `requireAuth()` did not run before this. */
 const callerOf = Effect.gen(function* () {
@@ -176,7 +185,7 @@ function middlewareOf<const Rs extends readonly AnyRequirement[], In>(
 ): Middleware<
     AuthenticatedContext,
     { readonly access: AccessRecord<Rs> } & Marked<
-        AccessPolicy | ScopeServicesOf<Rs>
+        AccessPolicy | ScopeServicesOf<Rs> | SubjectServicesOf<Rs>
     >,
     In,
     unknown,
@@ -205,6 +214,64 @@ function middlewareOf<const Rs extends readonly AnyRequirement[], In>(
         const entries: [string, AccessEntry<Permission, ScopeKind>][] = []
         for (const requirement of requirements) {
             const { spec } = requirement
+            const lineage: LineageOf<AccessDeps> = (scopeId) =>
+                spec.scope === 'platform'
+                    ? Effect.succeed([])
+                    : Effect.flatMap(resolverService(spec.scope), (resolver) =>
+                          resolver.lineage(scopeId)
+                      )
+
+            // `.onEach("serviceIds")`: every id must pass; the refusal names the ones that did not.
+            if (spec.each !== null) {
+                const raw = valueAt(input, spec.each)
+                if (
+                    !Array.isArray(raw) ||
+                    raw.some((value) => typeof value !== 'string')
+                ) {
+                    return yield* Effect.die(
+                        new Error(
+                            `access ${spec.permission}: .onEach("${spec.each}") needs an array of ids`
+                        )
+                    )
+                }
+                const refusals: string[] = []
+                let first: AccessEntry<Permission, ScopeKind> | undefined
+                for (const one of raw as readonly string[]) {
+                    const result = yield* Effect.result(
+                        evaluate(spec, one, caller, lineage)
+                    )
+                    if (result._tag === 'Failure') {
+                        if (result.failure instanceof AccessDenied) {
+                            refusals.push(one)
+                            continue
+                        }
+                        return yield* result.failure
+                    }
+                    first ??= result.success
+                }
+                if (refusals.length > 0) {
+                    return yield* new AccessDenied({
+                        permission: spec.permission,
+                        scope: { kind: spec.scope, id: refusals[0] },
+                        reason: `no access to ${refusals.join(', ')}`,
+                    })
+                }
+                entries.push([
+                    spec.name,
+                    {
+                        ...(first ?? {
+                            permission: spec.permission,
+                            scope: { kind: spec.scope },
+                            via: 'permission' as const,
+                            decision: null,
+                        }),
+                        id: undefined,
+                        ids: raw as readonly string[],
+                    },
+                ])
+                continue
+            }
+
             const id = idOf(requirement, input, context)
             if ((spec.mapped || spec.key !== null) && id === undefined) {
                 // The contract's schema validated the input before any middleware ran; a missing id is a wiring mistake.
@@ -214,13 +281,29 @@ function middlewareOf<const Rs extends readonly AnyRequirement[], In>(
                     )
                 )
             }
-            const entry = yield* evaluate(spec, id, caller, (scopeId) =>
-                spec.scope === 'platform'
-                    ? Effect.succeed([])
-                    : Effect.flatMap(resolverService(spec.scope), (resolver) =>
-                          resolver.lineage(scopeId)
-                      )
-            )
+            const entry = yield* evaluate(spec, id, caller, lineage)
+
+            // The subset rule: a subject may never hold as much as, or more than, the caller.
+            if (spec.notAbove) {
+                if (id === undefined) {
+                    return yield* Effect.die(
+                        new Error(
+                            `access ${spec.permission}: .notAbove() needs the subject's id`
+                        )
+                    )
+                }
+                const subjects = yield* SubjectCapabilities
+                const policy = yield* AccessPolicy
+                const target = yield* subjects.capabilities(id)
+                const mine = yield* Effect.promise(() =>
+                    policy.store.capabilities(caller, { kind: 'platform' })
+                )
+                if (!isStrictSubset(target.permissions, mine.permissions)) {
+                    return yield* new Forbidden({
+                        reason: 'You may act only on an account with strictly fewer permissions than your own',
+                    })
+                }
+            }
             entries.push([spec.name, entry])
         }
         // The proofs are keyed by names only the types know. This is the one place the dynamic record meets its mapped type.
@@ -229,7 +312,7 @@ function middlewareOf<const Rs extends readonly AnyRequirement[], In>(
     }) as Middleware<
         AuthenticatedContext,
         { readonly access: AccessRecord<Rs> } & Marked<
-            AccessPolicy | ScopeServicesOf<Rs>
+            AccessPolicy | ScopeServicesOf<Rs> | SubjectServicesOf<Rs>
         >,
         In,
         unknown,
@@ -285,6 +368,92 @@ export function accessRequired(...args: readonly unknown[]): unknown {
 }
 
 /**
+ * Either requirement: the first that passes decides, and `context.access.matched` names it.
+ *
+ * ```ts
+ * .use(anyOf(Service.can('deploy').as('deployer'), Service.can('update').as('editor')))
+ * ```
+ *
+ * Each alternative is decided on its own permission and scope. A denial (or a scope that does not exist) moves to the next
+ * one; when every alternative refuses, the first failure is what the caller sees. `access.entry` carries the winning proof,
+ * so a handler can read its permission and scope without guessing which alternative matched.
+ */
+export type AnyOfAccess<Rs extends readonly AnyRequirement[]> = {
+    readonly access: {
+        readonly matched: NameOf<Rs[number]>
+        readonly entry: AccessEntry<
+            PermissionOfRequirement<Rs[number]>,
+            KindOf<Rs[number]>
+        >
+    }
+}
+
+export function anyOf<const Rs extends readonly AnyRequirement[]>(
+    ...requirements: Rs & UniqueNames<Rs>
+): Middleware<
+    AuthenticatedContext,
+    AnyOfAccess<Rs> &
+        Marked<AccessPolicy | ScopeServicesOf<Rs> | SubjectServicesOf<Rs>>,
+    InputOf<Rs>,
+    unknown,
+    ErrorMap
+> {
+    const middleware = effectMiddleware<
+        AccessDeps,
+        AnyOfAccess<Rs>,
+        InputOf<Rs>,
+        AuthenticatedContext
+    >(function* ({ context, next }, input) {
+        const caller = yield* callerOf
+        let firstFailure: unknown
+        for (const requirement of requirements as readonly AnyRequirement[]) {
+            const { spec } = requirement
+            const id = idOf(requirement, input, context)
+            if ((spec.mapped || spec.key !== null) && id === undefined) {
+                return yield* Effect.die(
+                    new Error(
+                        `access ${spec.permission}: the request has no id to locate this by`
+                    )
+                )
+            }
+            const outcome = yield* Effect.result(
+                evaluate(spec, id, caller, (scopeId) =>
+                    spec.scope === 'platform'
+                        ? Effect.succeed([])
+                        : Effect.flatMap(
+                              resolverService(spec.scope),
+                              (resolver) => resolver.lineage(scopeId)
+                          )
+                )
+            )
+            if (outcome._tag === 'Success') {
+                return yield* next({
+                    context: {
+                        access: {
+                            matched: spec.name,
+                            entry: outcome.success,
+                        } as AnyOfAccess<Rs>['access'],
+                    },
+                })
+            }
+            firstFailure ??= outcome.failure
+        }
+        if (firstFailure === undefined) {
+            return yield* Effect.die(
+                new Error('anyOf needs at least one requirement')
+            )
+        }
+        return yield* Effect.fail(firstFailure)
+    })
+    return describe(middleware, {
+        kind: 'required',
+        requirements: (requirements as readonly AnyRequirement[]).map(
+            (requirement) => requirement.spec
+        ),
+    }) as never
+}
+
+/**
  * The caller acts on their own record. Unlike a permission, this is CHECKED, not assumed:
  *
  * `on` is mandatory and never defaults to the id in the input: the caller states WHICH id must be theirs, so a reader sees what
@@ -332,6 +501,36 @@ export function accessPublic(reason: string) {
         return yield* next({ context: { access: { public: { reason } } } })
     })
     return describe(middleware, { kind: 'public', reason })
+}
+
+/**
+ * The decision belongs to another service: this procedure is a typed CLIENT call (the BFF's delegation surface and its
+ * composition screens), and the callee enforces on the leg it receives.
+ *
+ * It is a declaration, not an omission: the route is listed in the audit's `delegated` surface with the reason, and it is
+ * deliberately NOT in the public surface — the callee still decides, and an anonymous caller reaches a public callee route
+ * only because that callee declared it public. No actor is required here for the same reason (health probes and setup
+ * procedures are legitimately anonymous at the callee).
+ */
+export function accessDelegated(reason: string) {
+    if (reason.trim() === '') {
+        throw new Error(
+            'accessDelegated needs a reason: which service decides, and why is it not decided here?'
+        )
+    }
+    const middleware = effectMiddleware<
+        never,
+        {
+            readonly access: {
+                readonly delegated: { readonly reason: string }
+            }
+        }
+    >(function* ({ next }) {
+        return yield* next({
+            context: { access: { delegated: { reason } } },
+        })
+    })
+    return describe(middleware, { kind: 'delegated', reason })
 }
 
 /** The decision is made in the handler (`Resource.require(...)`); this states that on purpose and satisfies the type. */

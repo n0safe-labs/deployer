@@ -5,6 +5,8 @@ import { ForbiddenError } from '@n0safe-labs/errors'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification.service'
+import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
@@ -36,7 +38,10 @@ const instructions = {
     instructions: 'add the TXT record',
 }
 
-function world(overrides: Record<string, unknown> = {}) {
+function world(
+    overrides: Record<string, unknown> = {},
+    domain = 'a.example.com'
+) {
     const repository = {
         findByProjectAndDomain: vi.fn(() => Effect.succeed(null)),
         isVerifiedInOtherProject: vi.fn(() => Effect.succeed(false)),
@@ -60,15 +65,24 @@ function world(overrides: Record<string, unknown> = {}) {
     const access = {
         assertProjectAccess: vi.fn(() => Effect.void),
     }
+    const lanes = {
+        getLanes: vi.fn(() =>
+            Effect.succeed({
+                private: { enabled: true, domain: 'deployer.localhost' },
+                public: null,
+            })
+        ),
+    }
     return {
         repository,
         verification,
         access,
+        lanes,
         effect: Effect.provide(
             new DomainProjectServiceImpl().addProjectDomain(
                 {
                     projectId: 'p1',
-                    domain: 'a.example.com',
+                    domain,
                     verificationMethod: 'cname_record',
                     allowedSubdomains: [],
                     isPrimary: false,
@@ -78,6 +92,14 @@ function world(overrides: Record<string, unknown> = {}) {
             Context.make(ProjectDomainRepository, repository as never).pipe(
                 Context.add(DomainVerificationService, verification as never),
                 Context.add(ProjectAccessService, access as never),
+                Context.add(IngressLanesService, lanes as never),
+                Context.add(ClusterSettings, {
+                    available: () => Effect.succeed(false),
+                    readAll: () => Effect.succeed({}),
+                    read: (_key: string, _schema: unknown, fallback: unknown) =>
+                        Effect.succeed(fallback),
+                    write: () => Effect.void,
+                } as never),
                 Context.add(DatabasePort, {} as never),
                 Context.add(ProjectAccessRepository, {} as never)
             )
@@ -190,6 +212,22 @@ describe('DomainProjectService.addProjectDomain', () => {
         })
         await expect(Effect.runPromise(t.effect)).rejects.toThrow(
             /already owns domain/
+        )
+        expect(t.repository.create).not.toHaveBeenCalled()
+    })
+
+    it('rejects a platform-reserved host at add time (NET-006)', async () => {
+        const t = world({}, 'api.deployer.localhost')
+        await expect(Effect.runPromise(t.effect)).rejects.toThrow(
+            /reserved by the platform/
+        )
+        expect(t.repository.create).not.toHaveBeenCalled()
+    })
+
+    it('rejects the lane apex too', async () => {
+        const t = world({}, 'deployer.localhost')
+        await expect(Effect.runPromise(t.effect)).rejects.toThrow(
+            /reserved by the platform/
         )
         expect(t.repository.create).not.toHaveBeenCalled()
     })

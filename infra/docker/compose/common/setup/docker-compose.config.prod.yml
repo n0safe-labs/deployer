@@ -39,6 +39,10 @@ services:
       # service name is the overlay name the tier runs under; keeping the host
       # is what makes "where setup dials" and "where the ingress routes" agree.
       SETUP_API_URL: ${SETUP_API_URL:-http://svc-bff:${API_PORT:-3005}}
+      # SETUP-003 — the one-time operator claim token. The installer generates it
+      # into `.env`; empty is still safe (the app mints and logs one) but the
+      # installer's printed claim URL is the supported path.
+      SETUP_CLAIM_TOKEN: ${SETUP_CLAIM_TOKEN:-}
     healthcheck:
       # The compose gate for `web-prod`, which cannot observe a swarm task. 200
       # only once the wizard's server surface (proxied) says the platform may

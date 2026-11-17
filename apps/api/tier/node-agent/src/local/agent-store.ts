@@ -90,6 +90,10 @@ export type AgentStoreShape = {
         value: string,
         updatedAt?: number
     ) => Effect.Effect<void, AgentStoreError>
+    /** Removes one setting. Used to drop a node's local copy of a secret when a member is revoked (NET-007). */
+    readonly deleteSetting: (
+        key: string
+    ) => Effect.Effect<void, AgentStoreError>
     /** Marks a join token as revoked, so `roster.check` and `roster.join` refuse it even before it expires. */
     readonly revokeToken: (
         token: string
@@ -344,6 +348,11 @@ export function agentStoreOver(
              ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
                     )
                     .run(key, value, updatedAt ?? now())
+            }),
+
+        deleteSetting: (key) =>
+            attempt('deleteSetting', () => {
+                handle.prepare('DELETE FROM settings WHERE key = ?').run(key)
             }),
 
         revokeToken: (token) =>

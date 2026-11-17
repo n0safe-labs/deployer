@@ -9,6 +9,11 @@ import { assertRequirementsMet } from '@deployer/nest-effect'
 import { SetupAppModule } from './app.module'
 import { setupEnvSchema } from './config/env/env.schema'
 import { createSetupAuthProxy } from './middleware/setup-auth-proxy'
+import {
+    createSetupClaimGuard,
+    generateClaimToken,
+    isUsableClaimToken,
+} from './middleware/setup-claim'
 
 import type { NestApplicationOptions } from '@nestjs/common'
 
@@ -39,6 +44,21 @@ import type { NestApplicationOptions } from '@nestjs/common'
  * lives in the orchestrator's `apiEnvSchema`.
  */
 export const setupEnv = setupEnvSchema.parse(process.env)
+
+/**
+ * The operator claim token and whether this process minted it (SETUP-003).
+ *
+ * Computed ONCE per process: the same value must guard the requests and appear
+ * in the logged claim URL. A generated token is logged in full — it is the only
+ * way to obtain it on a dev boot — while an installer-supplied one is not
+ * repeated (it already went into `.env` and the installer's output).
+ */
+export const setupClaim = {
+    token: isUsableClaimToken(setupEnv.SETUP_CLAIM_TOKEN)
+        ? setupEnv.SETUP_CLAIM_TOKEN
+        : generateClaimToken(),
+    generated: !isUsableClaimToken(setupEnv.SETUP_CLAIM_TOKEN),
+} as const
 
 /**
  * The root, accepted only once every module's requirement set is empty.
@@ -90,6 +110,13 @@ export async function createSetupApp() {
     const server = express()
     server.use(express.json())
     server.use(createViteAssetsMiddleware({ port: 5174 }))
+
+    // SETUP-003 — the claim gate sits in front of every mutating/probing
+    // `/setup/*` call and in front of the wizard's own page, exchanging a
+    // `?claim=` link for an HttpOnly cookie. It is an edge guard: the request it
+    // lets through is unchanged, and the orchestrator's SETUP-002 guard still
+    // runs behind it.
+    server.use(createSetupClaimGuard(setupClaim.token))
 
     // `/api/auth/*` is served by the API but reached through THIS host: the
     // wizard's sign-in step calls it with a relative path (see `views/lib/auth.ts`),

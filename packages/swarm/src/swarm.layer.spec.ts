@@ -8,14 +8,12 @@ import {
 } from '@deployer/node-state'
 
 import { SwarmBootstrap } from './bootstrap/swarm-bootstrap'
+import { SwarmLifecycle } from './bootstrap/swarm-lifecycle'
 import { SwarmCluster } from './cluster/swarm-cluster'
 import {
     SwarmBootPolicyService,
-    SwarmElectionConfigService,
-    SwarmHostHooksService,
     SwarmParticipationDefaultsService,
 } from './config'
-import { SwarmLeadership, SwarmLifecycle } from './election/swarm-leadership'
 import { SwarmFleet } from './fleet/swarm-fleet'
 import { SwarmJoinGrant } from './join/swarm-join-grant'
 import { SwarmParticipation } from './participation/swarm-participation'
@@ -58,22 +56,9 @@ function fakes() {
             recordMasterHistory: () => Effect.void,
             upsertFromSnapshot: () => Effect.succeed({ swarmRole: null }),
         } as never),
-        Layer.succeed(SwarmElectionConfigService, {
-            evalStableMs: 10_000,
-            evalVolatileMs: 1_000,
-            cooldownMs: 0,
-            deltaMaster: 0.25,
-            heartbeatTtlMs: 30_000,
-            masterGraceMs: 15_000,
-        }),
         Layer.succeed(SwarmParticipationDefaultsService, {
             meshAddress: Effect.succeed(null),
             swarmManaged: true,
-        }),
-        Layer.succeed(SwarmHostHooksService, {
-            convergeOnBoot: true,
-            metricsProvider: null,
-            eventSink: null,
         }),
         Layer.succeed(SwarmBootPolicyService, { convergeOnBoot: true })
     )
@@ -101,7 +86,7 @@ describe('SwarmLayer', () => {
         }
 
         // The declared list is exactly what was built.
-        expect(SwarmLayer.provides).toHaveLength(7)
+        expect(SwarmLayer.provides).toHaveLength(6)
     })
 
     it('shares ONE SwarmCluster between participation and the join grant', async () => {
@@ -134,13 +119,13 @@ describe('SwarmLayer', () => {
             )
         )
 
-        // `SwarmElectionLive` deliberately does not `forkScoped`: the host's lifecycle drives the
-        // loop, so building the layer must not start an election. A forked loop would have evaluated
-        // immediately and reached `claimMaster`.
+        // Building the layer must not converge the engine: the host's lifecycle drives boot
+        // convergence, and a build that converged would claim a master that no longer exists
+        // (CLUSTER-014 deleted the election).
         expect(claimMaster).not.toHaveBeenCalled()
     })
 
-    it('exposes the lifecycle the host drives, in converge-then-elect order', async () => {
+    it('exposes the boot hook the host drives', async () => {
         const { requirements } = fakes()
 
         const built = await Effect.runPromise(
@@ -151,9 +136,7 @@ describe('SwarmLayer', () => {
         )
 
         const lifecycle = Context.get(built, SwarmLifecycle)
-        // Both members are FUNCTIONS: the host decides when each runs.
+        // A FUNCTION: the host decides when the convergence runs.
         expect(typeof lifecycle.onModuleInit).toBe('function')
-        expect(typeof lifecycle.run).toBe('function')
-        expect(Context.getOption(built, SwarmLeadership)._tag).toBe('Some')
     })
 })

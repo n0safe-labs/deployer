@@ -36,4 +36,8 @@ export const reachabilityInvalidations: ReturnType<
     ],
     // A revoked member leaves the roster on the next gossip round.
     revokeMeshMember: ({ keys }) => [keys.getIngress({ input: {} })],
+    // A manual probe rewrites every certificate row.
+    refreshCertificates: ({ keys }) => [
+        keys.listCertificates({ input: {} }),
+    ],
 })

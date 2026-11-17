@@ -1,4 +1,5 @@
 import z from 'zod/v4'
+import { managedDatabaseEngineSchema } from '../database/managed-database.schema'
 import {
     builderIdSchema,
     nonEmptyString,
@@ -101,6 +102,71 @@ export type DependencyTemplateConfig = z.infer<
     typeof dependencyTemplateConfigSchema
 >
 
+/**
+ * An application template from the built-in catalogue (FEAT-002): a prebuilt
+ * image, its port, its env and the volume it keeps data on. Installing one
+ * creates a REAL service and optionally deploys it through the existing runner.
+ */
+export const appTemplateConfigSchema = z.object({
+    image: nonEmptyString,
+    /** Container port the app listens on. */
+    port: z.number().int().min(1).max(65535).optional(),
+    command: z.array(z.string()).default([]),
+    args: z.array(z.string()).default([]),
+    env: z.record(z.string(), z.string()).default({}),
+    /**
+     * Env values the installer GENERATES instead of copying: key → generator.
+     * The plaintext is created once at install and written to the service env.
+     */
+    generatedSecrets: z
+        .record(
+            z.string(),
+            z.enum(['password', 'hex32', 'uuid'])
+        )
+        .default({}),
+    mounts: z
+        .array(
+            z.object({
+                /** Template-level volume id; the volume name is derived per install. */
+                volume: nonEmptyString,
+                target: nonEmptyString,
+                readOnly: z.boolean().default(false),
+            })
+        )
+        .default([]),
+    healthcheck: z
+        .object({
+            test: z.array(z.string()).default(['CMD-SHELL', 'true']),
+            intervalMs: z.number().int().positive().default(10_000),
+            timeoutMs: z.number().int().positive().default(5_000),
+            retries: z.number().int().positive().default(3),
+            startPeriodMs: z.number().int().nonnegative().default(0),
+        })
+        .optional(),
+    /** App metadata beyond the catalogue fields (docs URL, category…). */
+    homepage: z.string().url().optional(),
+    docsUrl: z.string().url().optional(),
+})
+export type AppTemplateConfig = z.infer<typeof appTemplateConfigSchema>
+
+/** A managed-database template (FEAT-006): engine + image + data volume. */
+export const databaseTemplateConfigSchema = z.object({
+    engine: managedDatabaseEngineSchema,
+    image: nonEmptyString,
+    port: z.number().int().min(1).max(65535),
+    /** Where the engine keeps its data inside the container. */
+    volumePath: nonEmptyString,
+    volumeSizeGb: z.number().int().positive().max(4096).default(1),
+    databaseName: z.string().min(1).default('app'),
+    username: z.string().min(1).default('app'),
+    healthcheckTest: z.array(z.string()).default([]),
+    /** SQL/JS run once on an empty data volume. */
+    initScript: z.string().optional(),
+})
+export type DatabaseTemplateConfig = z.infer<
+    typeof databaseTemplateConfigSchema
+>
+
 export const templateConfigSchema = z.union([
     providerTemplateConfigSchema,
     buildTemplateConfigSchema,
@@ -108,6 +174,8 @@ export const templateConfigSchema = z.union([
     routeTemplateConfigSchema,
     previewTemplateConfigSchema,
     dependencyTemplateConfigSchema,
+    appTemplateConfigSchema,
+    databaseTemplateConfigSchema,
 ])
 export type TemplateConfig = z.infer<typeof templateConfigSchema>
 

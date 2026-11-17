@@ -45,6 +45,7 @@ import {
     AuthDashboardDockerShell,
     AuthDashboardDockerVolumes,
     AuthDashboardNetwork,
+    AuthDashboardNetworkCertificates,
     AuthDashboardNetworkDns,
     AuthDashboardNetworkDomains,
     AuthDashboardNetworkIngress,
@@ -215,6 +216,14 @@ export const NAV_GROUPS: NavGroup[] = [
                 icon: Globe,
                 hint: 'Custom domains & TLS',
                 keywords: 'domains dns verify tls certificates hostnames',
+            },
+            {
+                title: 'Certificates',
+                url: AuthDashboardNetworkCertificates(),
+                icon: ShieldCheck,
+                hint: 'Issuer, expiry & alerts',
+                keywords:
+                    'certificates tls ssl expiry issuer acme renewal',
             },
         ],
     },

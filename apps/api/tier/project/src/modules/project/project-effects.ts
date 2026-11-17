@@ -12,6 +12,7 @@ import type { RuntimeConfigurationInvalid } from '@deployer/shared/core/modules/
 import {
     DomainAlreadyExistsError,
     DomainNotVerifiedError,
+    DomainReservedHostError,
     InvalidBasePathFormatError,
     InvalidSubdomainFormatError,
     ProjectDomainNotFoundError,
@@ -74,6 +75,7 @@ export function toFailure(cause: unknown): AttemptFailure {
     }
     if (
         cause instanceof DomainAlreadyExistsError ||
+        cause instanceof DomainReservedHostError ||
         cause instanceof SubdomainConflictError
     ) {
         return new ProjectConflict({ reason: cause.message })

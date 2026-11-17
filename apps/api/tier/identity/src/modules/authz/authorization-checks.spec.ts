@@ -4,11 +4,14 @@ import {
     PERMISSIONS,
     SYSTEM_ROLES_TABLE,
     capabilitiesOfRole,
-    decide,
     isPermission,
-    type Permission,
 } from '@deployer/auth/authz'
-import { accessOfProcedure, type AccessDescriptor } from '@deployer/nest-effect'
+import {
+    authorizationMatrix,
+    controllerDeclarations,
+    matrixViolations,
+    type AccessDescriptor,
+} from '@deployer/nest-effect'
 
 import { AnalyticsController } from '@identity/modules/analytics/controllers/analytics.controller'
 import { ApprovalController } from '@identity/modules/approval/controllers/approval.controller'
@@ -49,24 +52,9 @@ const CONTROLLERS: readonly [object, string][] = [
 
 /** Call every controller method: each returns the mounted procedure, whose chain carries the declaration. */
 function declarations(): Declared[] {
-    const found: Declared[] = []
-    for (const [instance, prefix] of CONTROLLERS) {
-        let proto = Reflect.getPrototypeOf(instance)
-        while (proto !== null && proto !== Object.prototype) {
-            for (const name of Object.getOwnPropertyNames(proto)) {
-                if (name === 'constructor') continue
-                const member: unknown = Reflect.get(instance, name)
-                if (typeof member !== 'function') continue
-                const result: unknown = Reflect.apply(member, instance, [])
-                const descriptor = accessOfProcedure(result)
-                if (descriptor !== undefined) {
-                    found.push({ path: `${prefix}.${name}`, descriptor })
-                }
-            }
-            proto = Reflect.getPrototypeOf(proto)
-        }
-    }
-    return found
+    return CONTROLLERS.flatMap(([instance, prefix]) =>
+        controllerDeclarations(instance, prefix)
+    )
 }
 
 const declarationsOf = declarations()
@@ -97,78 +85,6 @@ export function readLikeViolations(
             : []
     })
 }
-
-/** One row of the generated 403 matrix (`SEC-038`): a non-read declaration and what each role would get. */
-export type MatrixRow = {
-    readonly path: string
-    readonly permissions: readonly string[]
-    readonly viewerAllowed: boolean
-    readonly userAllowed: boolean
-}
-
-const allows = (role: string, permission: Permission): boolean =>
-    decide({
-        permission,
-        scope: { kind: 'platform' },
-        capabilities: {
-            permissions: capabilitiesOfRole(role),
-            sources: [`role ${role}`],
-        },
-        facts: { actorId: `matrix-${role}`, now: 0 },
-    }).allowed
-
-/**
- * The generated authorization matrix (`SEC-038`).
- *
- * A non-read declaration must refuse `viewer` and `user`: those are the two roles every signed-in account can hold, so
- * a mutation they can reach is an open write. The decision is the real `decide`, not a name comparison, so the matrix
- * cannot disagree with the gate.
- */
-export function authorizationMatrix(
-    entries: readonly { path: string; descriptor: AccessDescriptor }[]
-): MatrixRow[] {
-    return entries.flatMap(({ path, descriptor }) => {
-        const verb = path.slice(path.indexOf('.') + 1)
-        if (READ_LIKE.test(verb)) return []
-        if (descriptor.kind !== 'required') return []
-        const permissions = descriptor.requirements
-            .map((requirement) => requirement.permission)
-            .filter(isPermission)
-        return [
-            {
-                path,
-                permissions,
-                viewerAllowed: permissions.some((permission) =>
-                    allows('viewer', permission)
-                ),
-                userAllowed: permissions.some((permission) =>
-                    allows('user', permission)
-                ),
-            },
-        ]
-    })
-}
-
-/** The rows that break the rule, as text so a failure names the route and the permission that opened it. */
-export function matrixViolations(rows: readonly MatrixRow[]): string[] {
-    return rows.flatMap((row) => {
-        const who = [
-            ...(row.viewerAllowed ? ['viewer'] : []),
-            ...(row.userAllowed ? ['user'] : []),
-        ]
-        return who.length === 0
-            ? []
-            : [
-                  `${row.path} is reachable by ${who.join(', ')} via ${row.permissions.join(', ')}`,
-              ]
-    })
-}
-
-/**
- * Areas whose controllers are not audited here yet. They are NOT enforced (`authz.mode.<area>` stays `shadow`), because
- * an area without declarations would have to lock users out to be safe.
- */
-export const AWAITING_DECLARATIONS: readonly string[] = ['runtime', 'bff']
 
 describe('authorization declarations (SEC-065)', () => {
     it('finds declarations to check', () => {
@@ -270,8 +186,7 @@ describe('authorization declarations (SEC-065)', () => {
                 {
                     path: 'user.delete',
                     permissions: ['user:delete'],
-                    viewerAllowed: true,
-                    userAllowed: false,
+                    reachableBy: ['viewer'],
                 },
             ])
         ).toEqual(['user.delete is reachable by viewer via user:delete'])

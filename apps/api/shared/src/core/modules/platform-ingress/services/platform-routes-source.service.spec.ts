@@ -6,6 +6,7 @@ import {
     dedupeRoutes,
     dnsLabel,
     hostnameOf,
+    normalizeBasePath,
     routeNameFromHost,
     type SupervisedRoute,
 } from './platform-routes-source.service'
@@ -14,8 +15,9 @@ import type { GlobalDatabase } from '../../database/global/global-database.servi
 
 /**
  * Fake drizzle client: every `select()` returns a thenable query chain that
- * resolves to the NEXT queued fixture group (the service calls the three
- * queries sequentially: node_network_config, deployments+services, previews).
+ * resolves to the NEXT queued fixture group (the service calls four queries
+ * sequentially: node_network_config, deployments, service-domain mappings,
+ * previews).
  */
 function fakeDb(
     groups: readonly (readonly Record<string, unknown>[])[]
@@ -110,6 +112,7 @@ describe('PlatformRoutesSource', () => {
                 },
             ],
             [],
+            [],
         ])
         const source = new PlatformRoutesSource.live({ db })
 
@@ -118,7 +121,7 @@ describe('PlatformRoutesSource', () => {
         expect(routes).toHaveLength(1)
         expect(routes[0]).toMatchObject({
             label: 'web-my-app',
-            hosts: ['app.example.com'],
+            hosts: [],
             visibility: 'private',
             source: 'deployment',
             target: { kind: 'container', name: 'myapp-web-abc', port: 3000 },
@@ -141,6 +144,7 @@ describe('PlatformRoutesSource', () => {
                 },
             ],
             [],
+            [],
         ])
         const routes = await Effect.runPromise(
             new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
@@ -152,8 +156,82 @@ describe('PlatformRoutesSource', () => {
         })
     })
 
+    it('derives hosts from verified service-domain mappings, with basePath and no redeploy', async () => {
+        const db = fakeDb([
+            [],
+            [],
+            [
+                {
+                    mapping: {
+                        id: 'm1',
+                        subdomain: 'app',
+                        basePath: '/api/',
+                        isPrimary: true,
+                    },
+                    domain: { domain: 'example.com' },
+                    service: {
+                        name: 'web',
+                        port: 3000,
+                        network: { visibility: 'public' },
+                    },
+                    deployment: {
+                        containerName: 'web-abc',
+                        createdAt: new Date(),
+                    },
+                },
+                {
+                    mapping: {
+                        id: 'm2',
+                        subdomain: null,
+                        basePath: null,
+                        isPrimary: false,
+                    },
+                    domain: { domain: 'example.org' },
+                    service: {
+                        name: 'web',
+                        port: 3000,
+                        network: { visibility: 'public' },
+                    },
+                    deployment: {
+                        containerName: 'web-abc',
+                        createdAt: new Date(),
+                    },
+                },
+                // A rollback row with no container is skipped, never routed to a name that does not exist.
+                {
+                    mapping: {
+                        id: 'm3',
+                        subdomain: 'old',
+                        basePath: null,
+                        isPrimary: false,
+                    },
+                    domain: { domain: 'example.com' },
+                    service: { name: 'web', port: 3000, network: null },
+                    deployment: { containerName: null, createdAt: new Date() },
+                },
+            ],
+            [],
+        ])
+        const routes = await Effect.runPromise(
+            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
+        )
+        expect(routes).toHaveLength(2)
+        expect(routes[0]).toMatchObject({
+            hosts: ['app.example.com'],
+            basePath: '/api',
+            source: 'custom-domain',
+            target: { kind: 'container', name: 'web-abc', port: 3000 },
+        })
+        expect(routes[1]).toMatchObject({
+            hosts: ['example.org'],
+            basePath: null,
+            source: 'custom-domain',
+        })
+    })
+
     it('routes active previews to their preview deployment container', async () => {
         const db = fakeDb([
+            [],
             [],
             [],
             [
@@ -199,6 +277,7 @@ describe('PlatformRoutesSource', () => {
                 },
             ],
             [],
+            [],
         ])
         const source = new PlatformRoutesSource.live({ db })
 
@@ -216,6 +295,7 @@ describe('dedupeRoutes', () => {
         name,
         label,
         hosts,
+        basePath: null,
         visibility: 'public',
         source: 'deployment',
         target: { kind: 'container', name, port: 80 },
@@ -257,6 +337,16 @@ describe('route helpers', () => {
         expect(routeNameFromHost('*.example.com')).toBe(
             'deploy-wildcard-example-com'
         )
+    })
+
+    it('normalizes a mapping base path into a Traefik-safe prefix', () => {
+        expect(normalizeBasePath('/api/')).toBe('/api')
+        expect(normalizeBasePath('api')).toBe('/api')
+        expect(normalizeBasePath('/')).toBeNull()
+        expect(normalizeBasePath('')).toBeNull()
+        expect(normalizeBasePath(null)).toBeNull()
+        // A path that would break out of PathPrefix() is dropped, never interpolated.
+        expect(normalizeBasePath('/api`) || true')).toBeNull()
     })
 
     it('extracts the hostname from origins or bare hosts', () => {

@@ -22,6 +22,8 @@ export {
     routeTemplateConfigSchema,
     previewTemplateConfigSchema,
     dependencyTemplateConfigSchema,
+    appTemplateConfigSchema,
+    databaseTemplateConfigSchema,
     templateConfigSchema,
 } from './config.schema'
 
@@ -34,6 +36,8 @@ export type {
     RouteTemplateConfig,
     PreviewTemplateConfig,
     DependencyTemplateConfig,
+    AppTemplateConfig,
+    DatabaseTemplateConfig,
     TemplateConfig,
 } from './config.schema'
 
@@ -59,14 +63,22 @@ export {
     routeTemplateCreateSchema,
     previewTemplateCreateSchema,
     dependencyTemplateCreateSchema,
+    appTemplateCreateSchema,
+    databaseTemplateCreateSchema,
     templateCreateInputSchema,
     templateUpdateInputSchema,
+    templateInstallInputSchema,
+    templateInstallationSchema,
+    templateCatalogueEntrySchema,
 } from './templates.schema'
 
 export type {
     DeploymentTemplate,
     TemplateCreateInput,
     TemplateUpdateInput,
+    TemplateInstallInput,
+    TemplateInstallation,
+    TemplateCatalogueEntry,
 } from './templates.schema'
 
 export {

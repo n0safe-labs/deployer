@@ -14,6 +14,7 @@ import { GithubWebhooksController } from './modules/providers/code/github/contro
 import { GitlabAppsController } from './modules/providers/code/gitlab/controllers/gitlab-account.controller'
 import { CloudflareController } from './modules/providers/dns/cloudflare/controllers/cloudflare.controller'
 import { DnsProvidersController } from './modules/providers/dns/shared/controllers/dns-providers.controller'
+import { RegistriesController } from './modules/providers/registry/controllers/registries.controller'
 import { ReachabilityController } from './modules/reachability/controllers/reachability.controller'
 import { SecretInventoryController } from './modules/secrets/secret-inventory.controller'
 
@@ -32,6 +33,7 @@ function merge(...audits: AccessAudit[]): AccessAudit {
         undeclared: audits.flatMap((audit) => audit.undeclared),
         publicSurface: audits.flatMap((audit) => audit.publicSurface),
         deferred: audits.flatMap((audit) => audit.deferred),
+        delegated: audits.flatMap((audit) => audit.delegated),
     }
 }
 
@@ -60,7 +62,8 @@ const converted = new Map<string, AccessAudit>([
             auditController(new GithubWebhooksController(), 'providers'),
             auditController(new GitlabAppsController(), 'providers'),
             auditController(new DnsProvidersController(), 'providers'),
-            auditController(new CloudflareController(), 'providers')
+            auditController(new CloudflareController(), 'providers'),
+            auditController(new RegistriesController(), 'providers')
         ),
     ],
     [
@@ -118,7 +121,7 @@ describe('fleet authz declarations', () => {
             ['nodes', 11],
             ['platform', 10],
             ['providerSchema', 8],
-            ['providers', 33],
+            ['providers', 38],
             ['reachability', 15],
             ['secrets', 4],
         ])

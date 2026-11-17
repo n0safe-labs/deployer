@@ -220,8 +220,13 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 // Everything above is builder-independent (checkout, extraction, guard, custom-command
                 // Dockerfile); only artifact production lives in a strategy.
                 const builderRegistry = yield* BuilderRegistry
-                const strategy =
-                    yield* builderRegistry.resolve(effectiveBuilder)
+                const strategy = yield* builderRegistry.resolve(
+                    effectiveBuilder,
+                    {
+                        // A generated Dockerfile does not need the builder's toolchain.
+                        allowUnavailable: customDockerfileName !== null,
+                    }
+                )
 
                 // An image build is CPU/IO heavy and long-lived; report it so an image scan
                 // started meanwhile plans itself serial (see `docker/services/scan-concurrency.ts`).
@@ -419,8 +424,24 @@ export function createImageTag(input: {
 }): string {
     const normalize = (value: string) =>
         value.toLowerCase().replace(/[^a-z0-9_.-]/g, '-')
-    const servicePart = normalize(input.serviceId).slice(0, 24)
-    const deploymentPart = normalize(input.deploymentId).slice(0, 32)
-    const builderPart = normalize(input.builder).slice(0, 24)
+    // A sliced UUID can end on a separator; Docker rejects `name-:tag` ("invalid reference format").
+    const cut = (value: string, max: number) =>
+        normalize(value).slice(0, max).replace(/[-_.]+$/, '') || 'x'
+    const servicePart = cut(input.serviceId, 24)
+    const deploymentPart = cut(input.deploymentId, 32)
+    const builderPart = cut(input.builder, 24)
     return `deployer/${servicePart}:${deploymentPart}-${builderPart}`
+}
+
+/**
+ * The service's build-cache tag: the previous image of THIS service, used as
+ * `cachefrom` on the next build so unchanged layers are reused instead of rebuilt.
+ * Keyed by service (not deployment) on purpose — a redeploy is the whole point.
+ */
+export function createImageCacheTag(serviceId: string): string {
+    const servicePart = serviceId
+        .toLowerCase()
+        .replace(/[^a-z0-9_.-]/g, '-')
+        .slice(0, 24)
+    return `deployer/${servicePart}:cache`
 }

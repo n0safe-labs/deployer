@@ -73,7 +73,7 @@ export type ClusterEventsShape = ServiceLifecycleShape<DockerEngine> & {
     readonly observeNodes: (
         includeDown: boolean
     ) => Stream.Stream<ClusterNodeInventoryRow[]>
-    /** The platform master: the node the mesh elected, with its term. */
+    /** The swarm's Raft leader, as the engine reports it, with its term. */
     readonly observeMaster: () => Stream.Stream<ClusterMasterView>
     readonly observeServices: () => Stream.Stream<SwarmServiceRuntime[]>
     /** Tasks, optionally narrowed to one service and/or one node. */

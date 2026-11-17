@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, asc, count, desc, eq, isNull, or } from 'drizzle-orm'
+import { and, asc, count, desc, eq, isNull, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
@@ -9,6 +9,7 @@ import {
     session,
     user,
 } from '@deployer/nest-schema/global/identity/auth'
+import { authzEpoch } from '@deployer/nest-schema/global/identity/index'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 
@@ -482,6 +483,22 @@ export class UserRepository extends Context.Service<
                         const row = rows[0]
                         if (row === undefined)
                             throw new Error(`user "${id}" was not found`)
+
+                        // A role change is a grant change: bump the catalogue epoch in the SAME transaction, so no
+                        // reader can load the new role with the old epoch (or the reverse) and cache the mismatch
+                        // (`SEC-055`).
+                        if (patch.role !== undefined) {
+                            await tx
+                                .insert(authzEpoch)
+                                .values({ id: 'global', value: 1 })
+                                .onConflictDoUpdate({
+                                    target: authzEpoch.id,
+                                    set: {
+                                        value: sql`${authzEpoch.value} + 1`,
+                                        updatedAt: new Date(),
+                                    },
+                                })
+                        }
 
                         // A role change invalidates every session; a ban additionally invalidates every key. An unban
                         // invalidates nothing, so signing back in still works.

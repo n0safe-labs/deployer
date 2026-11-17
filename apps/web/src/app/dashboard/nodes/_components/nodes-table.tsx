@@ -99,7 +99,7 @@ export function NodesTable({
         )
     }
     return (
-        <Table>
+        <Table aria-label="Registered nodes">
             <TableHeader>
                 <TableRow>
                     <TableHead>Node</TableHead>

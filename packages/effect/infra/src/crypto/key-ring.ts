@@ -24,8 +24,14 @@ export type KeyId = string & { readonly __brand: 'KeyId' }
 export type KeyHandle = {
     readonly kid: KeyId
     readonly purpose: KeyPurpose
+    /** AES-256-GCM, for `SecretBox`. */
     readonly cryptoKey: CryptoKey
+    /** HMAC-SHA256 derived from the same root and `kid`, for `Signer` (claims, tokens). */
+    readonly signingKey: CryptoKey
 }
+
+/** HKDF info suffix that separates the signing key from the encryption key of the same `kid`. */
+const SIGNING_INFO_SUFFIX = '\u0000sign'
 
 export type KeyGenerations = {
     /** The generation new data is sealed with. */
@@ -202,7 +208,33 @@ export class KeyRing extends Context.Service<KeyRing, KeyRingShape>()(
                                 ),
                             (cause) => cause
                         ).pipe(Effect.orDie)
-                        handles.set(kid, { kid, purpose, cryptoKey })
+                        handles.set(kid, {
+                            kid,
+                            purpose,
+                            cryptoKey,
+                            signingKey: yield* fromAbortable(
+                                () =>
+                                    crypto.subtle.deriveKey(
+                                        {
+                                            name: 'HKDF',
+                                            hash: 'SHA-256',
+                                            salt: HKDF_SALT,
+                                            info: encoder.encode(
+                                                `${kid}${SIGNING_INFO_SUFFIX}`
+                                            ),
+                                        },
+                                        base,
+                                        {
+                                            name: 'HMAC',
+                                            hash: 'SHA-256',
+                                            length: 256,
+                                        },
+                                        false,
+                                        ['sign', 'verify']
+                                    ),
+                                (cause) => cause
+                            ).pipe(Effect.orDie),
+                        })
                     }
                 }
 

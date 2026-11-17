@@ -99,6 +99,10 @@ import { CloudflareAppService } from './dns/cloudflare/services/cloudflare-app.s
 import { CloudflareDnsProviderService } from './dns/cloudflare/services/cloudflare-dns-provider.service'
 import { CloudflareTunnelService } from './dns/cloudflare/services/cloudflare-tunnel.service'
 import { DnsProvidersController } from './dns/shared/controllers/dns-providers.controller'
+import { PreviewController } from './code/github/controllers/preview.controller'
+import { RegistriesController } from './registry/controllers/registries.controller'
+import { RegistriesStore } from './registry/repositories/registries.repository'
+import { RegistriesService } from './registry/services/registries.service'
 import { DnsProviderRegistryService } from './dns/shared/dns-provider-registry.service'
 import { DnsProvidersStore } from './dns/shared/repositories/dns-providers.repository'
 import {
@@ -140,8 +144,10 @@ export class ProvidersModule extends createModuleContext(
             GitHubAppsController,
             GitlabAppsController,
             GithubWebhooksController,
+            PreviewController,
             DnsProvidersController,
             CloudflareController,
+            RegistriesController,
         ],
         providers: [
             // Code providers — Effect services; the registry dispatches over the four by source type.
@@ -176,6 +182,12 @@ export class ProvidersModule extends createModuleContext(
             { provide: IngressLanes, useExisting: IngressLanesService },
             { provide: EdgeProviders, useExisting: EdgeProviderRegistry },
             { provide: DnsProvidersStore, useValue: DnsProvidersStore.live },
+            // Container registries: encrypted credentials, resolved per image when a pull/push needs auth.
+            { provide: RegistriesStore, useClass: RegistriesStore.live },
+            {
+                provide: RegistriesService,
+                useClass: RegistriesService.live,
+            },
             {
                 provide: CloudflareAppService,
                 useClass: CloudflareAppService.live,
@@ -296,6 +308,7 @@ export class ProvidersModule extends createModuleContext(
             CloudflareAppService,
             CloudflareDnsProviderService,
             DnsProvidersStore,
+            RegistriesService,
             FleetDb,
             // The registries themselves: `ReachabilityController` and `PlatformManagedWebController` read them back.
             IngressLanes,

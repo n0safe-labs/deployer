@@ -38,6 +38,69 @@ export function computeTaskStateCheck(
 }
 
 /**
+ * The service name a swarm workload runs under.
+ *
+ * ── WHY (service, environment) AND NOT THE DEPLOYMENT ──────────────────────
+ * A name that embeds the deployment id makes every deploy a NEW service: the
+ * old one keeps its tasks, its VIP and its resources, and nothing ever updates
+ * in place — so start-first, rollback and reaping cannot apply. Keying by the
+ * service and its environment makes a redeploy an update of the SAME service,
+ * which is what makes a rolling update possible at all.
+ *
+ * An explicit container name still wins: it is the operator's override.
+ */
+export function swarmServiceName(input: {
+    readonly deploymentContainerName: string | null
+    readonly serviceId: string
+    readonly environment: string | null | undefined
+}): string {
+    if (
+        input.deploymentContainerName !== null &&
+        input.deploymentContainerName.trim().length > 0
+    ) {
+        return input.deploymentContainerName
+    }
+    const normalize = (value: string) =>
+        value
+            .toLowerCase()
+            .replace(/[^a-z0-9-]/g, '-')
+            .replace(/-+/g, '-')
+            .replace(/^-|-$/g, '')
+    const service = normalize(input.serviceId).slice(0, 12) || 'service'
+    const environment =
+        normalize(input.environment ?? '') || 'default'
+    return `deployer-${service}-${environment.slice(0, 12)}`
+}
+
+/**
+ * Services of the SAME deployment service that this deploy has superseded: the
+ * pre-stable-naming services (labelled with the service id) and any earlier
+ * name for it. Reaping them is what keeps one workload per service.
+ */
+export function supersededServiceNames(input: {
+    readonly currentName: string
+    readonly serviceId: string
+    readonly environment: string | null
+    readonly services: readonly { ID?: string; Spec?: { Name?: string; Labels?: Record<string, string> | null } | null }[]
+}): string[] {
+    return input.services
+        .filter((service) => {
+            const name = service.Spec?.Name
+            if (typeof name !== 'string' || name === input.currentName) {
+                return false
+            }
+            const labels = service.Spec?.Labels ?? {}
+            return (
+                labels['deployer.service_id'] === input.serviceId &&
+                // NEVER touch another environment of the same service.
+                labels['deployer.environment'] === (input.environment ?? '')
+            )
+        })
+        .map((service) => service.Spec?.Name)
+        .filter((name): name is string => typeof name === 'string')
+}
+
+/**
  * Best-effort host to verify against Traefik's swarm provider: derive from
  * the health-check URL host when it is a real hostname (not localhost/IP).
  * Returns null when there is nothing meaningful to probe.
@@ -100,8 +163,7 @@ export function sanitizeExecutorLabels(
 
 export function sanitizeEnvironmentVariables(
     environmentVariables?: Record<string, string>
-): string[] {
-    if (!environmentVariables) {
+): string[] {    if (!environmentVariables) {
         return []
     }
     return Object.entries(environmentVariables)
@@ -111,8 +173,7 @@ export function sanitizeEnvironmentVariables(
 
 export function buildStorageMounts(
     input: RuntimeExecutionInput
-): SwarmServiceSpecInput['mounts'] {
-    const binding = input.storageBinding
+): SwarmServiceSpecInput['mounts'] {    const binding = input.storageBinding
     if (!binding) {
         return []
     }

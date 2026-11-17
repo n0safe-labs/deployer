@@ -1,6 +1,17 @@
 import { randomUUID } from 'crypto'
 
-import { and, asc, count, desc, eq, ilike, inArray, sql } from 'drizzle-orm'
+import {
+    and,
+    asc,
+    count,
+    desc,
+    eq,
+    ilike,
+    inArray,
+    isNull,
+    or,
+    sql,
+} from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { environmentRulesSchema } from '@deployer/contracts-entities'
@@ -55,7 +66,8 @@ const DEFAULT_ENVIRONMENT_SEEDS = [
 
 const defaultEnvironmentRules = environmentRulesSchema.parse({})
 
-function buildDomainEventEnvelope(input: {    aggregateType: string
+function buildDomainEventEnvelope(input: {
+    aggregateType: string
     aggregateId: string
     eventType: string
     payload: Record<string, unknown>
@@ -282,6 +294,10 @@ export class ProjectStoreImpl {
                 updates.baseDomain = data.baseDomain
             if (data.network !== undefined) updates.network = data.network
             if (data.settings !== undefined) updates.settings = data.settings
+            // The `deployer.yaml` lock lives here (JSONB, no migration). The
+            // generic project update never sets it from a request body; only
+            // `ProjectService.setManifestLock` does.
+            if (data.metadata !== undefined) updates.metadata = data.metadata
 
             const row = yield* database.transaction(
                 Effect.gen(function* () {
@@ -304,6 +320,48 @@ export class ProjectStoreImpl {
                     )
                     return updated
                 })
+            )
+            return row ? transformProject(row) : null
+        })
+    }
+
+    /**
+     * Merge a settings patch into the row, in ONE statement.
+     *
+     * The config updaters used to read `project.settings`, spread their patch over that copy and
+     * write the WHOLE object back: two concurrent edits of different settings each wrote a
+     * snapshot that did not contain the other's key, so one silently vanished. `||` is JSONB's
+     * shallow merge and runs on the stored value, so the database applies both patches.
+     */
+    patchSettings(
+        id: string,
+        settings: object,
+        columns: {
+            name?: string
+            description?: string | null
+            baseDomain?: string | null
+        } = {}
+    ) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const [row] = yield* database.use((tx) =>
+                tx
+                    .update(projects)
+                    .set({
+                        ...(columns.name === undefined
+                            ? {}
+                            : { name: columns.name }),
+                        ...(columns.description === undefined
+                            ? {}
+                            : { description: columns.description }),
+                        ...(columns.baseDomain === undefined
+                            ? {}
+                            : { baseDomain: columns.baseDomain }),
+                        settings: sql`coalesce(${projects.settings}, '{}'::jsonb) || ${JSON.stringify(settings)}::jsonb`,
+                        updatedAt: new Date(),
+                    })
+                    .where(eq(projects.id, id))
+                    .returning()
             )
             return row ? transformProject(row) : null
         })
@@ -454,6 +512,14 @@ export class ProjectStoreImpl {
         })
     }
 
+    /**
+     * Create a membership, or answer `null` when one already exists.
+     *
+     * `ON CONFLICT DO NOTHING` on the `(project_id, user_id)` unique index is the claim: two
+     * concurrent invites of the same person produce one row and one caller gets `null`, instead
+     * of both passing a prior read and inserting a duplicate membership. The service reads
+     * `null` as the "already a collaborator" conflict.
+     */
     createCollaborator(data: CollaboratorCreateInput) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
@@ -472,16 +538,16 @@ export class ProjectStoreImpl {
                         createdAt: new Date(),
                         updatedAt: new Date(),
                     })
+                    .onConflictDoNothing({
+                        target: [
+                            projectCollaborators.projectId,
+                            projectCollaborators.userId,
+                        ],
+                    })
                     .returning()
                 return row
             })
-            if (!row)
-                return yield* Effect.fail(
-                    new ProjectConflict({
-                        reason: 'Failed to create collaborator',
-                    })
-                )
-            return transformCollaborator(row)
+            return row ? transformCollaborator(row) : null
         })
     }
 
@@ -833,15 +899,21 @@ export class ProjectStoreImpl {
     // VARIABLE TEMPLATES
     // ========================================
 
-    findTemplatesByProject(_projectId: string) {
+    findTemplatesByProject(projectId: string) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
-                // Variable templates are not project-scoped in the DB; return all non-system ones
-                // TODO: consider adding projectId to variableTemplates if project-scoped templates needed
+                // PROJ-008: a template is visible to the project that owns it and
+                // to every project when it has no owner (platform-curated ones).
                 const rows = await db
                     .select()
                     .from(variableTemplates)
+                    .where(
+                        or(
+                            eq(variableTemplates.projectId, projectId),
+                            isNull(variableTemplates.projectId)
+                        )
+                    )
                     .orderBy(desc(variableTemplates.updatedAt))
                 return rows.map(transformTemplate)
             })
@@ -872,6 +944,7 @@ export class ProjectStoreImpl {
                         id: randomUUID(),
                         name: data.name,
                         description: data.description ?? null,
+                        projectId: data.projectId ?? null,
                         variables: data.variables ?? [],
                         isSystem: false,
                         usageCount: 0,

@@ -29,6 +29,13 @@ const DEFAULT_IMAGE_QUEUE_PARALLELISM = 1
  */
 const AUTO_SCAN_CAPACITY_RETRY_MS = 30_000
 
+/**
+ * A single image scan may legitimately take minutes on a slow host. Past this bound the
+ * worker is treated as stuck: releasing it is what keeps `isProcessingQueue` from staying
+ * set forever and blocking every later scan.
+ */
+const AUTO_SCAN_JOB_TIMEOUT_MS = 15 * 60 * 1_000
+
 /** Scans the images of started containers in the background while the service is started. It has no methods, only a lifetime. */
 export type DockerImageAutoScanListenerShape = {
     readonly onModuleInit: () => Effect.Effect<void>
@@ -107,7 +114,9 @@ class AutoScanQueue {
             | 'reconcileImageLifecycleWithActiveSet'
             | 'ensureImageAutoScanEligibility'
         >,
-        private readonly envService: Pick<EnvService, 'get'>
+        private readonly envService: Pick<EnvService, 'get'>,
+        /** How long one image scan may run before the worker gives up on it. */
+        private readonly scanTimeoutMs: number = AUTO_SCAN_JOB_TIMEOUT_MS
     ) {}
 
     start(): void {
@@ -324,9 +333,20 @@ class AutoScanQueue {
 
         this.isProcessingQueue = true
 
-        void this.drainQueue().finally(() => {
-            this.isProcessingQueue = false
-        })
+        // `.catch` is not decoration: without it a rejection here is unhandled. The
+        // `.finally` always releases the flag, so the next enqueue drains again.
+        void this.drainQueue()
+            .catch((error: unknown) => {
+                this.debug('processQueue', {
+                    phase: 'drain_failed',
+                    message:
+                        error instanceof Error ? error.message : String(error),
+                    queueSize: this.pendingImageQueue.length,
+                })
+            })
+            .finally(() => {
+                this.isProcessingQueue = false
+            })
     }
 
     private async drainQueue(): Promise<void> {
@@ -350,13 +370,40 @@ class AutoScanQueue {
 
                     try {
                         this.queuedByImage.delete(imageId)
-                        await this.runAutoScanForImage(imageId)
+                        await this.runAutoScanWithinDeadline(imageId)
+                    } catch (error: unknown) {
+                        // One broken image must not end the drain (or the whole queue).
+                        // Its claim is released and the next image still runs.
+                        this.inFlightByImage.delete(imageId)
+                        this.reportScanFailure(imageId, error)
                     } finally {
                         this.activeAutoScanJobs -= 1
                     }
                 }
             })
         )
+    }
+
+    /** Run one scan, but stop waiting for it after `scanTimeoutMs` so a hung scan cannot wedge the queue. */
+    private async runAutoScanWithinDeadline(imageId: string): Promise<void> {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const deadline = new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(() => {
+                reject(
+                    new Error(
+                        `Auto-scan of ${imageId} exceeded ${String(this.scanTimeoutMs)}ms`
+                    )
+                )
+            }, this.scanTimeoutMs)
+        })
+
+        try {
+            await Promise.race([this.runAutoScanForImage(imageId), deadline])
+        } finally {
+            if (timer !== undefined) {
+                clearTimeout(timer)
+            }
+        }
     }
 
     /**
@@ -483,21 +530,41 @@ class AutoScanQueue {
                 started: ensured.started,
             })
         } catch (error: unknown) {
-            this.publishImageScanQueueRuntimeEvent(imageId, 'scan_error', {
-                state: 'error',
-                cached: false,
-                error: error instanceof Error ? error.message : String(error),
-                source: 'runtime_event',
-            })
-
-            this.debug('runAutoScanForImage', {
-                phase: 'auto_scan_failed',
-                imageId,
-                message: error instanceof Error ? error.message : String(error),
-            })
+            this.reportScanFailure(imageId, error)
         } finally {
             this.inFlightByImage.delete(imageId)
         }
+    }
+
+    /**
+     * Record a failed scan without throwing: the relay is best effort, so a broken relay
+     * must not reject the drain (the debug log below still records the original failure).
+     */
+    private reportScanFailure(imageId: string, error: unknown): void {
+        const detail = error instanceof Error ? error.message : String(error)
+        try {
+            this.publishImageScanQueueRuntimeEvent(imageId, 'scan_error', {
+                state: 'error',
+                cached: false,
+                error: detail,
+                source: 'runtime_event',
+            })
+        } catch (relayError: unknown) {
+            this.debug('reportScanFailure', {
+                phase: 'scan_error_publish_failed',
+                imageId,
+                message:
+                    relayError instanceof Error
+                        ? relayError.message
+                        : String(relayError),
+            })
+        }
+
+        this.debug('runAutoScanForImage', {
+            phase: 'auto_scan_failed',
+            imageId,
+            message: detail,
+        })
     }
 
     private resolveImageIdentifier(

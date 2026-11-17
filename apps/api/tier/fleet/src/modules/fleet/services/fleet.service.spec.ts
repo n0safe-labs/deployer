@@ -117,10 +117,8 @@ describe('FleetService', () => {
         insertAdmissionRequest: ReturnType<typeof vi.fn>
         listAdmissionRequests: ReturnType<typeof vi.fn>
         findAdmissionRequest: ReturnType<typeof vi.fn>
-        updateAdmissionRequestDecision: ReturnType<typeof vi.fn>
-        findAllocation: ReturnType<typeof vi.fn>
-        updateAllocation: ReturnType<typeof vi.fn>
-        insertAllocation: ReturnType<typeof vi.fn>
+        decideAdmissionRequestIfPending: ReturnType<typeof vi.fn>
+        upsertAllocation: ReturnType<typeof vi.fn>
         deleteAllocation: ReturnType<typeof vi.fn>
     }
 
@@ -136,10 +134,8 @@ describe('FleetService', () => {
             insertAdmissionRequest: vi.fn().mockResolvedValue([]),
             listAdmissionRequests: vi.fn().mockResolvedValue([]),
             findAdmissionRequest: vi.fn().mockResolvedValue(null),
-            updateAdmissionRequestDecision: vi.fn().mockResolvedValue(null),
-            findAllocation: vi.fn().mockResolvedValue([]),
-            updateAllocation: vi.fn().mockResolvedValue([]),
-            insertAllocation: vi.fn().mockResolvedValue([]),
+            decideAdmissionRequestIfPending: vi.fn().mockResolvedValue(null),
+            upsertAllocation: vi.fn().mockResolvedValue([]),
             deleteAllocation: vi.fn().mockResolvedValue({ rowCount: 0 }),
         }
         service = provideTo(
@@ -298,9 +294,7 @@ describe('FleetService', () => {
         it('allows when an allocation has room', async () => {
             repo.findEnabledAllocations.mockResolvedValue([mkAllocationRow()])
 
-            const result = await run(
-                service.checkMyAdmission(request)
-            )
+            const result = await run(service.checkMyAdmission(request))
 
             expect(result.allowed).toBe(true)
             expect(result.reason).toBeNull()
@@ -309,9 +303,7 @@ describe('FleetService', () => {
         it('denies with a node-specific reason when there are no enabled allocations', async () => {
             repo.findEnabledAllocations.mockResolvedValue([])
 
-            const result = await run(
-                service.checkMyAdmission(request)
-            )
+            const result = await run(service.checkMyAdmission(request))
 
             expect(result.allowed).toBe(false)
             expect(result.reason).toBe(
@@ -332,9 +324,7 @@ describe('FleetService', () => {
                 }),
             ])
 
-            const result = await run(
-                service.checkMyAdmission(request)
-            )
+            const result = await run(service.checkMyAdmission(request))
 
             expect(result.allowed).toBe(false)
             expect(result.reason).toBe(
@@ -355,9 +345,7 @@ describe('FleetService', () => {
                 }),
             ])
 
-            const result = await run(
-                service.checkMyAdmission(request)
-            )
+            const result = await run(service.checkMyAdmission(request))
 
             expect(result.candidates[0]?.availableCpuMillicores).toBe(0)
             expect(result.candidates[0]?.availableMemoryMb).toBe(0)
@@ -441,7 +429,7 @@ describe('FleetService', () => {
 
         it('throws NotFound when resolving an unknown request', async () => {
             repo.findAdmissionRequest.mockResolvedValue(null)
-            repo.updateAdmissionRequestDecision.mockResolvedValue(null)
+            repo.decideAdmissionRequestIfPending.mockResolvedValue(null)
 
             await expect(
                 run(
@@ -468,16 +456,88 @@ describe('FleetService', () => {
                     })
                 )
             ).rejects.toBeInstanceOf(FleetInvalid)
+            expect(repo.decideAdmissionRequestIfPending).not.toHaveBeenCalled()
+        })
+
+        it('refuses a request that is no longer pending', async () => {
+            repo.findAdmissionRequest.mockResolvedValue(
+                mkAdmissionRow({ status: 'approved' })
+            )
+
+            await expect(
+                run(
+                    service.resolveAdmissionRequest({
+                        requestId: 'req-1',
+                        decision: 'rejected',
+                        reviewerUserId: 'admin-1',
+                    })
+                )
+            ).rejects.toBeInstanceOf(FleetInvalid)
+            expect(repo.decideAdmissionRequestIfPending).not.toHaveBeenCalled()
+        })
+
+        it('lets exactly one of two concurrent decisions win', async () => {
+            // The fake models the real statement: `status = 'pending'` is part of the WHERE, so
+            // the first writer claims the row and the second sees nothing to update.
+            let stored: Record<string, unknown> = mkAdmissionRow({
+                requesterUserId: 'user-1',
+            })
+            repo.findAdmissionRequest.mockImplementation(() =>
+                Promise.resolve(stored)
+            )
+            repo.decideAdmissionRequestIfPending.mockImplementation(
+                (
+                    _id: string,
+                    decision: string,
+                    _note: string | null,
+                    _node: string | null,
+                    reviewer: string
+                ) => {
+                    if (stored.status !== 'pending')
+                        return Promise.resolve(null)
+                    stored = {
+                        ...stored,
+                        status: decision,
+                        reviewedByUserId: reviewer,
+                    }
+                    return Promise.resolve(stored)
+                }
+            )
+
+            const [first, second] = await Promise.allSettled([
+                run(
+                    service.resolveAdmissionRequest({
+                        requestId: 'req-1',
+                        decision: 'approved',
+                        reviewerUserId: 'admin-1',
+                    })
+                ),
+                run(
+                    service.resolveAdmissionRequest({
+                        requestId: 'req-1',
+                        decision: 'rejected',
+                        reviewerUserId: 'admin-2',
+                    })
+                ),
+            ])
+
             expect(
-                repo.updateAdmissionRequestDecision
-            ).not.toHaveBeenCalled()
+                [first, second].filter((r) => r.status === 'fulfilled')
+            ).toHaveLength(1)
+            const loser = [first, second].find((r) => r.status === 'rejected')
+            expect(loser?.status).toBe('rejected')
+            expect((loser as PromiseRejectedResult).reason).toBeInstanceOf(
+                FleetInvalid
+            )
+            expect(stored.status).toBe('approved')
+            expect(stored.reviewedByUserId).toBe('admin-1')
         })
 
         it('persists the reviewer who decided the request', async () => {
             repo.findAdmissionRequest.mockResolvedValue(
                 mkAdmissionRow({ requesterUserId: 'user-1' })
             )
-            repo.updateAdmissionRequestDecision.mockResolvedValue(
+            repo.decideAdmissionRequestIfPending.mockResolvedValue(
                 mkAdmissionRow({
                     status: 'approved',
                     reviewedByUserId: 'admin-1',
@@ -492,7 +552,7 @@ describe('FleetService', () => {
                 })
             )
 
-            expect(repo.updateAdmissionRequestDecision).toHaveBeenCalledWith(
+            expect(repo.decideAdmissionRequestIfPending).toHaveBeenCalledWith(
                 'req-1',
                 'approved',
                 null,
@@ -533,20 +593,20 @@ describe('FleetService', () => {
     })
 
     describe('upsertAllocation', () => {
-        it('updates the existing allocation instead of inserting a duplicate', async () => {
-            repo.findAllocation.mockResolvedValue([{ id: 'alloc-1' }])
-            repo.updateAllocation.mockResolvedValue([
-                {
-                    id: 'alloc-1',
-                    serverNodeId: 'node-1',
-                    allocationMode: 'dedicated',
-                    cpuMillicores: 2000,
-                    memoryMb: 4096,
-                    maxServices: 5,
-                    isEnabled: true,
-                    updatedAt: iso('2026-09-17T12:00:00.000Z'),
-                },
-            ])
+        const allocRow = (overrides: Record<string, unknown> = {}) => ({
+            id: 'alloc-1',
+            serverNodeId: 'node-1',
+            allocationMode: 'dedicated',
+            cpuMillicores: 2000,
+            memoryMb: 4096,
+            maxServices: 5,
+            isEnabled: true,
+            updatedAt: iso('2026-09-17T12:00:00.000Z'),
+            ...overrides,
+        })
+
+        it('writes with ONE conflicting insert, so a first write needs no prior read', async () => {
+            repo.upsertAllocation.mockResolvedValue([allocRow()])
 
             const result = await run(
                 service.upsertAllocation({
@@ -558,41 +618,62 @@ describe('FleetService', () => {
                 })
             )
 
-            expect(repo.insertAllocation).not.toHaveBeenCalled()
+            expect(repo.upsertAllocation).toHaveBeenCalledWith({
+                serverNodeId: 'node-1',
+                allocationMode: 'dedicated',
+                cpuMillicores: 2000,
+                memoryMb: 4096,
+                maxServices: 5,
+                isEnabled: true,
+            })
             expect(result.cpuMillicores).toBe(2000)
         })
 
-        it('inserts when no allocation exists yet', async () => {
-            repo.findAllocation.mockResolvedValue([])
-            repo.insertAllocation.mockResolvedValue([
-                {
-                    id: 'alloc-new',
-                    serverNodeId: 'node-1',
-                    allocationMode: 'shared',
-                    cpuMillicores: 100,
-                    memoryMb: 100,
-                    maxServices: null,
-                    isEnabled: true,
-                    updatedAt: iso('2026-09-17T12:00:00.000Z'),
-                },
-            ])
-
-            await run(
-                service.upsertAllocation({
-                    serverNodeId: 'node-1',
-                    allocationMode: 'shared',
-                    cpuMillicores: 100,
-                    memoryMb: 100,
-                })
+        it('lets two concurrent upserts of the same node converge on one row', async () => {
+            // The fake is the real statement: a unique index on `server_node_id` plus
+            // `ON CONFLICT DO UPDATE`. Both calls succeed and the row is written twice, never
+            // duplicated — the old read-then-insert gave one caller a constraint failure.
+            const rows = new Map<string, Record<string, unknown>>()
+            repo.upsertAllocation.mockImplementation(
+                (values: Record<string, unknown>) => {
+                    const row = allocRow({
+                        ...values,
+                        id:
+                            rows.get(String(values.serverNodeId))?.id ??
+                            'alloc-1',
+                    })
+                    rows.set(String(values.serverNodeId), row)
+                    return Promise.resolve([row])
+                }
             )
 
-            expect(repo.updateAllocation).not.toHaveBeenCalled()
-            expect(repo.insertAllocation).toHaveBeenCalledOnce()
+            const [first, second] = await Promise.all([
+                run(
+                    service.upsertAllocation({
+                        serverNodeId: 'node-1',
+                        allocationMode: 'shared',
+                        cpuMillicores: 100,
+                        memoryMb: 100,
+                    })
+                ),
+                run(
+                    service.upsertAllocation({
+                        serverNodeId: 'node-1',
+                        allocationMode: 'dedicated',
+                        cpuMillicores: 4000,
+                        memoryMb: 8192,
+                    })
+                ),
+            ])
+
+            expect(rows.size).toBe(1)
+            expect(first.id).toBe('alloc-1')
+            expect(second.id).toBe('alloc-1')
+            expect(repo.upsertAllocation).toHaveBeenCalledTimes(2)
         })
 
-        it('throws BadRequest when neither update nor insert returns a row', async () => {
-            repo.findAllocation.mockResolvedValue([])
-            repo.insertAllocation.mockResolvedValue([])
+        it('throws BadRequest when the write returns no row', async () => {
+            repo.upsertAllocation.mockResolvedValue([])
 
             await expect(
                 run(

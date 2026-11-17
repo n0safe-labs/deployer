@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import { Context, Effect, Layer } from 'effect'
 
 import { EnvironmentInvalid } from './errors'
@@ -15,6 +17,40 @@ export type EnvironmentSource = {
 export const processEnvironment: EnvironmentSource = {
     read: (key) => process.env[key],
     all: () => ({ ...process.env }),
+}
+
+export type SecretFileOptions = {
+    /** Defaults to `_FILE` (the Docker secret convention: `POSTGRES_PASSWORD_FILE`). */
+    readonly suffix?: string
+    /** Injected by a spec so it never touches the filesystem. */
+    readonly readFile?: (path: string) => string
+}
+
+/**
+ * Docker-secret support (SEC-020): every `<KEY>_FILE` in `env` replaces `<KEY>` with the file's
+ * contents, so a secret never appears in `docker service inspect` or a process command line.
+ *
+ * Trailing newline is stripped once (both `echo` and `printf` files work). A missing or unreadable
+ * file throws: a container whose secret was not mounted must not boot with an empty password.
+ * Used by each app's `ConfigModule` validator, so the resolved value is what `config.get()` returns.
+ */
+export const withSecretFiles = (
+    env: Record<string, unknown>,
+    options: SecretFileOptions = {}
+): Record<string, unknown> => {
+    const suffix = options.suffix ?? '_FILE'
+    const readFile =
+        options.readFile ?? ((path: string) => readFileSync(path, 'utf8'))
+    const resolved = { ...env }
+    for (const key of Object.keys(env)) {
+        if (!key.endsWith(suffix)) continue
+        const target = key.slice(0, -suffix.length)
+        if (target === '') continue
+        const file = env[key]
+        if (typeof file !== 'string' || file === '') continue
+        resolved[target] = readFile(file).replace(/\r?\n$/, '')
+    }
+    return resolved
 }
 
 /**

@@ -86,6 +86,52 @@ describe('toDockerServiceSpec', () => {
         })
     })
 
+    it('mounts swarm secrets at /run/secrets/<name> by default and honours an explicit target', () => {
+        const spec = toDockerServiceSpec({
+            ...baseInput,
+            secrets: [
+                { source: 'postgres-password' },
+                {
+                    source: 'tls-key',
+                    target: '/etc/tls/key.pem',
+                    uid: '1000',
+                    gid: '1000',
+                    mode: 0o400,
+                },
+            ],
+            configs: [{ source: 'app-config', mode: 0o440 }],
+        })
+        const container = containerSpec(spec)
+
+        expect(container?.Secrets).toEqual([
+            {
+                SecretName: 'postgres-password',
+                File: { Name: 'postgres-password' },
+            },
+            {
+                SecretName: 'tls-key',
+                File: {
+                    Name: '/etc/tls/key.pem',
+                    UID: '1000',
+                    GID: '1000',
+                    Mode: 0o400,
+                },
+            },
+        ])
+        expect(container?.Configs).toEqual([
+            {
+                ConfigName: 'app-config',
+                File: { Name: 'app-config', Mode: 0o440 },
+            },
+        ])
+    })
+
+    it('omits Secrets/Configs entirely when none are referenced', () => {
+        const container = containerSpec(toDockerServiceSpec(baseInput))
+        expect(container).not.toHaveProperty('Secrets')
+        expect(container).not.toHaveProperty('Configs')
+    })
+
     it('maps resources + placement + networks', () => {
         const spec = toDockerServiceSpec(baseInput)
         expect(spec.TaskTemplate?.Resources?.Limits).toEqual({

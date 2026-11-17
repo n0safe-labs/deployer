@@ -9,6 +9,10 @@ export const templateKindSchema = z.enum([
     'route',
     'preview',
     'dependency',
+    /** A runnable application from the built-in catalogue (FEAT-002). */
+    'app',
+    /** A managed database from the built-in catalogue (FEAT-006). */
+    'database',
 ])
 export type TemplateKind = z.infer<typeof templateKindSchema>
 

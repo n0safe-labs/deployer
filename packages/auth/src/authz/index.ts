@@ -24,6 +24,39 @@ export {
 } from './definition'
 export { can, conditionFailure, decide } from './evaluate'
 export {
+    catalogIssues,
+    catalogSnapshot,
+    grantablePermissions,
+    isDelegable,
+    isMutating,
+    isSystemOnly,
+    type CatalogIssue,
+} from './catalog'
+export {
+    CUSTOM_ROLE_LIMIT,
+    checkCustomRole,
+    contentHash,
+    extraPermissions,
+    notAbove,
+    roleContentHash,
+    subsetVerdict,
+    systemRoleSeedRows,
+    type CustomRoleDraft,
+    type CustomRoleRefusal,
+    type CustomRoleScope,
+    type SubsetVerdict,
+    type SystemRoleSeedRow,
+} from './custom-roles'
+export {
+    generateAuthzSeed,
+    renderSeedReport,
+    type SeedGrant,
+    type SeedInput,
+    type SeedReport,
+    type SeedResult,
+    type SeedRole,
+} from './seed'
+export {
     permissionsInRoles,
     rankInRoles,
     roleTable,

@@ -56,6 +56,7 @@ This file defines how AI coding agents must operate in this repository. It exist
 - For graph-impacting changes (dependencies, versions), also check reverse dependents via `repo://graph/used-by/{name}`.
 
 4b) Run every lint / type-check / test / build through Turbo (cache)
+- Turbo is the default **when you are the only writer**. In a multi-agent / constrained-memory session, use rule 4c instead: one workspace, `bun check --no-script`, no fan-out.
 - Never run these per-workspace with `bun run <script>` or `cd <ws> && …` when Turbo can run them: Turbo's cache only helps tasks it executes.
 - Scope with `--filter`, never run the whole repo for a local change: `bun x turbo run lint type-check test --filter=@deployer/<name>`.
 - Merge several tasks into ONE invocation (`turbo run lint type-check test --filter=…`) so Turbo schedules them in parallel and in dependency order; do not chain separate `turbo run` calls.
@@ -64,6 +65,15 @@ This file defines how AI coding agents must operate in this repository. It exist
 - **Do not pass `--concurrency`** by default. Turbo's default parallelism is right and `--concurrency=1` serialises everything, which is much slower. The test workers are already capped by the vitest config. Only lower it after an actual out-of-memory failure, and then to `2` before `1`.
 - Pass test args after `--` (`turbo run test --filter=@deployer/<name> -- <file>`). Don't use `--force` or `--no-cache` unless diagnosing a cache problem.
 - Package names come from each workspace's `package.json`; verify with `repo://packages` before guessing a filter.
+
+4c) Memory budget — one workspace, one command (hard rule for agents/subagents)
+- This host OOM-restarts when several agents run builds/tests at once. **Run exactly ONE validation command at the end of your change, in the workspace you touched:**
+  `cd apps/api/tier/<svc> && bun check --no-script` (or `cd packages/<x> && bun check --no-script`).
+  `bun check --no-script` is the compile → lint → type-check → test gate with the repo's memory flags.
+- Never invoke `tsc`, `eslint`, `bunx tsc`, `npx tsc`, or `eslint` directly. Use `bun check --no-script` for the full gate and `bun lint` (not `bun lint --no-script` plus eslint) for lint alone.
+- Do **not** use `turbo run` with more than two `--filter`s, `--continue`, `--affected`, or a repo-wide filter while other agents are working. Do not run a second build/test until the first finishes.
+- If a command is killed by the OOM killer or the host restarts, report it; do not retry it repeatedly or start more parallel validations. Prefer running the single affected workspace, then leave the cross-package gate to integration.
+- Subagents: one agent = one workspace. If your change spans packages, validate the owner workspace once and report the dependents you could not check.
 
 5) Documentation is mandatory
 - If you add new concepts, patterns, or workflows, update documentation per `.github/copilot-instructions.md` “New Concept Documentation Protocol”.
@@ -161,9 +171,10 @@ Repo-wide (always):
 - Docker orchestration: `docker-up { mode: dev|prod, target: api|web|all }` (do not use `docker compose down`)
 - Utilities: `list-agents`, `list-internal-dependencies`, `run-script`, `add-script`, `add-dependency`, `remove-dependency`, `bump-version`
 
-API tier (apps/api):
-- `auth-generate` — regenerate auth schema/types after any auth configuration changes
-- `api-db { action: generate|push|migrate|seed|reset|studio }` — database lifecycle
+Schema / database (packages/nest/schema):
+- `bun --cwd packages/nest/schema run db:global:generate` — generate a global migration into `migrations/global` (the runtime migrator reads that directory; there is no journal)
+- `bun --cwd packages/nest/schema run db:local:generate` — generate the local SQLite migration
+- `db:push` / `db:studio` exist there too. `auth:generate` is gone on purpose: the Better Auth tables are hand-maintained in `src/global/identity/auth.ts`.
 
 Web (apps/web):
 - Use `run-script` to execute `dr:build` (and `dr:build:watch`) after route changes
@@ -210,8 +221,7 @@ Start dev stack with `docker-up { mode: 'dev' }` for runtime tools. See docs/MCP
 Some tools/scripts are designed to run locally, while others must run inside the development containers.
 
 - Local (host machine):
-  - `auth-generate` (apps/api) — generates files from `src/auth.ts`
-  - `api-db { action: "generate" | "push" | "migrate" }` (apps/api) — uses local Drizzle CLI and project files
+  - `bun --cwd packages/nest/schema run db:global:generate | db:local:generate` — the Drizzle toolchain moved into the schema package; there is no `apps/api` config
   - `ui-add` (packages/ui) — installs UI components and updates files
   - `run-script` for `type-check`, `lint`, and build commands that do not require running services
 
@@ -239,3 +249,48 @@ Read `docs/README.md` inside that installed package first, then read the relevan
 
 This block is written and re-added by `turbo` before repository-scoped commands when an AI agent is detected. In the Turborepo source repository, its template is defined in `crates/turborepo-cli/src/cli/agent_guidance.rs`. Removing the managed block while updates are enabled means a later qualifying invocation will add it again. Set `"agentGuidance": false` in the root `turbo.json` or `turbo.jsonc` to opt out; this does not remove an existing block. Keep the block committed with your work to avoid an uncommitted change on the next agent invocation.
 <!-- END:turborepo-agent-rules -->
+
+<!-- gitnexus:start -->
+# GitNexus — Code Intelligence
+
+This project is indexed by GitNexus as **deployer** (64480 symbols, 167685 relationships, 892 execution flows).
+
+> Index stale? Run `node .gitnexus/run.cjs analyze --index-only` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? Bootstrap with `npx`, `bunx`, or `pnpm dlx` — e.g. `bunx gitnexus@latest analyze` (npm 11 npx crash; #1939).
+
+## Always Do
+
+- **MUST run impact before editing.** Use `impact({target: "symbolName", direction: "upstream"})` or `node .gitnexus/run.cjs impact "symbolName" --direction upstream --repo .`; report callers, processes, and risk. Never substitute grep for graph analysis.
+- **MUST analyze graph changes before committing.** Use `detect_changes({scope: "all"})` (MCP) or `node .gitnexus/run.cjs detect-changes --scope all --repo .` (CLI fallback). `partial: true` or `truncated: true` is not a clean check — a zero means unseen, not unaffected; re-run it. For regression review: `detect_changes({scope: "compare", base_ref: "rewrite-v3"})` or `node .gitnexus/run.cjs detect-changes --scope compare --base-ref "rewrite-v3" --repo .`.
+- MUST warn on HIGH/CRITICAL `risk` pre-edit; never use `riskSharedAxes` to waive a HIGH/CRITICAL `risk` warning. Compare File/symbol: MCP File omits axes; Graph-RAG expands File.
+- **MUST treat `risk: UNKNOWN` as unresolved, not as low.** An empty caller set is not evidence the symbol is unused — it can also mean the callers are not resolvable by the index (plain-object property access, dynamic dispatch, cross-language calls). `impact` pairs `UNKNOWN` with a `riskNote` saying so. Confirm with a text search before treating the symbol as safe to change or delete; do not proceed on the strength of a zero.
+- **MUST use `query({search_query: "concept"})` for concepts/flows, `context({name: "symbolName"})` for a named symbol, or `impact` for blast radius, on read-only callers, dependencies, imports, or execution flow.** Graph first; text search only for empty/`UNKNOWN`/literals.
+- For security review, `explain({target: "fileOrSymbol"})` lists taint findings (source→sink flows; needs `analyze --pdg`).
+
+## Never Do
+
+- NEVER edit a function, class, or method before MCP/CLI impact analysis.
+- NEVER ignore HIGH or CRITICAL risk warnings from impact analysis, and never read `UNKNOWN` as an all-clear — it means the walk could not answer, which is the one verdict that requires confirming by other means.
+- NEVER rename symbols with find-and-replace — use `rename` which understands the call graph.
+- NEVER commit before MCP/CLI graph change analysis.
+
+## Resources
+
+| Resource | Use for |
+| --- | --- |
+| `gitnexus://repo/deployer/context` | Codebase overview, check index freshness |
+| `gitnexus://repo/deployer/clusters` | All functional areas |
+| `gitnexus://repo/deployer/processes` | All execution flows |
+| `gitnexus://repo/deployer/process/{name}` | Step-by-step execution trace |
+
+## CLI
+
+| Task | Read this skill file |
+| --- | --- |
+| Understand architecture / "How does X work?" | `.claude/skills/gitnexus-exploring/SKILL.md` |
+| Blast radius / "What breaks if I change X?" | `.claude/skills/gitnexus-impact-analysis/SKILL.md` |
+| Trace bugs / "Why is X failing?" | `.claude/skills/gitnexus-debugging/SKILL.md` |
+| Rename / extract / split / refactor | `.claude/skills/gitnexus-refactoring/SKILL.md` |
+| Tools, resources, schema reference | `.claude/skills/gitnexus-guide/SKILL.md` |
+| Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus-cli/SKILL.md` |
+
+<!-- gitnexus:end -->

@@ -19,6 +19,8 @@ export type NodeDoorStatusPeer = {
     readonly endpoint: string | null
     /** Null until WireGuard has completed a handshake with this peer, or when the interface is absent. */
     readonly latestHandshakeAt: number | null
+    /** Whether this peer's traffic is planned through another member's UDP relay. Absent on older agents. */
+    readonly relayed?: boolean
 }
 
 export type NodeDoorLoad = {
@@ -32,6 +34,10 @@ export type NodeDoorRelay = {
     readonly forwarded: number
     readonly noRoute: number
     readonly unreachable: number
+    /** Datagrams this member's UDP relay forwarded. Absent on older agents. */
+    readonly udpRelayed?: number
+    /** Datagrams its UDP relay dropped. Absent on older agents. */
+    readonly udpDropped?: number
 }
 
 export type NodeDoorStatus = {

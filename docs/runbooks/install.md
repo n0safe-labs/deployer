@@ -89,12 +89,25 @@ From your workstation:
 sudo ssh -N -L 80:127.0.0.1:80 <user>@<vps>
 ```
 
-Then open `http://setup.deployer.localhost/` (prefixed install:
-`http://setup.<prefix>.deployer.localhost/`). Binding local port 80 needs root
-on the workstation; if you cannot, use a browser/OS that lets you map
-`setup.deployer.localhost` to `127.0.0.1:8080` and forward `-L 8080:127.0.0.1:80`.
+Then open the **claim URL** printed by the installer:
 
-`scripts/install.sh` prints both forms with the real hostname.
+```
+http://setup.deployer.localhost/?claim=<SETUP_CLAIM_TOKEN>
+```
+
+(prefixed install: `http://setup.<prefix>.deployer.localhost/?claim=<token>`).
+Binding local port 80 needs root on the workstation; if you cannot, use a
+browser/OS that lets you map `setup.deployer.localhost` to `127.0.0.1:8080` and
+forward `-L 8080:127.0.0.1:80`.
+
+`scripts/install.sh` prints both forms with the real hostname and the token.
+
+The claim token is the second gate (SETUP-003): the wizard refuses
+`/setup/trigger`, the probes, the mesh join and the hint dismissal without it,
+and the claim link is retired once a trigger succeeds. Opening the wizard
+without `?claim=` leaves it read-only. The token lives in `.env` as
+`SETUP_CLAIM_TOKEN` and is repeated in the setup container's log at boot, so it
+is recoverable without re-running the installer.
 
 ### Exposure window
 
@@ -122,9 +135,10 @@ puts an unauthenticated first-admin form on the internet.
 - No release host exists yet: `scripts/bootstrap.sh` performs the
   checksum-verified `curl … | sh` flow, but the operator supplies the archive
   URL (`OPS-004` publishes the images; the host itself is still to be chosen).
-- The installer cannot finish the wizard for you, and it does not create the
-  claim token (SETUP-003 is still open): the wizard is protected by the
-  loopback binding plus the operator's SSH access.
+- The installer cannot finish the wizard for you. It DOES create the one-time
+  claim token (`SETUP_CLAIM_TOKEN`) and print the claim URL; the wizard is
+  protected by that token plus the loopback binding and the operator's SSH
+  access. A claim link is retired after a successful trigger.
 - `--join` is reserved for OPS-007 and exits with a message instead of
   half-working.
 - `MANAGED_GLOBAL_DB_PASSWORD` is written for the compose-managed database and

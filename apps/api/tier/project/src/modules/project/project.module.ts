@@ -40,10 +40,12 @@ import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-config
 
 import { ProjectController } from './controllers/project.controller'
 import { DeploymentRuleStore } from './repositories/deployment-rule.repository'
+import { EnvironmentVariableStore } from './repositories/environment-variable.repository'
 import { ProjectStore } from './repositories/project.repository'
 import { WebhookStore } from './repositories/webhook.repository'
 import { DeploymentRuleService } from './services/deployment-rule.service'
 import { EnvironmentStatusService } from './services/environment-status.service'
+import { EnvironmentVariableService } from './services/environment-variable.service'
 import {
     PROJECT_EVENT_REGISTRATION,
     registerProjectEventAdapter,
@@ -124,11 +126,19 @@ export class ProjectDomainModule extends createModuleContext(
             },
             { provide: ProjectStore, useValue: ProjectStore.live },
             {
+                provide: EnvironmentVariableStore,
+                useValue: EnvironmentVariableStore.live,
+            },
+            {
                 provide: DeploymentRuleStore,
                 useValue: DeploymentRuleStore.live,
             },
             { provide: WebhookStore, useValue: WebhookStore.live },
             { provide: ProjectService, useValue: ProjectService.live },
+            {
+                provide: EnvironmentVariableService,
+                useValue: EnvironmentVariableService.live,
+            },
             {
                 provide: DeploymentRuleService,
                 useValue: DeploymentRuleService.live,
@@ -143,7 +153,15 @@ export class ProjectDomainModule extends createModuleContext(
             },
             { provide: WebhookService, useValue: WebhookService.live },
         ],
-        exports: [DnsProvider, ProjectStore, ProjectDb],
+        exports: [
+            DnsProvider,
+            ProjectStore,
+            ProjectDb,
+            ProjectService,
+            ProjectScope,
+            RuntimeConfigurationAccessor,
+            ProjectEventService,
+        ],
     },
     DatabasePort,
     ApprovalGuard

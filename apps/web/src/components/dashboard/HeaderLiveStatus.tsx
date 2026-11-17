@@ -58,7 +58,9 @@ export function liveStatusCopy(state: {
  * HeaderLiveStatus — reports control-plane reachability on every dashboard page.
  * Reads the cluster snapshot and explains in a tooltip what that indicator does
  * and does not measure. Visible at every width: a dot on phones, dot + label
- * from `sm` up. `role="status"` carries the full sentence for screen readers.
+ * from `sm` up. It is deliberately not a live region — it sits in the sticky
+ * header of every page and refetches on its own, so announcing it would talk
+ * over the page; the label + explanation are read when the chip is focused.
  */
 export function HeaderLiveStatus() {
     const { data: snapshot, isPending, isError } = useClusterSnapshot()
@@ -72,8 +74,6 @@ export function HeaderLiveStatus() {
         <Tooltip>
             <TooltipTrigger asChild>
                 <span
-                    role="status"
-                    aria-atomic="true"
                     tabIndex={0}
                     className="border-border/60 bg-background/60 text-foreground focus-visible:ring-ring inline-flex shrink-0 items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none"
                 >

@@ -50,7 +50,7 @@ import {
     type InferSelectModel,
 } from 'drizzle-orm'
 
-import { AppError } from '@n0safe-labs/errors'
+import { AppError, BadRequestError } from '@n0safe-labs/errors'
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { GlobalDatabase as Database } from '../modules/database/services/global-database.service'
@@ -266,6 +266,45 @@ export type PaginationInput =
     | { limit: number; offset: number; page: number; cursor?: never } // combined offset+page
 
 /**
+ * Ceiling for a caller-supplied page size. Matches the oRPC pagination builder's default
+ * `maxLimit`, so a contract that forgot to bound `limit` cannot ask this helper for the table.
+ */
+export const PAGINATION_MAX_LIMIT = 100
+
+/** A page size is a positive safe integer; anything above the ceiling is clamped, never interpolated. */
+function validateLimit(value: number, field = 'limit'): number {
+    if (!Number.isSafeInteger(value) || value < 1) {
+        throw new BadRequestError(
+            `Invalid pagination ${field}: expected a positive integer`,
+            { field, value }
+        )
+    }
+    return Math.min(value, PAGINATION_MAX_LIMIT)
+}
+
+/** An offset is a non-negative safe integer; a negative one is a 400, not a Postgres `2201X`. */
+function validateOffset(value: number, field = 'offset'): number {
+    if (!Number.isSafeInteger(value) || value < 0) {
+        throw new BadRequestError(
+            `Invalid pagination ${field}: expected a non-negative integer`,
+            { field, value }
+        )
+    }
+    return value
+}
+
+/** A page is 1-based; page 0 would produce a negative `OFFSET`. */
+function validatePage(value: number): number {
+    if (!Number.isSafeInteger(value) || value < 1) {
+        throw new BadRequestError(
+            'Invalid pagination page: expected an integer greater than or equal to 1',
+            { field: 'page', value }
+        )
+    }
+    return value
+}
+
+/**
  * Pagination metadata output - varies based on input type
  */
 export type PaginationMeta<TInput extends PaginationInput> = TInput extends {
@@ -380,15 +419,18 @@ export function listBuilder<TFilter extends Record<string, unknown>>(
 
             if ('cursor' in input && input.cursor !== undefined) {
                 // Cursor-based pagination
-                limit = input.limit
+                limit = validateLimit(input.limit)
                 cursorValue = input.cursor
                 // Decode cursor to get offset (simple base64 offset encoding)
                 try {
-                    offset = parseInt(
+                    const decoded = parseInt(
                         Buffer.from(cursorValue, 'base64').toString('utf-8'),
                         10
                     )
-                    if (isNaN(offset) || offset < 0) offset = 0
+                    offset =
+                        Number.isSafeInteger(decoded) && decoded >= 0
+                            ? decoded
+                            : 0
                 } catch {
                     offset = 0
                 }
@@ -398,12 +440,24 @@ export function listBuilder<TFilter extends Record<string, unknown>>(
                     'pageSize' in input && input.pageSize
                         ? input.pageSize
                         : input.limit
-                limit = pageSize
-                offset = (input.page - 1) * pageSize
+                limit = validateLimit(
+                    pageSize,
+                    'pageSize' in input && input.pageSize ? 'pageSize' : 'limit'
+                )
+                const page = validatePage(input.page)
+                offset = (page - 1) * limit
+                if (!Number.isSafeInteger(offset)) {
+                    throw new BadRequestError(
+                        'Invalid pagination page: page * pageSize overflows',
+                        { field: 'page', value: input.page }
+                    )
+                }
             } else {
                 // Offset-based pagination (default)
-                limit = input.limit
-                offset = 'offset' in input && input.offset ? input.offset : 0
+                limit = validateLimit(input.limit)
+                offset = validateOffset(
+                    'offset' in input && input.offset ? input.offset : 0
+                )
             }
 
             // Build queries
@@ -474,12 +528,8 @@ export function listBuilder<TFilter extends Record<string, unknown>>(
             ) {
                 // Page-based pagination metadata
                 const input = _pagination
-                const pageSize =
-                    'pageSize' in input && input.pageSize
-                        ? input.pageSize
-                        : input.limit
                 const page = input.page
-                const totalPages = Math.ceil(total / pageSize)
+                const totalPages = Math.ceil(total / limit)
 
                 return {
                     data: data,
@@ -488,7 +538,7 @@ export function listBuilder<TFilter extends Record<string, unknown>>(
                         limit,
                         offset,
                         page,
-                        pageSize,
+                        pageSize: limit,
                         totalPages,
                         hasMore: page < totalPages,
                     },

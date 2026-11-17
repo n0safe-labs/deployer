@@ -32,6 +32,13 @@ export class EventConsumerFailed extends domainError(
     }
 }
 
+export type PublishOptions = {
+    /** Consumers that already handled this event (durable cursor rows). */
+    readonly skip?: readonly string[]
+    /** Called after one consumer's `handle` succeeds, so the caller can persist its cursor. */
+    readonly delivered?: (consumer: string) => Effect.Effect<void, unknown>
+}
+
 export type EventConsumerRegistryShape = {
     readonly register: (
         consumer: EventConsumer
@@ -45,7 +52,8 @@ export type EventConsumerRegistryShape = {
      * `handle` must be idempotent — the outbox retries the whole row.
      */
     readonly publish: (
-        event: CoreDomainEventEnvelope
+        event: CoreDomainEventEnvelope,
+        options?: PublishOptions
     ) => Effect.Effect<void, EventConsumerFailed>
 }
 
@@ -85,12 +93,25 @@ export class EventConsumerRegistry extends Context.Service<
         }
 
         publish(
-            event: CoreDomainEventEnvelope
+            event: CoreDomainEventEnvelope,
+            options: PublishOptions = {}
         ): Effect.Effect<void, EventConsumerFailed> {
+            const skip = new Set(options.skip ?? [])
             return Effect.forEach(
-                this.consumers,
+                this.consumers.filter(({ name }) => !skip.has(name)),
                 (consumer) =>
                     consumer.handle(event).pipe(
+                        Effect.andThen(
+                            options.delivered === undefined
+                                ? Effect.void
+                                : options.delivered(consumer.name).pipe(
+                                      Effect.catchCause((cause) =>
+                                          Effect.logWarning(
+                                              `consumer '${consumer.name}' handled '${event.eventId}' but its cursor was not saved: ${String(cause)}`
+                                          )
+                                      )
+                                  )
+                        ),
                         Effect.catchCause((cause) =>
                             Effect.logError(
                                 `consumer '${consumer.name}' failed on '${event.eventId}'`

@@ -37,6 +37,7 @@ import {
 } from '../../../core/runtime.errors'
 import { DeploymentQueueLifecycle } from '../queue/deployment-queue-lifecycle.service'
 import { InMemoryDeploymentQueueRepository } from '../queue/repositories/in-memory-deployment-queue.repository'
+import { InMemoryDeploymentRunRepository } from '../repositories/in-memory-deployment-run.repository'
 import { StoragePolicyResolverRegistry } from '../storage/policy/storage-policy-resolver-registry.service'
 import { StorageProviderRegistry } from '../storage/storage-provider-registry.service'
 
@@ -79,6 +80,8 @@ function awaitable<T extends object>(shape: T): Awaitable<T> {
 
 describe('DeploymentService', () => {
     let service: Awaitable<DeploymentServiceShape>
+    let deploymentRuns: InMemoryDeploymentRunRepository
+    let workflow: ReturnType<typeof makeDeploymentExecutionWorkflow>
     let mockRepository: any
     let mockDeploymentEventService: any
     let mockCoreEventSyncService: any
@@ -261,6 +264,7 @@ describe('DeploymentService', () => {
     }
 
     beforeEach(() => {
+        deploymentRuns = new InMemoryDeploymentRunRepository()
         mockRepository = {
             findMany: vi.fn(),
             findById: vi.fn(),
@@ -399,7 +403,7 @@ describe('DeploymentService', () => {
                     )
                 ),
         }
-        const workflow = makeDeploymentExecutionWorkflow({
+        workflow = makeDeploymentExecutionWorkflow({
             deploymentRepository: mockRepository,
             runtimeRunnerRegistry: new RuntimeRunnerRegistry.live(),
             host: runnerHost as never,
@@ -423,6 +427,7 @@ describe('DeploymentService', () => {
                 new InMemoryDeploymentQueueRepository(),
                 mockDeploymentQueueEventService
             ),
+            deploymentRuns,
             deploymentStateMachineService:
                 DeploymentProviderBuilderRunnerStateMachineService.live,
             uploadBundles,
@@ -3157,6 +3162,323 @@ describe('DeploymentService', () => {
                     null
                 )
             ).resolves.toBeUndefined()
+        })
+    })
+
+    // ========================================
+    // DEPLOY-080 / PROJ-164: runs
+    // ========================================
+
+    describe('dependency-ordered runs', () => {
+        /** The deployments this suite creates, by id. */
+        const created = new Map<string, any>()
+
+        beforeEach(() => {
+            created.clear()
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            mockRepository.create.mockImplementation(
+                (input: {
+                    id?: string
+                    serviceId: string
+                    releaseManifest?: unknown
+                }) => {
+                    const id = input.id ?? `deploy-${created.size + 1}`
+                    const row = {
+                        ...mockDeployment,
+                        id,
+                        serviceId: input.serviceId,
+                        releaseManifest: input.releaseManifest ?? null,
+                    }
+                    created.set(id, row)
+                    return Promise.resolve(row)
+                }
+            )
+            mockRepository.findById.mockImplementation((id: string) =>
+                Promise.resolve(created.get(id) ?? null)
+            )
+        })
+
+        it('cascades the persisted graph: the dependency is queued, the root waits', async () => {
+            mockRepository.getServiceDependencies.mockImplementation(
+                (id: string) =>
+                    Promise.resolve(
+                        id === 'service-1'
+                            ? [
+                                  {
+                                      dependsOnServiceId: 'service-db',
+                                      isRequired: true,
+                                      dependsOnProjectId: 'proj-1',
+                                  },
+                              ]
+                            : []
+                    )
+            )
+
+            const result = await service.deployCascade(
+                {
+                    serviceId: 'service-1',
+                    environment: 'production',
+                } as never,
+                'user-1'
+            )
+
+            expect(
+                result.waves.map((wave) =>
+                    wave.deployments.map((entry) => entry.serviceId)
+                )
+            ).toEqual([['service-db'], ['service-1']])
+
+            const jobs = (await service.listQueueJobs({ limit: 100, offset: 0 }))
+                .items
+            // Only the first wave is claimable: the root cannot build before its dependency.
+            expect(jobs).toHaveLength(1)
+            expect(jobs[0]?.payload.serviceId).toBe('service-db')
+
+            const run = await runPromiseUnwrapped(deploymentRuns.findRun(result.runId))
+            expect(run?.status).toBe('running')
+            expect(run?.kind).toBe('cascade')
+        })
+
+        it('fails the rest of the run when a REQUIRED dependency fails', async () => {
+            mockRepository.getServiceDependencies.mockImplementation(
+                (id: string) =>
+                    Promise.resolve(
+                        id === 'service-1'
+                            ? [
+                                  {
+                                      dependsOnServiceId: 'service-db',
+                                      isRequired: true,
+                                      dependsOnProjectId: 'proj-1',
+                                  },
+                              ]
+                            : []
+                    )
+            )
+
+            const result = await service.deployCascade(
+                {
+                    serviceId: 'service-1',
+                    environment: 'production',
+                } as never,
+                'user-1'
+            )
+
+            const claimed = await service.claimQueueJobs({
+                workerId: 'worker-run',
+                limit: 1,
+                leaseDurationSec: 60,
+            })
+            const dbJob = claimed.claimed[0]
+            if (!dbJob?.lockToken) throw new Error('expected a claimed job')
+
+            await service.failQueueJob(dbJob.id, {
+                workerId: 'worker-run',
+                lockToken: dbJob.lockToken,
+                error: 'db exploded',
+                retryable: false,
+            })
+
+            const rootDeploymentId =
+                result.waves.at(-1)?.deployments[0]?.deploymentId ?? ''
+            const rootFailure = mockRepository.updateStatus.mock.calls.find(
+                (call: unknown[]) =>
+                    call[0] === rootDeploymentId && call[1] === 'failed'
+            )
+            expect(rootFailure).toBeDefined()
+            expect(
+                (rootFailure?.[2] as { runBlockedReason?: string })
+                    .runBlockedReason
+            ).toContain('db exploded')
+
+            const run = await runPromiseUnwrapped(deploymentRuns.findRun(result.runId))
+            expect(run?.status).toBe('failed')
+        })
+
+        it('advances the run only after the whole wave succeeded', async () => {
+            mockRepository.getServiceDependencies.mockImplementation(
+                (id: string) =>
+                    Promise.resolve(
+                        id === 'service-1'
+                            ? [
+                                  {
+                                      dependsOnServiceId: 'service-db',
+                                      isRequired: true,
+                                      dependsOnProjectId: 'proj-1',
+                                  },
+                              ]
+                            : []
+                    )
+            )
+
+            const result = await service.deployCascade(
+                {
+                    serviceId: 'service-1',
+                    environment: 'production',
+                } as never,
+                'user-1'
+            )
+
+            // The executor is proven by its own spec; this case asserts only that the RUN advances
+            // (and that it advances only after the wave is durably succeeded).
+            vi.spyOn(workflow, 'deployFromManifest').mockReturnValue(
+                Effect.succeed({
+                    replayed: false,
+                    containerImage: 'ghcr.io/acme/db:v1',
+                })
+            )
+
+            const claimed = await service.claimQueueJobs({
+                workerId: 'worker-run',
+                limit: 1,
+                leaseDurationSec: 60,
+            })
+            const dbJob = claimed.claimed[0]
+            if (!dbJob?.lockToken) throw new Error('expected a claimed job')
+
+            await service.completeQueueJob(dbJob.id, {
+                workerId: 'worker-run',
+                lockToken: dbJob.lockToken,
+                result: {
+                    containerImage: 'ghcr.io/acme/db:v1',
+                    containerName: 'ctr-db',
+                },
+            })
+
+            const jobs = (await service.listQueueJobs({ limit: 100, offset: 0 }))
+                .items
+            expect(jobs.map((job) => job.payload.serviceId).sort()).toEqual([
+                'service-1',
+                'service-db',
+            ])
+            const rootJob = jobs.find(
+                (job) => job.payload.serviceId === 'service-1'
+            )
+            expect(rootJob?.status).toBe('queued')
+            expect(result.runId).toBeDefined()
+        })
+
+        const API_SERVICE = '00000000-0000-4000-8000-0000000000a1'
+        const WEB_SERVICE = '00000000-0000-4000-8000-0000000000a2'
+        const previewPlan = {
+            projectId: '00000000-0000-4000-8000-0000000000aa',
+            rootKey: 'web',
+            dependencies: [
+                { key: 'db', mode: 'shared', dependsOn: [], seed: 'none' },
+                {
+                    key: 'api',
+                    serviceId: API_SERVICE,
+                    mode: 'isolated',
+                    dependsOn: ['db'],
+                    seed: 'none',
+                },
+                {
+                    key: 'web',
+                    serviceId: WEB_SERVICE,
+                    mode: 'isolated',
+                    dependsOn: ['api', 'db'],
+                    seed: 'none',
+                },
+            ],
+            links: { db: { DATABASE_URL: 'postgres://staging/shared' } },
+        }
+
+        it('creates only owned preview resources, links the reused one, and orders the graph', async () => {
+            const result = await service.deployPreviewRun(
+                { plan: previewPlan },
+                'user-1'
+            )
+
+            // api depends on db; web depends on api and db.
+            expect(
+                result.waves.map((wave) =>
+                    wave.deployments.map((entry) => entry.key)
+                )
+            ).toEqual([['api'], ['web']])
+
+            const resources = await runPromiseUnwrapped(
+                deploymentRuns.listResources(result.runId)
+            )
+            const owned = resources.filter((resource) => resource.owned)
+            const reused = resources.filter((resource) => !resource.owned)
+            expect(owned.map((resource) => resource.dependencyKey).sort()).toEqual(
+                ['api', 'web']
+            )
+            expect(reused.map((resource) => resource.dependencyKey)).toEqual([
+                'db',
+            ])
+
+            const jobs = (await service.listQueueJobs({ limit: 100, offset: 0 }))
+                .items
+            expect(jobs).toHaveLength(1)
+            expect(jobs[0]?.payload.serviceId).toBe(API_SERVICE)
+            // The reused database's link is injected into the deployment that depends on it.
+            expect(
+                (
+                    jobs[0]?.payload.context as {
+                        runtimeConfiguration: {
+                            environment: Record<string, string>
+                        }
+                    }
+                ).runtimeConfiguration.environment.DATABASE_URL
+            ).toBe('postgres://staging/shared')
+            expect(jobs[0]?.payload.runId).toBe(result.runId)
+        })
+
+        it('refuses to route two previews to the same owned resource', async () => {
+            const pinned = {
+                ...previewPlan,
+                dependencies: previewPlan.dependencies.map((dependency) =>
+                    dependency.key === 'api'
+                        ? { ...dependency, resourceId: 'shared-owned-api' }
+                        : dependency
+                ),
+            }
+
+            const results = await Promise.allSettled([
+                service.deployPreviewRun({ plan: pinned }, 'user-1'),
+                service.deployPreviewRun({ plan: pinned }, 'user-1'),
+            ])
+
+            expect(
+                results.filter((result) => result.status === 'fulfilled')
+            ).toHaveLength(1)
+            const rejected = results.find(
+                (result) => result.status === 'rejected'
+            )
+            expect(String((rejected as PromiseRejectedResult).reason)).toContain(
+                'already owned by another live run'
+            )
+        })
+
+        it('tears down only what the run created, idempotently', async () => {
+            const result = await service.deployPreviewRun(
+                { plan: previewPlan },
+                'user-1'
+            )
+
+            const first = await service.teardownRun(result.runId, 'user-1')
+            expect(first.released.map((entry) => entry.key).sort()).toEqual([
+                'api',
+                'web',
+            ])
+
+            const resources = await runPromiseUnwrapped(
+                deploymentRuns.listResources(result.runId)
+            )
+            const db = resources.find(
+                (resource) => resource.dependencyKey === 'db'
+            )
+            expect(db?.owned).toBe(false)
+            expect(db?.releasedAt).toBeNull()
+
+            const second = await service.teardownRun(result.runId, 'user-1')
+            expect(second.alreadyTornDown).toBe(true)
+            expect(second.released).toEqual([])
+
+            const run = await runPromiseUnwrapped(deploymentRuns.findRun(result.runId))
+            expect(run?.status).toBe('torn_down')
         })
     })
 })

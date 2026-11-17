@@ -23,6 +23,13 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
  */
 export const previewResolutionKindSchema = z.enum([
     'root',
+    // PROJ-164 dependency modes
+    'shared',
+    'staging',
+    'isolated',
+    'ephemeral',
+    'external',
+    // legacy vocabulary, still resolved for stored configs
     'linked-preview',
     'fixed',
     'mock',
@@ -50,6 +57,28 @@ export const resolvedPreviewNodeSchema = z
         reason: z.string().optional(),
         /** The contract this hop's mock must satisfy. */
         contractRef: z.string().optional(),
+        /** shared/staging: the instance that is reused (service id or name). */
+        targetServiceId: z.string().optional(),
+        /** external: where the link points. Credentials stay out of the resolver. */
+        externalUrl: z.string().optional(),
+        externalCredentialRef: z.string().optional(),
+        /** The env var in the consumer that receives this hop's link. */
+        envVar: z.string().optional(),
+        /** The service that consumes this hop (owner of `envVar`). */
+        consumerServiceId: z.string().optional(),
+        /** Database strategy for a created dependency (FEAT-009). */
+        database: z
+            .object({
+                mode: z.enum(['staging', 'empty', 'seeded']),
+                seedKind: z.enum(['schema', 'backup']).optional(),
+                backupId: z.string().optional(),
+            })
+            .optional(),
+        /**
+         * What teardown this hop owns: the preview (`isolated`), the run
+         * (`ephemeral`), or nothing (shared/staging/external/reused mocks).
+         */
+        teardown: z.enum(['preview', 'run', 'none']).optional(),
         /** Tree position: depth (0 = root) and slash path (e.g. "root/api"). */
         depth: z.number().int().nonnegative().default(0),
         path: z.string().min(1).default('root'),

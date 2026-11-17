@@ -5,6 +5,7 @@ import { OpenAPILink } from '@orpc/openapi/fetch'
 import { Context } from 'effect'
 
 import { apiServiceUrl, type ApiServiceName } from '@deployer/env'
+import { CLAIM_HEADER } from '@deployer/auth/server/claim-header'
 import { nodeAgentLink, serviceLink } from '@deployer/mesh-client'
 import { declareModule } from '@deployer/nest-effect'
 import { streamLinkPlugin, withLinkPlugins } from '@deployer/orpc-utils'
@@ -73,6 +74,21 @@ export type ServiceClientShape = {
      * so a cached link would keep presenting an expired one. Building a link is a handful of allocations.
      */
     readonly systemActorClientFor: <TContract extends RouterContract>(
+        name: ApiServiceName,
+        contract: TContract,
+        token: string
+    ) => ContractRouterClient<TContract>
+    /**
+     * A client that presents a signed CLAIM on every call: `x-actor-claim` (`AUTH-057`).
+     *
+     * One method for both kinds, because the wire format is one format: an actor claim for a call made on a user's
+     * behalf (the BFF's fan-out), a service token for a background caller with no user at all (`ARCH-056`). Mint with
+     * `signActorClaim` / `signServiceToken` from `@deployer/auth/server`; the claim is `aud`-bound, so the `name` here
+     * must be the audience it was minted for.
+     *
+     * Not cached: a claim lives 30–60 s and belongs to one call, so a cached link would replay an expired one.
+     */
+    readonly claimClientFor: <TContract extends RouterContract>(
         name: ApiServiceName,
         contract: TContract,
         token: string
@@ -197,6 +213,27 @@ export class ServiceClient extends Context.Service<
             )
         }
 
+        claimClientFor<TContract extends RouterContract>(
+            name: ApiServiceName,
+            contract: TContract,
+            token: string
+        ): ContractRouterClient<TContract> {
+            const headers = { [CLAIM_HEADER]: token }
+            return createORPCClient<ContractRouterClient<TContract>>(
+                nodeAgent === undefined
+                    ? new OpenAPILink(contract, {
+                          origin: apiServiceUrl(name),
+                          headers,
+                      })
+                    : serviceLink({
+                          agent: nodeAgent,
+                          service: name,
+                          contract,
+                          headers: () => headers,
+                      })
+            )
+        }
+
         clientForWithHeaders<TContract extends RouterContract>(
             name: ApiServiceName,
             contract: TContract,
@@ -251,8 +288,8 @@ export class ServiceClientModule {
             },
             // `ServiceClient` is an ordinary Nest class: nothing Effect-shaped crosses this boundary.
             {
-                provides: [ApprovalGuard],
-                exports: [ApprovalGuard],
+                provides: [ServiceClient, ApprovalGuard],
+                exports: [ServiceClient, ApprovalGuard],
                 global: true,
             }
         )

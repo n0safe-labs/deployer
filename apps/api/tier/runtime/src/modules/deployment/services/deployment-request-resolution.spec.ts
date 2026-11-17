@@ -115,7 +115,9 @@ describe('resolveDeploymentRequest (DEPLOY-002)', () => {
             customData: { containerImage: 'ghcr.io/acme/app:1.2.3' },
         })
         expect(settings.builder).toBe('external')
-        expect(settings.runner).toBe('docker')
+        // The runner is left open so the registry can pick swarm on a swarm cluster
+        // (DEPLOY-058); null is the "platform default" value, not a missing one.
+        expect(settings.runner).toBeNull()
     })
 
     it('accepts only the upload id from the client for an upload bundle', () => {

@@ -1,10 +1,12 @@
 import { ORPCError } from '@orpc/server'
 import { Context, Effect, Layer, Ref } from 'effect'
+import { domainError } from '@n0safe-labs/effect-core'
 
 import {
     AuthzDenied,
     SYSTEM_ROLES_TABLE,
     decide,
+    isPermission,
     permissionsInRoles,
     type AccessDeclaration,
     type Actor,
@@ -21,10 +23,112 @@ import type {
     PermissionStore,
 } from '@deployer/auth/permissions'
 
+import { Forbidden, Unauthenticated } from './access/errors'
+
 export type {
     PermissionCatalogue,
     PermissionStore,
 } from '@deployer/auth/permissions'
+
+export { Forbidden, Unauthenticated } from './access/errors'
+
+/**
+ * The typed refusals of the decision path (`SEC-057`).
+ *
+ * Each carries a `kind` so the generic transport already answers something sane; `authzErrorResponse` below is the one
+ * place that upgrades the two extended codes (`STEP_UP_REQUIRED`, `APPROVAL_REQUIRED`) and the 503, so the handlers stay
+ * free of status codes.
+ */
+export class AuthzUnavailable extends domainError(
+    'AuthzUnavailable',
+    'dependency_missing'
+)<{ readonly reason?: string }>() {
+    override publicMessage(): string {
+        return this.reason ?? 'Authorization is temporarily unavailable'
+    }
+}
+
+/** A denial the caller may not tell apart from "does not exist" (`DEC-AUTH-14`). */
+export class NotFoundConcealed extends domainError(
+    'NotFoundConcealed',
+    'not_found'
+)<{ readonly scope: Scope }>() {
+    override publicMessage(): string {
+        return 'Resource not found'
+    }
+}
+
+export class StepUpRequired extends domainError(
+    'StepUpRequired',
+    'unauthorized'
+)<{
+    readonly permission: Permission
+}>() {
+    override publicMessage(): string {
+        return 'A fresh proof of identity is required for this action'
+    }
+}
+
+export class ApprovalRequired extends domainError(
+    'ApprovalRequired',
+    'forbidden'
+)<{
+    readonly permission: Permission
+}>() {
+    override publicMessage(): string {
+        return 'This action needs a second approver'
+    }
+}
+
+export class QuotaExceeded extends domainError('QuotaExceeded', 'conflict')<{
+    readonly limit: number
+}>() {
+    override publicMessage(): string {
+        return `The limit of ${this.limit} was exceeded`
+    }
+}
+
+export interface AuthzResponse {
+    readonly code: string
+    readonly status: number
+}
+
+/**
+ * The authorization error → wire code/status table, in one place.
+ *
+ * A `Record` keyed by the error tags rather than a chain of `instanceof`: a new refusal added to this file does not
+ * compile into an unmapped one by accident, and a spec can pin the whole table. `Forbidden` here is the 403 for a
+ * decision, never a disclosure: the body carries no grant details.
+ */
+const AUTHZ_RESPONSES: Readonly<Record<string, AuthzResponse>> = {
+    AuthzDenied: { code: 'FORBIDDEN', status: 403 },
+    Forbidden: { code: 'FORBIDDEN', status: 403 },
+    Unauthenticated: { code: 'UNAUTHORIZED', status: 401 },
+    NotFoundConcealed: { code: 'NOT_FOUND', status: 404 },
+    StepUpRequired: { code: 'STEP_UP_REQUIRED', status: 401 },
+    ApprovalRequired: { code: 'APPROVAL_REQUIRED', status: 403 },
+    QuotaExceeded: { code: 'TOO_MANY_REQUESTS', status: 429 },
+    AuthzUnavailable: { code: 'SERVICE_UNAVAILABLE', status: 503 },
+    ScopeNotFound: { code: 'NOT_FOUND', status: 404 },
+}
+
+/** The wire answer for any authorization failure. An unknown tag refuses (403), never allows. */
+export function authzErrorResponse(error: {
+    readonly _tag: string
+}): AuthzResponse {
+    return AUTHZ_RESPONSES[error._tag] ?? { code: 'FORBIDDEN', status: 403 }
+}
+
+/** Every failure the decision path can produce. */
+export type AuthzFailure =
+    | AuthzDenied
+    | Forbidden
+    | Unauthenticated
+    | NotFoundConcealed
+    | StepUpRequired
+    | ApprovalRequired
+    | QuotaExceeded
+    | AuthzUnavailable
 
 /** An access middleware (`accessRequired`, …) already ran: it left its proof under `context.access`. */
 function hasAccessProof(context: unknown): boolean {
@@ -99,14 +203,21 @@ export type AuthzQuery = {
 }
 
 export type AuthzShape = {
-    /** The decision, never failing: "not allowed" is an answer, not an error. */
-    readonly check: (query: AuthzQuery) => Effect.Effect<Decision>
-    /** A refusal as a typed failure, for a handler that must stop. */
-    readonly require: (query: AuthzQuery) => Effect.Effect<void, AuthzDenied>
+    /** The decision. "Not allowed" is an answer; an unreachable store is not, and fails. */
+    readonly check: (
+        query: AuthzQuery
+    ) => Effect.Effect<Decision, AuthzUnavailable>
+    /** A refusal as a typed failure, for a handler that must stop. Conceals as 404 when read is not held. */
+    readonly require: (
+        query: AuthzQuery
+    ) => Effect.Effect<void, AuthzDenied | NotFoundConcealed | AuthzUnavailable>
     /** The full picture: capabilities, their sources and the decision. */
     readonly explain: (
         query: AuthzQuery
-    ) => Effect.Effect<Decision & { readonly capabilities: CapabilitySet }>
+    ) => Effect.Effect<
+        Decision & { readonly capabilities: CapabilitySet },
+        AuthzUnavailable
+    >
 }
 
 class AuthzImpl implements AuthzShape {
@@ -121,16 +232,23 @@ class AuthzImpl implements AuthzShape {
     private capabilitiesFor(
         actor: Actor,
         scope: Scope
-    ): Effect.Effect<CapabilitySet> {
+    ): Effect.Effect<CapabilitySet, AuthzUnavailable> {
         return Effect.gen({ self: this }, function* () {
             // The role is part of the key: a user's capabilities change when their grants change, and the legacy store
             // derives them from the role.
             const key = `${actor.id}\u0000${actor.role}\u0000${scope.kind}\u0000${scope.id ?? ''}`
             const hit = (yield* Ref.get(this.memo)).get(key)
             if (hit !== undefined) return hit
-            const resolved = yield* Effect.promise(() =>
-                this.store.capabilities(actor, scope)
-            )
+            const resolved = yield* Effect.tryPromise({
+                try: () => this.store.capabilities(actor, scope),
+                // Fail closed: a store that cannot answer is `AuthzUnavailable`, never an empty set that reads as a
+                // policy denial and hides the outage (`SEC-055`, `SEC-098`).
+                catch: (cause) =>
+                    new AuthzUnavailable({
+                        reason: 'the permission store could not answer',
+                        cause,
+                    }),
+            })
             yield* Ref.update(this.memo, (current) =>
                 new Map(current).set(key, resolved)
             )
@@ -155,34 +273,42 @@ class AuthzImpl implements AuthzShape {
         })
     }
 
-    check(query: AuthzQuery): Effect.Effect<Decision> {
+    check(query: AuthzQuery): ReturnType<AuthzShape['check']> {
         return Effect.map(
             this.capabilitiesFor(query.actor, query.scope),
             (capabilities) => this.decisionOf(query, capabilities)
         )
     }
 
-    require(query: AuthzQuery): Effect.Effect<void, AuthzDenied> {
-        return Effect.flatMap(
-            this.capabilitiesFor(query.actor, query.scope),
-            (capabilities) => {
-                const decision = this.decisionOf(query, capabilities)
-                return decision.allowed
-                    ? Effect.void
-                    : Effect.fail(
-                          new AuthzDenied(
-                              query.permission,
-                              query.scope,
-                              decision.reason
-                          )
-                      )
+    require(query: AuthzQuery): ReturnType<AuthzShape['require']> {
+        return Effect.gen({ self: this }, function* () {
+            const capabilities = yield* this.capabilitiesFor(
+                query.actor,
+                query.scope
+            )
+            const decision = this.decisionOf(query, capabilities)
+            if (decision.allowed) return
+
+            // `DEC-AUTH-14`: a caller who cannot read the resource may not learn that it exists. 403 only when read is
+            // held and the ACTION is what is missing.
+            const colon = query.permission.indexOf(':')
+            const read = `${query.permission.slice(0, colon)}:read`
+            if (
+                colon !== -1 &&
+                query.permission !== read &&
+                isPermission(read) &&
+                !capabilities.permissions.includes(read)
+            ) {
+                return yield* new NotFoundConcealed({ scope: query.scope })
             }
-        )
+
+            return yield* Effect.fail(
+                new AuthzDenied(query.permission, query.scope, decision.reason)
+            )
+        })
     }
 
-    explain(
-        query: AuthzQuery
-    ): Effect.Effect<Decision & { readonly capabilities: CapabilitySet }> {
+    explain(query: AuthzQuery): ReturnType<AuthzShape['explain']> {
         return Effect.map(
             this.capabilitiesFor(query.actor, query.scope),
             (capabilities) => ({
@@ -358,20 +484,25 @@ export function authzGate(options: AuthzOptions) {
             })
         }
 
-        // No declaration: a bug in the procedure, not in the caller. Loud in enforce mode, a log line in shadow.
+        // No declaration: a bug in the procedure, not in the caller. Default-deny: `enforce` refuses it as a
+        // misconfiguration (a 500, so it is fixed rather than mistaken for a missing grant); `shadow` records it and lets
+        // the call through, which keeps the migration observable without breaking the app.
         if (declaration === undefined) {
-            if (mode === 'enforce' && options.onDecision !== undefined) {
-                options.onDecision({
-                    decision: {
-                        allowed: true,
-                        reason: 'undeclared',
-                        permission: 'project:read',
-                        scope: { kind: 'platform' },
-                    },
-                    actor,
-                    mode,
-                    enforced: false,
-                    undeclared: true,
+            options.onDecision?.({
+                decision: {
+                    allowed: false,
+                    reason: 'undeclared: the procedure has no access middleware',
+                    permission: 'project:read',
+                    scope: { kind: 'platform' },
+                },
+                actor,
+                mode,
+                enforced: mode === 'enforce',
+                undeclared: true,
+            })
+            if (mode === 'enforce') {
+                throw new ORPCError('INTERNAL_SERVER_ERROR', {
+                    message: 'This procedure declares no access requirement',
                 })
             }
             return opts.next()
@@ -411,7 +542,34 @@ export function authzGate(options: AuthzOptions) {
 
         const scope = resolveScope(declaration, _input, opts.context)
 
-        const capabilities = await options.store.capabilities(actor, scope)
+        let capabilities: CapabilitySet
+        try {
+            capabilities = await options.store.capabilities(actor, scope)
+        } catch {
+            // `SEC-098` P-FAILCLOSED: a resolver that throws is an outage, never an allow. In enforce mode the request
+            // stops with 503 (not 500: the caller may retry, the platform is degraded); in shadow it still runs, because
+            // shadow must never change the outcome, and the would-deny is recorded like any other.
+            options.onDecision?.({
+                decision: {
+                    allowed: false,
+                    reason: 'authorization unavailable',
+                    permission: declaration.permission,
+                    scope,
+                },
+                actor,
+                mode,
+                enforced: mode === 'enforce',
+                undeclared: false,
+            })
+            if (mode === 'enforce') {
+                throw new ORPCError('SERVICE_UNAVAILABLE', {
+                    message:
+                        'Authorization is temporarily unavailable; try again',
+                })
+            }
+            capabilities = { permissions: [], sources: [] }
+        }
+
         const decision = decide({
             permission: declaration.permission,
             scope,

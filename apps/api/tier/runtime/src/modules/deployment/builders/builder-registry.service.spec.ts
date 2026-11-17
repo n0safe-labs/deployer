@@ -7,6 +7,7 @@ import { BuilderRegistry } from './builder-registry.service'
 import { BuildpackFamilyBuilderStrategy } from './strategies/buildpack-family-builder.strategy'
 import { DockerComposeBuilderStrategy } from './strategies/docker-compose-builder.strategy'
 import { DockerfileBuilderStrategy } from './strategies/dockerfile-builder.strategy'
+import { RAILPACK, type Toolchain } from './strategies/toolchain'
 
 import type { BuilderStrategy } from './base/builder-strategy.interface'
 
@@ -62,6 +63,30 @@ describe('BuilderRegistry', () => {
                 builderType: 'remote',
                 available: false,
                 reason: 'remote is not installed',
+            },
+        ])
+    })
+
+    it('lets a custom-command build bypass an unavailable toolchain without lying in the catalog', async () => {
+        const registry = new BuilderRegistry.live([strategy('nixpacks', false)])
+
+        expect(
+            await Effect.runPromise(Effect.flip(registry.resolve('nixpacks')))
+        ).toBeInstanceOf(RuntimeInvalid)
+        expect(
+            (
+                await Effect.runPromise(
+                    registry.resolve('nixpacks', { allowUnavailable: true })
+                )
+            ).builderType
+        ).toBe('nixpacks')
+        expect(
+            await Effect.runPromise(registry.supportedBuilders())
+        ).toEqual([
+            {
+                builderType: 'nixpacks',
+                available: false,
+                reason: 'nixpacks is not installed',
             },
         ])
     })
@@ -151,17 +176,29 @@ describe('builder strategies', () => {
     })
 
     it.each(['nixpacks', 'buildpack', 'railpack'] as const)(
-        "%s without custom commands fails with an actionable message, not 'Dockerfile not found'",
+        "%s without its toolchain and without custom commands fails naming what is missing, not 'Dockerfile not found'",
         async (kind) => {
             const d = docker()
-            const s = new BuildpackFamilyBuilderStrategy(kind, d as never)
+            const missing: Toolchain = {
+                binary: `deployer-missing-toolchain-${kind}`,
+                envVar: `DEPLOYER_TEST_MISSING_${kind.toUpperCase()}`,
+                installHint: 'install it for this test',
+                buildArgs: () => [],
+            }
+            const s = new BuildpackFamilyBuilderStrategy(
+                kind,
+                d as never,
+                missing
+            )
             const failure = await Effect.runPromise(
                 Effect.flip(s.build(context))
             )
             expect(failure).toBeInstanceOf(RuntimeInvalid)
             expect(failure).toMatchObject({
                 reason: expect.stringMatching(
-                    /requires custom build and run commands/
+                    new RegExp(
+                        `'${kind}' is not available on this node: deployer-missing-toolchain-${kind} is not installed`
+                    )
                 ),
             })
             expect(d.buildImage).not.toHaveBeenCalled()
@@ -171,13 +208,30 @@ describe('builder strategies', () => {
     it('a buildpack-family builder with custom commands builds the generated Dockerfile', async () => {
         const d = docker()
         await Effect.runPromise(
-            new BuildpackFamilyBuilderStrategy('nixpacks', d as never).build({
+            new BuildpackFamilyBuilderStrategy(
+                'nixpacks',
+                d as never,
+                RAILPACK
+            ).build({
                 ...context,
                 dockerfileName: 'Dockerfile.deployer.custom',
             })
         )
         expect(d.buildImage).toHaveBeenCalledWith('/ctx', 'deployer/s:d-x', {
             dockerfileName: 'Dockerfile.deployer.custom',
+        })
+    })
+
+    it('passes the build-cache source to the engine so unchanged layers are reused', async () => {
+        const d = docker()
+        await Effect.runPromise(
+            new DockerfileBuilderStrategy(d as never).build({
+                ...context,
+                cacheFrom: ['deployer/s:cache'],
+            })
+        )
+        expect(d.buildImage).toHaveBeenCalledWith('/ctx', 'deployer/s:d-x', {
+            cacheFrom: ['deployer/s:cache'],
         })
     })
 

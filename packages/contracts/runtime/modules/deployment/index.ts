@@ -40,6 +40,7 @@ import {
 } from './plan-snapshot'
 import {
     listServicePreviewsContract,
+    previewTeardownContract,
     promoteServicePreviewContract,
 } from './previews'
 import {
@@ -83,6 +84,7 @@ export const deploymentContract = oc
         findById: deploymentFindByIdContract,
         listServicePreviews: listServicePreviewsContract,
         promoteServicePreview: promoteServicePreviewContract,
+        teardownPreview: previewTeardownContract,
         // `/reconcile-orphans` is a literal peer of `POST /deployments/:serviceId`;
         // the controller declares it BEFORE `trigger` so the param route cannot capture it.
         reconcileOrphans: deploymentReconcileOrphansContract,

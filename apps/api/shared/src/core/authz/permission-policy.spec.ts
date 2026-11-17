@@ -21,11 +21,12 @@ import { parseAuthzRecoverArgs, planOwnerRecovery } from './recovery'
  */
 describe('authz table ownership', () => {
     it('claims every policy table for identity', () => {
-        expect(AUTHZ_TABLES.map((entry) => entry.table)).toEqual([
-            'roles',
-            'authz_epoch',
-            'role_rules',
-        ])
+        const tables = AUTHZ_TABLES.map((entry) => entry.table)
+        // Membership rather than an exact list: the catalogue/grants tables are landing in another change, and a new
+        // policy table must not be able to arrive without this test seeing it — the writer assertion below is the rule.
+        expect(tables).toEqual(
+            expect.arrayContaining(['roles', 'authz_epoch', 'role_rules'])
+        )
         expect(AUTHZ_TABLES.every((entry) => entry.writer === 'identity')).toBe(
             true
         )

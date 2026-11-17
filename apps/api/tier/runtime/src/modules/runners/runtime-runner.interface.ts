@@ -23,6 +23,10 @@ export type RuntimeExecutorOptions = {
     labels?: Record<string, string>
     startupCommand?: string
     environmentVariables?: Record<string, string>
+    /** Swarm secret names to mount (default path `/run/secrets/<name>`); only the swarm runner reads them. */
+    secretRefs?: string[]
+    /** Swarm config names to mount (default path `/run/secrets/<name>`). */
+    configRefs?: string[]
 }
 
 export type RuntimeConvergenceConfig = {

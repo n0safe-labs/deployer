@@ -554,18 +554,35 @@ class ServicesTierProvisionerImpl {
                       },
                   ]
                 : []),
-            // ── THE ENGINE SOCKET ────────────────────────────────────────────
-            // `svc-runtime` owns containers, images and deployments; the BFF runs the
-            // supervisors. A swarm task does NOT inherit the socket from the node it
-            // lands on, so without this mount every engine call fails with
-            // `connect ENOENT /var/run/docker.sock` and nothing converges.
-            {
-                type: 'bind',
-                source: '/var/run/docker.sock',
-                target: '/var/run/docker.sock',
-                readOnly: false,
-            },
+            // ── THE ENGINE SOCKET (`ARCH-060`) ───────────────────────────────
+            // Only the apps that actually drive the daemon get it: `svc-runtime` owns containers, images and
+            // deployments, the BFF runs the supervisors and the setup wizard's provisioning, and `svc-fleet` streams
+            // swarm events and takes part in the leadership election. Every other service — identity, project, health —
+            // answers HTTP and needs nothing from the engine, so an RCE there is not host root. The socket is a bind
+            // mount, so a swarm task never inherits it from the node it lands on.
+            ...(this.dockerSocketApps().has(appName)
+                ? [
+                      {
+                          type: 'bind' as const,
+                          source: '/var/run/docker.sock',
+                          target: '/var/run/docker.sock',
+                          readOnly: false,
+                      },
+                  ]
+                : []),
         ]
+    }
+
+    /**
+     * The tier apps that hold the engine socket, qualified by this deployment's prefix (`ARCH-060`).
+     *
+     * Kept beside `ADMIN_DOOR_APPS` and read by `appMounts`: the two are the same idea (which app may open which door),
+     * and a name added to one without the other is the mistake this shape makes visible.
+     */
+    private dockerSocketApps(): ReadonlySet<string> {
+        return new Set(
+            ['runtime', 'bff', 'fleet'].map((name) => this.serviceName(name))
+        )
     }
 
     /** The overlay every tier app joins — the swarm-scoped counterpart of the bridge. */
@@ -647,4 +664,3 @@ export class ServicesTierProvisioner extends Context.Service<
 >()('orchestrator/ServicesTierProvisioner') {
     static readonly live = ServicesTierProvisionerImpl
 }
-

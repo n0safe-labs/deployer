@@ -31,6 +31,12 @@ export const projectEndpoints = {
     listServiceEnvironmentLinks: orpc.project.listServiceEnvironmentLinks,
     upsertServiceEnvironmentLink: orpc.project.upsertServiceEnvironmentLink,
 
+    // Per-environment variables (masked secrets; resolved dependency links)
+    listEnvironmentVariables: orpc.project.listEnvironmentVariables,
+    updateEnvironmentVariables: orpc.project.updateEnvironmentVariables,
+    resolveServiceEnvironmentVariables:
+        orpc.project.resolveServiceEnvironmentVariables,
+
     // Network (DNS provider + zone + record policy)
     getNetwork: orpc.project.getNetwork,
     updateNetwork: orpc.project.updateNetwork,

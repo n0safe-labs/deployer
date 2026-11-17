@@ -15,12 +15,24 @@ export {
     type AccessDescriptor,
 } from './descriptor'
 export {
+    authorizationMatrix,
+    controllerDeclarations,
+    deferredPaths,
+    matrixViolations,
+    roleReaches,
+    type ControllerDeclaration,
+    type MatrixRow,
+} from './matrix'
+export {
     accessDeferred,
+    accessDelegated,
     accessPublic,
     accessRequired,
     accessSelf,
+    anyOf,
     type AccessEntry,
     type AccessRecord,
+    type AnyOfAccess,
 } from './middleware'
 export {
     type AccessArgs,
@@ -34,10 +46,17 @@ export {
     type AnyRequirement,
     type InputOf,
     type NestedInput,
+    type NotAboveOf,
     type Resource,
     type ResourceName,
     type RequirementSpec,
+    type SubjectServicesOf,
 } from './resource'
+export {
+    isStrictSubset,
+    SubjectCapabilities,
+    type SubjectCapabilitiesShape,
+} from './subject'
 export {
     EnvironmentScope,
     NodeScope,

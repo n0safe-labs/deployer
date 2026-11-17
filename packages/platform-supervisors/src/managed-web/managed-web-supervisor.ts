@@ -185,9 +185,16 @@ export function makeManagedWebSupervisor({
      */
     const webEnv: Effect.Effect<string[], unknown> = Effect.gen(function* () {
         const appToken = yield* instanceToken
-        // The fallback mirrors compose's own literal, so a deployment that never set `AUTH_SECRET`
-        // behaves as it did under compose; production refuses to boot without a real one.
-        const authSecret = config.authSecret() ?? 'fallback-auth-secret'
+        // SEC-020: no fallback secret. A console signed with a literal everyone can read would accept
+        // forged sessions, so an absent platform secret is a refused start with a named cause.
+        const authSecret = config.authSecret()
+        if (authSecret === null || authSecret === '') {
+            return yield* Effect.fail(
+                new Error(
+                    'managed web cannot start: the node has no platform secret yet (it is generated on first boot and shared by the join)'
+                )
+            )
+        }
         return [
             `API_URL=${apiInternalUrl()}`,
             `NEXT_PUBLIC_API_URL=${config.hostnames.apiOrigin()}`,

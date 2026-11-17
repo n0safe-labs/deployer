@@ -42,6 +42,13 @@ export const agentInfoSchema = z.object({
             `at most ${String(MAX_LABELS)} labels`
         )
         .default({}),
+    /**
+     * The peers this agent had a FRESH WireGuard handshake with at its last overlay pass (NET-073).
+     *
+     * Advisory, unsigned, and bounded: a relay candidate must be fresh to BOTH sides of the path, and a member that lies
+     * only makes the path it advertises fail. Defaulted so an agent that predates the field still parses.
+     */
+    freshLinks: z.array(z.string().min(1).max(256)).max(512).default([]),
 })
 
 /**

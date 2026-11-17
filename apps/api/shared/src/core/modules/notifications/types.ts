@@ -15,6 +15,8 @@ export const NOTIFIABLE_EVENT_TYPES = [
     'service.up',
     'node.down',
     'node.up',
+    'certificate.expiring',
+    'certificate.expired',
 ] as const
 
 export type NotifiableEventType = (typeof NOTIFIABLE_EVENT_TYPES)[number]

@@ -79,3 +79,32 @@ export class MeshRelayLoop extends domainError('MeshRelayLoop', 'validation')<{
         return `The relay looped back to ${this.nodeId}`
     }
 }
+
+/** This node's roster authority does not let it perform the operation (IDEA-004). */
+export class MeshNotAuthorized extends domainError(
+    'MeshNotAuthorized',
+    'forbidden'
+)<{
+    readonly action: string
+    readonly subject: string
+    readonly reason: string
+}>() {
+    override publicMessage() {
+        return `Not authorized to ${this.action} ${this.subject}: ${this.reason}`
+    }
+}
+
+/** A catastrophic roster operation did not collect the agreement its policy requires (IDEA-004). */
+export class MeshQuorumNotReached extends domainError(
+    'MeshQuorumNotReached',
+    'forbidden'
+)<{
+    readonly action: string
+    readonly subject: string
+    readonly required: number
+    readonly approved: readonly string[]
+}>() {
+    override publicMessage() {
+        return `Not enough members agreed to ${this.action} ${this.subject}`
+    }
+}

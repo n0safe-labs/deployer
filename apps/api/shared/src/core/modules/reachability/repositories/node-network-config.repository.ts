@@ -25,6 +25,10 @@ export type NodeNetworkConfigRepositoryShape = {
         publicAddress: string | null
         addressKind: 'ip' | 'hostname' | null
     }) => Effect.Effect<void, StorageFailure>
+    /** Drop a node's row (a node removed from the swarm no longer has a public address). */
+    readonly deleteByNodeId: (
+        nodeId: string
+    ) => Effect.Effect<number, StorageFailure>
 }
 
 /**
@@ -80,6 +84,17 @@ export class NodeNetworkConfigRepository extends Context.Service<
                     set: values,
                 })
             ).pipe(Effect.asVoid)
+        }
+
+        deleteByNodeId(
+            nodeId: string
+        ): ReturnType<NodeNetworkConfigRepositoryShape['deleteByNodeId']> {
+            return storage(this.database, (db) =>
+                db
+                    .delete(nodeNetworkConfig)
+                    .where(eq(nodeNetworkConfig.nodeId, nodeId))
+                    .returning({ nodeId: nodeNetworkConfig.nodeId })
+            ).pipe(Effect.map((rows) => rows.length))
         }
     }
 }

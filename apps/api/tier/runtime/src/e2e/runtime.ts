@@ -16,6 +16,8 @@ import { createSharedSetupOrpcClient as createSharedSetupOrpcClientRaw } from '@
 
 import { DeploymentQueueWorker } from '@/modules/deployment/queue/deployment-queue.worker.service'
 
+import { seedNodeConfigPlugin } from './support/node-config-seed'
+
 /**
  * The shared e2e harness, bound to THIS service's root module.
  *
@@ -35,6 +37,9 @@ function withRootModule(
     return {
         ...options,
         nest: { ...options.nest, rootModuleLoader },
+        // The tier boots without `apps/setup` in e2e, so the fixture writes the node row the auth
+        // module needs. See `./support/node-config-seed.ts`.
+        plugins: [...(options.plugins ?? []), seedNodeConfigPlugin],
     }
 }
 

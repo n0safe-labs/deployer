@@ -9,41 +9,40 @@ import type {
     BuilderStrategyContext,
 } from '../base/builder-strategy.interface'
 
+import { findToolchain, runToolchain, type Toolchain } from './toolchain'
+
 export type BuildpackFamilyKind = 'nixpacks' | 'buildpack' | 'railpack'
 
 /**
- * The buildpack-family builders: `nixpacks`, `buildpack`, `railpack`.
+ * The buildpack-family builders: `nixpacks`, `railpack`, `buildpack` (CNB).
  *
  * ── WHAT IS ACTUALLY TRUE ABOUT THESE THREE ───────────────────────────────
- * These work — but only through **custom build/run commands**.
+ * Each one now runs its REAL toolchain (`nixpacks build`, `railpack build`,
+ * `pack build`), so a Node repo with no Dockerfile gets the plan the tool
+ * detects — versions, install, build and start — instead of a hand-written
+ * `FROM alpine` image that only ran a command.
  *
- * Before this refactor they had no branch in the inline dispatch, so they fell through
- * to `buildImage()` with no `dockerfileName`. When custom commands were supplied the
- * caller had already written `Dockerfile.deployer.custom`, so it worked by accident;
- * when they were not, there was no Dockerfile and the build failed with
- * "Dockerfile not found" — a message naming the symptom, not the cause.
- *
- * So the fix is NOT to disable the builder (that would remove a working capability, and
- * an existing spec caught exactly that mistake when I tried it). It is: this builder
- * REQUIRES custom commands, and the error must say so. Availability is per-deployment,
- * not global — `isAvailable()` cannot express it — so the precondition is enforced in
- * `build()`, where `dockerfileName !== null` means precisely "custom commands supplied".
- *
- * Always available: the artifact is an ordinary Docker build, which this platform
- * always supports. The per-deployment precondition is checked in `build()`.
+ * ── TWO PATHS, BOTH REAL ──────────────────────────────────────────────────
+ * 1. No custom commands: the toolchain builds the image. Its absence from
+ *    this node is reported by `isAvailable()`, with the install hint.
+ * 2. Custom build/run commands: the caller generated a Dockerfile from them,
+ *    so the toolchain is not needed; the Dockerfile is built with the previous
+ *    image as cache source. That is why the registry lets a caller bypass the
+ *    availability gate ONLY when it actually supplied a Dockerfile.
  */
 export class BuildpackFamilyBuilderStrategy implements BuilderStrategy {
     constructor(
         readonly builderType: BuildpackFamilyKind,
-        private readonly engine: DockerEngineShape
+        private readonly engine: DockerEngineShape,
+        private readonly toolchain: Toolchain
     ) {}
 
     isAvailable(): boolean {
-        return true
+        return findToolchain(this.toolchain) !== null
     }
 
     unavailableReason(): string {
-        return ''
+        return `'${this.builderType}' is not available on this node: ${this.toolchain.binary} is not installed — ${this.toolchain.installHint}. Supply build and run commands to use the generated-Dockerfile path instead.`
     }
 
     build(
@@ -52,27 +51,38 @@ export class BuildpackFamilyBuilderStrategy implements BuilderStrategy {
         return Effect.gen({ self: this }, function* () {
             // Present only when the operator supplied custom commands — the caller writes it
             // in `prepareCustomBuilderDockerfileIfNeeded`.
-            if (context.dockerfileName === null) {
-                return yield* new RuntimeInvalid({
-                    reason:
-                        `Builder '${this.builderType}' requires custom build and run commands: this platform ` +
-                        `runs no ${this.builderType} toolchain, so the artifact is produced from a generated ` +
-                        "Dockerfile. Set a build command (and run command), or use 'dockerfile' with a " +
-                        'committed Dockerfile instead.',
-                })
+            if (context.dockerfileName !== null) {
+                yield* this.engine.build.image(
+                    context.buildContextPath,
+                    context.imageTag,
+                    {
+                        dockerfileName: context.dockerfileName,
+                        ...(context.onProgressLine
+                            ? { onProgressLine: context.onProgressLine }
+                            : {}),
+                        ...(context.cacheFrom && context.cacheFrom.length > 0
+                            ? { cacheFrom: context.cacheFrom }
+                            : {}),
+                    }
+                )
+                return { image: context.imageTag }
             }
 
-            yield* this.engine.build.image(
-                context.buildContextPath,
-                context.imageTag,
-                {
-                    dockerfileName: context.dockerfileName,
-                    ...(context.onProgressLine
-                        ? { onProgressLine: context.onProgressLine }
-                        : {}),
-                }
-            )
-
+            const binary = findToolchain(this.toolchain)
+            if (binary === null) {
+                return yield* new RuntimeInvalid({
+                    reason: this.unavailableReason(),
+                })
+            }
+            yield* runToolchain({
+                toolchain: this.toolchain,
+                binary,
+                args: this.toolchain.buildArgs({
+                    buildContextPath: context.buildContextPath,
+                    imageTag: context.imageTag,
+                }),
+                onProgressLine: context.onProgressLine,
+            })
             return { image: context.imageTag }
         })
     }

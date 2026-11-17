@@ -5,6 +5,7 @@ import {
     EffectRuntimeModule,
 } from '@deployer/nest-effect'
 import { RoleCatalogueModule } from '@deployer/shared/core/authz/role-catalogue.module'
+import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
 import { SupervisorsModule } from '@deployer/shared/core/modules/supervision/index'
 import {
@@ -142,7 +143,7 @@ export class BffModule extends createModuleContext({
         // one that both SERVES the ingress config and RUNS the supervisors. A service
         // importing them would create a second registry in a process Traefik never
         // talks to.
-        SupervisorsModule.forRoot(),
+        SupervisorsModule.forRoot({ leader: ControlPlaneLeaderService }),
         SupervisorsDatabaseModule,
         SupervisorsPlatformModule,
         SwarmCoreModule,

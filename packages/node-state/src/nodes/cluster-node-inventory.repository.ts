@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, eq, lt, notInArray } from 'drizzle-orm'
 import { Context, Effect, Layer } from 'effect'
 
 import type { DockerodeNodeSummary } from '@deployer/contracts-entities'
@@ -24,11 +24,16 @@ export type ClusterNodeInventoryRepositoryShape = {
     ) => Effect.Effect<ClusterNodesRow, LocalDatabaseError>
     /** Marks every node not in `nodeIdsSeen` as `down`; the number changed. */
     readonly markMissingNodeDown: (
-        nodeIdsSeen: string[]
+        nodeIdsSeen: string[],
+        sweepStartedAt: string
     ) => Effect.Effect<number, LocalDatabaseError>
     /** Bulk upsert from engine node summaries; the number written. */
     readonly upsertAllFromEngine: (
         nodes: DockerodeNodeSummary[]
+    ) => Effect.Effect<number, LocalDatabaseError>
+    /** Drop a node's row (a node removed from the swarm is gone, not `down`). */
+    readonly deleteByNodeId: (
+        nodeId: string
     ) => Effect.Effect<number, LocalDatabaseError>
 }
 
@@ -108,24 +113,33 @@ class ClusterNodeInventoryRepositoryImpl implements ClusterNodeInventoryReposito
         })
     }
 
+    /**
+     * One conditional statement, not "list, then update each unseen row".
+     *
+     * The read-then-write version clobbered a concurrent sweep: it decided from a list it had
+     * read earlier, so a node another sweep had just re-observed as `active` was written back to
+     * `down` — a false `node.down` for the notification subscriber. The guards now live in the
+     * WHERE: only a row that is still outside this sweep's set, still `active`, and last seen
+     * BEFORE this sweep started can be marked down. A node touched by a later sweep has
+     * `lastSeenAt >= sweepStartedAt` and is left alone.
+     */
     markMissingNodeDown(
-        nodeIdsSeen: string[]
+        nodeIdsSeen: string[],
+        sweepStartedAt: string
     ): ReturnType<ClusterNodeInventoryRepositoryShape['markMissingNodeDown']> {
-        return Effect.gen({ self: this }, function* () {
-            const now = new Date().toISOString()
-            const seen = new Set(nodeIdsSeen)
-            let changed = 0
-            for (const row of yield* this.list()) {
-                if (seen.has(row.nodeId)) continue
-                yield* this.database.use('mark node down', (db) => {
-                    db.update(clusterNodes)
-                        .set({ state: 'down', updatedAt: now })
-                        .where(eq(clusterNodes.nodeId, row.nodeId))
-                        .run()
-                })
-                changed += 1
+        return this.database.use('mark nodes down', (db) => {
+            const conditions = [
+                eq(clusterNodes.state, 'active'),
+                lt(clusterNodes.lastSeenAt, sweepStartedAt),
+            ]
+            if (nodeIdsSeen.length > 0) {
+                conditions.push(notInArray(clusterNodes.nodeId, nodeIdsSeen))
             }
-            return changed
+            return db
+                .update(clusterNodes)
+                .set({ state: 'down', updatedAt: new Date().toISOString() })
+                .where(and(...conditions))
+                .run().changes
         })
     }
 
@@ -137,6 +151,27 @@ class ClusterNodeInventoryRepositoryImpl implements ClusterNodeInventoryReposito
                 yield* this.upsertFromEngine(toEngineNodeRow(node))
             return nodes.length
         })
+    }
+
+    deleteByNodeId(
+        nodeId: string
+    ): ReturnType<ClusterNodeInventoryRepositoryShape['deleteByNodeId']> {
+        return this.database
+            .use(
+                'delete node row',
+                (db) =>
+                    db
+                        .delete(clusterNodes)
+                        .where(eq(clusterNodes.nodeId, nodeId))
+                        .run().changes
+            )
+            .pipe(
+                Effect.catch((error: LocalDatabaseError) =>
+                    isMissingTable(new Error(error.reason), 'cluster_nodes')
+                        ? Effect.succeed(0)
+                        : Effect.fail(error)
+                )
+            )
     }
 }
 

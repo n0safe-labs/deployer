@@ -91,6 +91,7 @@ export function DashboardServiceConfigurationNetworkView() {
             <PageSkeleton
                 blocks={3}
                 withStrip={false}
+                header={false}
                 label="Loading network configuration"
             />
         )

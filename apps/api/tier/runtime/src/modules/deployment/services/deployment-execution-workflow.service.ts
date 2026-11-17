@@ -367,6 +367,143 @@ export function makeDeploymentExecutionWorkflow(
         return { containerImage: image }
     }
 
+    /**
+     * DEPLOY-006: the ONE executor for a deployment attempt, driven by the sealed release manifest
+     * persisted on the row (DEPLOY-003).
+     *
+     * - `build` — the worker already built an artifact (a fresh trigger or a retry). Persist the build
+     *   result and run the container lifecycle. Same code path as before; this is the only entry.
+     * - `replay` — nothing is built. A rollback replays the target's recorded image and sealed plan;
+     *   a self-replay replays the row's own. A missing manifest or a pruned image FAILS LOUDLY: a replay
+     *   never falls back to rebuilding, because a rebuild would produce a different artifact than the
+     *   one the manifest describes.
+     */
+    async function deployFromManifest(input: {
+        deploymentId: string
+        mode: 'build' | 'replay'
+        /** Rollback only: the deployment whose artifact is replayed. */
+        targetDeploymentId?: string | null | undefined
+        /** The worker's build result; only read for `build`. */
+        result?: Record<string, unknown> | undefined
+        /** The job's context: the recorded env snapshot and storage binding a replay restores. */
+        context?: Record<string, unknown> | undefined
+        observability?: DeploymentObservabilityContext | null
+    }): Promise<{ replayed: boolean; containerImage: string | null }> {
+        const deployment = await getDeploymentById(input.deploymentId)
+
+        if (input.mode === 'build') {
+            await persistBuildExecutionResult(
+                input.deploymentId,
+                input.result,
+                input.observability ?? null
+            )
+            return {
+                replayed: false,
+                containerImage: getResultString(input.result, 'containerImage'),
+            }
+        }
+
+        // A rollback replays the TARGET's sealed manifest; that is the row that owns the plan and the
+        // recorded image, and `executeRollbackDeployment` validates both and refuses loudly when either
+        // is gone. Requiring a manifest on the rollback row here would reject a legitimate revert.
+        if (input.targetDeploymentId) {
+            const replayed = await executeRollbackDeployment({
+                rollbackDeploymentId: deployment.id,
+                targetDeploymentId: input.targetDeploymentId,
+                context: input.context,
+                observability: input.observability ?? null,
+            })
+            return { replayed: true, containerImage: replayed.containerImage }
+        }
+
+        const manifest = isRecord(deployment.releaseManifest)
+            ? deployment.releaseManifest
+            : null
+        if (!manifest) {
+            throw new RuntimeInvalid({
+                reason:
+                    `Deployment '${deployment.id}' has no sealed release manifest, so a replay cannot ` +
+                    'reconstruct the plan. Deploy the service once with the current runtime.',
+            })
+        }
+        if (
+            typeof manifest.deploymentId === 'string' &&
+            manifest.deploymentId !== deployment.id
+        ) {
+            throw new RuntimeInvalid({
+                reason: `Release manifest '${manifest.deploymentId}' does not belong to deployment '${deployment.id}'; refusing to replay another attempt's plan`,
+            })
+        }
+        if (
+            typeof manifest.serviceId === 'string' &&
+            manifest.serviceId !== deployment.serviceId
+        ) {
+            throw new RuntimeInvalid({
+                reason: `Release manifest of '${deployment.id}' belongs to service '${manifest.serviceId}', not '${deployment.serviceId}'`,
+            })
+        }
+
+        const image = deployment.containerImage?.trim()
+        if (!image) {
+            throw new RuntimeInvalid({
+                reason:
+                    `Deployment '${deployment.id}' has no recorded container image, so there is nothing ` +
+                    'to replay. Its image may have been pruned; a replay never rebuilds.',
+            })
+        }
+
+        const plan = isRecord(manifest.plan) ? manifest.plan : null
+        const runtimeRunner =
+            typeof plan?.runner === 'string' && plan.runner.trim().length > 0
+                ? plan.runner
+                : 'docker'
+        const runtimeRunnerOptions = runtimeRunnerOptionsSchema.safeParse(
+            plan?.runtimeRunnerOptions
+        )
+        const replayContext = input.context
+        const runtimeEnvironmentVariables =
+            resolveRuntimeEnvironmentVariables(replayContext)
+        const storageBinding = resolveStorageBinding(replayContext)
+
+        await deploymentRepository.insertLog(input.deploymentId, {
+            level: 'info',
+            message: `Replaying the sealed artifact ${image} from manifest ${String(manifest.planHash ?? deployment.id)} — no build`,
+            phase: 'deploying',
+            stage: 'replay',
+            step: 'replay_redeploy',
+            correlationId: input.observability?.correlationId ?? deployment.id,
+            metadata: {
+                image,
+                planHash: manifest.planHash ?? null,
+                structured: true,
+            },
+        })
+
+        await applyContainerLifecycle(
+            input.deploymentId,
+            {
+                containerImage: image,
+                containerName: deployment.containerName,
+                artifactDigest: null,
+                artifactSizeBytes: null,
+                buildLogsUrl: null,
+            },
+            {
+                runtimeRunner,
+                ...(runtimeRunnerOptions.success
+                    ? { runtimeRunnerOptions: runtimeRunnerOptions.data }
+                    : {}),
+                ...(runtimeEnvironmentVariables
+                    ? { runtimeEnvironmentVariables }
+                    : {}),
+                ...(storageBinding ? { storageBinding } : {}),
+            },
+            input.observability ?? null
+        )
+
+        return { replayed: true, containerImage: image }
+    }
+
     async function persistRollbackExecutionResult(
         rollbackDeploymentId: string,
         rollbackId: string | null,
@@ -1399,6 +1536,7 @@ export function makeDeploymentExecutionWorkflow(
     return lift({
         markBuildExecutionStarted,
         persistBuildExecutionResult,
+        deployFromManifest,
         markRollbackExecutionStarted,
         executeRollbackDeployment,
         persistRollbackExecutionResult,

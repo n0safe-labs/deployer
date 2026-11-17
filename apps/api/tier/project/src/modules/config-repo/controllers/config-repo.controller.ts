@@ -1,0 +1,136 @@
+import { Controller } from '@nestjs/common'
+import { Implement } from '@orpc/nest'
+
+import { accessDeferred, procedure } from '@deployer/nest-effect'
+import { configRepoContract } from '@deployer/project-contracts'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+
+import { ConfigRepoForbidden } from '../domain/config-repo.errors'
+import { ConfigRepoService } from '../services/config-repo.service'
+
+import {
+    actorFromContext,
+    isPlatformAdmin,
+} from '@project/core/utils/actor.utils'
+
+const DEFERRED =
+    'the config repository is platform-wide: there is no project id to check a grant on, and every write is refused for a non-operator in the handler'
+
+function assertOperator(context: Parameters<typeof actorFromContext>[0]) {
+    const actor = actorFromContext(context)
+    if (!isPlatformAdmin(actor.role)) {
+        throw new ConfigRepoForbidden({
+            reason: 'Only a platform operator may apply or roll back configuration',
+        })
+    }
+    return actor
+}
+
+/**
+ * The git-backed config repository's surface (FEAT-160).
+ *
+ * Reads (status, plan, drift, history, managed) need a session. Writes (apply,
+ * rollback, sync) are operator work: a repository commit can change every
+ * project on the platform, so it is not a per-project permission.
+ */
+@Controller()
+export class ConfigRepoController {
+    @Implement(configRepoContract.status)
+    status() {
+        return procedure(configRepoContract.status)
+            .use(requireAuth())
+            .use(accessDeferred(DEFERRED))
+            .effect(function* () {
+                const configRepo = yield* ConfigRepoService
+                return yield* configRepo.status()
+            })
+    }
+
+    @Implement(configRepoContract.plan)
+    plan() {
+        return procedure(configRepoContract.plan)
+            .use(requireAuth())
+            .use(accessDeferred(DEFERRED))
+            .effect(function* ({ input }) {
+                const configRepo = yield* ConfigRepoService
+                return yield* configRepo.plan(input.commit)
+            })
+    }
+
+    @Implement(configRepoContract.apply)
+    apply() {
+        return procedure(configRepoContract.apply)
+            .use(requireAuth())
+            .use(accessDeferred(DEFERRED))
+            .effect(function* ({ input, context }) {
+                const actor = assertOperator(context)
+                const configRepo = yield* ConfigRepoService
+                return yield* configRepo.apply({
+                    commit: input.commit,
+                    planHash: input.planHash,
+                    actor,
+                })
+            })
+    }
+
+    @Implement(configRepoContract.rollback)
+    rollback() {
+        return procedure(configRepoContract.rollback)
+            .use(requireAuth())
+            .use(accessDeferred(DEFERRED))
+            .effect(function* ({ input, context }) {
+                const actor = assertOperator(context)
+                const configRepo = yield* ConfigRepoService
+                return yield* configRepo.rollback({
+                    toCommit: input.toCommit,
+                    planHash: input.planHash,
+                    actor,
+                })
+            })
+    }
+
+    @Implement(configRepoContract.drift)
+    drift() {
+        return procedure(configRepoContract.drift)
+            .use(requireAuth())
+            .use(accessDeferred(DEFERRED))
+            .effect(function* ({ input }) {
+                const configRepo = yield* ConfigRepoService
+                return yield* configRepo.drift(input.commit)
+            })
+    }
+
+    @Implement(configRepoContract.history)
+    history() {
+        return procedure(configRepoContract.history)
+            .use(requireAuth())
+            .use(accessDeferred(DEFERRED))
+            .effect(function* ({ input }) {
+                const configRepo = yield* ConfigRepoService
+                return { revisions: yield* configRepo.history(input.limit) }
+            })
+    }
+
+    @Implement(configRepoContract.managed)
+    managed() {
+        return procedure(configRepoContract.managed)
+            .use(requireAuth())
+            .use(accessDeferred(DEFERRED))
+            .effect(function* ({ input }) {
+                const configRepo = yield* ConfigRepoService
+                return yield* configRepo.managed(input)
+            })
+    }
+
+    @Implement(configRepoContract.sync)
+    sync() {
+        return procedure(configRepoContract.sync)
+            .use(requireAuth())
+            .use(accessDeferred(DEFERRED))
+            .effect(function* ({ input, context }) {
+                assertOperator(context)
+                const configRepo = yield* ConfigRepoService
+                return yield* configRepo.sync(input.branch)
+            })
+    }
+}

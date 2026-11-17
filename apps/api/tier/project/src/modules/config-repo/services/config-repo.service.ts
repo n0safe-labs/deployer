@@ -1,0 +1,829 @@
+import { randomUUID } from 'node:crypto'
+
+import { Context, Effect } from 'effect'
+
+import type {
+    ConfigApplyResult,
+    ConfigCommit,
+    ConfigManaged,
+    ConfigPlan,
+    ConfigRepoAppliedProject,
+    ConfigRepoProjectPlan,
+} from '@deployer/project-contracts'
+
+import { ApiEnvironment } from '@deployer/shared/config/env/env.module'
+
+import {
+    composeConfigRepository,
+    type ComposedProject,
+    type ConfigRepoFile,
+} from '../domain/config-repo-documents'
+import {
+    ConfigRepoConflict,
+    ConfigRepoForbidden,
+    ConfigRepoInvalid,
+    ConfigRevisionNotFound,
+} from '../domain/config-repo.errors'
+import {
+    describeTrustRefusal,
+    evaluateCommitTrust,
+    type ConfigRepoTrustPolicy,
+} from '../domain/config-repo-trust'
+import {
+    ConfigRepoStore,
+    type ConfigRepoProjectWrite,
+    type ConfigRepoSnapshot,
+} from '../repositories/config-revision.repository'
+
+import {
+    ConfigRepoGit,
+    type ConfigRepoCommitInfo,
+    type ConfigRepoGitShape,
+} from './config-repo-git'
+
+import {
+    diffManifest,
+    hashValue,
+    readManifestLock,
+    type ManifestDiff,
+} from '@/modules/manifest/services/manifest-diff'
+
+export type ConfigRepoActor = {
+    readonly userId: string
+    readonly role: string
+}
+
+type PlannedProject = {
+    composed: ComposedProject
+    diff: ManifestDiff
+    ownerId: string
+    projectId: string
+    exists: boolean
+}
+
+type LoadedPlan = {
+    plan: ConfigPlan
+    projects: PlannedProject[]
+}
+
+const CONFIG_REPO_COMMIT_REFUSAL =
+    'Commit the change in git first; a plan or apply against a dirty tree cannot be attributed to a commit.'
+
+/**
+ * The git-backed configuration repository (FEAT-160).
+ *
+ * `plan` is a pure read of a commit plus live state; `apply` recomputes it,
+ * refuses a different hash (stale or dirty plan), writes the changes as one
+ * transaction and records the commit in `config_revisions`. `rollback` re-applies
+ * a PRIOR commit — it never rewrites git history. `drift` answers "has live state
+ * left the applied commit?" without side effects.
+ */
+class ConfigRepoServiceImpl
+ {
+        /** Comma-separated, trimmed, empties dropped. */
+        private list(value: string): string[] {
+            return value
+                .split(',')
+                .map((entry) => entry.trim())
+                .filter((entry) => entry !== '')
+        }
+
+        private policy() {
+            return Effect.gen({ self: this }, function* () {
+                const env = yield* ApiEnvironment
+                return {
+                    trustedSigners: this.list(
+                        env.get('CONFIG_REPO_TRUSTED_SIGNERS')
+                    ),
+                    trustedAuthors: this.list(
+                        env.get('CONFIG_REPO_TRUSTED_AUTHORS')
+                    ),
+                    allowUntrusted: env.get('CONFIG_REPO_ALLOW_UNTRUSTED'),
+                } satisfies ConfigRepoTrustPolicy
+            })
+        }
+
+        private readCommitFiles(
+            git: ConfigRepoGitShape,
+            sha: string
+        ) {
+            return Effect.gen(function* () {
+                const paths = (yield* git.listFiles(sha)).filter((path) =>
+                    path.endsWith('.yaml')
+                )
+                const files: ConfigRepoFile[] = []
+                for (const path of paths) {
+                    files.push({
+                        path,
+                        content: yield* git.readFile(sha, path),
+                    })
+                }
+                return files
+            })
+        }
+
+        /** Compose the commit and diff it against live state. No writes. */
+        private loadPlan(
+            git: ConfigRepoGitShape,
+            snapshot: ConfigRepoSnapshot,
+            commit: ConfigRepoCommitInfo,
+            trust: ConfigPlan['trust']
+        ) {
+            return Effect.gen({ self: this }, function* () {
+                const store = yield* ConfigRepoStore
+                const files = yield* this.readCommitFiles(git, commit.sha)
+                const composed = composeConfigRepository(files)
+                const errors = [...composed.errors]
+                const planned: PlannedProject[] = []
+                const projectPlans: ConfigRepoProjectPlan[] = []
+
+                for (const project of composed.projects) {
+                    const existing = snapshot.projects.find(
+                        (row) => row.name === project.name
+                    )
+                    const owner = yield* store.findUserByEmail(
+                        project.ownerEmail
+                    )
+                    if (!owner) {
+                        errors.push({
+                            file: `projects/${project.name}/project.yaml`,
+                            message: `ownerEmail "${project.ownerEmail}" is not a user on this platform`,
+                        })
+                        continue
+                    }
+                    const projectId = existing?.id ?? randomUUID()
+                    const lock = existing
+                        ? readManifestLock(existing.metadata)
+                        : null
+                    const state = {
+                        project: {
+                            name: existing?.name ?? project.name,
+                            description: existing?.description ?? null,
+                            baseDomain: existing?.baseDomain ?? null,
+                            env: {},
+                            lock,
+                        },
+                        environments: snapshot.environments
+                            .filter((row) => row.projectId === existing?.id)
+                            .map((row) => ({
+                                id: row.id,
+                                name: row.name,
+                                kind: row.kind,
+                                description: row.description,
+                            })),
+                        services: snapshot.services.filter(
+                            (row) => row.projectId === existing?.id
+                        ),
+                        // Project domains are described by the manifest and
+                        // verified elsewhere; this slice never provisions them.
+                        projectDomains: [] as string[],
+                    }
+                    const diff = diffManifest(state, project.manifest, {
+                        projectId,
+                        environment: 'production',
+                        lock,
+                    })
+                    planned.push({
+                        composed: project,
+                        diff,
+                        ownerId: owner.id,
+                        projectId,
+                        exists: existing !== undefined,
+                    })
+                    projectPlans.push({
+                        project: project.name,
+                        projectId: existing?.id ?? null,
+                        manifestHash: diff.manifestHash,
+                        planHash: diff.view.planHash,
+                        noop: diff.view.noop,
+                        summary: diff.view.summary,
+                        changes: diff.view.changes,
+                        issues: diff.view.issues,
+                        resolvedConfig: diff.view.resolvedConfig,
+                        preview: diff.view.preview,
+                    })
+                }
+
+                const planHash = hashValue({
+                    commit: commit.sha,
+                    projects: projectPlans.map((entry) => ({
+                        project: entry.project,
+                        manifestHash: entry.manifestHash,
+                        planHash: entry.planHash,
+                    })),
+                    errors,
+                })
+
+                const totals = projectPlans.reduce(
+                    (total, entry) => ({
+                        create: total.create + entry.summary.create,
+                        update: total.update + entry.summary.update,
+                        unchanged: total.unchanged + entry.summary.unchanged,
+                        errors: total.errors + entry.summary.errors,
+                    }),
+                    { create: 0, update: 0, unchanged: 0, errors: 0 }
+                )
+                const summary = {
+                    ...totals,
+                    errors: totals.errors + errors.length,
+                }
+
+                return {
+                    plan: {
+                        commit: commit.sha,
+                        planHash,
+                        trust,
+                        organization: composed.organization?.name ?? null,
+                        projects: projectPlans,
+                        errors,
+                        summary,
+                    },
+                    projects: planned,
+                } satisfies LoadedPlan
+            })
+        }
+
+        private guardedCommit(
+            info: ConfigRepoCommitInfo,
+            policy: ConfigRepoTrustPolicy
+        ) {
+            const trust = evaluateCommitTrust(info, policy)
+            if (trust.status !== 'trusted') {
+                return Effect.fail(
+                    new ConfigRepoForbidden({
+                        reason: describeTrustRefusal(info, policy),
+                    })
+                )
+            }
+            return Effect.succeed(trust)
+        }
+
+        /** Ensure the repo exists and resolve a commit (HEAD by default). */
+        private head(
+            git: ConfigRepoGit['Service']
+        ) {
+            return Effect.gen(function* () {
+                yield* git.ensure()
+                const sha = yield* git.head()
+                if (sha === null) {
+                    return yield* Effect.fail(
+                        new ConfigRepoInvalid({
+                            reason:
+                                'the config repository has no commits yet; commit a document before planning',
+                        })
+                    )
+                }
+                return sha
+            })
+        }
+
+        status() {
+            return Effect.gen({ self: this }, function* () {
+                const git = yield* ConfigRepoGit
+                const store = yield* ConfigRepoStore
+                const policy = yield* this.policy()
+                yield* git.ensure()
+                const sha = yield* git.head()
+                const info = sha === null ? null : yield* git.commitInfo(sha)
+                const [dirty, revisionCount] = yield* Effect.all([
+                    git.isDirty(),
+                    store.revisionCount(),
+                ])
+                return {
+                    head:
+                        info === null
+                            ? null
+                            : {
+                                  ...this.commitView(info),
+                                  trust: evaluateCommitTrust(info, policy),
+                              },
+                    remoteUrl: git.remoteUrl,
+                    dirty,
+                    policy,
+                    revisionCount,
+                }
+            })
+        }
+
+        plan(commit?: string) {
+            return Effect.gen({ self: this }, function* () {
+                const git = yield* ConfigRepoGit
+                const store = yield* ConfigRepoStore
+                const policy = yield* this.policy()
+                yield* git.ensure()
+                const sha =
+                    commit === undefined
+                        ? yield* this.head(git)
+                        : yield* git.resolveCommit(commit)
+
+                if (commit === undefined) {
+                    const dirty = yield* git.isDirty()
+                    if (dirty) {
+                        return yield* Effect.fail(
+                            new ConfigRepoConflict({
+                                reason: CONFIG_REPO_COMMIT_REFUSAL,
+                            })
+                        )
+                    }
+                }
+
+                const info = yield* git.commitInfo(sha)
+                const trust = yield* this.guardedCommit(info, policy)
+                const snapshot = yield* store.snapshot()
+                const loaded = yield* this.loadPlan(git, snapshot, info, trust)
+                return loaded.plan
+            })
+        }
+
+        apply(input: {
+            commit: string
+            planHash: string
+            actor: ConfigRepoActor
+        }) {
+            return Effect.gen({ self: this }, function* () {
+                const git = yield* ConfigRepoGit
+                const store = yield* ConfigRepoStore
+                const policy = yield* this.policy()
+                yield* git.ensure()
+
+                const info = yield* git.commitInfo(input.commit)
+                const trust = yield* this.guardedCommit(info, policy)
+
+                const head = yield* this.head(git)
+                if (head !== input.commit) {
+                    return yield* Effect.fail(
+                        new ConfigRepoConflict({
+                            reason: `HEAD moved to ${head.slice(0, 12)}; re-plan against it before applying ${input.commit.slice(0, 12)}.`,
+                        })
+                    )
+                }
+                const dirty = yield* git.isDirty()
+                if (dirty) {
+                    return yield* Effect.fail(
+                        new ConfigRepoConflict({
+                            reason: CONFIG_REPO_COMMIT_REFUSAL,
+                        })
+                    )
+                }
+
+                const snapshot = yield* store.snapshot()
+                const loaded = yield* this.loadPlan(git, snapshot, info, trust)
+                if (loaded.plan.errors.length > 0) {
+                    return yield* Effect.fail(
+                        new ConfigRepoInvalid({
+                            reason: loaded.plan.errors
+                                .map((issue) => `${issue.file}: ${issue.message}`)
+                                .join('; '),
+                        })
+                    )
+                }
+                if (loaded.plan.planHash !== input.planHash) {
+                    return yield* Effect.fail(
+                        new ConfigRepoConflict({
+                            reason: `the plan for ${input.commit.slice(0, 12)} changed (expected ${input.planHash}, computed ${loaded.plan.planHash}); re-plan and re-approve.`,
+                        })
+                    )
+                }
+
+                const previous = yield* store.findRevision(
+                    input.commit,
+                    loaded.plan.planHash
+                )
+                if (previous) {
+                    return {
+                        commit: previous.commitSha,
+                        planHash: previous.actualPlanHash,
+                        revisionId: previous.id,
+                        applied: false,
+                        projects: [],
+                        appliedAt: previous.appliedAt.toISOString(),
+                    }
+                }
+
+                return yield* this.write(
+                    loaded,
+                    {
+                        expectedPlanHash: input.planHash,
+                        operation: 'apply',
+                        rollbackOf: null,
+                        actor: input.actor,
+                    },
+                    info,
+                    trust
+                )
+            })
+        }
+
+        rollback(input: {
+            toCommit: string
+            planHash?: string
+            actor: ConfigRepoActor
+        }) {
+            return Effect.gen({ self: this }, function* () {
+                const git = yield* ConfigRepoGit
+                const store = yield* ConfigRepoStore
+                const policy = yield* this.policy()
+                yield* git.ensure()
+
+                const target = yield* git.resolveCommit(input.toCommit)
+                const info = yield* git.commitInfo(target)
+                const trust = yield* this.guardedCommit(info, policy)
+                const head = yield* this.head(git)
+
+                if (head !== target) {
+                    const ancestor = yield* git.isAncestor(target, head)
+                    if (!ancestor) {
+                        return yield* Effect.fail(
+                            new ConfigRepoConflict({
+                                reason: `${target.slice(0, 12)} is not an ancestor of HEAD (${head.slice(0, 12)}); a rollback replays history, it never rewrites it.`,
+                            })
+                        )
+                    }
+                }
+
+                const applied = yield* store.appliedCommit(target)
+                if (!applied) {
+                    return yield* Effect.fail(
+                        new ConfigRevisionNotFound({ commit: target })
+                    )
+                }
+
+                const dirty = yield* git.isDirty()
+                if (dirty) {
+                    return yield* Effect.fail(
+                        new ConfigRepoConflict({
+                            reason: CONFIG_REPO_COMMIT_REFUSAL,
+                        })
+                    )
+                }
+
+                const snapshot = yield* store.snapshot()
+                const loaded = yield* this.loadPlan(git, snapshot, info, trust)
+                if (loaded.plan.errors.length > 0) {
+                    return yield* Effect.fail(
+                        new ConfigRepoInvalid({
+                            reason: loaded.plan.errors
+                                .map((issue) => `${issue.file}: ${issue.message}`)
+                                .join('; '),
+                        })
+                    )
+                }
+                if (
+                    input.planHash !== undefined &&
+                    loaded.plan.planHash !== input.planHash
+                ) {
+                    return yield* Effect.fail(
+                        new ConfigRepoConflict({
+                            reason: `the rollback plan changed (expected ${input.planHash}, computed ${loaded.plan.planHash}); re-plan and re-approve.`,
+                        })
+                    )
+                }
+
+                const result = yield* this.write(
+                    loaded,
+                    {
+                        expectedPlanHash: input.planHash ?? loaded.plan.planHash,
+                        operation: 'rollback',
+                        rollbackOf: target,
+                        actor: input.actor,
+                    },
+                    info,
+                    trust
+                )
+                return { ...result, rolledBackTo: target }
+            })
+        }
+
+        drift(commit?: string) {
+            return Effect.gen({ self: this }, function* () {
+                const git = yield* ConfigRepoGit
+                const store = yield* ConfigRepoStore
+                const policy = yield* this.policy()
+                yield* git.ensure()
+                const sha =
+                    commit === undefined
+                        ? yield* this.head(git)
+                        : yield* git.resolveCommit(commit)
+                const info = yield* git.commitInfo(sha)
+                const trust = evaluateCommitTrust(info, policy)
+                const snapshot = yield* store.snapshot()
+                const loaded = yield* this.loadPlan(git, snapshot, info, trust)
+
+                const declaredProjects = new Set(
+                    loaded.projects.map((entry) => entry.composed.name)
+                )
+                const declaredServices = new Set(
+                    loaded.projects.flatMap((entry) =>
+                        entry.composed.manifest.services.map(
+                            (service) => `${entry.composed.name}\u0000${service.name}`
+                        )
+                    )
+                )
+                const declaredEnvironments = new Set(
+                    loaded.projects.flatMap((entry) =>
+                        entry.composed.manifest.environments.map(
+                            (environment) =>
+                                `${entry.composed.name}\u0000${environment.name}`
+                        )
+                    )
+                )
+                const projectNameById = new Map(
+                    snapshot.projects.map((project) => [
+                        project.id,
+                        project.name,
+                    ])
+                )
+
+                const driftedProjects = loaded.projects
+                    .filter((entry) => entry.exists)
+                    .map((entry) => ({
+                        project: entry.composed.name,
+                        projectId: entry.projectId,
+                        managed: readManifestLock(
+                            snapshot.projects.find(
+                                (project) => project.id === entry.projectId
+                            )?.metadata ?? null
+                        )
+                            ? true
+                            : false,
+                        changes: entry.diff.view.changes
+                            .filter((change) => change.action !== 'unchanged')
+                            .map((change) => ({
+                                entity: change.entity,
+                                name: change.name,
+                                action: change.action,
+                                fields: change.fields.map(
+                                    (field: { field: string }) => field.field
+                                ),
+                            })),
+                    }))
+
+                return {
+                    commit: sha,
+                    planHash: loaded.plan.planHash,
+                    drifted:
+                        loaded.plan.errors.length > 0 ||
+                        driftedProjects.some(
+                            (project) => project.changes.length > 0
+                        ),
+                    projects: driftedProjects,
+                    unmanaged: {
+                        projects: snapshot.projects
+                            .filter(
+                                (project) =>
+                                    !declaredProjects.has(project.name)
+                            )
+                            .map((project) => project.name),
+                        services: snapshot.services
+                            .filter(
+                                (service) =>
+                                    !declaredServices.has(
+                                        `${projectNameById.get(service.projectId) ?? ''}\u0000${service.name}`
+                                    )
+                            )
+                            .map((service) => ({
+                                project:
+                                    projectNameById.get(service.projectId) ??
+                                    service.projectId,
+                                name: service.name,
+                            })),
+                        environments: snapshot.environments
+                            .filter(
+                                (environment) =>
+                                    !declaredEnvironments.has(
+                                        `${projectNameById.get(environment.projectId) ?? ''}\u0000${environment.name}`
+                                    )
+                            )
+                            .map((environment) => ({
+                                project:
+                                    projectNameById.get(
+                                        environment.projectId
+                                    ) ?? environment.projectId,
+                                name: environment.name,
+                            })),
+                    },
+                }
+            })
+        }
+
+        history(limit: number) {
+            return Effect.gen(function* () {
+                const store = yield* ConfigRepoStore
+                const rows = yield* store.history(limit)
+                return rows.map((row) => ({
+                    id: row.id,
+                    commit: row.commitSha,
+                    parents: row.parents,
+                    authorName: row.authorName,
+                    authorEmail: row.authorEmail,
+                    operation: row.operation,
+                    rollbackOf: row.rollbackOf,
+                    expectedPlanHash: row.expectedPlanHash,
+                    actualPlanHash: row.actualPlanHash,
+                    appliedAt: row.appliedAt.toISOString(),
+                    appliedBy: row.appliedBy,
+                }))
+            })
+        }
+
+        managed(input: {
+            project?: string
+            service?: string
+        }) {
+            return Effect.gen(function* () {
+                const store = yield* ConfigRepoStore
+                const snapshot = yield* store.snapshot()
+                const resources: ConfigManaged['resources'] = []
+
+                for (const project of snapshot.projects) {
+                    if (input.project !== undefined && input.project !== project.name) {
+                        continue
+                    }
+                    const lock = readManifestLock(project.metadata)
+                    if (!lock) continue
+                    const manifest = lock.manifest as {
+                        project?: Record<string, unknown>
+                        environments?: { name: string }[]
+                        services?: { name: string; [key: string]: unknown }[]
+                    }
+                    resources.push({
+                        resource: 'project',
+                        name: project.name,
+                        project: project.name,
+                        fields: Object.keys(manifest.project ?? {}),
+                    })
+                    for (const environment of manifest.environments ?? []) {
+                        resources.push({
+                            resource: 'environment',
+                            name: environment.name,
+                            project: project.name,
+                            fields: ['kind', 'description'],
+                        })
+                    }
+                    for (const service of manifest.services ?? []) {
+                        if (
+                            input.service !== undefined &&
+                            input.service !== service.name
+                        ) {
+                            continue
+                        }
+                        resources.push({
+                            resource: 'service',
+                            name: service.name,
+                            project: project.name,
+                            fields: Object.keys(service),
+                        })
+                    }
+                }
+                return { resources }
+            })
+        }
+
+        sync(branch?: string) {
+            return Effect.gen({ self: this }, function* () {
+                const git = yield* ConfigRepoGit
+                const policy = yield* this.policy()
+                yield* git.ensure()
+                if (git.remoteUrl === null) {
+                    return yield* Effect.fail(
+                        new ConfigRepoInvalid({
+                            reason:
+                                'no config repository remote is configured (CONFIG_REPO_REMOTE_URL)',
+                        })
+                    )
+                }
+                const dirty = yield* git.isDirty()
+                if (dirty) {
+                    return yield* Effect.fail(
+                        new ConfigRepoConflict({
+                            reason: CONFIG_REPO_COMMIT_REFUSAL,
+                        })
+                    )
+                }
+
+                const fetched = yield* git.fetch(branch ?? git.branch)
+                if (fetched.incoming === null) {
+                    return {
+                        updated: false,
+                        from: fetched.from,
+                        to: fetched.from,
+                        remoteUrl: git.remoteUrl,
+                    }
+                }
+                if (fetched.incoming === fetched.from) {
+                    return {
+                        updated: false,
+                        from: fetched.from,
+                        to: fetched.from,
+                        remoteUrl: git.remoteUrl,
+                    }
+                }
+
+                // Verify BEFORE moving HEAD: a fast-forward that lands an
+                // untrusted commit would make the repository unusable until the
+                // next apply refused it.
+                const info = yield* git.commitInfo(fetched.incoming)
+                yield* this.guardedCommit(info, policy)
+                yield* git.mergeFastForward(fetched.incoming)
+                return {
+                    updated: true,
+                    from: fetched.from,
+                    to: fetched.incoming,
+                    remoteUrl: git.remoteUrl,
+                }
+            })
+        }
+
+        /** Write the loaded plan and record it. Shared by apply and rollback. */
+        private write(
+            loaded: LoadedPlan,
+            revision: {
+                expectedPlanHash: string
+                operation: 'apply' | 'rollback'
+                rollbackOf: string | null
+                actor: ConfigRepoActor
+            },
+            commit: ConfigRepoCommitInfo,
+            trust: ConfigPlan['trust']
+        ) {
+            return Effect.gen(function* () {
+                const store = yield* ConfigRepoStore
+                const appliedAt = new Date().toISOString()
+                const writes: ConfigRepoProjectWrite[] = loaded.projects.map(
+                    (entry) => ({
+                        project: entry.composed.name,
+                        ownerId: entry.ownerId,
+                        ownerEmail: entry.composed.ownerEmail,
+                        projectId: entry.exists ? entry.projectId : null,
+                        manifest: entry.composed.manifest as unknown as Record<
+                            string,
+                            unknown
+                        >,
+                        manifestHash: entry.diff.manifestHash,
+                        resolvedConfig: entry.diff.resolvedConfig,
+                        diff: entry.diff,
+                        appliedAt,
+                        appliedBy: revision.actor.userId,
+                    })
+                )
+
+                const appliedProjects = yield* store.applyProjects(writes)
+                const row = yield* store.recordRevision({
+                    commitSha: commit.sha,
+                    parents: commit.parents,
+                    authorName: commit.authorName,
+                    authorEmail: commit.authorEmail,
+                    signature: trust,
+                    operation: revision.operation,
+                    rollbackOf: revision.rollbackOf,
+                    expectedPlanHash: revision.expectedPlanHash,
+                    actualPlanHash: loaded.plan.planHash,
+                    plan: {
+                        organization: loaded.plan.organization,
+                        projects: loaded.plan.projects.map((project) => ({
+                            project: project.project,
+                            manifestHash: project.manifestHash,
+                            planHash: project.planHash,
+                            summary: project.summary,
+                        })),
+                    },
+                    appliedBy: revision.actor.userId,
+                })
+
+                return {
+                    commit: commit.sha,
+                    planHash: loaded.plan.planHash,
+                    revisionId: row?.id ?? null,
+                    applied: true,
+                    projects: appliedProjects as ConfigRepoAppliedProject[],
+                    appliedAt: row?.appliedAt.toISOString() ?? appliedAt,
+                } satisfies ConfigApplyResult
+            })
+        }
+
+        private commitView(info: ConfigRepoCommitInfo): ConfigCommit {
+            return {
+                sha: info.sha,
+                parents: info.parents,
+                authorName: info.authorName,
+                authorEmail: info.authorEmail,
+                authoredAt: info.authoredAt,
+                subject: info.subject,
+                trust: {
+                    status: 'untrusted',
+                    via: null,
+                    signerFingerprint: info.signerFingerprint || null,
+                },
+            }
+        }
+    }
+
+export type ConfigRepoServiceShape = ConfigRepoServiceImpl
+
+/** Effect key = NestJS token. */
+export class ConfigRepoService extends Context.Service<
+    ConfigRepoService,
+    ConfigRepoServiceShape
+>()('project/ConfigRepoService') {
+    static readonly live: ConfigRepoServiceShape = new ConfigRepoServiceImpl()
+}

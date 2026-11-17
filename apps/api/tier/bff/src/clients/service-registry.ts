@@ -32,10 +32,10 @@ const nodeAgent = nodeAgentLink()
  */
 export const bffServiceClientOptions: ServiceClientOptions = {
     resolveOrigin: (service) => apiServiceUrl(service as ApiServiceName),
-    // Per request, not at construction: the credentials belong to the CALLER, and the
-    // client instances are cached across requests.
-    headers: () => serviceAuthHeaders(),
-    // Through the agent when there is one: the caller's credentials ride on each call, so the service authenticates the
+    // Per request, not at construction: the identity belongs to the CALLER, and the client instances are cached across
+    // requests. The service name is the claim AUDIENCE (`ARCH-054`), so one cached client still mints per peer.
+    headers: (service) => serviceAuthHeaders(service),
+    // Through the agent when there is one: the caller's claim rides on each call, so the service authenticates the
     // caller exactly as it did when the BFF called it directly.
     link:
         nodeAgent === undefined
@@ -45,7 +45,7 @@ export const bffServiceClientOptions: ServiceClientOptions = {
                       agent: nodeAgent,
                       service,
                       contract,
-                      headers: () => serviceAuthHeaders(),
+                      headers: () => serviceAuthHeaders(service),
                   }),
 }
 

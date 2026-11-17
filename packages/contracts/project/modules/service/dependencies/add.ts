@@ -2,9 +2,19 @@ import * as z from 'zod'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
+import {
+    defaultServiceDependencyTargetConfig,
+    serviceDependencyTargetConfigSchema,
+    type ServiceDependencyTargetConfig,
+} from './shared'
+
 const serviceDependencyAddBodySchema = z.object({
     dependsOnServiceId: z.uuid(),
     isRequired: z.boolean().default(true),
+    /** PROJ-164 target policy; omitted → pre-164 behaviour (`mode: 'shared'`). */
+    targetConfig: serviceDependencyTargetConfigSchema.default(
+        defaultServiceDependencyTargetConfig
+    ),
 })
 
 const serviceDependencyAddOutputSchema = z.object({
@@ -12,6 +22,7 @@ const serviceDependencyAddOutputSchema = z.object({
     serviceId: z.uuid(),
     dependsOnServiceId: z.uuid(),
     isRequired: z.boolean(),
+    targetConfig: serviceDependencyTargetConfigSchema,
     // The API returns ISO-8601 strings, not Date objects.
     createdAt: z.string(),
 })
@@ -34,3 +45,8 @@ export const serviceAddDependencyContract = serviceDependencyAddOps
     .output(serviceDependencyAddOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
+
+export type ServiceDependencyAddBody = z.infer<
+    typeof serviceDependencyAddBodySchema
+>
+export type { ServiceDependencyTargetConfig }

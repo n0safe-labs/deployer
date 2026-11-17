@@ -17,6 +17,7 @@ import {
     type DockerContainerResolutionPorts,
 } from '../domains/containers/orchestration/docker-container-resolution'
 import { DockerContainersOrchestratorService } from '../domains/containers/orchestration/docker-containers-orchestrator.service'
+import { ContainerTenancy } from '../domains/containers/runtime/container-tenancy'
 import {
     DockerContainers,
     type DockerContainersPorts,
@@ -99,7 +100,13 @@ export class DockerController {
         return procedure(dockerContract.containers.inspect)
             .use(requireAuth())
             .use(accessRequired(Container.can('read')))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
+                const tenancy = yield* ContainerTenancy
+                yield* tenancy.assertAccess({
+                    containerId: input.query.containerId,
+                    actor: context.auth.user,
+                    level: 'read',
+                })
                 const resolution = yield* DockerContainerResolution
                 const ports =
                     yield* Effect.context<DockerContainerResolutionPorts>()
@@ -115,7 +122,13 @@ export class DockerController {
             .use(requireAuth())
             .use(accessRequired(Container.can('write')))
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
+                const tenancy = yield* ContainerTenancy
+                yield* tenancy.assertAccess({
+                    containerId: input.containerId,
+                    actor: context.auth.user,
+                    level: 'write',
+                })
                 const containers = yield* DockerContainers
                 const ports = yield* Effect.context<DockerContainersPorts>()
                 const ack = yield* containers
@@ -237,7 +250,13 @@ export class DockerController {
         return procedure(dockerContract.containers.filesystem.list)
             .use(requireAuth())
             .use(accessRequired(Container.can('read')))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
+                const tenancy = yield* ContainerTenancy
+                yield* tenancy.assertAccess({
+                    containerId: input.query.containerId,
+                    actor: context.auth.user,
+                    level: 'read',
+                })
                 const containers = yield* DockerContainers
                 const ports = yield* Effect.context<DockerContainersPorts>()
                 const listing = yield* containers
@@ -255,7 +274,13 @@ export class DockerController {
         return procedure(dockerContract.containers.filesystem.read)
             .use(requireAuth())
             .use(accessRequired(Container.can('read')))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
+                const tenancy = yield* ContainerTenancy
+                yield* tenancy.assertAccess({
+                    containerId: input.query.containerId,
+                    actor: context.auth.user,
+                    level: 'read',
+                })
                 const containers = yield* DockerContainers
                 const ports = yield* Effect.context<DockerContainersPorts>()
                 const file = yield* containers
@@ -274,7 +299,13 @@ export class DockerController {
             .use(requireAuth())
             .use(accessRequired(Container.can('files:write')))
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
+                const tenancy = yield* ContainerTenancy
+                yield* tenancy.assertAccess({
+                    containerId: input.containerId,
+                    actor: context.auth.user,
+                    level: 'write',
+                })
                 const containers = yield* DockerContainers
                 const ports = yield* Effect.context<DockerContainersPorts>()
                 const ack = yield* containers
@@ -296,7 +327,13 @@ export class DockerController {
             .use(requireAuth())
             .use(accessRequired(Container.can('files:write')))
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
+                const tenancy = yield* ContainerTenancy
+                yield* tenancy.assertAccess({
+                    containerId: input.containerId,
+                    actor: context.auth.user,
+                    level: 'write',
+                })
                 const containers = yield* DockerContainers
                 const ports = yield* Effect.context<DockerContainersPorts>()
                 const ack = yield* containers
@@ -318,7 +355,13 @@ export class DockerController {
             .use(requireAuth())
             .use(accessRequired(Container.can('files:write')))
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
+                const tenancy = yield* ContainerTenancy
+                yield* tenancy.assertAccess({
+                    containerId: input.containerId,
+                    actor: context.auth.user,
+                    level: 'write',
+                })
                 const containers = yield* DockerContainers
                 const ports = yield* Effect.context<DockerContainersPorts>()
                 const ack = yield* containers
@@ -340,7 +383,13 @@ export class DockerController {
             .use(requireAuth())
             .use(accessRequired(Container.can('files:write')))
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
+                const tenancy = yield* ContainerTenancy
+                yield* tenancy.assertAccess({
+                    containerId: input.containerId,
+                    actor: context.auth.user,
+                    level: 'write',
+                })
                 const containers = yield* DockerContainers
                 const ports = yield* Effect.context<DockerContainersPorts>()
                 const ack = yield* containers
@@ -372,6 +421,13 @@ export class DockerController {
                     'container.exec',
                     [input.containerId]
                 )
+
+                const tenancy = yield* ContainerTenancy
+                yield* tenancy.assertAccess({
+                    containerId: input.containerId,
+                    actor: context.auth.user,
+                    level: 'write',
+                })
 
                 const containers = yield* DockerContainers
                 const ports = yield* Effect.context<DockerContainersPorts>()

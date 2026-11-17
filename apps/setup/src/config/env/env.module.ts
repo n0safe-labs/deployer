@@ -3,6 +3,7 @@ import * as path from 'node:path'
 
 import { ConfigModule } from '@nestjs/config'
 
+import { withSecretFiles } from '@deployer/environment'
 import { createModuleContext } from '@deployer/nest-effect'
 
 import { setupEnvSchema } from './env.schema'
@@ -24,11 +25,22 @@ export class EnvModule extends createModuleContext({
     imports: [
         ConfigModule.forRoot({
             validate: (env) =>
-                setupEnvSchema.parse(env) as Record<string, unknown>,
+                setupEnvSchema.parse(withSecretFiles(env)) as Record<
+                    string,
+                    unknown
+                >,
             isGlobal: true,
             envFilePath: [
                 path.resolve(process.cwd(), '.env'),
-                path.resolve(process.cwd(), '..', '..', '..', '..', '..', '.env'),
+                path.resolve(
+                    process.cwd(),
+                    '..',
+                    '..',
+                    '..',
+                    '..',
+                    '..',
+                    '.env'
+                ),
             ].filter((p) => fs.existsSync(p)),
             ignoreEnvFile: false,
             expandVariables: true,

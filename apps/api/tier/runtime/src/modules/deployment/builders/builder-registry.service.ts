@@ -41,9 +41,15 @@ export type BuilderRegistryShape = ServiceLifecycleShape & {
      * Distinguishes the two failure modes deliberately: "no such builder" (a caller
      * bug or a stale client) from "the builder exists but its toolchain is missing"
      * (an environment problem the operator can fix).
+     *
+     * `allowUnavailable` exists for ONE caller: a build that supplied custom
+     * commands does not need the builder's toolchain (it compiles a generated
+     * Dockerfile), so refusing it would break a working capability. It is not a
+     * general escape hatch — the catalog still reports the builder as unavailable.
      */
     readonly resolve: (
-        builderType: string
+        builderType: string,
+        options?: { readonly allowUnavailable?: boolean }
     ) => Effect.Effect<BuilderStrategy, RuntimeInvalid>
     /** True when a builder is both registered AND runnable. */
     readonly isSupported: (builderType: string) => Effect.Effect<boolean>
@@ -80,7 +86,10 @@ export class BuilderRegistryImpl implements BuilderRegistryShape {
         )
     }
 
-    resolve(builderType: string): ReturnType<BuilderRegistryShape['resolve']> {
+    resolve(
+        builderType: string,
+        options?: { readonly allowUnavailable?: boolean }
+    ): ReturnType<BuilderRegistryShape['resolve']> {
         return Effect.gen({ self: this }, function* () {
             const strategy = this.byType.get(builderType.toLowerCase())
             if (!strategy) {
@@ -89,6 +98,12 @@ export class BuilderRegistryImpl implements BuilderRegistryShape {
                 })
             }
             if (!strategy.isAvailable()) {
+                if (options?.allowUnavailable === true) {
+                    yield* Effect.logWarning(
+                        `Builder '${builderType}' is unavailable (${strategy.unavailableReason()}); continuing because the caller supplied custom build/run commands`
+                    )
+                    return strategy
+                }
                 return yield* new RuntimeInvalid({
                     reason: `Builder '${builderType}' is registered but unavailable: ${strategy.unavailableReason()}`,
                 })

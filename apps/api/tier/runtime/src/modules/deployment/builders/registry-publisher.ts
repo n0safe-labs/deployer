@@ -1,0 +1,121 @@
+import { Effect } from 'effect'
+
+import {
+    splitImageReference,
+    toRegistryAuthConfig,
+    type DockerEngineShape,
+    type DockerError,
+    type PushedImage,
+} from '@deployer/docker'
+
+import { RuntimeInvalid } from '../../../core/runtime.errors'
+
+import { registryPushConfig, type RegistryPushConfig } from './registry-config'
+
+/** What a build hands the publisher once its image exists. */
+export type PublishArtifactInput = {
+    readonly deploymentId: string
+    /** The locally built tag, e.g. `deployer/<service>:<deployment>-<builder>`. */
+    readonly image: string
+    /** Cache tag to re-point at this image after a successful build. */
+    readonly cacheTag?: string | undefined
+    readonly onProgressLine?: ((line: string) => void) | undefined
+    readonly signal?: AbortSignal | undefined
+}
+
+/** Where the digest is recorded: the deployment's release manifest. */
+export type ReleaseArtifactRecorder = {
+    readonly recordReleaseArtifact: (
+        deploymentId: string,
+        artifact: { image: string; digest: string; recordedAt: string }
+    ) => Promise<unknown>
+}
+
+/**
+ * RegistryPublisher — the one place a built image leaves this machine, and the
+ * one place its digest is written down.
+ *
+ * ── WHY THE DIGEST AND NOT THE TAG ─────────────────────────────────────────
+ * A tag is mutable: whatever `deployer/x:deploy-1-dockerfile` points at after
+ * the next push is not what this deployment built. A node that pulls a tag can
+ * therefore run a different image than the builder tested, while a node that
+ * pulls `repo@sha256:…` cannot. So the deployment's image IS the digest
+ * reference, and the manifest records the same digest.
+ *
+ * ── WHY null IS NOT A FAKE SUCCESS ─────────────────────────────────────────
+ * No `DEPLOYER_REGISTRY` means the platform is single-node and images never
+ * need to move; the local tag is the artifact. A push that fails is an ERROR,
+ * never a silent null.
+ *
+ * A plain collaborator, not an Effect tag: the builder's Effect requirements are
+ * fixed by the queue worker's context, so it takes the engine and the recorder
+ * as constructor arguments (the same shape every builder strategy uses).
+ */
+export class RegistryPublisher {
+    constructor(
+        private readonly engine: DockerEngineShape,
+        private readonly recorder: ReleaseArtifactRecorder,
+        private readonly config: RegistryPushConfig | null = registryPushConfig()
+    ) {}
+
+    /**
+     * Seed the NEXT build of this service from this image's layers, then push. A
+     * local tag shares layers with the source image: nothing is copied, and the
+     * cache tag is never pushed (a registry tag nobody deploys is just garbage).
+     */
+    publish(
+        input: PublishArtifactInput
+    ): Effect.Effect<string, DockerError | RuntimeInvalid> {
+        return Effect.gen({ self: this }, function* () {
+            if (input.cacheTag !== undefined) {
+                const { repository, tag } = splitImageReference(input.cacheTag)
+                yield* this.engine.images
+                    .tag(input.image, { repository, tag })
+                    .pipe(
+                        Effect.catch((error) =>
+                            Effect.logWarning(
+                                `Could not seed the build cache ${input.cacheTag}: ${error._tag}`
+                            )
+                        )
+                    )
+            }
+
+            const config = this.config
+            if (config === null) {
+                return input.image
+            }
+
+            const { repository, tag } = splitImageReference(input.image)
+            const targetRepository = `${config.prefix}/${repository}`
+            const target = `${targetRepository}:${tag}`
+            yield* this.engine.images.tag(input.image, {
+                repository: targetRepository,
+                tag,
+            })
+            const pushed: PushedImage = yield* this.engine.images.push(target, {
+                ...(config.credential
+                    ? {
+                          registryAuth: toRegistryAuthConfig(config.credential),
+                      }
+                    : {}),
+                ...(input.onProgressLine
+                    ? { onProgressLine: input.onProgressLine }
+                    : {}),
+                ...(input.signal ? { signal: input.signal } : {}),
+            })
+            yield* Effect.tryPromise({
+                try: () =>
+                    this.recorder.recordReleaseArtifact(input.deploymentId, {
+                        image: pushed.image,
+                        digest: pushed.digest,
+                        recordedAt: new Date().toISOString(),
+                    }),
+                catch: (cause) =>
+                    new RuntimeInvalid({
+                        reason: `Image ${pushed.image} was pushed but its digest could not be recorded in the release manifest: ${cause instanceof Error ? cause.message : String(cause)}`,
+                    }),
+            })
+            return pushed.image
+        })
+    }
+}

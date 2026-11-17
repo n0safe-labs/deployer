@@ -45,6 +45,11 @@ export type AccessAudit = {
     }[]
     /** `accessDeferred` procedures: the boundary must see a decision from each. */
     readonly deferred: readonly string[]
+    /** `accessDelegated` procedures: a typed client call whose callee decides. Reviewed, never anonymous by default. */
+    readonly delegated: readonly {
+        readonly path: string
+        readonly reason: string
+    }[]
 }
 
 /**
@@ -58,6 +63,7 @@ export function auditRouter(router: unknown, prefix = ''): AccessAudit {
     const undeclared: string[] = []
     const publicSurface: { path: string; reason: string }[] = []
     const deferred: string[] = []
+    const delegated: { path: string; reason: string }[] = []
 
     const visit = (node: unknown, path: string): void => {
         if (middlewaresOf(node) !== undefined) {
@@ -70,6 +76,8 @@ export function auditRouter(router: unknown, prefix = ''): AccessAudit {
             if (descriptor.kind === 'public')
                 publicSurface.push({ path, reason: descriptor.reason })
             if (descriptor.kind === 'deferred') deferred.push(path)
+            if (descriptor.kind === 'delegated')
+                delegated.push({ path, reason: descriptor.reason })
             return
         }
         if (node !== null && typeof node === 'object') {
@@ -79,7 +87,7 @@ export function auditRouter(router: unknown, prefix = ''): AccessAudit {
         }
     }
     visit(router, prefix)
-    return { declared, undeclared, publicSurface, deferred }
+    return { declared, undeclared, publicSurface, deferred, delegated }
 }
 
 /**

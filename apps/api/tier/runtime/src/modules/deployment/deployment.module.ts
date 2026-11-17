@@ -20,6 +20,7 @@ import {
     DeploymentProviderBuilderRunnerStateMachineService,
     type DeploymentStateMachineShape,
 } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
+import { PreviewEnvOverlayService } from '@deployer/shared/core/modules/deployment/services/preview-env-overlay.service'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
 import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
 import { CoreEgressModule } from '@deployer/shared/core/modules/egress/egress.module'
@@ -58,9 +59,12 @@ import {
     BuilderStateMachinePort,
 } from './builders/builders.ports'
 import { DeploymentArtifactBuilder } from './builders/deployment-artifact-builder.service'
+import { RegistryPublisher } from './builders/registry-publisher'
 import { BuildpackFamilyBuilderStrategy } from './builders/strategies/buildpack-family-builder.strategy'
 import { DockerComposeBuilderStrategy } from './builders/strategies/docker-compose-builder.strategy'
 import { DockerfileBuilderStrategy } from './builders/strategies/dockerfile-builder.strategy'
+import { PublishedBuilderStrategy } from './builders/strategies/published-builder.strategy'
+import { NIXPACKS, PACK, RAILPACK } from './builders/strategies/toolchain'
 import { DeploymentController } from './controllers/deployment.controller'
 import {
     DeploymentLogsPort,
@@ -73,12 +77,12 @@ import {
 import { DeploymentEventService } from './events/deployment-event.service'
 import { DeploymentReadModelProjectorService } from './events/deployment-read-model-projector.service'
 import { DeploymentStreamOrchestratorService } from './mesh/services/deployment-stream-orchestrator.service'
-import { PreviewEnvOverlayService } from './preview/preview-env-overlay.service'
 import { DeploymentQueueEventService } from './queue/deployment-queue-event.service'
 import { DeploymentQueueLifecycle } from './queue/deployment-queue-lifecycle.service'
 import { DeploymentQueueReconciliation } from './queue/deployment-queue-reconciliation.service'
 import { DeploymentQueueWorker } from './queue/deployment-queue.worker.service'
 import { DeploymentQueueRepository } from './queue/repositories/deployment-queue.repository'
+import { DeploymentRunRepository } from './repositories/deployment-run.repository'
 import { DeploymentRepository } from './repositories/deployment.repository'
 import { DeploymentContainerLinkService } from './services/container-link.service'
 import {
@@ -87,6 +91,7 @@ import {
     startDeploymentRetention,
 } from './services/deployment-retention.service'
 import { DeploymentScaleService } from './services/deployment-scale.service'
+import { PreviewTeardownService } from './services/preview-teardown.service'
 import {
     ORPHAN_RECONCILIATION,
     OrphanReconciliationService,
@@ -205,6 +210,12 @@ export class DeploymentDomainModule extends createModuleContext({
             ],
         },
         {
+            provide: DeploymentRunRepository,
+            useFactory: (database: GlobalDatabaseServiceShape) =>
+                new DeploymentRunRepository.live(runtimeDbOver(database)),
+            inject: [GlobalDatabaseService],
+        },
+        {
             provide: DeploymentService,
             useFactory: (
                 deploymentRepository: Context.Service.Shape<
@@ -227,6 +238,9 @@ export class DeploymentDomainModule extends createModuleContext({
                     typeof DeploymentExecutionWorkflow
                 >,
                 queue: Context.Service.Shape<typeof DeploymentQueueLifecycle>,
+                deploymentRuns: Context.Service.Shape<
+                    typeof DeploymentRunRepository
+                >,
                 deploymentStateMachineService: DeploymentStateMachineShape,
                 uploadBundles: Context.Service.Shape<
                     typeof UploadBundleRegistry
@@ -253,6 +267,7 @@ export class DeploymentDomainModule extends createModuleContext({
                     storagePolicies,
                     workflow,
                     queue,
+                    deploymentRuns,
                     deploymentStateMachineService,
                     uploadBundles,
                     projectAccessService,
@@ -271,6 +286,7 @@ export class DeploymentDomainModule extends createModuleContext({
                 StoragePolicyResolverRegistry,
                 DeploymentExecutionWorkflow,
                 DeploymentQueueLifecycle,
+                DeploymentRunRepository,
                 DeploymentProviderBuilderRunnerStateMachineService,
                 UploadBundleRegistry,
                 ProjectAccessService,
@@ -367,19 +383,46 @@ export class DeploymentDomainModule extends createModuleContext({
             useClass: DeploymentArtifactBuilder.live,
         },
         // Builder strategies: one array under one token. A new builder is one class plus one entry in this
-        // array; the registry and its callers stay untouched.
+        // array; the registry and its callers stay untouched. Every strategy is wrapped by the publisher,
+        // which seeds the build cache, pushes and records the digest — one place, every builder.
         {
             provide: BUILDER_STRATEGIES,
-            useFactory: (engine: DockerEngineShape): BuilderStrategy[] => [
-                new DockerfileBuilderStrategy(engine),
-                new DockerComposeBuilderStrategy(engine),
-                // The buildpack family builds from the GENERATED Dockerfile; without custom
-                // commands it rejects with an actionable message instead of "Dockerfile not found".
-                new BuildpackFamilyBuilderStrategy('nixpacks', engine),
-                new BuildpackFamilyBuilderStrategy('buildpack', engine),
-                new BuildpackFamilyBuilderStrategy('railpack', engine),
-            ],
-            inject: [DockerEngine],
+            useFactory: (
+                engine: DockerEngineShape,
+                repository: DeploymentRepository
+            ): BuilderStrategy[] => {
+                const publisher = new RegistryPublisher(engine, repository)
+                const publish = (strategy: BuilderStrategy) =>
+                    new PublishedBuilderStrategy(strategy, publisher)
+                return [
+                    publish(new DockerfileBuilderStrategy(engine)),
+                    publish(new DockerComposeBuilderStrategy(engine)),
+                    // The real toolchains: nixpacks/railpack/pack, each unavailable with a named
+                    // reason when this node has not installed it (custom commands still work).
+                    publish(
+                        new BuildpackFamilyBuilderStrategy(
+                            'nixpacks',
+                            engine,
+                            NIXPACKS
+                        )
+                    ),
+                    publish(
+                        new BuildpackFamilyBuilderStrategy(
+                            'buildpack',
+                            engine,
+                            PACK
+                        )
+                    ),
+                    publish(
+                        new BuildpackFamilyBuilderStrategy(
+                            'railpack',
+                            engine,
+                            RAILPACK
+                        )
+                    ),
+                ]
+            },
+            inject: [DockerEngine, DeploymentRepository],
         },
         {
             provide: BuilderRegistry,
@@ -409,11 +452,16 @@ export class DeploymentDomainModule extends createModuleContext({
         },
         {
             provide: PreviewEnvOverlayService,
-            useValue: PreviewEnvOverlayService.live,
+            useClass: PreviewEnvOverlayService.live,
         },
         {
             provide: DeploymentContainerLinkService,
             useValue: DeploymentContainerLinkService.live,
+        },
+        // DEPLOY-104: stop a retired preview's runner resource (idempotent).
+        {
+            provide: PreviewTeardownService,
+            useClass: PreviewTeardownService.live,
         },
         // FEAT-034: manual replica scaling over the swarm service.
         {

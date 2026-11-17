@@ -7,7 +7,7 @@
  * several and join the answers, and what the removed proxy middleware could not do,
  * because it relayed bytes it never parsed.
  *
- * ── WHY THERE IS NO `requireAuth()` HERE ────────────────────────────────────
+ * ── WHY THERE IS NO `requireAuth()` HERE, AND WHAT IS DECLARED INSTEAD ──────
  * Authorization is a property of the PROCEDURE, and the service enforces it on the leg it
  * receives (it applies `requireAuth()`, `requireMesh()` and role gates to the procedures
  * that need them). Re-applying a blanket session requirement at the BFF would BREAK the
@@ -15,6 +15,11 @@
  * setup surface — and would put one policy in two places, where the copy that drifts is
  * the one nobody reads. The caller's credentials still travel (see `service-auth-context`),
  * so the service decides with the real session in hand.
+ *
+ * `accessDelegated(reason)` says exactly that to the boot audit: the decision belongs to
+ * `fleet`, and this route is listed in the audit's delegated surface rather than in the
+ * public one. It is a declaration, not an omission — an empty chain would make the BFF
+ * unenforceable, which is what `AUTHZ-012` exists to remove.
  *
  * ── WHY THE CLIENT BINDS THE NAMESPACE CONTRACT ─────────────────────────────
  * `clients.effectFor(service, <namespaceContract>)` — not the service's combined contract. The
@@ -24,9 +29,9 @@
  * unambiguous by construction, with no aliasing rules to remember.
  *
  * ── WHY THE HANDLER YIELDS THE CLIENTS ──────────────────────────────────────
- * Every endpoint here is `procedure(contract).effect(...)`, the one handler form the
- * requirement audit understands. The registry is an Effect service (`ServiceClients`), so a
- * missing provider is a build error rather than a boot-time `undefined`.
+ * Every endpoint here is `procedure(contract).use(accessDelegated(…)).effect(...)`, the one
+ * handler form the requirement audit understands. The registry is an Effect service
+ * (`ServiceClients`), so a missing provider is a build error rather than a boot-time `undefined`.
  *
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
@@ -35,7 +40,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { platformContract } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 
 import { ServiceClients } from '../../../clients/service-clients'
 
@@ -43,121 +48,161 @@ import { ServiceClients } from '../../../clients/service-clients'
 export class PlatformDelegationController {
     @Implement(platformContract.registerAppInstance)
     registerAppInstance() {
-        return procedure(platformContract.registerAppInstance).effect(
-            function* ({ input }) {
+        return procedure(platformContract.registerAppInstance)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
                 return yield* clients
                     .effectFor('fleet', platformContract)
                     .registerAppInstance(input)
-            }
-        )
+            })
     }
 
     @Implement(platformContract.heartbeatAppInstance)
     heartbeatAppInstance() {
-        return procedure(platformContract.heartbeatAppInstance).effect(
-            function* ({ input }) {
+        return procedure(platformContract.heartbeatAppInstance)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
                 return yield* clients
                     .effectFor('fleet', platformContract)
                     .heartbeatAppInstance(input)
-            }
-        )
+            })
     }
 
     @Implement(platformContract.listAppInstances)
     listAppInstances() {
-        return procedure(platformContract.listAppInstances).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', platformContract)
-                .listAppInstances(input)
-        })
+        return procedure(platformContract.listAppInstances)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', platformContract)
+                    .listAppInstances(input)
+            })
     }
 
     @Implement(platformContract.revokeAppInstance)
     revokeAppInstance() {
-        return procedure(platformContract.revokeAppInstance).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', platformContract)
-                .revokeAppInstance(input)
-        })
+        return procedure(platformContract.revokeAppInstance)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', platformContract)
+                    .revokeAppInstance(input)
+            })
     }
 
     @Implement(platformContract.getManagedWebState)
     getManagedWebState() {
-        return procedure(platformContract.getManagedWebState).effect(
-            function* ({ input }) {
+        return procedure(platformContract.getManagedWebState)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
                 return yield* clients
                     .effectFor('fleet', platformContract)
                     .getManagedWebState(input)
-            }
-        )
+            })
     }
 
     @Implement(platformContract.toggleManagedWeb)
     toggleManagedWeb() {
-        return procedure(platformContract.toggleManagedWeb).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', platformContract)
-                .toggleManagedWeb(input)
-        })
+        return procedure(platformContract.toggleManagedWeb)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', platformContract)
+                    .toggleManagedWeb(input)
+            })
     }
 
     @Implement(platformContract.restartManagedWeb)
     restartManagedWeb() {
-        return procedure(platformContract.restartManagedWeb).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', platformContract)
-                .restartManagedWeb(input)
-        })
+        return procedure(platformContract.restartManagedWeb)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', platformContract)
+                    .restartManagedWeb(input)
+            })
     }
 
     @Implement(platformContract.setManagedWebOrigin)
     setManagedWebOrigin() {
-        return procedure(platformContract.setManagedWebOrigin).effect(
-            function* ({ input }) {
+        return procedure(platformContract.setManagedWebOrigin)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
                 return yield* clients
                     .effectFor('fleet', platformContract)
                     .setManagedWebOrigin(input)
-            }
-        )
+            })
     }
 
     @Implement(platformContract.enableManagedWebTunnel)
     enableManagedWebTunnel() {
-        return procedure(platformContract.enableManagedWebTunnel).effect(
-            function* ({ input }) {
+        return procedure(platformContract.enableManagedWebTunnel)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
                 return yield* clients
                     .effectFor('fleet', platformContract)
                     .enableManagedWebTunnel(input)
-            }
-        )
+            })
     }
 
     @Implement(platformContract.disableManagedWebTunnel)
     disableManagedWebTunnel() {
-        return procedure(platformContract.disableManagedWebTunnel).effect(
-            function* ({ input }) {
+        return procedure(platformContract.disableManagedWebTunnel)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
                 return yield* clients
                     .effectFor('fleet', platformContract)
                     .disableManagedWebTunnel(input)
-            }
-        )
+            })
     }
 }

@@ -35,7 +35,11 @@ import {
     serviceContract,
     servicePreviewTopologyContract,
 } from '@deployer/project-contracts'
-import { deploymentContract, dockerContract } from '@deployer/runtime-contracts'
+import {
+    databaseContract,
+    deploymentContract,
+    dockerContract,
+} from '@deployer/runtime-contracts'
 
 export const appContract = oc.router({
     user: userContract,
@@ -45,6 +49,7 @@ export const appContract = oc.router({
     project: projectContract,
     service: serviceContract,
     servicePreviewTopology: servicePreviewTopologyContract,
+    database: databaseContract,
     deployment: deploymentContract,
     analytics: analyticsContract,
     providerSchema: providerSchemaContract,

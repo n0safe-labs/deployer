@@ -97,12 +97,16 @@ export class NodeInventoryService extends Context.Service<
                 const snapshot = yield* cluster.getLocalClusterSnapshot()
                 if (snapshot.localNodeState !== 'active') return 0
 
+                // The sweep's start bounds what may be marked down: a node another sweep touched
+                // after this instant is newer than this observation, so it is not "missing".
+                const sweepStartedAt = new Date().toISOString()
                 const nodes = yield* cluster.listSwarmNodes()
                 for (const node of nodes) {
                     yield* inventory.upsertFromEngine(toEngineNodeRow(node))
                 }
                 const markedDown = yield* inventory.markMissingNodeDown(
-                    nodes.map((node) => node.ID)
+                    nodes.map((node) => node.ID),
+                    sweepStartedAt
                 )
                 yield* Effect.logDebug(
                     `Fleet inventory synced: ${String(nodes.length)} nodes, ${String(markedDown)} marked down`

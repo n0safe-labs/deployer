@@ -27,6 +27,20 @@ const readHeader = (headers: HeadersLike, name: string): string | undefined => {
 
 export const CORRELATION_HEADER = 'x-correlation-id'
 
+/** Longer ids are dropped: they would inflate every log line that carries the correlation id. */
+const MAX_CORRELATION_ID_LENGTH = 128
+
+/**
+ * A caller-supplied id is echoed only when it is short, whitespace-free, printable ASCII.
+ *
+ * This is the one string in a request that the caller controls completely, and it is copied into every log line and
+ * span of the request. Text-mode logs are line-oriented, so a newline or an ANSI escape in that header forges log
+ * lines; an unbounded value bloats every entry. Anything that fails the check is replaced by a fresh UUID — losing a
+ * malformed trace id is cheap, trusting it is not.
+ */
+const isLogSafe = (value: string): boolean =>
+    value.length <= MAX_CORRELATION_ID_LENGTH && /^[!-~]+$/.test(value)
+
 /**
  * The slice of an oRPC request context this package reads. Structural on purpose: the package
  * never imports the app's context augmentation, so any service whose context has these fields
@@ -85,12 +99,14 @@ export function actorFromContext(context: RequestContextInput): Actor | null {
     )
 }
 
-/** The caller's correlation id, or a fresh one when it sent none. */
+/** The caller's correlation id, or a fresh one when it sent none (or sent an unsafe one). */
 export function correlationFromContext(context: RequestContextInput): string {
     const sent = context.request
         ? readHeader(context.request.headers, CORRELATION_HEADER)
         : undefined
-    return sent !== undefined && sent !== '' ? sent : crypto.randomUUID()
+    return sent !== undefined && sent !== '' && isLogSafe(sent)
+        ? sent
+        : crypto.randomUUID()
 }
 
 /**

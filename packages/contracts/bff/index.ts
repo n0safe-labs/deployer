@@ -24,6 +24,6 @@ export * from './modules/orchestration'
 // `error TS7056: The inferred type of this node exceeds the maximum length`.
 // The list therefore lives in each application (`apps/*/src/orpc/service-surface.ts`),
 // where `declaration` is false and the type is never serialized. The two copies are
-// kept identical by `scripts/check-service-surface-parity.py`.
+// kept identical by `scripts/check-service-surface-parity.ts`.
 
 // Convenience input/output aliases for the test surface.

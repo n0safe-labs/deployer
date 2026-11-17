@@ -90,6 +90,12 @@ export type BuilderStrategyContext = {
      */
     readonly onProgressLine?: ((line: string) => void) | undefined
     /**
+     * Local images whose layers seed the build cache, most useful first. The caller
+     * passes the service's own previous/cache tag, so a redeploy of a small change
+     * reuses every unchanged layer instead of rebuilding from scratch.
+     */
+    readonly cacheFrom?: readonly string[] | undefined
+    /**
      * Static-site inputs: the strategy builds `buildCommand` and serves `outputDir`
      * through nginx. Present only for the `static` builder, which produces an nginx
      * image instead of running the repository's code.

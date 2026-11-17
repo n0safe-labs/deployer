@@ -40,6 +40,12 @@ export type ProjectDomainRepositoryShape = {
         StorageFailure,
         DatabasePort
     >
+    /** Every verified domain, for the certificate inventory sweep (NET-032). */
+    readonly findVerified: () => Effect.Effect<
+        ProjectDomain[],
+        StorageFailure,
+        DatabasePort
+    >
     /** The project's own verified domains (direct-domain model, no org). */
     readonly getAvailableDomainsForProject: (
         projectId: string
@@ -213,6 +219,22 @@ export class ProjectDomainRepository extends Context.Service<
                                 'pending',
                                 'failed',
                             ])
+                        )
+                )
+            })
+        }
+
+        findVerified(): ReturnType<
+            ProjectDomainRepositoryShape['findVerified']
+        > {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    db
+                        .select()
+                        .from(projectDomains)
+                        .where(
+                            eq(projectDomains.verificationStatus, 'verified')
                         )
                 )
             })

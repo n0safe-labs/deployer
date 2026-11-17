@@ -19,6 +19,8 @@ const requirementSchema = z.object({
     defaultKey: z.string().nullable(),
     name: z.string(),
     orSelf: z.boolean(),
+    each: z.string().nullable(),
+    notAbove: z.boolean(),
 })
 
 const descriptorSchema = z.discriminatedUnion('kind', [
@@ -29,6 +31,7 @@ const descriptorSchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('self'), reason: z.string() }),
     z.object({ kind: z.literal('public'), reason: z.string() }),
     z.object({ kind: z.literal('deferred'), reason: z.string() }),
+    z.object({ kind: z.literal('delegated'), reason: z.string() }),
 ])
 
 export type AccessDescriptor =
@@ -39,6 +42,7 @@ export type AccessDescriptor =
     | { readonly kind: 'self'; readonly reason: string }
     | { readonly kind: 'public'; readonly reason: string }
     | { readonly kind: 'deferred'; readonly reason: string }
+    | { readonly kind: 'delegated'; readonly reason: string }
 
 /** Attach the descriptor to a middleware (non-enumerable, so it never shows up in a spread or a snapshot). */
 export function describe<M extends object>(

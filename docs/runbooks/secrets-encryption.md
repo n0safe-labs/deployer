@@ -1,6 +1,8 @@
 # Runbook — secrets encryption at rest (SEC-016)
 
-Applies to every secret the platform stores in Postgres through an `encryptedText` column: GitHub App / OAuth secrets and private keys, GitLab tokens, DNS provider credentials, webhook signing secrets, cluster signing material, and environment-variable values (11 columns today; `reseal-secrets` finds them by probing the schema).
+Applies to every secret the platform stores in Postgres through an `encryptedText` or `encryptedJson` column: GitHub App / OAuth secrets and private keys, GitLab tokens, DNS provider credentials, webhook signing secrets, cluster signing material, and the environment-variable stores (`services`, `preview_environments`, `deployment_rules`; 11 text columns + 3 jsonb documents today — `reseal-secrets` finds them all by probing the schema).
+
+> **Environment maps are sealed as ONE document (PROJ-020).** `encryptedJson` seals the whole JSON value, so the variable NAMES are inside the envelope too (a key called `STRIPE_LIVE_KEY` leaks as much as its value). The column stays `jsonb`; a sealed row is a jsonb string scalar (`"enc:v1:…"`), and a row written before the codec existed is still a real object — it reads as-is until `reseal-secrets --apply --seal-plaintext` rewrites it, which is why step 5 below matters for upgrade installs.
 
 > **Update 2026-11-05 (SEC-100): the root is the node's platform secret.** The sealing root is no longer `DEPLOYER_ROOT_SECRET` /
 > `AUTH_SECRET`: it is the platform secret each node generates on its first boot in `node_config` and receives from the fleet
@@ -15,6 +17,11 @@ Applies to every secret the platform stores in Postgres through an `encryptedTex
 > `reseal-secrets --to-current` (dry-run first, then `--apply`) rewrites every value sealed under an earlier generation so it is
 > sealed under the current one; the Secrets screen's retire dialog shows how many values still sit under the generation and
 > refuses to retire it until that is zero. Retiring makes anything still under it unreadable, which is why the count gates it.
+
+> **Files instead of variables (SEC-020).** A bootstrap secret (`MANAGED_GLOBAL_DB_PASSWORD`, `AUTH_SECRET`, a provider
+> credential) may be mounted as a Docker secret: set `<KEY>_FILE` to the mounted path and the app reads it, so the value never
+> appears in `docker service inspect` or a process command line. A declared but unreadable file stops the boot. Do not use a
+> dev literal from the compose files in a production stack: `MANAGED_GLOBAL_DB_PASSWORD` has no default in code.
 
 ## What was wrong
 
@@ -61,3 +68,14 @@ printf %s "$AUTH_SECRET" | grep -Eq '^[0-9a-fA-F]{64}$' && echo "hex: old rows h
 ## Plaintext environment variables and the retired `backfill-env-secrets`
 
 The monolith shipped `backfill-env-secrets` to encrypt `environment_variables.value` rows written before that column was encrypted. It is not ported: `reseal-secrets --apply --seal-plaintext` does the same for every encrypted column, is idempotent, and recognises sealed values by the `enc:v1:` prefix rather than by counting `:` segments (which mistook `postgres://u:p@h:5432/db` for ciphertext). Migration `0040` only warns when rows are still plaintext and names that command.
+
+Migration `0051` does the same for the three `encryptedJson` environment stores (service, preview, deployment rule). A pre-codec row there is a jsonb OBJECT; the sweep seals it in place.
+
+## Environment variables marked secret (PROJ-021)
+
+A service's `secret_environment_variables` lists the KEYS whose value is write-only. It holds names only — never a value — and lives beside the sealed map so a read knows what to mask without opening anything first.
+
+- **Read**: `service.findById`/`list`/`children`/`subtree` return `***` for a key in that list. Non-secret values stay readable. Masking happens in one place (`service.repository.toDto`), the only read seam in svc-project; svc-runtime reads the table directly, so container injection still receives the real value.
+- **Update**: send `***` for a secret you did not change — it keeps the stored value. Send a new value to replace it. A `***` with no stored counterpart is dropped, so the sentinel can never be persisted as a value. Omitting `secretEnvironmentVariables` leaves the list untouched; sending it (or `null`) replaces it; a key whose value disappears leaves the list automatically.
+- **What is not here yet**: "last changed by/at" per key (needs the `PROJ-029` revision log), a server-side step-up before reveal (`IDEA-024`), and redaction of deployment logs / queue payloads, which is svc-runtime's side (`DEPLOY-063`).
+

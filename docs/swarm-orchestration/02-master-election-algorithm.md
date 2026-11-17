@@ -1,6 +1,16 @@
 # Swarm Orchestration — 02 · Master Election Algorithm
 
-> **Status:** Design finalized, implementation pending
+> **Status:** CANCELLED (2026-11-18) — the platform does not elect a master.
+>
+> This document is kept as the design record of an election that was briefly implemented and then
+> **deleted** in `CLUSTER-014`: the claim was a compare-and-set on each node's OWN local SQLite row,
+> so every node could elect itself, the term was overwritten with a fabricated `1` on every converge,
+> and the scorer received invented metrics. `DEC-CLUSTER-1` chose the honest, smaller path — Docker
+> Swarm's **Raft leader is the only leader**. `cluster.getMaster` reads it from the live engine
+> snapshot (`reason: raft_leader | single_node`) and `cluster-events` re-publishes it on Docker node
+> events; nothing in the platform makes a decision from an "elected master" any more.
+>
+> The quorum arithmetic the node guards still need moved to `packages/swarm/src/cluster/quorum.ts`.
 > **Scope:** `apps/api/src/core/modules/swarm/election/**` + mesh mutations
 > **Companion:** `03-master-takeover-failover.md` (failure & takeover), `docs/mesh/mesh-peer-selection-algorithm.md` (mesh stream peers — different concern, reused scoring primitives)
 

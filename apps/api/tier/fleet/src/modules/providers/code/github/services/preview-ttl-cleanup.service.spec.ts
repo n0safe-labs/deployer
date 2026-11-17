@@ -5,6 +5,10 @@ import { provideTo } from '@n0safe-labs/effect-core'
 import type { EffectHostShape } from '@deployer/nest-effect'
 
 import {
+    DeploymentTriggerGateway,
+    type DeploymentTriggerGatewayShape,
+} from './deployment-trigger.gateway'
+import {
     PreviewProvisioningService,
     type PreviewProvisioningServiceShape,
 } from './preview-provisioning.service'
@@ -37,7 +41,13 @@ const service = provideTo(
             Effect.provideService(
                 PreviewProvisioningService,
                 provisioning as unknown as PreviewProvisioningServiceShape
-            )
+            ),
+            // `expirePreview` tears the runner resource down through the runtime
+            // relay; the fake answers without touching it.
+            Effect.provideService(DeploymentTriggerGateway, {
+                relay: vi.fn(),
+                teardownPreview: vi.fn(),
+            } as unknown as DeploymentTriggerGatewayShape)
         ) as Effect.Effect<unknown>
 )
 

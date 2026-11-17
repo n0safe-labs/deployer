@@ -99,6 +99,7 @@ describe('ReachabilityService', () => {
             findByNodeId: vi.fn(() => Effect.succeed(null)),
             list: vi.fn(() => Effect.succeed([])),
             upsert: vi.fn(() => Effect.void),
+            deleteByNodeId: vi.fn(() => Effect.succeed(0)),
         }
         lanesService = {
             getLanes: vi.fn(() => Effect.succeed(lanes)),

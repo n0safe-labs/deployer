@@ -306,26 +306,17 @@ export class FleetServiceImpl {
         isEnabled?: boolean
     }) {
         return Effect.gen({ self: this }, function* () {
-            const [existing] = yield* this.repository.findAllocation(
-                input.serverNodeId
-            )
-
-            const rows = existing
-                ? yield* this.repository.updateAllocation(existing.id, {
-                      allocationMode: input.allocationMode,
-                      cpuMillicores: input.cpuMillicores,
-                      memoryMb: input.memoryMb,
-                      maxServices: input.maxServices ?? null,
-                      isEnabled: input.isEnabled ?? true,
-                  })
-                : yield* this.repository.insertAllocation({
-                      serverNodeId: input.serverNodeId,
-                      allocationMode: input.allocationMode,
-                      cpuMillicores: input.cpuMillicores,
-                      memoryMb: input.memoryMb,
-                      maxServices: input.maxServices ?? null,
-                      isEnabled: input.isEnabled ?? true,
-                  })
+            // ONE statement: the unique index on `server_node_id` makes the insert the lock, so a
+            // concurrent create-vs-create races in the database instead of both reading "absent"
+            // and one of them failing on the constraint after the other committed.
+            const rows = yield* this.repository.upsertAllocation({
+                serverNodeId: input.serverNodeId,
+                allocationMode: input.allocationMode,
+                cpuMillicores: input.cpuMillicores,
+                memoryMb: input.memoryMb,
+                maxServices: input.maxServices ?? null,
+                isEnabled: input.isEnabled ?? true,
+            })
 
             const [row] = rows
             if (!row) {
@@ -379,7 +370,18 @@ export class FleetServiceImpl {
                     reason: 'A user cannot review their own admission request',
                 })
             }
-            const row = yield* this.repository.updateAdmissionRequestDecision(
+            // Fast refusal for the common case (already decided). The WRITE is still the
+            // authority — `pending` is in its WHERE — because this read can be stale.
+            if (request.status !== 'pending') {
+                return yield* new FleetInvalid({
+                    reason: `Admission request ${input.requestId} was already ${request.status}`,
+                })
+            }
+            // `pending` is part of the write's condition, not just of this read: the check above
+            // can be stale by the time it matters, and a decision is final (an approved request
+            // is what allocates a node). The conditional UPDATE picks ONE winner; the loser is
+            // told the request was decided, not shown a decision it did not make.
+            const row = yield* this.repository.decideAdmissionRequestIfPending(
                 input.requestId,
                 input.decision,
                 input.reviewerNote ?? null,
@@ -387,8 +389,16 @@ export class FleetServiceImpl {
                 input.reviewerUserId
             )
             if (!row) {
-                return yield* new FleetNotFound({
-                    reason: `Admission request ${input.requestId} not found`,
+                const current = yield* this.repository.findAdmissionRequest(
+                    input.requestId
+                )
+                if (!current) {
+                    return yield* new FleetNotFound({
+                        reason: `Admission request ${input.requestId} not found`,
+                    })
+                }
+                return yield* new FleetInvalid({
+                    reason: `Admission request ${input.requestId} was already ${current.status}`,
                 })
             }
             return toAdmissionRequest(row)

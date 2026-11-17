@@ -15,7 +15,7 @@
 # packages through `node_modules` and is started the same way `bun run start`
 # starts it on a host. `turbo prune --docker` keeps `src/` in `out/full/`
 # (verified for the sibling services by `Dockerfile.app.dev`), so the image runs
-# `apps/api/services/node-agent/src/main.ts` directly — no `dist` step for the
+# `apps/api/tier/node-agent/src/main.ts` directly — no `dist` step for the
 # service itself, only for the workspace packages it imports.
 #
 # ── OPT-IN, NOT THE DEFAULT ─────────────────────────────────────────────────
@@ -49,6 +49,7 @@ FROM base AS pruner-json
 COPY turbo.json package.json ./
 COPY bun.lock* ./
 COPY --parents **/package.json ./
+COPY patches ./patches
 # `@deployer/svc-node-agent`, NOT `svc-node-agent`: the scope is a WORKSPACE
 # PACKAGE NAME. `turbo prune svc-node-agent` fails with "Invalid scope. Package
 # with name svc-node-agent in `package.json` not found."
@@ -128,7 +129,7 @@ VOLUME /var/lib/deployer/node-agent
 # `@n0safe-labs/config-typescript/nestjs` and enables the legacy decorators), i.e.
 # exactly what `bun run start` does on a host. Verified: boot proceeds through
 # `NestFactory` and the module graph.
-WORKDIR /app/apps/api/services/node-agent
+WORKDIR /app/apps/api/tier/node-agent
 # Relative, because the working directory is already the package (the same
 # command `package.json`'s `start` script runs).
 CMD ["bun", "--bun", "src/main.ts"]

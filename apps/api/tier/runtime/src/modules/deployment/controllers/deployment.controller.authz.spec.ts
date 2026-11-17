@@ -206,6 +206,8 @@ describe('DeploymentController authorization', () => {
         const { violations, stale } = assertAccessDeclared(audit, [
             // A peer's provider relay: `requireSystemActor` is its gate, and there is no user session to declare.
             'deployment.triggerFromEvent',
+            // DEPLOY-104: fleet tears a preview down with no user session; `requireSystemActor('runtime')` is the gate.
+            'deployment.teardownPreview',
         ])
 
         expect(violations).toEqual([])

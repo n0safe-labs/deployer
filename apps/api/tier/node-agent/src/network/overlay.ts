@@ -21,6 +21,11 @@ export const OVERLAY_SALT_SECRET = 'overlay.salt'
 /** The store names of this node's WireGuard key pair. */
 export const WIREGUARD_PRIVATE_KEY_SECRET = 'wireguard.private-key'
 export const WIREGUARD_PUBLIC_KEY_SECRET = 'wireguard.public-key'
+/**
+ * The peers this node had a fresh WireGuard handshake with at its last overlay pass, as a JSON array of node ids. It is
+ * the relay's candidate fact (NET-073): a member may relay for two peers only when it is fresh to both.
+ */
+export const RELAY_FRESH_LINKS_SECRET = 'relay.fresh-links'
 
 /** Below Ethernet by WireGuard's own overhead; the interface MTU every node uses. */
 export const DEFAULT_WIREGUARD_PORT = 51820
@@ -102,6 +107,20 @@ export function overlayEndpoint(
         return `${url.hostname}:${String(listenPort)}`
     } catch {
         return null
+    }
+}
+
+/** The fresh-link set stored by the overlay pass, or none when it has not run (or the stored value is not one). */
+export function parseFreshLinks(value: string | undefined): string[] {
+    if (value === undefined) return []
+    try {
+        const parsed = z
+            .array(z.string().min(1).max(256))
+            .max(512)
+            .safeParse(JSON.parse(value))
+        return parsed.success ? [...parsed.data] : []
+    } catch {
+        return []
     }
 }
 

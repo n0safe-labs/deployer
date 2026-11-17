@@ -8,6 +8,10 @@ export type RelayCounters = {
     readonly noRoute: number
     /** Direct links that failed at the transport, and are now remembered as unreachable for a while. */
     readonly unreachable: number
+    /** Datagrams this member forwarded between two peers over its UDP relay (NET-073). */
+    readonly udpRelayed: number
+    /** Datagrams dropped by the UDP relay: rate cap, no target endpoint, or the per-target client cap. */
+    readonly udpDropped: number
 }
 
 export type RelayMetricsShape = {
@@ -32,6 +36,8 @@ export class RelayMetrics extends Context.Service<
             forwarded: 0,
             noRoute: 0,
             unreachable: 0,
+            udpRelayed: 0,
+            udpDropped: 0,
         }
 
         count(counter: keyof RelayCounters) {

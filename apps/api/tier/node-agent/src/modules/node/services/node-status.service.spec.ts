@@ -55,6 +55,7 @@ const agent = (nodeId: string, overlay: KnownAgent['overlay']): KnownAgent => ({
     address: `ws://${nodeId}.example:4000`,
     overlay,
     labels: {},
+    freshLinks: [],
 })
 
 /** A node with a real (in-memory) store; the kernel and the roster are the two things a test replaces. */
@@ -138,7 +139,13 @@ describe('NodeStatus', () => {
             swarmId: 'swarm-1',
             advertiseAddress: ADVERTISED,
             load: { eventLoopLagMs: 3, bytesPerSecond: 0, openStreams: 0 },
-            relay: { forwarded: 0, noRoute: 0, unreachable: 0 },
+            relay: {
+                forwarded: 0,
+                noRoute: 0,
+                unreachable: 0,
+                udpRelayed: 0,
+                udpDropped: 0,
+            },
             interfaceUp: false,
             meshAddress: null,
             listenPort: 51_820,
@@ -148,6 +155,7 @@ describe('NodeStatus', () => {
                     meshAddress: '10.88.0.2',
                     endpoint: '203.0.113.9:51820',
                     latestHandshakeAt: null,
+                    relayed: false,
                 },
             ],
         })
@@ -195,6 +203,7 @@ describe('NodeStatus', () => {
                 meshAddress: null,
                 endpoint: null,
                 latestHandshakeAt: null,
+                relayed: false,
             },
         ])
 

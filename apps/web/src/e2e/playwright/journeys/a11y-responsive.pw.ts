@@ -9,7 +9,6 @@
  *
  * Tags: @web @pr. Skipped when no stack is configured.
  */
-// @ts-expect-error optional dependency — install @playwright/test with the harness (see README.md)
 import { expect, test } from '@playwright/test'
 
 import { isStackConfigured } from '../fixtures/stack'
@@ -112,14 +111,12 @@ test.describe('responsive @web @pr', () => {
     )
 
     for (const route of AUDITED_ROUTES) {
-        test(`${route} does not overflow 375 px`, async (
-            { page }: { page: E2ePage },
-            testInfo: E2eTestInfo
-        ) => {
-            await page.setViewportSize(MOBILE_VIEWPORT)
-            await page.goto(route)
+        test(`${route} does not overflow 375 px`, async ({ page }, testInfo) => {
+            const e2ePage = page as unknown as E2ePage
+            await e2ePage.setViewportSize(MOBILE_VIEWPORT)
+            await e2ePage.goto(route)
 
-            const overflow = await page.evaluate(
+            const overflow = await e2ePage.evaluate(
                 () =>
                     document.documentElement.scrollWidth -
                     document.documentElement.clientWidth

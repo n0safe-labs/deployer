@@ -1,6 +1,6 @@
 # Feature Status Assessment
 
-> **Last updated:** 2026-07-20
+> **Last updated:** 2026-07-20 (per-module claims re-checked 2026-11-17 against the v3 tree — `apps/api/tier/*` + `packages/contracts/<svc>`; the paths below still name the pre-v3 monolith in places)
 > **Scope:** Full monorepo — `apps/api`, `apps/web`, `packages/*`, infra
 > **Methodology:** Knip static analysis, grep searches, manual code review — post-cleanup assessment
 
@@ -31,8 +31,8 @@ Analytics      ─── ✅ WORKING (real service, real controller, real contra
 Deployment     ─── ✅ WORKING (18 tests, full CRUD + streams + queue + state machine)
 Docker         ─── ✅ WORKING (complex, 8 domains, SSE streams, real dockerode)
 Domain         ─── ✅ WORKING (3 domain types: org/project/service)
-Fleet          ─── ✅ WORKING (services exist, no controller needed — internal module)
-GitHub         ─── ⚠️ PARTIAL (webhook controller works but NO ORPC contract)
+Fleet          ─── ✅ WORKING (cluster/nodes/providers/reachability controllers; mesh surface partially served — see audit 2026-11-17)
+GitHub         ─── ✅ WORKING (GitHub App CRUD + OAuth/manifest/webhook procedures in `@deployer/fleet-contracts`)
 Health         ─── ✅ WORKING (real controller, service, repository)
 Organization   ─── ✅ WORKING (CRUD + members + invites)
 Permission     ─── ⚠️ PARTIAL (internal only, no HTTP exposure. OK by design)

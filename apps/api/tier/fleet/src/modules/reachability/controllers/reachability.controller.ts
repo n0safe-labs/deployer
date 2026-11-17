@@ -15,6 +15,7 @@ import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { CertificateInventoryService } from '@deployer/shared/core/modules/domain/certificates/certificate-inventory.service'
 
 import { Edge, Mesh, Node } from '@/core/access/fleet.resources'
 
@@ -69,6 +70,7 @@ export class ReachabilityController {
         return procedure(reachabilityContract.checkDomain)
             .use(requireAuth())
             .use(accessRequired(Edge.can('read')))
+            .use(requirePlatformRole(PROBE_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const reachability = yield* NodeReachabilityService
                 return yield* reachability.checkDomain(
@@ -184,6 +186,31 @@ export class ReachabilityController {
                     input.memberId,
                     input.reason
                 )
+            })
+    }
+
+    @Implement(reachabilityContract.listCertificates)
+    listCertificates() {
+        return procedure(reachabilityContract.listCertificates)
+            .use(requireAuth())
+            .use(accessRequired(Edge.can('read')))
+            .use(requirePlatformRole(PROBE_OPERATOR_ROLES))
+            .effect(function* () {
+                const certificates = yield* CertificateInventoryService
+                return { certificates: yield* certificates.list() }
+            })
+    }
+
+    @Implement(reachabilityContract.refreshCertificates)
+    refreshCertificates() {
+        return procedure(reachabilityContract.refreshCertificates)
+            .use(requireAuth())
+            .use(accessRequired(Edge.can('read')))
+            .use(requirePlatformRole(PROBE_OPERATOR_ROLES))
+            .effect(function* () {
+                const certificates = yield* CertificateInventoryService
+                yield* certificates.refresh()
+                return { certificates: yield* certificates.list() }
             })
     }
 

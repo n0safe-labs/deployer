@@ -22,6 +22,12 @@ export type BuildImageOptions = {
     readonly dockerfileName?: string
     readonly buildArgs?: Record<string, string>
     readonly onProgressLine?: (line: string) => void
+    /**
+     * Images whose layers seed the build cache, in priority order (the Engine API's `cachefrom`).
+     * Reusing the service's previous image tag is what makes a redeploy of a small change rebuild
+     * only the changed layers instead of all of them.
+     */
+    readonly cacheFrom?: readonly string[]
 }
 
 export type BuildComposeOptions = {
@@ -121,6 +127,9 @@ class BuildImpl implements BuildShape {
                         dockerfile: dockerfileName,
                         ...(options.buildArgs
                             ? { buildargs: options.buildArgs }
+                            : {}),
+                        ...(options.cacheFrom && options.cacheFrom.length > 0
+                            ? { cachefrom: JSON.stringify(options.cacheFrom) }
                             : {}),
                         abortSignal: signal,
                     }

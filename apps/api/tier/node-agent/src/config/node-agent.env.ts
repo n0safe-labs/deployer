@@ -84,6 +84,11 @@ export const nodeAgentEnvSchema = z.object({
     /** DEV: log every forwarding decision. */
     MESH_DEBUG_RELAY: z.string().optional(),
     /**
+     * DEPLOYMENT: whether this member also forwards WireGuard datagrams for two peers that cannot reach each other
+     * directly (NET-073). Off by default: a relay is a bandwidth commitment, and a full mesh never needs one.
+     */
+    MESH_RELAY_FORWARDER: z.string().optional(),
+    /**
      * DEPLOYMENT: how long one agent-to-agent call may take before it is treated as a transport failure. It bounds the
      * relay's direct hop, gossip's exchange and the credential fetch during a rotation.
      */
@@ -217,6 +222,16 @@ export function resolveRelaySettings(
         unreachableMs:
             env.MESH_RELAY_UNREACHABLE_MS ?? DEFAULT_RELAY_UNREACHABLE_MS,
     }
+}
+
+/** Only `true` and `1` enable the UDP relay: a typo must not make a node forward other members' traffic. */
+export function resolveRelayForwarder(
+    env: Pick<NodeAgentEnv, 'MESH_RELAY_FORWARDER'>
+): boolean {
+    return (
+        env.MESH_RELAY_FORWARDER === 'true' ||
+        env.MESH_RELAY_FORWARDER === '1'
+    )
 }
 
 /** Only `true` and `1` log: a typo must not fill a node's log during a partition. */

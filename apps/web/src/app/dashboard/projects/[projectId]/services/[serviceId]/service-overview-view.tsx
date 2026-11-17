@@ -210,6 +210,7 @@ export function DashboardServiceOverviewView() {
                 label="Loading service"
                 blocks={2}
                 withStrip={false}
+                header={false}
             />
         )
     }

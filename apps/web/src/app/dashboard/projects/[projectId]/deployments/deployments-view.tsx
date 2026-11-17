@@ -367,7 +367,13 @@ export function ProjectDeploymentsView() {
 
     // ── Render ──────────────────────────────────────────────────────
     if (isLoading)
-        return <PageSkeleton label="Loading deployments" blocks={1} />
+        return (
+            <PageSkeleton
+                label="Loading deployments"
+                blocks={1}
+                header={false}
+            />
+        )
     if (error)
         return (
             <Alert variant="destructive">

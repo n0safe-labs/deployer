@@ -36,6 +36,8 @@ import {
     type RelaySettingsShape,
 } from '../services/relay-settings.service'
 import { MeshRelay } from '../services/relay.service'
+import { RosterAuthority } from '../services/roster-authority.service'
+import { RosterQuorum } from '../services/roster-quorum.service'
 import {
     ReplicaLinks,
     type ReplicaLinksShape,
@@ -74,6 +76,8 @@ export type MeshServices =
     | RelaySettings
     | RelayMetrics
     | NodeLabels
+    | RosterAuthority
+    | RosterQuorum
 
 export const LEASE_SECRET = 'mesh-fixture-secret-of-at-least-32-characters'
 
@@ -157,6 +161,7 @@ export function meshFixture(
                     address: `ws://${nodeId}`,
                     overlay: options.overlays?.[nodeId] ?? null,
                     labels: {},
+                    freshLinks: [],
                 },
             ])
         ),
@@ -245,7 +250,9 @@ export function meshFixture(
                     new GossipSettings.live().callTimeoutMs,
             }),
             Context.add(RelaySettings, relaySettings),
-            Context.add(RelayMetrics, metrics)
+            Context.add(RelayMetrics, metrics),
+            Context.add(RosterAuthority, new RosterAuthority.live()),
+            Context.add(RosterQuorum, new RosterQuorum.live())
         )
 
     const provide = <A, E>(effect: Effect.Effect<A, E, MeshServices>) =>

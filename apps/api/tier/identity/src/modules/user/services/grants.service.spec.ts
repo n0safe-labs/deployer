@@ -11,6 +11,8 @@ import {
 } from '@n0safe-labs/effect-core'
 import { ForbiddenError } from '@n0safe-labs/errors'
 
+import { capabilitiesOfRole } from '@deployer/auth/authz'
+
 import { DatabasePort } from '@identity/core/database/database.port'
 import { AuditService } from '@identity/modules/audit/audit.service'
 import { RoleService } from '@identity/modules/role/role.service'
@@ -54,7 +56,30 @@ describe('GrantsService', () => {
         applySecurityChange: vi.fn(),
         countActiveByRole: vi.fn(),
     }
-    const roles = { isKnownPlatformRole: vi.fn() }
+    const roleRows = [
+        {
+            name: 'superAdmin',
+            rank: 3,
+            permissions: [...capabilitiesOfRole('superAdmin')],
+        },
+        {
+            name: 'admin',
+            rank: 2,
+            permissions: [...capabilitiesOfRole('admin')],
+        },
+        {
+            name: 'viewer',
+            rank: 0,
+            permissions: [...capabilitiesOfRole('viewer')],
+        },
+        { name: 'user', rank: -1, permissions: [] },
+    ]
+    const roles = {
+        isKnownPlatformRole: vi.fn(),
+        platformRole: vi.fn(),
+    }
+    const roleOf = (name: string) =>
+        roleRows.find((row) => row.name === name) ?? null
     const audit = { record: vi.fn(() => Effect.void) }
 
     beforeEach(() => {
@@ -68,6 +93,9 @@ describe('GrantsService', () => {
         )
         repo.countActiveByRole.mockImplementation(() => Effect.succeed(2))
         roles.isKnownPlatformRole.mockImplementation(() => Effect.succeed(true))
+        roles.platformRole.mockImplementation((name: string) =>
+            Effect.succeed(roleOf(name))
+        )
         audit.record.mockImplementation(() => Effect.void)
     })
 
@@ -155,15 +183,35 @@ describe('GrantsService', () => {
     })
 
     it('refuses a role the roles table does not know', async () => {
-        roles.isKnownPlatformRole.mockImplementation(() =>
-            Effect.succeed(false)
-        )
+        roles.platformRole.mockImplementation(() => Effect.succeed(null))
 
         const outcome = await failureOf(
             run(root, (g) => g.assign('target-1', 'admin'))
         )
 
         expect(outcome).toBeInstanceOf(UserInvalid)
+        expect(repo.applySecurityChange).not.toHaveBeenCalled()
+    })
+
+    it('refuses a role whose permissions exceed the grantor’s, even at a lower rank', async () => {
+        // A low-rank custom role holding a permission `admin` does not have: rank alone would let it through.
+        roles.platformRole.mockImplementation((name: string) =>
+            Effect.succeed(
+                name === 'auditor'
+                    ? {
+                          name: 'auditor',
+                          rank: 1,
+                          permissions: ['user:delete'],
+                      }
+                    : roleOf(name)
+            )
+        )
+
+        const outcome = await failureOf(
+            run(admin, (g) => g.assign('target-1', 'auditor'))
+        )
+
+        expect(outcome).toBeInstanceOf(UserForbidden)
         expect(repo.applySecurityChange).not.toHaveBeenCalled()
     })
 

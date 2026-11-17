@@ -1,25 +1,33 @@
+import type {
+    PreviewSourceTemplate,
+    PreviewDatabaseStrategy,
+} from '@deployer/contracts-entities'
 import type { ResolvedPreviewNode } from '@deployer/project-contracts/modules/service/preview-topology/resolve'
 
 /**
  * PURE preview-topology resolver (dry-run).
  *
  * Walks the dependency graph of a service and shows how a preview WOULD
- * resolve each linked service — WITHOUT deploying anything. The lifecycle
- * engine consumes the same config in a later phase; this is the read-model.
+ * resolve each linked service — WITHOUT deploying anything. The run plan
+ * (`preview-run.plan.ts`) turns this into intents; this is the read-model.
  *
  * Resolution rules (per hop):
  *  - ROOT: the requested service.
- *  - LINKED-PREVIEW: the consumer's `preview.backendResolution.mode ===
- *    'linked-preview'` (or no preview config → default recurse). The
- *    dependency's own subtree resolves too.
- *  - FIXED: `mode === 'fixed'` → reuse a shared environment (e.g. staging).
- *    Recursion stops at this hop.
- *  - MOCK: `mode === 'mock'` → replace the dependency with a mock service.
- *    The swap is validated: mock.implements.contractRef must equal the
- *    replaced service's implementsContract.contractRef. If the mock has no
- *    implementsContract but the replaced service does, the swap FAILS.
- *  - DERIVE: `mode === 'derive'` → resolve environment from an input key
- *    (e.g. pullRequestNumber), fallback if absent.
+ *  - SHARED: reuse a long-lived instance (`targetServiceId`/`targetEnvironment`).
+ *    Nothing is created; teardown owns nothing.
+ *  - STAGING: reuse the dependency's staging instance. Nothing is created.
+ *  - ISOLATED: create one per preview; teardown with the preview, then recurse
+ *    into the dependency's own policy.
+ *  - EPHEMERAL: create per run; teardown with the run.
+ *  - EXTERNAL: link an external URL/credential. Nothing is created.
+ *  - LINKED-PREVIEW (legacy) = isolated; FIXED (legacy) = staging with an
+ *    explicit environment.
+ *  - MOCK: replace the dependency with a mock service. The swap is validated:
+ *    mock.implements.contractRef must equal the replaced service's
+ *    implementsContract.contractRef. A mock with no contract replacing a
+ *    service that declares one FAILS.
+ *  - DERIVE: resolve environment from an input key (e.g. pullRequestNumber),
+ *    fallback if absent.
  *
  * Cycle guard: a visited service is not re-expanded (returns a terminal node).
  */
@@ -31,21 +39,8 @@ export type TopologyServiceRecord = {
     implementsContract?: { contractRef: string; compatibility?: string } | null
     /** Per-service preview template (backendResolution + linkedServices). */
     preview?: {
-        backendResolution?:
-            | { mode: 'linked-preview' }
-            | { mode: 'fixed'; targetEnvironment: string }
-            | { mode: 'mock'; mockRef: string }
-            | {
-                  mode: 'derive'
-                  fromInputKey: string
-                  fallbackEnvironment: string
-              }
-        linkedServices?: {
-            serviceId: string
-            mode?: string
-            mockRef?: string
-            fixedEnvironment?: string
-        }[]
+        backendResolution?: PreviewSourceTemplate['backendResolution']
+        linkedServices?: PreviewSourceTemplate['linkedServices']
     } | null
 }
 
@@ -109,6 +104,7 @@ export function resolvePreviewTopology(
             resolution: kind,
             depth,
             path,
+            ...(kind === 'root' ? { teardown: 'preview' as const } : {}),
         }
         if (!service) {
             base.reason = 'Service not found in context'
@@ -147,19 +143,65 @@ export function resolvePreviewTopology(
                 const child: ResolvedPreviewNode = {
                     serviceId: linked.serviceId,
                     serviceName: linkedService?.name ?? linked.serviceId,
-                    resolution: 'linked-preview',
+                    resolution: 'isolated',
                     depth: depth + 1,
                     path: `${path}/linked:${linked.serviceId}`,
+                    teardown: 'preview',
                     reason: `Declared linked service (mode: ${linked.mode ?? 'inherit'})`,
                 }
-                if (linked.mode === 'fixed' && linked.fixedEnvironment) {
-                    child.resolution = 'fixed'
-                    child.targetEnvironment = linked.fixedEnvironment
-                    child.reason = `Linked service pinned to ${linked.fixedEnvironment}`
-                } else if (linked.mode === 'mock' && linked.mockRef) {
-                    child.resolution = 'mock'
-                    child.mockRef = linked.mockRef
-                    child.reason = 'Linked service replaced by mock'
+                if (linked.envVar) {
+                    child.envVar = linked.envVar
+                    child.consumerServiceId = serviceId
+                }
+                const database = databaseOf(linked.database)
+                if (database) child.database = database
+
+                switch (linked.mode) {
+                    case 'shared':
+                        child.resolution = 'shared'
+                        child.teardown = 'none'
+                        child.targetServiceId = linked.serviceId
+                        child.reason = `Linked service reuses the long-lived instance of "${child.serviceName}"`
+                        break
+                    case 'staging':
+                        child.resolution = 'staging'
+                        child.teardown = 'none'
+                        child.targetEnvironment = 'staging'
+                        child.reason = `Linked service reuses "${child.serviceName}" in staging`
+                        break
+                    case 'isolated':
+                    case 'inherit':
+                        child.reason = `Linked service created for this preview (mode: ${linked.mode})`
+                        break
+                    case 'ephemeral':
+                        child.resolution = 'ephemeral'
+                        child.teardown = 'run'
+                        child.reason =
+                            'Linked service created per run and destroyed with it'
+                        break
+                    case 'external':
+                        child.resolution = 'external'
+                        child.teardown = 'none'
+                        child.externalUrl = linked.externalUrl
+                        if (linked.credentialRef) {
+                            child.externalCredentialRef = linked.credentialRef
+                        }
+                        child.reason = `Linked service is external (${linked.externalUrl ?? 'url not set'})`
+                        break
+                    case 'mock':
+                        child.resolution = 'mock'
+                        child.teardown = 'none'
+                        child.mockRef = linked.mockRef
+                        child.reason = 'Linked service replaced by mock'
+                        break
+                    case 'fixed':
+                        child.resolution = 'fixed'
+                        child.teardown = 'none'
+                        if (linked.fixedEnvironment) {
+                            child.targetEnvironment = linked.fixedEnvironment
+                            child.reason = `Linked service pinned to ${linked.fixedEnvironment}`
+                        }
+                        break
                 }
                 emit(child)
             }
@@ -179,32 +221,109 @@ export function resolvePreviewTopology(
         const childDepth = depth + 1
         const childPath = `${path}/${dep?.name ?? depId}`
 
-        // Default: linked-preview (recurse into the dep's own subtree).
-        if (!resolution || resolution.mode === 'linked-preview') {
+        /** Recurse into the dep's own subtree, then pin the resolution on its root node. */
+        const recurse = (
+            kind: 'isolated' | 'ephemeral',
+            teardown: 'preview' | 'run',
+            reason: string,
+            database?: ResolvedPreviewNode['database']
+        ): void => {
             const before = nodes.length
             resolveNode(depId, 'linked-preview', childDepth, childPath)
-            // Annotate the first emitted node for this dep with the edge reason.
-            if (nodes.length > before) {
-                const emitted = nodes[before]
-                if (emitted) {
-                    emitted.reason = `Linked preview of "${dep?.name ?? depId}" (${edge.isRequired ? 'required' : 'optional'} dep)`
-                }
-            }
+            const emitted = nodes[before]
+            if (!emitted) return
+            emitted.resolution = kind
+            emitted.teardown = teardown
+            if (database) emitted.database = database
+            emitted.reason = `${reason} (${edge.isRequired ? 'required' : 'optional'} dep)`
+        }
+
+        // Default: isolated per preview (recurse into the dep's own subtree).
+        if (!resolution || resolution.mode === 'linked-preview') {
+            recurse(
+                'isolated',
+                'preview',
+                `Created for this preview: "${dep?.name ?? depId}"`
+            )
             return
         }
 
-        // Fixed: reuse a shared environment — recursion stops.
-        if (resolution.mode === 'fixed') {
-            emit({
-                serviceId: depId,
-                serviceName: dep?.name ?? depId,
-                resolution: 'fixed',
-                targetEnvironment: resolution.targetEnvironment,
-                depth: childDepth,
-                path: childPath,
-                reason: `Reuse ${resolution.targetEnvironment} "${dep?.name ?? depId}" — no new instance`,
-            })
-            return
+        switch (resolution.mode) {
+            case 'shared':
+                emit({
+                    serviceId: resolution.targetServiceId ?? depId,
+                    serviceName: dep?.name ?? depId,
+                    resolution: 'shared',
+                    targetServiceId: resolution.targetServiceId ?? depId,
+                    targetEnvironment: resolution.targetEnvironment,
+                    teardown: 'none',
+                    depth: childDepth,
+                    path: childPath,
+                    reason: `Reuse the long-lived instance of "${dep?.name ?? depId}" — no new instance`,
+                })
+                return
+
+            case 'staging':
+                emit({
+                    serviceId: depId,
+                    serviceName: dep?.name ?? depId,
+                    resolution: 'staging',
+                    targetEnvironment: 'staging',
+                    database: databaseOf(resolution.database),
+                    teardown: 'none',
+                    depth: childDepth,
+                    path: childPath,
+                    reason: `Reuse staging "${dep?.name ?? depId}" — no new instance`,
+                })
+                return
+
+            case 'isolated':
+                recurse(
+                    'isolated',
+                    'preview',
+                    `Created for this preview: "${dep?.name ?? depId}"`,
+                    databaseOf(resolution.database)
+                )
+                return
+
+            case 'ephemeral':
+                recurse(
+                    'ephemeral',
+                    'run',
+                    `Created per run and destroyed with it: "${dep?.name ?? depId}"`,
+                    databaseOf(resolution.database)
+                )
+                return
+
+            case 'external':
+                emit({
+                    serviceId: depId,
+                    serviceName: dep?.name ?? depId,
+                    resolution: 'external',
+                    externalUrl: resolution.url,
+                    externalCredentialRef: resolution.credentialRef,
+                    teardown: 'none',
+                    depth: childDepth,
+                    path: childPath,
+                    reason: `External link "${dep?.name ?? depId}" (${resolution.url})`,
+                })
+                return
+
+            case 'fixed':
+                emit({
+                    serviceId: depId,
+                    serviceName: dep?.name ?? depId,
+                    resolution: 'fixed',
+                    targetEnvironment: resolution.targetEnvironment,
+                    teardown: 'none',
+                    depth: childDepth,
+                    path: childPath,
+                    reason: `Reuse ${resolution.targetEnvironment} "${dep?.name ?? depId}" — no new instance`,
+                })
+                return
+
+            default:
+                break
         }
 
         // Derive: environment from input key w/ fallback — recursion stops.
@@ -252,6 +371,7 @@ export function resolvePreviewTopology(
                 mockRef: resolution.mockRef,
                 mockValidated: validated,
                 contractRef: depContract ?? undefined,
+                teardown: 'none',
                 depth: childDepth,
                 path: childPath,
                 reason,
@@ -266,4 +386,19 @@ export function resolvePreviewTopology(
     resolveNode(rootId, 'root', 0, 'root')
 
     return { nodes, contracts }
+}
+
+/** Flatten the declared DB strategy into the flat shape the read-model node carries. */
+function databaseOf(
+    strategy: PreviewDatabaseStrategy | undefined
+): ResolvedPreviewNode['database'] {
+    if (!strategy) return undefined
+    if (strategy.mode !== 'seeded') return { mode: strategy.mode }
+    return {
+        mode: 'seeded',
+        seedKind: strategy.seed.kind,
+        ...(strategy.seed.kind === 'backup' && strategy.seed.backupId
+            ? { backupId: strategy.seed.backupId }
+            : {}),
+    }
 }

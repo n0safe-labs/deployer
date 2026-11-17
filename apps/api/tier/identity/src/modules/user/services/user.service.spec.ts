@@ -10,6 +10,8 @@ import {
 } from '@n0safe-labs/effect-core'
 import { ForbiddenError } from '@n0safe-labs/errors'
 
+import { capabilitiesOfRole, platformRoleRank } from '@deployer/auth/authz'
+
 import { DatabasePort } from '@identity/core/database/database.port'
 import { ApprovalService } from '@identity/modules/approval/approval.service'
 import { AuditService } from '@identity/modules/audit/audit.service'
@@ -132,6 +134,16 @@ describe('UserService', () => {
                     // Role existence is a data question; this spec provides it as "every catalog role exists".
                     Effect.provideService(RoleService, {
                         isKnownPlatformRole: () => Effect.succeed(true),
+                        platformRole: (name: string) =>
+                            Effect.succeed(
+                                true
+                                    ? {
+                                          name,
+                                          rank: platformRoleRank(name),
+                                          permissions: [...capabilitiesOfRole(name)],
+                                      }
+                                    : null
+                            ),
                         list: () => Effect.succeed([]),
                     } as unknown as RoleService['Service']),
                     Effect.provideService(AuditService, {
@@ -258,6 +270,16 @@ describe('UserService', () => {
                 } as unknown as StepUpService['Service']),
                 Effect.provideService(RoleService, {
                     isKnownPlatformRole: () => Effect.succeed(true),
+                    platformRole: (name: string) =>
+                        Effect.succeed(
+                            true
+                                ? {
+                                      name,
+                                      rank: platformRoleRank(name),
+                                      permissions: [...capabilitiesOfRole(name)],
+                                  }
+                                : null
+                        ),
                     list: () => Effect.succeed([]),
                 } as unknown as RoleService['Service']),
                 Effect.provideService(AuditService, {
@@ -356,6 +378,16 @@ describe('UserService', () => {
                 } as unknown as StepUpService['Service']),
                 Effect.provideService(RoleService, {
                     isKnownPlatformRole: () => Effect.succeed(true),
+                    platformRole: (name: string) =>
+                        Effect.succeed(
+                            true
+                                ? {
+                                      name,
+                                      rank: platformRoleRank(name),
+                                      permissions: [...capabilitiesOfRole(name)],
+                                  }
+                                : null
+                        ),
                     list: () => Effect.succeed([]),
                 } as unknown as RoleService['Service']),
                 Effect.provideService(AuditService, {
@@ -393,6 +425,16 @@ describe('UserService', () => {
                     // A deployment that renames a role in code but has not re-seeded must not write the old name.
                     Effect.provideService(RoleService, {
                         isKnownPlatformRole: () => Effect.succeed(false),
+                        platformRole: (name: string) =>
+                            Effect.succeed(
+                                false
+                                    ? {
+                                          name,
+                                          rank: platformRoleRank(name),
+                                          permissions: [...capabilitiesOfRole(name)],
+                                      }
+                                    : null
+                            ),
                         list: () => Effect.succeed([]),
                     } as unknown as RoleService['Service']),
                     Effect.provideService(AuditService, {
@@ -428,6 +470,16 @@ describe('UserService', () => {
                     } as unknown as StepUpService['Service']),
                     Effect.provideService(RoleService, {
                         isKnownPlatformRole: () => Effect.succeed(true),
+                        platformRole: (name: string) =>
+                            Effect.succeed(
+                                true
+                                    ? {
+                                          name,
+                                          rank: platformRoleRank(name),
+                                          permissions: [...capabilitiesOfRole(name)],
+                                      }
+                                    : null
+                            ),
                         list: () => Effect.succeed([]),
                     } as unknown as RoleService['Service']),
                     Effect.provideService(AuditService, {
@@ -466,6 +518,16 @@ describe('UserService', () => {
                     } as unknown as StepUpService['Service']),
                     Effect.provideService(RoleService, {
                         isKnownPlatformRole: () => Effect.succeed(true),
+                        platformRole: (name: string) =>
+                            Effect.succeed(
+                                true
+                                    ? {
+                                          name,
+                                          rank: platformRoleRank(name),
+                                          permissions: [...capabilitiesOfRole(name)],
+                                      }
+                                    : null
+                            ),
                         list: () => Effect.succeed([]),
                     } as unknown as RoleService['Service']),
                     Effect.provideService(AuditService, {
@@ -498,6 +560,16 @@ describe('UserService', () => {
                 } as unknown as StepUpService['Service']),
                 Effect.provideService(RoleService, {
                     isKnownPlatformRole: () => Effect.succeed(true),
+                    platformRole: (name: string) =>
+                        Effect.succeed(
+                            true
+                                ? {
+                                      name,
+                                      rank: platformRoleRank(name),
+                                      permissions: [...capabilitiesOfRole(name)],
+                                  }
+                                : null
+                        ),
                     list: () => Effect.succeed([]),
                 } as unknown as RoleService['Service']),
                 Effect.provideService(AuditService, {
@@ -540,6 +612,16 @@ describe('UserService', () => {
                     } as unknown as StepUpService['Service']),
                     Effect.provideService(RoleService, {
                         isKnownPlatformRole: () => Effect.succeed(true),
+                        platformRole: (name: string) =>
+                            Effect.succeed(
+                                true
+                                    ? {
+                                          name,
+                                          rank: platformRoleRank(name),
+                                          permissions: [...capabilitiesOfRole(name)],
+                                      }
+                                    : null
+                            ),
                         list: () => Effect.succeed([]),
                     } as unknown as RoleService['Service']),
                     Effect.provideService(AuditService, {

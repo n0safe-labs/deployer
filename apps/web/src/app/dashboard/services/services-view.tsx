@@ -30,6 +30,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/table'
 
 import {
+    PageFrame,
     PageHeader,
     PageErrorState,
     ScopeLabel,
@@ -39,7 +40,6 @@ import {
     EmptyState,
     FilteredEmptyState,
 } from '@/components/dashboard'
-import { PageSkeleton } from '@/components/dashboard/Skeletons'
 import { useDeploymentList } from '@/domains/deployment/hooks'
 import { useProjectList } from '@/domains/project/hooks'
 import { useServiceList } from '@/domains/service/hooks'
@@ -125,7 +125,13 @@ export function ServicesView() {
     if (servicesQuery.isLoading) {
         return (
             <div className="space-y-4">
-                <PageSkeleton label="Loading services" blocks={1} />
+                {/* Same frame the route fallback paints: the real header never
+                    disappears into header bones and the first block keeps its height. */}
+                <PageFrame
+                    eyebrow="Workloads"
+                    title="Services"
+                    description="Every service of every project, with whether it is switched on and how its latest deployment went. Open one to deploy, configure or read its logs."
+                />
                 {slow ? (
                     <p
                         role="status"

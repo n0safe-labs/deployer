@@ -167,3 +167,27 @@ export const localEventOutbox = pgTable(
             .where(sql`${table.eventId} is not null`),
     ]
 )
+
+/**
+ * Which named consumers already handled one outbox row.
+ *
+ * A retried row must reach every consumer EXACTLY ONCE-EFFECTIVELY across restarts, and the in-memory registry forgets
+ * what it delivered when a process dies. One row per (outbox row, consumer) makes the retry skip what already ran —
+ * the durable half of `ARCH-062`.
+ */
+export const eventConsumerDeliveries = pgTable(
+    'event_consumer_deliveries',
+    {
+        outboxId: uuid('outbox_id').notNull(),
+        consumer: text('consumer').notNull(),
+        deliveredAt: timestamp('delivered_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        uniqueIndex('event_consumer_deliveries_key').on(
+            table.outboxId,
+            table.consumer
+        ),
+    ]
+)

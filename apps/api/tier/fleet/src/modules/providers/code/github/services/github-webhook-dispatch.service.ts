@@ -235,6 +235,9 @@ export class GithubWebhookDispatchService extends Context.Service<
             | LifecycleRequirements
             | ProvisioningRequirements
             | PreviewCleanupPolicy
+            | NamingRequirements
+            | DomainRouting
+            | RequirementsOf<DomainRoutingShape>
         > {
             return Effect.gen(function* () {
                 const trigger = input.merged ? 'merge' : 'close'
@@ -252,8 +255,24 @@ export class GithubWebhookDispatchService extends Context.Service<
                     } satisfies PreviewDispatchResult
                 }
 
-                // Resolve the preview name that was originally created for this PR
-                const previewName = `pr-${String(input.prNumber)}`
+                // DEPLOY-104: resolve the SAME name the create path used. The
+                // hardcoded `pr-<n>` diverged from the naming service as soon as
+                // the URL pattern changed, so cleanup missed its own preview.
+                const routing = yield* DomainRouting
+                const urls = yield* routing.resolveServiceUrls(input.serviceId)
+                const primary = urls.find((u) => u.isPrimary) ?? urls[0]
+                const urlPattern = primary?.domain
+                    ? `preview-pr-{{pr_number}}.${primary.domain}`
+                    : 'preview-pr-{{pr_number}}'
+                const naming = yield* PreviewNaming
+                const previewNaming = yield* naming.buildPreviewName({
+                    serviceId: input.serviceId,
+                    branchName: input.branchName,
+                    prNumber: input.prNumber,
+                    urlPattern,
+                    namingStrategy: 'pr',
+                })
+                const previewName = previewNaming.previewName
 
                 const lifecycle = yield* PreviewLifecycleEventService
                 yield* lifecycle.emitEffect(

@@ -152,3 +152,37 @@ See `docs/edge-mesh-architecture.md` and `docs/mesh/*` for the full model.
 | swarm is unavailable | supervisors report `unavailable` (never spawn a container copy); the CLI's `doctor` reports the engine state |
 | an operator changes participation | the cluster UI writes `swarmConfig`; `converge()` re-runs; no restart needed |
 | a rescheduled BFF changes node | Traefik re-resolves `bff` by DNS — **no route change** |
+
+## 7.9 Image distribution and registry credentials
+
+A build happens on **one** node. If the resulting image only exists in that node's
+engine, a task the scheduler places elsewhere cannot start. Two things make the
+image portable, and both are explicit:
+
+1. **A registry credential store.** Fleet owns `registries`
+   (`packages/nest/schema/src/global/fleet/registries.ts`): `name`, `host`
+   (the registry as it appears in an image reference — `ghcr.io`,
+   `registry.example:5000`, `docker.io`), `username`, an `encryptedText`
+   password, and `isActive`, unique on `host`. The contract is
+   `providers.registry.*` (`list/create/update/delete/checkConnection`) and its
+   read model has **no credential field**: the service maps rows through one
+   private `toView`, so a decrypted secret cannot reach a response. The password
+   appears only in the create/update inputs, and only to rotate it.
+   `RegistriesService.authForImage(image)` is the consumer seam: it answers the
+   `authconfig` (`X-Registry-Auth`) for the image's host through
+   `@deployer/docker`'s `resolveRegistryAuth`, or `null` for a public image.
+   `checkConnection` probes `GET /v2/` with the stored credential and reports
+   `{reachable, status, detail}` — an unreachable registry is a result, not a 500.
+
+2. **Push, then deploy the digest.** `@deployer/docker`'s `images.push` returns
+   a `PushedImage` whose repo digest is read back from the engine's
+   `RepoDigests`; the builder's `RegistryPublisher` pushes the built tag and the
+   deployment records `metadata.artifact.digest`. A tag is mutable and a digest
+   is not, so the digest reference — not the local tag — is what another node
+   should pull.
+
+What is still missing (tracked as `CLUSTER-049`/`CLUSTER-051`): the runner/publisher
+resolves its push credential from `DEPLOYER_REGISTRY` env today, not from the
+store, and the swarm runner does not yet pass `with-registry-auth` /
+`registryAuth` for a private image. The store and the auth resolver exist so that
+is a wiring change, not a new subsystem.

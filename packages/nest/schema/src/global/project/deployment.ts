@@ -7,6 +7,8 @@ import {
     uuid,
     jsonb,
     pgEnum,
+    index,
+    uniqueIndex,
     type AnyPgColumn,
 } from 'drizzle-orm/pg-core'
 
@@ -16,7 +18,10 @@ import {
     serviceRunnerTypeSchema,
     serviceTypeSchema,
 } from '@deployer/contracts-common'
-import type { NetworkDnsRecordType } from '@deployer/contracts-entities'
+import type {
+    NetworkDnsRecordType,
+    PreviewDatabaseStrategy,
+} from '@deployer/contracts-entities'
 import { user } from '@deployer/nest-schema/global/identity/auth'
 import { sourceTypeEnum } from '@deployer/nest-schema/global/platform/deployment'
 import { environments } from '@deployer/nest-schema/global/project/environment'
@@ -27,8 +32,11 @@ import {
 } from '@deployer/nest-schema/global/runtime/deployment'
 import { zodEnumToPgEnumValues } from '@deployer/nest-schema/global/utils/zod-enum'
 
-import { encryptedText } from '../../codecs/codec-registry'
+import { encryptedJson, encryptedText } from '../../codecs/codec-registry'
 import { traefikConfigBuilder } from '../../codecs/codec-registry'
+
+/** JSONB column hint only: the zod schema in contracts-entities is the real validation. */
+type PreviewDatabaseStrategyValue = PreviewDatabaseStrategy
 
 // Enums for deployment-related types
 // project_role is the SSOT PROJECT_ROLES (owner/maintainer/deployer/viewer) —
@@ -128,8 +136,19 @@ export const services = pgTable('services', {
     // RUNTIME CONFIGURATION
     // ==========================================
     port: integer('port'), // Main service port
-    environmentVariables: jsonb('environment_variables').$type<
+    // Encrypted at rest (PROJ-020): the whole map is sealed, so a backup or a
+    // log line sees no variable name and no value. The driver form is a jsonb
+    // scalar holding the envelope; the column stays jsonb.
+    environmentVariables: encryptedJson('environment_variables').$type<
         Record<string, string>
+    >(),
+    /**
+     * Which keys of {@link environmentVariables} are SECRETS (PROJ-021): reads
+     * return their value masked, and an update replaces a value only when the
+     * caller sends a new one. Key NAMES only — never a value.
+     */
+    secretEnvironmentVariables: jsonb('secret_environment_variables').$type<
+        string[]
     >(),
     resourceLimits: jsonb('resource_limits').$type<{
         memory?: string // e.g., "512m", "1g", "2g"
@@ -194,6 +213,20 @@ export const services = pgTable('services', {
     // resolve their backend dependencies). See preview-template.schema.ts.
     preview: jsonb('preview').$type<{
         backendResolution:
+            | {
+                  mode: 'shared'
+                  targetServiceId?: string
+                  targetEnvironment?: string
+              }
+            | { mode: 'staging'; database?: PreviewDatabaseStrategyValue }
+            | { mode: 'isolated'; database?: PreviewDatabaseStrategyValue }
+            | { mode: 'ephemeral'; database?: PreviewDatabaseStrategyValue }
+            | {
+                  mode: 'external'
+                  url: string
+                  credentialRef?: string
+              }
+            // legacy vocabulary, still resolved
             | { mode: 'linked-preview' }
             | { mode: 'fixed'; targetEnvironment: string }
             | { mode: 'mock'; mockRef: string; engine?: string }
@@ -204,9 +237,21 @@ export const services = pgTable('services', {
               }
         linkedServices?: {
             serviceId: string
-            mode?: 'inherit' | 'mock' | 'fixed'
+            mode?:
+                | 'inherit'
+                | 'shared'
+                | 'staging'
+                | 'isolated'
+                | 'ephemeral'
+                | 'external'
+                | 'mock'
+                | 'fixed'
             mockRef?: string
             fixedEnvironment?: string
+            envVar?: string
+            database?: PreviewDatabaseStrategyValue
+            externalUrl?: string
+            credentialRef?: string
         }[]
         subdomainTemplate?: string
     }>(),
@@ -265,42 +310,76 @@ export const serviceDependencies = pgTable('service_dependencies', {
         .notNull()
         .references(() => services.id, { onDelete: 'cascade' }),
     isRequired: boolean('is_required').default(true).notNull(),
+    /**
+     * PROJ-164: how a cascade/preview treats this dependency target. Stored on
+     * the edge (not the service) because the same service can be shared from one
+     * consumer and isolated from another. `{}` means the pre-164 behaviour
+     * (`mode: 'shared'`, no link injection).
+     */
+    targetConfig: jsonb('target_config')
+        .$type<{
+            mode: 'shared' | 'staging' | 'isolated' | 'ephemeral' | 'external'
+            environment: string | null
+            link: Record<string, string>
+            seed: 'none' | 'schema' | 'latest-backup'
+            lifecycle: 'destroy' | 'keep'
+        }>()
+        .default({
+            mode: 'shared',
+            environment: null,
+            link: {},
+            seed: 'none',
+            lifecycle: 'destroy',
+        })
+        .notNull(),
     createdAt: timestamp('created_at')
         .$defaultFn(() => new Date())
         .notNull(),
 })
 
 // Project collaborators - team access management
-export const projectCollaborators = pgTable('project_collaborators', {
-    id: uuid('id').primaryKey().defaultRandom(),
-    projectId: uuid('project_id')
-        .notNull()
-        .references(() => projects.id, { onDelete: 'cascade' }),
-    userId: text('user_id')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
-    role: projectRoleEnum('role').default('viewer').notNull(),
-    permissions: jsonb('permissions').$type<{
-        canDeploy?: boolean
-        canManageServices?: boolean
-        canManageCollaborators?: boolean
-        canViewLogs?: boolean
-        canDeleteDeployments?: boolean
-    }>(),
-    invitedBy: text('invited_by').references(() => user.id, {
-        onDelete: 'set null',
-    }),
-    invitedAt: timestamp('invited_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-    acceptedAt: timestamp('accepted_at'),
-    createdAt: timestamp('created_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-    updatedAt: timestamp('updated_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-})
+export const projectCollaborators = pgTable(
+    'project_collaborators',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        projectId: uuid('project_id')
+            .notNull()
+            .references(() => projects.id, { onDelete: 'cascade' }),
+        userId: text('user_id')
+            .notNull()
+            .references(() => user.id, { onDelete: 'cascade' }),
+        role: projectRoleEnum('role').default('viewer').notNull(),
+        permissions: jsonb('permissions').$type<{
+            canDeploy?: boolean
+            canManageServices?: boolean
+            canManageCollaborators?: boolean
+            canViewLogs?: boolean
+            canDeleteDeployments?: boolean
+        }>(),
+        invitedBy: text('invited_by').references(() => user.id, {
+            onDelete: 'set null',
+        }),
+        invitedAt: timestamp('invited_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        acceptedAt: timestamp('accepted_at'),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        // One membership per (project, user): two concurrent invites of the same person must
+        // race in the database and produce ONE row, not two rows (two grants, two events).
+        uniqueIndex('project_collaborators_project_user_uniq').on(
+            table.projectId,
+            table.userId
+        ),
+        index('project_collaborators_user_idx').on(table.userId),
+    ]
+)
 
 // Webhooks table - manage webhook endpoints and secrets
 export const webhooks = pgTable('webhooks', {

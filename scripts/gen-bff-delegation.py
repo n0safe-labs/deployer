@@ -72,6 +72,7 @@ TARGETS: list[tuple[str, str, str, str, str]] = [
     ("docker", "runtime", "dockerContract", "runtime", "@deployer/runtime-contracts"),
     ("cluster", "fleet", "clusterContract", "fleet", "@deployer/fleet-contracts"),
     ("nodes", "fleet", "nodesContract", "fleet", "@deployer/fleet-contracts"),
+    ("previews", "fleet", "previewsContract", "fleet", "@deployer/fleet-contracts"),
     ("providers", "fleet", "providersContract", "fleet", "@deployer/fleet-contracts"),
     ("providerSchema", "fleet", "providerSchemaContract", "fleet", "@deployer/fleet-contracts"),
     ("reachability", "fleet", "reachabilityContract", "fleet", "@deployer/fleet-contracts"),
@@ -278,7 +279,7 @@ HEADER = '''/**
  * several and join the answers, and what the removed proxy middleware could not do,
  * because it relayed bytes it never parsed.
  *
- * ── WHY THERE IS NO `requireAuth()` HERE ────────────────────────────────────
+ * ── WHY THERE IS NO `requireAuth()` HERE, AND WHAT IS DECLARED INSTEAD ──────
  * Authorization is a property of the PROCEDURE, and the service enforces it on the leg it
  * receives (it applies `requireAuth()`, `requireMesh()` and role gates to the procedures
  * that need them). Re-applying a blanket session requirement at the BFF would BREAK the
@@ -286,6 +287,11 @@ HEADER = '''/**
  * setup surface — and would put one policy in two places, where the copy that drifts is
  * the one nobody reads. The caller's credentials still travel (see `service-auth-context`),
  * so the service decides with the real session in hand.
+ *
+ * `accessDelegated(reason)` says exactly that to the boot audit: the decision belongs to
+ * `{service}`, and this route is listed in the audit's delegated surface rather than in the
+ * public one. It is a declaration, not an omission — an empty chain would make the BFF
+ * unenforceable, which is what `AUTHZ-012` exists to remove.
  *
  * ── WHY THE CLIENT BINDS THE NAMESPACE CONTRACT ─────────────────────────────
  * `clients.effectFor(service, <namespaceContract>)` — not the service's combined contract. The
@@ -295,9 +301,9 @@ HEADER = '''/**
  * unambiguous by construction, with no aliasing rules to remember.
  *
  * ── WHY THE HANDLER YIELDS THE CLIENTS ──────────────────────────────────────
- * Every endpoint here is `procedure(contract).effect(...)`, the one handler form the
- * requirement audit understands. The registry is an Effect service (`ServiceClients`), so a
- * missing provider is a build error rather than a boot-time `undefined`.
+ * Every endpoint here is `procedure(contract).use(accessDelegated(…)).effect(...)`, the one
+ * handler form the requirement audit understands. The registry is an Effect service
+ * (`ServiceClients`), so a missing provider is a build error rather than a boot-time `undefined`.
  *
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
@@ -305,7 +311,7 @@ HEADER = '''/**
 import {{ Controller }} from "@nestjs/common";
 import {{ Implement }} from "@orpc/nest";
 
-import {{ procedure }} from "@deployer/nest-effect";
+import {{ accessDelegated, procedure }} from "@deployer/nest-effect";
 import {{ {const} }} from "{import_pkg}";
 
 import {{ ServiceClients }} from "../../../clients/service-clients";
@@ -344,10 +350,10 @@ def main() -> None:
         nest_effect = "@deployer/nest-effect"
         if import_pkg < nest_effect:
             body = body.replace(
-                f'import {{ procedure }} from "{nest_effect}";\n'
+                f'import {{ accessDelegated, procedure }} from "{nest_effect}";\n'
                 f'import {{ {const} }} from "{import_pkg}";',
                 f'import {{ {const} }} from "{import_pkg}";\n'
-                f'import {{ procedure }} from "{nest_effect}";',
+                f'import {{ accessDelegated, procedure }} from "{nest_effect}";',
             )
 
         seen_methods: set[str] = set()
@@ -375,7 +381,9 @@ def main() -> None:
             body += (
                 f"\n\t@Implement({expr})\n"
                 f"\t{method}() {{\n"
-                f"\t\treturn procedure({expr}).effect(function* ({{ input }}) {{\n"
+                f"\t\treturn procedure({expr})\n"
+                f'\t\t\t.use(accessDelegated("{service} decides this procedure; the BFF forwards the caller credentials"))\n'
+                f"\t\t\t.effect(function* ({{ input }}) {{\n"
                 f"\t\t\tconst clients = yield* ServiceClients;\n"
                 f'\t\t\treturn yield* clients.effectFor("{service}", {const}){callee}(input);\n'
                 f"\t\t}});\n"

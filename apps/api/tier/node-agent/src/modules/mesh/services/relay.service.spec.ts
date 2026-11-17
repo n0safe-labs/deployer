@@ -400,6 +400,7 @@ describe('MeshRelay', () => {
                         address: `ws://${target}`,
                         overlay: null,
                         labels: {},
+                        freshLinks: [],
                     },
                     teacher
                 )
@@ -430,6 +431,8 @@ describe('MeshRelay', () => {
                 forwarded: 0,
                 noRoute: 0,
                 unreachable: 0,
+                udpRelayed: 0,
+                udpDropped: 0,
             })
         })
 
@@ -464,6 +467,8 @@ describe('MeshRelay', () => {
                 forwarded: 1,
                 noRoute: 0,
                 unreachable: 1,
+                udpRelayed: 0,
+                udpDropped: 0,
             })
         })
 
@@ -618,6 +623,8 @@ describe('MeshRelay', () => {
                 forwarded: 0,
                 noRoute: 0,
                 unreachable: 0,
+                udpRelayed: 0,
+                udpDropped: 0,
             })
         })
 
@@ -668,6 +675,8 @@ describe('MeshRelay', () => {
                 forwarded: 2,
                 noRoute: 0,
                 unreachable: 1,
+                udpRelayed: 0,
+                udpDropped: 0,
             })
         })
     })

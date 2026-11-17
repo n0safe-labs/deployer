@@ -849,12 +849,60 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     describe('concurrency', () => {
+        const peerClaimedJob = {
+            id: 'queue-job-peer',
+            idempotencyKey: 'deploy:peer:1',
+            lockToken: 'lock-token-peer',
+        }
+
+        it('starts ONE build for a duplicate delivery of the same idempotency key', async () => {
+            // The durable queue dedupes on the key; the second claim finds nothing to claim.
+            let claims = 0
+            deploymentService.claimQueueJobByIdempotencyKey.mockImplementation(
+                () =>
+                    Promise.resolve(
+                        claims++ === 0 ? claimedJob : null
+                    )
+            )
+            deploymentArtifactBuilderService.buildContainerizedArtifact.mockResolvedValue(
+                'deployer/service:dup'
+            )
+
+            await Promise.all([
+                run(
+                    worker.processQueueJob(
+                        createQueueJob('dup-a', 'deploy:dup:1')
+                    )
+                ),
+                run(
+                    worker.processQueueJob(
+                        createQueueJob('dup-b', 'deploy:dup:1')
+                    )
+                ),
+            ])
+
+            expect(
+                deploymentArtifactBuilderService.buildContainerizedArtifact
+            ).toHaveBeenCalledTimes(1)
+            expect(deploymentService.completeQueueJob).toHaveBeenCalledTimes(1)
+            expect(deploymentService.failQueueJob).not.toHaveBeenCalled()
+        })
+
         /** Delivers three jobs and reports the highest number of builds that were running at once. */
-        const peakParallelBuilds = async (): Promise<number> => {
+        const peakParallelBuilds = async (options: {
+            concurrency?: number
+            sameService?: boolean
+        } = {}): Promise<number> => {
             const jobs = Effect.runSync(Queue.unbounded<DeploymentQueueJob>())
             queueLifecycle = {
                 jobQueued: Stream.fromQueue(jobs),
                 jobCancelled: Stream.empty,
+            }
+            const previousConcurrency = process.env.DEPLOYMENT_WORKER_CONCURRENCY
+            if (options.concurrency !== undefined) {
+                process.env.DEPLOYMENT_WORKER_CONCURRENCY = String(
+                    options.concurrency
+                )
             }
             const instance = makeWorker()
             let running = 0
@@ -881,18 +929,48 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             const worker = Effect.runFork(instance.run())
             // The reader attaches on its first pull; offering before that would publish into nothing.
             await Effect.runPromise(Effect.yieldNow)
-            for (const id of ['a', 'b', 'c'])
+            for (const id of ['a', 'b', 'c']) {
+                const job = createQueueJob(`job-${id}`, `key-${id}`)
                 Queue.offerUnsafe(
                     jobs,
-                    createQueueJob(`job-${id}`, `key-${id}`)
+                    options.sameService === true
+                        ? {
+                              ...job,
+                              payload: {
+                                  ...job.payload,
+                                  serviceId: 'service-shared',
+                              },
+                          }
+                        : job
                 )
-            await new Promise((resolve) => setTimeout(resolve, 400))
+            }
+            await new Promise((resolve) => setTimeout(resolve, 500))
             await Effect.runPromise(Fiber.interrupt(worker))
+            if (previousConcurrency === undefined) {
+                delete process.env.DEPLOYMENT_WORKER_CONCURRENCY
+            } else {
+                process.env.DEPLOYMENT_WORKER_CONCURRENCY = previousConcurrency
+            }
             return peak
         }
 
         it('runs one job at a time by default', async () => {
             expect(await peakParallelBuilds()).toBe(1)
+        })
+
+        it('runs independent services in parallel when the operator raises the cap', async () => {
+            expect(await peakParallelBuilds({ concurrency: 2 })).toBe(2)
+        })
+
+        it('never runs two jobs of the SAME service at once, even above one slot', async () => {
+            // Two deployments of one service race the same container, route and image tag: the
+            // per-service permit is what makes a raised cap safe.
+            expect(
+                await peakParallelBuilds({
+                    concurrency: 2,
+                    sameService: true,
+                })
+            ).toBe(1)
         })
     })
 })

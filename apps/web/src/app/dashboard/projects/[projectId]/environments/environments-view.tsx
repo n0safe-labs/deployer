@@ -218,6 +218,7 @@ export function DashboardProjectEnvironmentsView() {
             <PageSkeleton
                 blocks={3}
                 withStrip={false}
+                header={false}
                 label="Loading environments"
             />
         )

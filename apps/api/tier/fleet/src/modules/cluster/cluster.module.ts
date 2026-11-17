@@ -4,7 +4,6 @@ import {
     ClusterNodeInventoryRepository,
     type ClusterNodeInventoryRepositoryShape,
 } from '@deployer/node-state'
-import { ClusterNodeRepository } from '@deployer/node-state'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import {
     CoreEventStreamPoolService,
@@ -12,6 +11,7 @@ import {
 } from '@deployer/shared/core/modules/events/base/index'
 import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 import { LocalEventOutboxDispatcherService } from '@deployer/shared/core/modules/events/outbox/local-event-outbox-dispatcher.service'
+import { NodeNetworkConfigRepository } from '@deployer/shared/core/modules/reachability/repositories/node-network-config.repository'
 import { SwarmCoreModule } from '@deployer/shared/core/modules/swarm/swarm.module'
 import {
     SwarmCluster,
@@ -21,9 +21,14 @@ import {
     type SwarmFleetShape,
 } from '@deployer/swarm'
 
+import { ReachabilityModule } from '@/modules/reachability/reachability.module'
+import { IngressEdgeService } from '@/modules/reachability/services/ingress-edge.service'
+
 import {
-    ClusterNodeRepoPort,
+    MeshMemberRevokePort,
+    NodeEventPort,
     NodeInventoryPort,
+    NodeNetworkConfigPort,
     SwarmClusterPort,
     SwarmFleetPort,
     SwarmParticipationPort,
@@ -41,7 +46,14 @@ import { ClusterService } from './services/cluster.service'
 export class ClusterModule extends createModuleContext({
     // `SwarmCoreModule` exports the config tags the swarm services now yield too, which is what the
     // cluster ports forward.
-    imports: [SwarmCoreModule, CoreDockerModule, EventsModule],
+    // `ReachabilityModule` owns the mesh revoke the remove-node saga calls; the node-network-config
+    // row it cleans up comes from the reachability core.
+    imports: [
+        SwarmCoreModule,
+        CoreDockerModule,
+        EventsModule,
+        ReachabilityModule,
+    ],
     controllers: [ClusterController],
     providers: [
         // Plain aliases. Each port carries the package's own shape, so its members declare
@@ -50,10 +62,23 @@ export class ClusterModule extends createModuleContext({
         { provide: SwarmClusterPort, useExisting: SwarmCluster },
         { provide: SwarmFleetPort, useExisting: SwarmFleet },
         { provide: SwarmParticipationPort, useExisting: SwarmParticipation },
-        { provide: ClusterNodeRepoPort, useExisting: ClusterNodeRepository },
         {
             provide: NodeInventoryPort,
             useExisting: ClusterNodeInventoryRepository,
+        },
+        // The remove-node saga's crossing points (CLUSTER-018): the mesh agent, the node's
+        // public-address row and the event bus. Each is `useExisting` over the module that owns it.
+        {
+            provide: MeshMemberRevokePort,
+            useExisting: IngressEdgeService,
+        },
+        {
+            provide: NodeNetworkConfigPort,
+            useExisting: NodeNetworkConfigRepository,
+        },
+        {
+            provide: NodeEventPort,
+            useExisting: LocalEventOutboxDispatcherService,
         },
         {
             provide: ClusterEvents,

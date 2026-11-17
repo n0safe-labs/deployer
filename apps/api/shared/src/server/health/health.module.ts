@@ -6,12 +6,14 @@ import { declareModule, serviceLifecycle } from '@deployer/nest-effect'
 
 import { GLOBAL_DATABASE_POOL } from '../../core/modules/database/database-connection'
 import { LocalEventOutboxDispatcherService } from '../../core/modules/events/outbox/local-event-outbox-dispatcher.service'
+import { authzBootReadiness } from '../../core/authz/boot-invariant'
 
 import {
     HealthRegistry,
     type HealthIndicatorEntry,
 } from './health-registry.service'
 import { HealthTransitionSubscriber } from './health-transition-subscriber'
+import { indicatorFor } from './indicators/indicator-result'
 import { DatabaseHealthIndicator } from './indicators/database.indicator'
 import { DiskHealthIndicator } from './indicators/disk.indicator'
 import { MemoryHealthIndicator } from './indicators/memory.indicator'
@@ -29,7 +31,14 @@ export const INDICATORS = {
     /** Local + the database, including "has anyone migrated it". */
     database: ['memory', 'disk', 'database', 'migrations'] as const,
     /** The full set. */
-    platform: ['memory', 'disk', 'database', 'migrations', 'redis'] as const,
+    platform: [
+        'memory',
+        'disk',
+        'database',
+        'migrations',
+        'redis',
+        'authz',
+    ] as const,
 } as const
 
 export type IndicatorSet = keyof typeof INDICATORS
@@ -177,7 +186,11 @@ export class HealthModule {
                             publisher:
                                 | LocalEventOutboxDispatcherService['Service']
                                 | undefined
-                        ) => new HealthTransitionSubscriber.live(registry, publisher ?? null),
+                        ) =>
+                            new HealthTransitionSubscriber.live(
+                                registry,
+                                publisher ?? null
+                            ),
                         inject: [
                             HealthRegistry,
                             {
@@ -257,6 +270,31 @@ function entriesFor(
             case 'disk':
                 return entry('disk', 'free space on the data volume', () =>
                     indicators.disk.check()
+                )
+            case 'authz':
+                // `SEC-081`: identity records the boot invariant (an accessible catalogue with an active owner). A service
+                // that never evaluated it reports `up` with `evaluated: false` — an unasked question must not make an
+                // unrelated service not-ready — while a recorded violation turns readiness down, which is the point.
+                return entry(
+                    'authz',
+                    'system roles exist and an active owner can administer the platform',
+                    () =>
+                        Effect.sync(() => {
+                            const readiness = authzBootReadiness()
+                            if (readiness === null) {
+                                return indicatorFor('authz').up({
+                                    evaluated: false,
+                                })
+                            }
+                            return readiness.ready
+                                ? indicatorFor('authz').up({ evaluated: true })
+                                : indicatorFor('authz').down({
+                                      evaluated: true,
+                                      violations: readiness.violations.map(
+                                          (violation) => violation.code
+                                      ),
+                                  })
+                        })
                 )
             default:
                 // Unreachable for a named set; throwing keeps a typo from becoming a

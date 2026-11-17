@@ -26,6 +26,13 @@ export type EncryptedColumnTarget = {
     readonly table: string
     readonly column: string
     readonly primaryKey: string
+    /**
+     * Physical column type. `jsonb` columns hold the sealed envelope as a JSON
+     * string scalar (`encryptedJson`), so their value is read through
+     * `col #>> '{}'` and written with `to_jsonb($1)`; a row written before the
+     * codec existed is a jsonb OBJECT and is treated as plaintext.
+     */
+    readonly type?: 'text' | 'jsonb'
 }
 
 export type SkippedColumn = {
@@ -89,9 +96,10 @@ export function findEncryptedColumns(schema: Record<string, unknown>): {
         if (!is(value, PgTable)) continue
         const config = getTableConfig(value)
         for (const column of config.columns) {
+            const sqlType = column.getSQLType()
             if (
                 column.columnType !== 'PgCustomColumn' ||
-                column.getSQLType() !== 'text'
+                (sqlType !== 'text' && sqlType !== 'jsonb')
             )
                 continue
             let probed: unknown
@@ -121,6 +129,7 @@ export function findEncryptedColumns(schema: Record<string, unknown>): {
                 table: config.name,
                 column: column.name,
                 primaryKey: pk.name,
+                ...(sqlType === 'jsonb' ? { type: 'jsonb' as const } : {}),
             })
         }
     }
@@ -159,8 +168,15 @@ export type ResealReport = {
 
 const DEFAULT_BATCH = 200
 
-/** The legacy shape: four `:`-separated segments. Anything else that is not sealed is plaintext or foreign. */
-const looksLegacy = (value: string): boolean => value.split(':').length === 4
+/**
+ * The legacy ciphertext shape, checked FIELD BY FIELD: `salt:iv:tag:data` are hex
+ * segments of exactly the lengths `encryptSecret` writes (32/16/16-byte values, then
+ * the payload). Counting `:` segments alone mistook a plaintext database URL
+ * (`postgres://u:p@h:5432/db`) for ciphertext, so the sweep reported it as a failed
+ * row instead of a plaintext one (ARCH-013).
+ */
+const LEGACY_HEX = /^[0-9a-f]{64}:[0-9a-f]{32}:[0-9a-f]{32}:[0-9a-f]{2,}$/
+const looksLegacy = (value: string): boolean => LEGACY_HEX.test(value)
 
 export async function resealEncryptedColumns(
     store: ResealStore,
@@ -187,7 +203,10 @@ export async function resealEncryptedColumns(
                 if (isSealedValue(row.value)) continue
 
                 let plaintext: string
-                if (looksLegacy(row.value)) {
+                // A jsonb column never holds the legacy four-segment ciphertext:
+                // its pre-codec rows are JSON OBJECTS, so everything unsealed
+                // there is plaintext (and only `sealPlaintext` rewrites it).
+                if (target.type !== 'jsonb' && looksLegacy(row.value)) {
                     try {
                         plaintext = decryptSecret(row.value)
                     } catch {
@@ -374,8 +393,21 @@ const qualified = (target: EncryptedColumnTarget): string =>
         ? ident(target.table)
         : `${ident(target.schema)}.${ident(target.table)}`
 
-const UNSEALED = (column: string): string =>
-    `${ident(column)} IS NOT NULL AND ${ident(column)} <> '' AND ${ident(column)} NOT LIKE '${SEALED_VALUE_PREFIX}%'`
+/** The column read as text: a jsonb scalar (`encryptedJson`) unwraps with `#>> '{}'`. */
+const textOf = (target: EncryptedColumnTarget): string =>
+    target.type === 'jsonb'
+        ? `(${ident(target.column)} #>> '{}')`
+        : ident(target.column)
+
+/** The right-hand side of a write of the envelope: jsonb needs `to_jsonb`, text takes the string. */
+const stored = (target: EncryptedColumnTarget, param: string): string =>
+    target.type === 'jsonb' ? `to_jsonb(${param}::text)` : param
+
+/** "not sealed yet", over the textual form of the column. */
+const UNSEALED_IN = (target: EncryptedColumnTarget): string => {
+    const col = textOf(target)
+    return `${col} IS NOT NULL AND ${col} <> '' AND ${col} NOT LIKE '${SEALED_VALUE_PREFIX}%'`
+}
 
 /** The minimal slice of a `pg` pool/client the store needs. */
 export type PgQueryable = {
@@ -399,8 +431,8 @@ export class PgResealStore implements ResealStore {
     ): Promise<readonly { readonly id: string; readonly value: string }[]> {
         const pk = ident(target.primaryKey)
         const { rows } = await this.pg.query(
-            `SELECT ${pk}::text AS id, ${ident(target.column)} AS value FROM ${qualified(target)} ` +
-                `WHERE ${UNSEALED(target.column)} AND ($1::text IS NULL OR ${pk}::text > $1::text) ` +
+            `SELECT ${pk}::text AS id, ${textOf(target)} AS value FROM ${qualified(target)} ` +
+                `WHERE ${UNSEALED_IN(target)} AND ($1::text IS NULL OR ${pk}::text > $1::text) ` +
                 `ORDER BY ${pk}::text LIMIT $2`,
             [afterId, limit]
         )
@@ -417,8 +449,8 @@ export class PgResealStore implements ResealStore {
         next: string
     ): Promise<boolean> {
         const { rows } = await this.pg.query(
-            `UPDATE ${qualified(target)} SET ${ident(target.column)} = $1 ` +
-                `WHERE ${ident(target.primaryKey)}::text = $2 AND ${ident(target.column)} = $3 RETURNING 1 AS ok`,
+            `UPDATE ${qualified(target)} SET ${ident(target.column)} = ${stored(target, '$1')} ` +
+                `WHERE ${ident(target.primaryKey)}::text = $2 AND ${textOf(target)} = $3 RETURNING 1 AS ok`,
             [next, id, expected]
         )
         return rows.length > 0
@@ -427,11 +459,16 @@ export class PgResealStore implements ResealStore {
     async countByKey(
         target: EncryptedColumnTarget
     ): Promise<Record<string, number>> {
-        const col = ident(target.column)
+        const col = textOf(target)
+        // A jsonb column never holds the legacy form: its pre-codec rows are objects.
+        const legacy =
+            target.type === 'jsonb'
+                ? `FALSE`
+                : `${col} ~ '^[0-9a-f]{64}:[0-9a-f]{32}:[0-9a-f]{32}:[0-9a-f]{2,}$'`
         const { rows } = await this.pg.query(
             `SELECT CASE ` +
                 `WHEN ${col} LIKE '${SEALED_VALUE_PREFIX}%' THEN coalesce(substring(${col} from '"kid":"([^"]+)"'), 'sealed-unknown') ` +
-                `WHEN ${col} ~ '^[^:]*:[^:]*:[^:]*:[^:]*$' THEN 'legacy' ` +
+                `WHEN ${legacy} THEN 'legacy' ` +
                 `ELSE 'plaintext' END AS key, count(*)::int AS n ` +
                 `FROM ${qualified(target)} WHERE ${col} IS NOT NULL AND ${col} <> '' GROUP BY 1`
         )
@@ -447,7 +484,7 @@ export class PgResealStore implements ResealStore {
         limit: number
     ): Promise<readonly { readonly id: string; readonly value: string }[]> {
         const pk = ident(target.primaryKey)
-        const col = ident(target.column)
+        const col = textOf(target)
         const { rows } = await this.pg.query(
             `SELECT ${pk}::text AS id, ${col} AS value FROM ${qualified(target)} ` +
                 `WHERE ${col} IS NOT NULL AND ${col} <> '' ` +
@@ -463,7 +500,7 @@ export class PgResealStore implements ResealStore {
 
     async countUnsealed(target: EncryptedColumnTarget): Promise<number> {
         const { rows } = await this.pg.query(
-            `SELECT count(*)::int AS n FROM ${qualified(target)} WHERE ${UNSEALED(target.column)}`
+            `SELECT count(*)::int AS n FROM ${qualified(target)} WHERE ${UNSEALED_IN(target)}`
         )
         return Number(rows[0]?.n ?? 0)
     }

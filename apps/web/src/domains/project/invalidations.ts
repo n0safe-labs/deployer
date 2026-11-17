@@ -150,6 +150,22 @@ const projectInvalidationsConfig: InvalidationConfig<ProjectEndpoints> = {
             : []
     },
 
+    // Per-environment variable mutations (secrets stay masked on read)
+    updateEnvironmentVariables: ({ input, keys }) => {
+        const id = resolveProjectId(input)
+        const i = input as
+            | { environmentId?: string; params?: { environmentId?: string } }
+            | undefined
+        const environmentId = i?.environmentId ?? i?.params?.environmentId
+        return id && environmentId
+            ? [
+                  keys.listEnvironmentVariables({
+                      input: { params: { id, environmentId } },
+                  }),
+              ]
+            : []
+    },
+
     // Config mutations — invalidate the specific config + findById for the project
     updateGeneralConfig: ({ input, keys }) => {
         const id = resolveProjectId(input)

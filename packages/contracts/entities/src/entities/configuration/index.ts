@@ -59,6 +59,7 @@ export {
     serviceContractRegistryMapSchema,
 } from './contract-registry.schema'
 
+
 export type {
     ServiceContractRegistry,
     ServiceContractRegistryMap,
@@ -68,10 +69,12 @@ export {
     previewSourceTemplateSchema,
     previewBackendResolutionSchema,
     previewLinkedServiceSchema,
+    previewDatabaseStrategySchema,
 } from './preview-template.schema'
 
 export type {
     PreviewSourceTemplate,
     PreviewBackendResolution,
     PreviewLinkedService,
+    PreviewDatabaseStrategy,
 } from './preview-template.schema'

@@ -222,6 +222,7 @@ export function ServiceEventsTab() {
                 label="Loading service activity"
                 blocks={1}
                 withStrip={false}
+                header={false}
             />
         )
     }

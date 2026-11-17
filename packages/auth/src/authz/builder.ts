@@ -27,6 +27,17 @@ export type ScopeKind =
 export interface ActionDefinition {
     readonly risk: Risk
     readonly description: string
+    /**
+     * Whether the action changes state. Derived from `risk` when omitted (every risk except `read` and `reveal`
+     * mutates). Drives the generated 403 matrix and the read-only default for agent tokens.
+     */
+    readonly mutating?: boolean
+    /** Checked in this scope instead of the resource's own (`service:create` → `project`). Drives ancestry. */
+    readonly parent?: ScopeKind
+    /** A custom role may never receive it; only a system role can hold it. */
+    readonly systemOnly?: boolean
+    /** A project owner may hand it to somebody inside their own project. */
+    readonly delegable?: boolean
 }
 
 /** `{ read: { risk, description }, deploy: { … } }` — one resource. */

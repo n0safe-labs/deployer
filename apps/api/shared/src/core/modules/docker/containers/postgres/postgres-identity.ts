@@ -23,6 +23,12 @@ import type { EnvService } from '../../../../../config/env/env.module'
  */
 export function resolvePostgresIdentity(env: EnvService): PostgresIdentity {
     const managed = splitManagedEnv(env).globalDb
+    // SEC-020: never provision a database with a known password.
+    if (managed.password === undefined || managed.password === '') {
+        throw new Error(
+            'MANAGED_GLOBAL_DB_PASSWORD is required to provision the platform database (or set MANAGED_GLOBAL_DB_PASSWORD_FILE for a Docker secret)'
+        )
+    }
     return {
         databaseName: managed.name,
         username: managed.user,

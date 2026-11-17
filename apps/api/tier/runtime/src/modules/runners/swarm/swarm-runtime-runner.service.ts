@@ -13,17 +13,25 @@
  * (typed result, task-state verification, inventory-friendly labels).
  */
 
-import { Context, Effect } from 'effect'
+import { Context, Effect, Exit } from 'effect'
+
+import type Docker from 'dockerode'
 
 import type {
     DockerodeServiceSummary,
     DockerodeTaskSummary,
+    SwarmConfigRef,
     SwarmHealthcheckConfig,
+    SwarmSecretRef,
     SwarmServiceSpecInput,
     SwarmTaskStateCheck,
 } from '@deployer/contracts-entities'
 import { platformOverlayForPrefix } from '@deployer/docker'
-import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
+import {
+    DockerEngine,
+    resolveRegistryAuth,
+    type DockerEngineShape,
+} from '@deployer/docker'
 import { toDockerServiceSpec } from '@deployer/docker'
 import { AppError, TimeoutError } from '@n0safe-labs/errors'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
@@ -32,6 +40,7 @@ import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 
 import { attempt } from '../../../core/effects'
 import { RuntimeConflict } from '../../../core/runtime.errors'
+import { registryCredentials } from '../../deployment/builders/registry-config'
 import { resolveContainerImage } from '../base/container-image.guard'
 import { RunnerEnvPort } from '../runners.ports'
 
@@ -42,6 +51,8 @@ import {
     resolvePlacement,
     sanitizeEnvironmentVariables,
     sanitizeExecutorLabels,
+    supersededServiceNames,
+    swarmServiceName,
 } from './swarm-runner.helpers'
 
 import type {
@@ -72,16 +83,6 @@ export type SwarmRuntimeRunnerShape =
         ) => Effect.Effect<void, unknown, SwarmRunnerServices>
     }
 
-const withSwarmServices = <A>(
-    use: (runner: BuiltSwarmRunner) => Effect.Effect<A, unknown>
-): Effect.Effect<A, unknown, SwarmRunnerServices> =>
-    Effect.gen(function* () {
-        const docker = yield* DockerEngine
-        const cluster = yield* SwarmCluster
-        const env = yield* RunnerEnvPort
-        return yield* use(buildSwarmRunner({ docker, cluster, env }))
-    })
-
 export class SwarmRuntimeRunner extends Context.Service<
     SwarmRuntimeRunner,
     SwarmRuntimeRunnerShape
@@ -89,317 +90,468 @@ export class SwarmRuntimeRunner extends Context.Service<
     /** The engine, cluster and env are yielded when a call starts, so this is a constant a module provides with `useValue`. */
     static readonly live = class SwarmRuntimeRunnerImpl implements SwarmRuntimeRunnerShape {
         runnerType = RUNNER_TYPE
-        executeRuntime = (input) =>
-            withSwarmServices((runner) => runner.executeRuntime(input))
-        removeService = (name) =>
-            withSwarmServices((runner) => runner.removeService(name))
-        scaleService = (name, replicas) =>
-            withSwarmServices((runner) => runner.scaleService(name, replicas))
-        rollbackService = (name) =>
-            withSwarmServices((runner) => runner.rollbackService(name))
-    }
-}
 
-type BuiltSwarmRunner = ReturnType<typeof buildSwarmRunner>
-
-function buildSwarmRunner(ports: {
-    readonly docker: DockerEngineShape
-    readonly cluster: SwarmClusterShape
-    readonly env: EnvService
-}) {
-    const { docker, cluster, env } = ports
-
-    // `assertClusterReady` is evaluated on every call, and the cluster shape yields `DockerEngine`;
-    // the runner already HOLDS the engine, so it is supplied here rather than pushed to every caller.
-    const assertClusterReady = Effect.suspend(() =>
-        Effect.provideService(
-            cluster.assertClusterReady(),
-            DockerEngine,
-            docker
-        )
-    )
-
-    const removeService = Effect.fn('SwarmRuntimeRunner.removeService')(
-        function* (serviceName: string) {
-            yield* assertClusterReady
-            yield* docker.swarmServices.remove(serviceName)
-            yield* Effect.logInfo(`Removed swarm service ${serviceName}`)
-        }
-    )
-
-    const scaleService = Effect.fn('SwarmRuntimeRunner.scaleService')(
-        function* (serviceName: string, replicas: number) {
-            yield* assertClusterReady
-            yield* docker.swarmServices.scale(serviceName, replicas)
-            yield* Effect.logInfo(
-                `Scaled swarm service ${serviceName} → ${String(Math.max(0, Math.floor(replicas)))}`
-            )
-        }
-    )
-
-    const rollbackService = Effect.fn('SwarmRuntimeRunner.rollbackService')(
-        function* (serviceName: string) {
-            yield* assertClusterReady
-            yield* docker.swarmServices.rollback(serviceName)
-            yield* Effect.logInfo(`Rolled back swarm service ${serviceName}`)
-        }
-    )
-
-    /** Idempotent create-or-update: an existing service is updated in place, a missing one created. */
-    const createOrUpdateService = Effect.fn(
-        'SwarmRuntimeRunner.createOrUpdateService'
-    )(function* (
-        serviceName: string,
-        spec: ReturnType<typeof toDockerServiceSpec>
-    ) {
-        const existing = yield* docker.swarmServices.inspect(serviceName).pipe(
-            Effect.map((summary) => ({ found: true as const, summary })),
-            Effect.catchTag('DockerNotFound', () =>
-                Effect.succeed({ found: false as const })
-            )
-        )
-        if (existing.found) {
-            yield* docker.swarmServices.update(
-                serviceName,
-                existing.summary.Version.Index,
-                spec,
-                false
-            )
-            const summary = yield* docker.swarmServices.inspect(serviceName)
-            yield* Effect.logInfo(
-                `Updated existing swarm service ${serviceName} (version=${String(existing.summary.Version.Index)})`
-            )
-            return { summary, created: false }
-        }
-        const summary = yield* docker.swarmServices.create(spec)
-        yield* Effect.logInfo(
-            `Created swarm service ${serviceName} (id=${summary.ID ?? 'unknown'})`
-        )
-        return { summary, created: true }
-    })
-
-    /** Health gate: wait for tasks to reach Running within the budget; a failed task fails fast. */
-    const awaitTaskConvergence = Effect.fn(
-        'SwarmRuntimeRunner.awaitTaskConvergence'
-    )(function* (
-        serviceId: string,
-        serviceName: string,
-        maxRetries: number,
-        retryIntervalMs: number
-    ) {
-        let check: SwarmTaskStateCheck = computeTaskStateCheck([], 1)
-        let taskList: DockerodeTaskSummary[] = []
-        for (
-            let attemptNumber = 1;
-            attemptNumber <= maxRetries;
-            attemptNumber++
-        ) {
-            taskList = yield* docker.swarmServices.listTasks(serviceId)
-            check = computeTaskStateCheck(taskList, 1)
-            yield* Effect.logDebug(
-                `Swarm task convergence attempt ${String(attemptNumber)}/${String(maxRetries)}: ${String(check.runningCount)} running, ${String(check.failedCount)} failed`
-            )
-            if (check.ready) {
-                break
-            }
-            if (check.failedCount > 0) {
-                return yield* Effect.fail(
-                    new RuntimeConflict({
-                        reason: `Swarm service ${serviceName} tasks failed to converge (${String(check.failedCount)} failed)`,
-                    })
-                )
-            }
-            if (attemptNumber < maxRetries) {
-                yield* Effect.sleep(retryIntervalMs)
-            }
-        }
-        if (!check.ready) {
-            return yield* Effect.fail(
-                new TimeoutError(
-                    `waiting for swarm service ${serviceName} to reach running state`,
-                    maxRetries * retryIntervalMs
-                )
-            )
-        }
-        return { check, taskList }
-    })
-
-    const executeRuntime = Effect.fn('SwarmRuntimeRunner.executeRuntime')(
-        function* (input: RuntimeExecutionInput) {
-            yield* assertClusterReady
-
-            const {
-                deployment,
-                artifact,
-                healthGateConfig,
-                executorOptions,
-                convergenceConfig,
-            } = input
-            const containerImage = yield* Effect.try({
-                try: () =>
-                    resolveContainerImage(artifact, deployment, RUNNER_TYPE),
-                catch: (cause) => cause,
+        executeRuntime = (input: RuntimeExecutionInput) =>
+            Effect.gen({ self: this }, function* () {
+                const docker = yield* DockerEngine
+                const cluster = yield* SwarmCluster
+                const env = yield* RunnerEnvPort
+                return yield* this.execute(docker, cluster, env, input)
             })
-            const serviceName =
-                deployment.deploymentContainerName ??
-                `deployer-${deployment.serviceId.slice(0, 12)}-${deployment.deploymentId.slice(0, 8)}`
-            const networkMode = deployment.networkMode ?? null
 
-            const managedLabels: Record<string, string> = {
-                ...(yield* Effect.try({
-                    try: () => sanitizeExecutorLabels(executorOptions?.labels),
-                    catch: (cause) => cause,
-                })),
-                'deployer.managed': 'true',
-                'deployer.managed_by': 'deployment_service',
-                'deployer.managed_reason': 'deployment_execution',
-                'deployer.deployment_id': deployment.deploymentId,
-                'deployer.service_id': deployment.serviceId,
-                'deployer.runtime_runner': RUNNER_TYPE,
-                'deployer.image_ref': containerImage,
-                ...(deployment.projectId
-                    ? { 'deployer.project_id': deployment.projectId }
-                    : {}),
-            }
+        removeService = (name: string) =>
+            Effect.gen({ self: this }, function* () {
+                const docker = yield* DockerEngine
+                const cluster = yield* SwarmCluster
+                yield* this.remove(docker, cluster, name)
+            })
 
-            const healthCheckUrl = deployment.healthCheckUrl ?? null
-            const healthcheck: SwarmHealthcheckConfig = healthCheckUrl
-                ? {
-                      test: [
-                          'CMD-SHELL',
-                          `wget --no-verbose --tries=1 --spider "${healthCheckUrl}" || exit 1`,
-                      ],
-                      intervalMs: healthGateConfig.retryIntervalMs,
-                      timeoutMs: Math.max(
-                          5_000,
-                          healthGateConfig.retryIntervalMs
-                      ),
-                      retries: Math.min(
-                          5,
-                          Math.max(1, healthGateConfig.maxRetries)
-                      ),
-                  }
-                : null
+        scaleService = (name: string, replicas: number) =>
+            Effect.gen({ self: this }, function* () {
+                const docker = yield* DockerEngine
+                const cluster = yield* SwarmCluster
+                yield* this.scale(docker, cluster, name, replicas)
+            })
 
-            const networks: SwarmServiceSpecInput['networks'] = []
-            if (
-                networkMode &&
-                networkMode !== 'host' &&
-                networkMode !== 'none'
-            ) {
-                // ── `bridge` IS NOT A JOINABLE SWARM NETWORK ─────────────────────────
-                // A swarm task cannot attach to the engine's default `bridge`: that
-                // network is NODE-LOCAL, so a task scheduled on another node would
-                // fail to join it outright. The service-config default really is the
-                // literal string `"bridge"` (see `service-config-defaults`), so
-                // forwarding it blindly made every default-configured deployment
-                // depend on landing on the same node as... nothing, since no other
-                // task is on it either.
-                //
-                // Skipped rather than rejected: the platform overlay below is what
-                // makes the service reachable, and failing a deploy over a default
-                // the operator never chose would be worse than ignoring it.
-                if (networkMode !== 'bridge') {
-                    // Alias the service name on every network it joins: a swarm service
-                    // without aliases only answers to its own name, which breaks the
-                    // alias-based URLs this platform persists.
-                    networks.push({
-                        target: networkMode,
-                        aliases: [serviceName],
-                    })
+        rollbackService = (name: string) =>
+            Effect.gen({ self: this }, function* () {
+                const docker = yield* DockerEngine
+                const cluster = yield* SwarmCluster
+                yield* this.rollback(docker, cluster, name)
+            })
+
+        // `assertClusterReady` is evaluated on every call, and the cluster shape yields `DockerEngine`;
+        // the runner already HOLDS the engine, so it is supplied here rather than pushed to every caller.
+        private assertClusterReady(
+            cluster: SwarmClusterShape,
+            docker: DockerEngineShape
+        ) {
+            return Effect.provideService(
+                cluster.assertClusterReady(),
+                DockerEngine,
+                docker
+            )
+        }
+
+        private remove(
+            docker: DockerEngineShape,
+            cluster: SwarmClusterShape,
+            serviceName: string
+        ) {
+            return Effect.gen({ self: this }, function* () {
+                yield* this.assertClusterReady(cluster, docker)
+                yield* docker.swarmServices.remove(serviceName)
+                yield* Effect.logInfo(`Removed swarm service ${serviceName}`)
+            })
+        }
+
+        private scale(
+            docker: DockerEngineShape,
+            cluster: SwarmClusterShape,
+            serviceName: string,
+            replicas: number
+        ) {
+            return Effect.gen({ self: this }, function* () {
+                yield* this.assertClusterReady(cluster, docker)
+                yield* docker.swarmServices.scale(serviceName, replicas)
+                yield* Effect.logInfo(
+                    `Scaled swarm service ${serviceName} → ${String(Math.max(0, Math.floor(replicas)))}`
+                )
+            })
+        }
+
+        private rollback(
+            docker: DockerEngineShape,
+            cluster: SwarmClusterShape,
+            serviceName: string
+        ) {
+            return Effect.gen({ self: this }, function* () {
+                yield* this.assertClusterReady(cluster, docker)
+                yield* docker.swarmServices.rollback(serviceName)
+                yield* Effect.logInfo(`Rolled back swarm service ${serviceName}`)
+            })
+        }
+
+        /** Idempotent create-or-update: an existing service is updated in place, a missing one created. */
+        private createOrUpdateService(
+            docker: DockerEngineShape,
+            serviceName: string,
+            spec: ReturnType<typeof toDockerServiceSpec>,
+            registryAuth: Docker.AuthConfig | null
+        ) {
+            return Effect.gen(function* () {
+                const existing = yield* docker.swarmServices
+                    .inspect(serviceName)
+                    .pipe(
+                        Effect.map((summary) => ({
+                            found: true as const,
+                            summary,
+                        })),
+                        Effect.catchTag('DockerNotFound', () =>
+                            Effect.succeed({ found: false as const })
+                        )
+                    )
+                if (existing.found) {
+                    // `X-Registry-Auth` is what lets the tasks pull a private image:
+                    // the engine forwards it to the nodes instead of every node
+                    // needing a `docker login` of its own.
+                    yield* docker.swarmServices.update(
+                        serviceName,
+                        existing.summary.Version.Index,
+                        spec,
+                        false,
+                        registryAuth ?? undefined
+                    )
+                    // The service id does not change on an update, so the inspected
+                    // summary is the identity after it — no second inspect round-trip.
+                    yield* Effect.logInfo(
+                        `Updated existing swarm service ${serviceName} (version=${String(existing.summary.Version.Index)})`
+                    )
+                    return { summary: existing.summary, created: false }
                 }
-            }
-            if (deployment.projectId) {
-                const overlayName = `deployer-${deployment.projectId}`
-                const projectId = deployment.projectId
+                const summary = yield* docker.swarmServices.create(
+                    spec,
+                    registryAuth ?? undefined
+                )
+                yield* Effect.logInfo(
+                    `Created swarm service ${serviceName} (id=${summary.ID ?? 'unknown'})`
+                )
+                return { summary, created: true }
+            })
+        }
+
+        /** Health gate: wait for tasks to reach Running within the budget; a failed task fails fast. */
+        private awaitTaskConvergence(
+            docker: DockerEngineShape,
+            serviceId: string,
+            serviceName: string,
+            maxRetries: number,
+            retryIntervalMs: number
+        ) {
+            return Effect.gen(function* () {
+                let check: SwarmTaskStateCheck = computeTaskStateCheck([], 1)
+                let taskList: DockerodeTaskSummary[] = []
+                for (
+                    let attemptNumber = 1;
+                    attemptNumber <= maxRetries;
+                    attemptNumber++
+                ) {
+                    taskList =
+                        yield* docker.swarmServices.listTasks(serviceId)
+                    check = computeTaskStateCheck(taskList, 1)
+                    yield* Effect.logDebug(
+                        `Swarm task convergence attempt ${String(attemptNumber)}/${String(maxRetries)}: ${String(check.runningCount)} running, ${String(check.failedCount)} failed`
+                    )
+                    if (check.ready) {
+                        break
+                    }
+                    if (check.failedCount > 0) {
+                        return yield* Effect.fail(
+                            new RuntimeConflict({
+                                reason: `Swarm service ${serviceName} tasks failed to converge (${String(check.failedCount)} failed)`,
+                            })
+                        )
+                    }
+                    if (attemptNumber < maxRetries) {
+                        yield* Effect.sleep(retryIntervalMs)
+                    }
+                }
+                if (!check.ready) {
+                    return yield* Effect.fail(
+                        new TimeoutError(
+                            `waiting for swarm service ${serviceName} to reach running state`,
+                            maxRetries * retryIntervalMs
+                        )
+                    )
+                }
+                return { check, taskList }
+            })
+        }
+
+        /**
+         * Removes the swarm services this deploy superseded: the same service, same
+         * environment, different name. Best effort — a leftover must never fail a
+         * healthy deploy, and an unlabelled (pre-upgrade) service is left alone
+         * rather than guessed at.
+         */
+        private reapSupersededServices(
+            docker: DockerEngineShape,
+            currentName: string,
+            serviceId: string,
+            environment: string | null
+        ) {
+            return Effect.gen(function* () {
+                const services = yield* docker.swarmServices.list()
+                const stale = supersededServiceNames({
+                    currentName,
+                    serviceId,
+                    environment,
+                    services,
+                })
+                if (stale.length === 0) {
+                    return
+                }
+                yield* Effect.forEach(
+                    stale,
+                    (name) =>
+                        docker.swarmServices.remove(name).pipe(
+                            Effect.tap(() =>
+                                Effect.logInfo(
+                                    `Reaped superseded swarm service ${name}`
+                                )
+                            ),
+                            Effect.catch((error) =>
+                                Effect.logWarning(
+                                    `Could not reap superseded swarm service ${name}: ${String(error)}`
+                                )
+                            )
+                        ),
+                    { concurrency: 'unbounded', discard: true }
+                )
+            })
+        }
+
+        /**
+         * Resolves the secret names a deployment references into mount
+         * references, failing BEFORE the service is created when one is missing:
+         * an unknown name otherwise surfaces as an opaque service-create error.
+         */
+        private resolveSecretRefs(
+            docker: DockerEngineShape,
+            names: readonly string[]
+        ) {
+            return Effect.gen(function* () {
+                if (names.length === 0) return [] as SwarmSecretRef[]
+                const existing = new Set(
+                    (yield* docker.swarmSecrets.list()).map(
+                        (secret) => secret.Spec.Name
+                    )
+                )
+                const missing = names.filter((name) => !existing.has(name))
+                if (missing.length > 0) {
+                    return yield* Effect.fail(
+                        new AppError(
+                            `Swarm secret(s) not found: ${missing.join(', ')}`,
+                            'SWARM_SECRET_NOT_FOUND',
+                            { missing }
+                        )
+                    )
+                }
+                return names.map((source): SwarmSecretRef => ({ source }))
+            })
+        }
+
+        private resolveConfigRefs(
+            docker: DockerEngineShape,
+            names: readonly string[]
+        ) {
+            return Effect.gen(function* () {
+                if (names.length === 0) return [] as SwarmConfigRef[]
+                const existing = new Set(
+                    (yield* docker.swarmConfigs.list()).map(
+                        (config) => config.Spec.Name
+                    )
+                )
+                const missing = names.filter((name) => !existing.has(name))
+                if (missing.length > 0) {
+                    return yield* Effect.fail(
+                        new AppError(
+                            `Swarm config(s) not found: ${missing.join(', ')}`,
+                            'SWARM_CONFIG_NOT_FOUND',
+                            { missing }
+                        )
+                    )
+                }
+                return names.map((source): SwarmConfigRef => ({ source }))
+            })
+        }
+
+        private execute(
+            docker: DockerEngineShape,
+            cluster: SwarmClusterShape,
+            env: EnvService,
+            input: RuntimeExecutionInput
+        ) {
+            return Effect.gen({ self: this }, function* () {
+                yield* this.assertClusterReady(cluster, docker)
+
+                const {
+                    deployment,
+                    artifact,
+                    healthGateConfig,
+                    executorOptions,
+                    convergenceConfig,
+                } = input
+                const containerImage = yield* Effect.try({
+                    try: () =>
+                        resolveContainerImage(
+                            artifact,
+                            deployment,
+                            RUNNER_TYPE
+                        ),
+                    catch: (cause) => cause,
+                })
+                const serviceName = swarmServiceName({
+                    deploymentContainerName:
+                        deployment.deploymentContainerName ?? null,
+                    serviceId: deployment.serviceId,
+                    environment: deployment.environment ?? null,
+                })
+                const networkMode = deployment.networkMode ?? null
+                // The digest reference the builder returned is what every node pulls;
+                // the credential is forwarded as `X-Registry-Auth` on apply so a node
+                // that never built the image can still fetch it.
+                const registryAuth = resolveRegistryAuth(
+                    containerImage,
+                    registryCredentials()
+                )
+
+                const managedLabels: Record<string, string> = {
+                    ...(yield* Effect.try({
+                        try: () =>
+                            sanitizeExecutorLabels(executorOptions?.labels),
+                        catch: (cause) => cause,
+                    })),
+                    'deployer.managed': 'true',
+                    'deployer.managed_by': 'deployment_service',
+                    'deployer.managed_reason': 'deployment_execution',
+                    'deployer.deployment_id': deployment.deploymentId,
+                    'deployer.service_id': deployment.serviceId,
+                    'deployer.environment': deployment.environment ?? '',
+                    'deployer.runtime_runner': RUNNER_TYPE,
+                    'deployer.image_ref': containerImage,
+                    ...(deployment.projectId
+                        ? { 'deployer.project_id': deployment.projectId }
+                        : {}),
+                }
+
+                const healthCheckUrl = deployment.healthCheckUrl ?? null
+                const healthcheck: SwarmHealthcheckConfig = healthCheckUrl
+                    ? {
+                          test: [
+                              'CMD-SHELL',
+                              `wget --no-verbose --tries=1 --spider "${healthCheckUrl}" || exit 1`,
+                          ],
+                          intervalMs: healthGateConfig.retryIntervalMs,
+                          timeoutMs: Math.max(
+                              5_000,
+                              healthGateConfig.retryIntervalMs
+                          ),
+                          retries: Math.min(
+                              5,
+                              Math.max(1, healthGateConfig.maxRetries)
+                          ),
+                      }
+                    : null
+
+                const networks: SwarmServiceSpecInput['networks'] = []
+                if (
+                    networkMode &&
+                    networkMode !== 'host' &&
+                    networkMode !== 'none'
+                ) {
+                    // ── `bridge` IS NOT A JOINABLE SWARM NETWORK ─────────────────────────
+                    // A swarm task cannot attach to the engine's default `bridge`: that
+                    // network is NODE-LOCAL, so a task scheduled on another node would
+                    // fail to join it outright. The service-config default really is the
+                    // literal string `"bridge"` (see `service-config-defaults`), so
+                    // forwarding it blindly made every default-configured deployment
+                    // depend on landing on the same node as... nothing, since no other
+                    // task is on it either.
+                    //
+                    // Skipped rather than rejected: the platform overlay below is what
+                    // makes the service reachable, and failing a deploy over a default
+                    // the operator never chose would be worse than ignoring it.
+                    if (networkMode !== 'bridge') {
+                        // Alias the service name on every network it joins: a swarm service
+                        // without aliases only answers to its own name, which breaks the
+                        // alias-based URLs this platform persists.
+                        networks.push({
+                            target: networkMode,
+                            aliases: [serviceName],
+                        })
+                    }
+                }
+                if (deployment.projectId) {
+                    const overlayName = `deployer-${deployment.projectId}`
+                    const projectId = deployment.projectId
+                    yield* docker.networks.ensureOverlay({
+                        name: overlayName,
+                        driver: 'overlay',
+                        attachable: true,
+                        ingress: false,
+                        labels: {
+                            'deployer.project_id': projectId,
+                            'deployer.managed': 'true',
+                        },
+                        enableIpv6: false,
+                    })
+                    if (
+                        !networks.some(
+                            (attachment) => attachment.target === overlayName
+                        )
+                    ) {
+                        networks.push({
+                            target: overlayName,
+                            aliases: [serviceName],
+                        })
+                    }
+                }
+
+                // ── THE PLATFORM OVERLAY: HOW TRAEFIK REACHES THIS SERVICE ───────────
+                // WITHOUT THIS THE DEPLOYMENT IS UNREACHABLE. The platform routes a
+                // deployed hostname to `http://<containerName>:<port>` — a NAME, which
+                // resolves only on a network the ingress is also attached to. Traefik
+                // sits on `deployer-platform-overlay`, while the project overlay above is
+                // a DIFFERENT network, and nothing joined the two: the route existed, the
+                // service ran, and every request through the ingress answered 502 because
+                // the backend name resolved nowhere Traefik could see.
+                //
+                // So the service is attached to BOTH: its project overlay (sibling
+                // services reach it there) and the platform overlay (the ingress reaches
+                // it there). That is what makes a workload publishable at all.
+                const platformOverlay = platformOverlayForPrefix(
+                    env.get('DEPLOYER_PREFIX')
+                )
                 yield* docker.networks.ensureOverlay({
-                    name: overlayName,
+                    name: platformOverlay,
                     driver: 'overlay',
                     attachable: true,
                     ingress: false,
                     labels: {
-                        'deployer.project_id': projectId,
                         'deployer.managed': 'true',
+                        'deployer.platform': 'true',
                     },
                     enableIpv6: false,
                 })
                 if (
                     !networks.some(
-                        (attachment) => attachment.target === overlayName
+                        (attachment) => attachment.target === platformOverlay
                     )
                 ) {
+                    // Aliased by service name for the same reason as every other
+                    // attachment: the route's backend is the NAME, and Traefik resolves it
+                    // on this network.
                     networks.push({
-                        target: overlayName,
+                        target: platformOverlay,
                         aliases: [serviceName],
                     })
                 }
-            }
 
-            // ── THE PLATFORM OVERLAY: HOW TRAEFIK REACHES THIS SERVICE ───────────
-            // WITHOUT THIS THE DEPLOYMENT IS UNREACHABLE. The platform routes a
-            // deployed hostname to `http://<containerName>:<port>` — a NAME, which
-            // resolves only on a network the ingress is also attached to. Traefik
-            // sits on `deployer-platform-overlay`, while the project overlay above is
-            // a DIFFERENT network, and nothing joined the two: the route existed, the
-            // service ran, and every request through the ingress answered 502 because
-            // the backend name resolved nowhere Traefik could see.
-            //
-            // So the service is attached to BOTH: its project overlay (sibling
-            // services reach it there) and the platform overlay (the ingress reaches
-            // it there). That is what makes a workload publishable at all.
-            const platformOverlay = platformOverlayForPrefix(
-                env.get('DEPLOYER_PREFIX')
-            )
-            yield* docker.networks.ensureOverlay({
-                name: platformOverlay,
-                driver: 'overlay',
-                attachable: true,
-                ingress: false,
-                labels: {
-                    'deployer.managed': 'true',
-                    'deployer.platform': 'true',
-                },
-                enableIpv6: false,
-            })
-            if (
-                !networks.some(
-                    (attachment) => attachment.target === platformOverlay
-                )
-            ) {
-                // Aliased by service name for the same reason as every other
-                // attachment: the route's backend is the NAME, and Traefik resolves it
-                // on this network.
-                networks.push({
-                    target: platformOverlay,
-                    aliases: [serviceName],
-                })
-            }
-
-            const placement = resolvePlacement(input)
-            const specInput: SwarmServiceSpecInput = {
-                name: serviceName,
-                image: containerImage,
-                mode: 'replicated',
-                replicas: 1,
-                env: sanitizeEnvironmentVariables(
-                    executorOptions?.environmentVariables
-                ),
-                command: [],
-                args: executorOptions?.startupCommand
-                    ? ['sh', '-lc', executorOptions.startupCommand]
-                    : [],
-                labels: managedLabels,
-                containerLabels: {},
-                mounts: yield* Effect.try({
-                    try: () => buildStorageMounts(input),
-                    catch: (cause) => cause,
-                }),
-                placementPreferences: placement.preferences,
-                placementConstraints: placement.constraints,
-                resourcesLimits: {
+                const placement = resolvePlacement(input)
+                // CLUSTER-039: a limit tells the engine how much a task MAY use; only a
+                // reservation tells the SCHEDULER what it WILL use. With reservations
+                // empty the scheduler packed every task onto the least loaded node and
+                // then the tasks fought for the same cores. Same numbers, both fields.
+                const resources = {
                     ...(typeof deployment.cpuShares === 'number' &&
                     deployment.cpuShares > 0
                         ? {
+                              // `cpuShares` is a CPU COUNT parsed from `resourceLimits.cpu`
+                              // ("0.5"), not docker's relative `CpuShares` weight; the
+                              // ×1e9 conversion to NanoCPUs is the correct one. The name is
+                              // the misleading part (renaming it crosses the deployment
+                              // pipeline, see CLUSTER-038).
                               nanoCpus: Math.trunc(
                                   deployment.cpuShares * 1_000_000_000
                               ),
@@ -413,176 +565,241 @@ function buildSwarmRunner(ports: {
                               ),
                           }
                         : {}),
-                },
-                resourcesReservations: {},
-                // Each overlay is attached with the service name as its DNS alias, so
-                // sibling services and Traefik reach this deployment by the same name
-                // they already use.
-                networks,
-                healthcheck,
-                updateConfig: {
-                    parallelism: 1,
-                    delayMs: 0,
-                    order: 'start-first',
-                    failureAction: 'rollback',
-                },
-                endpointPorts: [],
-                capabilitiesAdd: [],
-                // USER WORKLOADS keep the default VIP endpoint: they may be scaled to
-                // many replicas, so the load-balanced name is what consumers want.
-                endpointMode: 'vip',
-                // Give workloads a window to shut down on their own terms.
-                stopGracePeriodSeconds: 30,
-            }
-            const spec = toDockerServiceSpec(specInput)
-
-            yield* Effect.logInfo(
-                `Deploying swarm service ${serviceName} (image=${containerImage}, attachments=${networks.length > 0 ? networks.map((n) => n.target).join(',') : 'none'})`
-            )
-
-            const start = Date.now()
-            const {
-                summary: serviceSummary,
-                created,
-            }: { summary: DockerodeServiceSummary; created: boolean } =
-                yield* createOrUpdateService(serviceName, spec)
-
-            // Docker types `ID` as optional; a service we just created or
-            // inspected must have one. Fail fast rather than assert a string.
-            const serviceId = serviceSummary.ID
-            if (serviceId === undefined) {
-                return yield* Effect.fail(
-                    new AppError(
-                        `Swarm service ${serviceName} was inspected without an ID`,
-                        'SWARM_SERVICE_MISSING_ID',
-                        {
-                            serviceName,
-                        }
-                    )
+                }
+                const secrets = yield* this.resolveSecretRefs(
+                    docker,
+                    executorOptions?.secretRefs ?? []
                 )
-            }
-
-            const maxRetries = Math.max(1, healthGateConfig.maxRetries)
-            const retryIntervalMs = Math.max(
-                500,
-                healthGateConfig.retryIntervalMs
-            )
-            const { check, taskList } = yield* awaitTaskConvergence(
-                serviceId,
-                serviceName,
-                maxRetries,
-                retryIntervalMs
-            )
-
-            const verifiedAt = new Date().toISOString()
-            yield* Effect.logInfo(
-                `Swarm service ${serviceName} converged (${String(check.runningCount)} running, created=${String(created)}, durationMs=${String(Date.now() - start)})`
-            )
-
-            // SW-023: with the Traefik swarm provider, routes converge from labels.
-            // Verify-only probe (never writes config); fallback to the label-based
-            // statement when the Traefik API is unreachable (converges async).
-            const fallbackRouteVerification = {
-                applied: true,
-                syncResult: {
-                    configId: serviceName,
-                    configName: serviceName,
-                    action: 'labels_applied',
-                    message:
-                        'Traefik swarm provider converges from service labels',
-                    syncedAt: verifiedAt as string | null,
-                },
-                healthSummary: taskList.map((task) => ({
-                    id: task.ID,
-                    state: task.Status.State,
-                    nodeId: task.NodeID ?? null,
-                })) as unknown,
-                attempts: 1,
-                verifiedAt,
-            }
-
-            let routeVerification = fallbackRouteVerification
-            const verifyHost = extractVerifyHost(input)
-            if (verifyHost) {
-                const probe = yield* attempt(() =>
-                    verifySwarmRouteAgainstTraefik(verifyHost, {
-                        maxAttempts:
-                            convergenceConfig?.traefikSyncMaxAttempts ?? 3,
-                        retryDelayMs:
-                            convergenceConfig?.retryBaseDelayMs ?? 250,
-                    })
-                ).pipe(
-                    Effect.map((result) => ({ ok: true as const, result })),
-                    Effect.catch((error) =>
-                        Effect.succeed({ ok: false as const, error })
-                    )
+                const configs = yield* this.resolveConfigRefs(
+                    docker,
+                    executorOptions?.configRefs ?? []
                 )
-                if (probe.ok) {
-                    const { result } = probe
-                    yield* Effect.logInfo(
-                        `Traefik swarm route verification for ${verifyHost}: ${
-                            result.verified ? 'converged' : 'pending'
-                        }${result.routerName ? ` (router=${result.routerName})` : ''}${!result.verified && result.error ? ` — ${result.error}` : ''}`
-                    )
-                    routeVerification = {
-                        ...fallbackRouteVerification,
-                        syncResult: {
-                            ...fallbackRouteVerification.syncResult,
-                            action: result.verified
-                                ? 'verified'
-                                : 'labels_applied',
-                            message: result.verified
-                                ? `Traefik route converged (router=${result.routerName ?? 'unknown'})`
-                                : fallbackRouteVerification.syncResult.message,
-                        },
-                        attempts: Math.max(1, result.attempts),
-                    }
-                } else {
-                    yield* Effect.logWarning(
-                        `Traefik route verification probe failed for ${verifyHost}: ${
-                            probe.error instanceof Error
-                                ? probe.error.message
-                                : String(probe.error)
-                        }`
+
+                const specInput: SwarmServiceSpecInput = {
+                    name: serviceName,
+                    image: containerImage,
+                    mode: 'replicated',
+                    replicas: 1,
+                    env: sanitizeEnvironmentVariables(
+                        executorOptions?.environmentVariables
+                    ),
+                    command: [],
+                    args: executorOptions?.startupCommand
+                        ? ['sh', '-lc', executorOptions.startupCommand]
+                        : [],
+                    labels: managedLabels,
+                    containerLabels: {},
+                    mounts: yield* Effect.try({
+                        try: () => buildStorageMounts(input),
+                        catch: (cause) => cause,
+                    }),
+                    ...(secrets.length > 0 ? { secrets } : {}),
+                    ...(configs.length > 0 ? { configs } : {}),
+                    placementPreferences: placement.preferences,
+                    placementConstraints: placement.constraints,
+                    resourcesLimits: resources,
+                    resourcesReservations: resources,
+                    // Each overlay is attached with the service name as its DNS alias, so
+                    // sibling services and Traefik reach this deployment by the same name
+                    // they already use.
+                    networks,
+                    healthcheck,
+                    updateConfig: {
+                        parallelism: 1,
+                        delayMs: 0,
+                        order: 'start-first',
+                        failureAction: 'rollback',
+                    },
+                    endpointPorts: [],
+                    capabilitiesAdd: [],
+                    // USER WORKLOADS keep the default VIP endpoint: they may be scaled to
+                    // many replicas, so the load-balanced name is what consumers want.
+                    endpointMode: 'vip',
+                    // Give workloads a window to shut down on their own terms.
+                    stopGracePeriodSeconds: 30,
+                }
+                const spec = toDockerServiceSpec(specInput)
+
+                yield* Effect.logInfo(
+                    `Deploying swarm service ${serviceName} (image=${containerImage}, attachments=${networks.length > 0 ? networks.map((n) => n.target).join(',') : 'none'}, secrets=${String(secrets.length)}, configs=${String(configs.length)})`
+                )
+
+                const start = Date.now()
+                const {
+                    summary: serviceSummary,
+                    created,
+                }: {
+                    summary: DockerodeServiceSummary
+                    created: boolean
+                } = yield* this.createOrUpdateService(
+                    docker,
+                    serviceName,
+                    spec,
+                    registryAuth
+                )
+
+                // Docker types `ID` as optional; a service we just created or
+                // inspected must have one. Fail fast rather than assert a string.
+                const serviceId = serviceSummary.ID
+                if (serviceId === undefined) {
+                    return yield* Effect.fail(
+                        new AppError(
+                            `Swarm service ${serviceName} was inspected without an ID`,
+                            'SWARM_SERVICE_MISSING_ID',
+                            {
+                                serviceName,
+                            }
+                        )
                     )
                 }
-            }
 
-            return {
-                containerId: serviceId,
-                containerName: serviceName,
-                containerImage,
-                routeVerification,
-                healthGate: {
-                    passed: true as const,
-                    containerId: serviceId,
-                    healthCheckUrl,
-                    maxRetries,
-                    retryIntervalMs,
+                const maxRetries = Math.max(1, healthGateConfig.maxRetries)
+                const retryIntervalMs = Math.max(
+                    500,
+                    healthGateConfig.retryIntervalMs
+                )
+                // A failed UPDATE must not leave a half-rolled service: the engine's
+                // FailureAction is the first line, an explicit rollback is the second,
+                // and the previous tasks keep serving in both cases. A failed CREATE
+                // has nothing to roll back to.
+                const converged = yield* Effect.exit(
+                    this.awaitTaskConvergence(
+                        docker,
+                        serviceId,
+                        serviceName,
+                        maxRetries,
+                        retryIntervalMs
+                    )
+                )
+                if (Exit.isFailure(converged)) {
+                    if (!created) {
+                        yield* docker.swarmServices
+                            .rollback(serviceName)
+                            .pipe(
+                                Effect.catch((error) =>
+                                    Effect.logWarning(
+                                        `Rollback of ${serviceName} after a failed update failed: ${String(error)}`
+                                    )
+                                )
+                            )
+                    }
+                    return yield* Effect.failCause(converged.cause)
+                }
+                const { check, taskList } = converged.value
+
+                const verifiedAt = new Date().toISOString()
+                yield* Effect.logInfo(
+                    `Swarm service ${serviceName} converged (${String(check.runningCount)} running, created=${String(created)}, durationMs=${String(Date.now() - start)})`
+                )
+
+                // One workload per service: remove the services this deploy superseded
+                // (pre-stable-naming ones carry the service label). Best effort — a
+                // leftover service must never fail a healthy deploy.
+                yield* this.reapSupersededServices(
+                    docker,
+                    serviceName,
+                    deployment.serviceId,
+                    deployment.environment ?? null
+                )
+
+                // SW-023: with the Traefik swarm provider, routes converge from labels.
+                // Verify-only probe (never writes config); fallback to the label-based
+                // statement when the Traefik API is unreachable (converges async).
+                const fallbackRouteVerification = {
+                    applied: true,
+                    syncResult: {
+                        configId: serviceName,
+                        configName: serviceName,
+                        action: 'labels_applied',
+                        message:
+                            'Traefik swarm provider converges from service labels',
+                        syncedAt: verifiedAt as string | null,
+                    },
+                    healthSummary: taskList.map((task) => ({
+                        id: task.ID,
+                        state: task.Status.State,
+                        nodeId: task.NodeID ?? null,
+                    })) as unknown,
+                    attempts: 1,
                     verifiedAt,
-                },
-                serviceId,
-                serviceName,
-                taskIds: taskList.map((task) => task.ID),
-                managedRuntime: {
-                    managedBy: 'deployment_service' as const,
-                    managedReason: 'deployment_execution',
-                    deploymentId: deployment.deploymentId,
-                    serviceId: deployment.serviceId,
-                    projectId: deployment.projectId ?? null,
-                    imageRef: containerImage,
-                    networkMode,
-                    labels: managedLabels,
-                },
-            }
-        }
-    )
+                }
 
-    return {
-        runnerType: RUNNER_TYPE,
-        executeRuntime,
-        removeService,
-        scaleService,
-        rollbackService,
+                let routeVerification = fallbackRouteVerification
+                const verifyHost = extractVerifyHost(input)
+                if (verifyHost) {
+                    const probe = yield* attempt(() =>
+                        verifySwarmRouteAgainstTraefik(verifyHost, {
+                            maxAttempts:
+                                convergenceConfig?.traefikSyncMaxAttempts ?? 3,
+                            retryDelayMs:
+                                convergenceConfig?.retryBaseDelayMs ?? 250,
+                        })
+                    ).pipe(
+                        Effect.map((result) => ({ ok: true as const, result })),
+                        Effect.catch((error) =>
+                            Effect.succeed({ ok: false as const, error })
+                        )
+                    )
+                    if (probe.ok) {
+                        const { result } = probe
+                        yield* Effect.logInfo(
+                            `Traefik swarm route verification for ${verifyHost}: ${
+                                result.verified ? 'converged' : 'pending'
+                            }${result.routerName ? ` (router=${result.routerName})` : ''}${!result.verified && result.error ? ` — ${result.error}` : ''}`
+                        )
+                        routeVerification = {
+                            ...fallbackRouteVerification,
+                            syncResult: {
+                                ...fallbackRouteVerification.syncResult,
+                                action: result.verified
+                                    ? 'verified'
+                                    : 'labels_applied',
+                                message: result.verified
+                                    ? `Traefik route converged (router=${result.routerName ?? 'unknown'})`
+                                    : fallbackRouteVerification.syncResult
+                                          .message,
+                            },
+                            attempts: Math.max(1, result.attempts),
+                        }
+                    } else {
+                        yield* Effect.logWarning(
+                            `Traefik route verification probe failed for ${verifyHost}: ${
+                                probe.error instanceof Error
+                                    ? probe.error.message
+                                    : String(probe.error)
+                            }`
+                        )
+                    }
+                }
+
+                return {
+                    containerId: serviceId,
+                    containerName: serviceName,
+                    containerImage,
+                    routeVerification,
+                    healthGate: {
+                        passed: true as const,
+                        containerId: serviceId,
+                        healthCheckUrl,
+                        maxRetries,
+                        retryIntervalMs,
+                        verifiedAt,
+                    },
+                    serviceId,
+                    serviceName,
+                    taskIds: taskList.map((task) => task.ID),
+                    managedRuntime: {
+                        managedBy: 'deployment_service' as const,
+                        managedReason: 'deployment_execution',
+                        deploymentId: deployment.deploymentId,
+                        serviceId: deployment.serviceId,
+                        projectId: deployment.projectId ?? null,
+                        imageRef: containerImage,
+                        networkMode,
+                        labels: managedLabels,
+                    },
+                }
+            })
+        }
     }
 }

@@ -2,7 +2,11 @@ import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it } from 'vitest'
 import z from 'zod/v4'
 
-import { Environment, type EnvironmentSource } from './environment'
+import {
+    Environment,
+    withSecretFiles,
+    type EnvironmentSource,
+} from './environment'
 import { EnvironmentInvalid } from './errors'
 
 const source = (values: Record<string, unknown>): EnvironmentSource => ({
@@ -90,5 +94,39 @@ describe('Environment.lenient', () => {
         expect((env as { get: (key: string) => unknown }).get('PATH')).toBe(
             '/bin'
         )
+    })
+})
+
+describe('withSecretFiles', () => {
+    const readFile = (path: string) =>
+        path === '/run/secrets/db' ? 's3cret-from-file\n' : '/run/secrets/empty'
+
+    it('replaces a variable with its file contents and strips one trailing newline', () => {
+        const resolved = withSecretFiles(
+            {
+                MANAGED_GLOBAL_DB_PASSWORD: 'plain-env-loses',
+                MANAGED_GLOBAL_DB_PASSWORD_FILE: '/run/secrets/db',
+            },
+            { readFile }
+        )
+        expect(resolved.MANAGED_GLOBAL_DB_PASSWORD).toBe('s3cret-from-file')
+    })
+
+    it('leaves the plain variable when no file is declared', () => {
+        const resolved = withSecretFiles({ AUTH_SECRET: 'plain' }, { readFile })
+        expect(resolved.AUTH_SECRET).toBe('plain')
+    })
+
+    it('refuses to boot when a declared secret file is unreadable', () => {
+        expect(() =>
+            withSecretFiles(
+                { AUTH_SECRET_FILE: '/missing' },
+                {
+                    readFile: () => {
+                        throw new Error('ENOENT')
+                    },
+                }
+            )
+        ).toThrow('ENOENT')
     })
 })

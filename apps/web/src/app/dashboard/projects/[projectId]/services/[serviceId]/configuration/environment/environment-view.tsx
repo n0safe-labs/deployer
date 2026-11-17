@@ -68,6 +68,7 @@ import { useParams } from '@/routes/hooks'
 
 import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
 import { EnvEditorToolbar } from './_components/env-editor-toolbar'
+import { ResolvedEnvironmentsCard } from './_components/resolved-environments-card'
 
 type ServiceData = NonNullable<ReturnType<typeof useService>['data']>
 
@@ -89,6 +90,7 @@ export function DashboardServiceConfigurationEnvironmentView() {
             <PageSkeleton
                 blocks={3}
                 withStrip={false}
+                header={false}
                 label="Loading service environment"
             />
         )
@@ -494,28 +496,32 @@ function EnvironmentForm({
                         Environment variables
                     </CardTitle>
                     <CardDescription className="text-xs">
-                        Injected into every enabled environment as written — the
-                        API has no per-environment layer yet. Values are masked
-                        in this page, but the API still returns them in clear on
-                        read. {SECRET_COPY.lastChanged}{' '}
+                        The service layer: injected into every enabled
+                        environment unless that environment (or a dependency
+                        link) overrides the key. The API returns this column in
+                        clear on read (it is not a secret store).{' '}
+                        {SECRET_COPY.lastChanged}{' '}
                         <RelativeTime value={service.updatedAt} />.
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
                     <Alert>
                         <CircleAlert className="size-4" />
-                        <AlertTitle>Not every env feature exists yet</AlertTitle>
+                        <AlertTitle>Two different layers live here</AlertTitle>
                         <AlertDescription className="space-y-1 text-xs">
                             <p>
-                                Per-environment values, a write-only secret type,
-                                version history, and <code>$&#123;&#123;ref&#125;&#125;</code>{' '}
-                                resolution need the API layers below this page.
-                                A key here is one value for every environment.
+                                The rows above are the <strong>service</strong>{' '}
+                                layer: one value shared by every environment.
+                                Per-environment values (and dependency links)
+                                live in each environment's page and win over
+                                this layer — see “Resolved per environment”
+                                below.
                             </p>
                             <p>
-                                Masking and the “looks secret” badge are
-                                client-side only — treat anything on this page as
-                                readable by anyone who can open it.
+                                This list is still a plaintext JSONB column on
+                                the service row (PROJ-020); environment-layer
+                                secrets are stored encrypted and never returned
+                                by the API.
                             </p>
                         </AlertDescription>
                     </Alert>
@@ -697,6 +703,11 @@ function EnvironmentForm({
                 </CardContent>
             </Card>
             </fieldset>
+
+            <ResolvedEnvironmentsCard
+                projectId={projectId}
+                serviceId={serviceId}
+            />
 
             <div className="bg-background/80 supports-[backdrop-filter]:bg-background/60 sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 backdrop-blur">
                 <p className="text-muted-foreground text-xs">

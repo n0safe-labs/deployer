@@ -73,9 +73,33 @@ export type ClusterNodeRemoveInput = z.infer<
     typeof clusterNodeRemoveInputSchema
 >
 
+/**
+ * One step of the remove-node saga (CLUSTER-018). Every step is idempotent: re-running the removal
+ * reports `skipped` for what is already in its end state, so an interrupted run can be resumed by
+ * calling the same procedure again.
+ */
+export const clusterNodeRemoveStageSchema = z.object({
+    step: z.enum([
+        'drain',
+        'demote',
+        'node-remove',
+        'mesh-revoke',
+        'network-config',
+        'inventory',
+        'event',
+    ]),
+    status: z.enum(['done', 'skipped', 'failed']),
+    detail: z.string().nullable().default(null),
+})
+export type ClusterNodeRemoveStage = z.infer<
+    typeof clusterNodeRemoveStageSchema
+>
+
 export const clusterNodeRemoveResultSchema = z.object({
     nodeId: z.string().min(1),
     removed: z.boolean(),
+    /** What each saga step did. Cleanup failures are reported here, not raised. */
+    stages: z.array(clusterNodeRemoveStageSchema).default([]),
 })
 export type ClusterNodeRemoveResult = z.infer<
     typeof clusterNodeRemoveResultSchema

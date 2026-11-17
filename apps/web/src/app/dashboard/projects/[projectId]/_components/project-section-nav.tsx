@@ -5,6 +5,7 @@ import {
     Boxes,
     Layers3,
     Rocket,
+    Eye,
     Network,
     Globe,
     Users,
@@ -20,6 +21,7 @@ import {
     AuthDashboardProjectsProjectIdConfiguration,
     AuthDashboardProjectsProjectIdDependencies,
     AuthDashboardProjectsProjectIdDeployments,
+    AuthDashboardProjectsProjectIdPreviews,
     AuthDashboardProjectsProjectIdTeam,
     AuthDashboardProjectsProjectIdDomains,
     AuthDashboardProjectsProjectIdSecrets,
@@ -37,6 +39,7 @@ type ProjectSection =
     | 'configuration'
     | 'dependencies'
     | 'deployments'
+    | 'previews'
     | 'team'
     | 'domains'
     | 'secrets'
@@ -55,6 +58,7 @@ const sections: readonly {
     { key: 'services', title: 'Services', icon: Boxes },
     { key: 'environments', title: 'Environments', icon: Layers3 },
     { key: 'deployments', title: 'Deployments', icon: Rocket },
+    { key: 'previews', title: 'Previews', icon: Eye },
     { key: 'dependencies', title: 'Dependencies', icon: Network },
     { key: 'domains', title: 'Domains', icon: Globe },
     { key: 'secrets', title: 'Secrets', icon: KeyRound },
@@ -69,6 +73,7 @@ const sectionRoute = {
     configuration: AuthDashboardProjectsProjectIdConfiguration,
     dependencies: AuthDashboardProjectsProjectIdDependencies,
     deployments: AuthDashboardProjectsProjectIdDeployments,
+    previews: AuthDashboardProjectsProjectIdPreviews,
     team: AuthDashboardProjectsProjectIdTeam,
     domains: AuthDashboardProjectsProjectIdDomains,
     secrets: AuthDashboardProjectsProjectIdSecrets,

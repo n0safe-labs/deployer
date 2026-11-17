@@ -73,7 +73,16 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
             private readonly outbox: LocalEventOutboxRepositoryShape,
             private readonly lifecycle: Pick<AppLifecycleShape, 'stateNow'>,
             pollIntervalMs?: number,
-            private readonly consumers?: EventConsumerRegistryShape
+            private readonly consumers?: EventConsumerRegistryShape,
+            /**
+             * Optional cross-replica fan-out: notifying peers that this row is dispatched. Only the id travels; peers read
+             * the durable row. Absent in a single-process deployment and in specs.
+             */
+            private readonly bus?: {
+                readonly notify: (
+                    eventId: string
+                ) => Effect.Effect<void, StorageFailure>
+            }
         ) {
             this.pollIntervalMs = pollIntervalMs ?? POLL_INTERVAL_MS
         }
@@ -82,7 +91,7 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
         private dispatchClaimed(
             row: OutboxRow
         ): Effect.Effect<void, StorageFailure> {
-            const { outbox, consumers } = this
+            const { outbox, consumers, bus } = this
             return Effect.gen(function* () {
                 const parsed = coreDomainEventEnvelopeSchema.safeParse(
                     row.payload
@@ -108,18 +117,37 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
                 }
 
                 // Deliver to every named consumer, then close the row. A consumer failure leaves the row unsent so the
-                // retry reaches it again: delivery is at-least-once, and `handle` must be idempotent.
+                // retry reaches it again: delivery is at-least-once, and `handle` must be idempotent. The delivery rows
+                // make that retry skip consumers that already ran, so it is exactly-once-EFFECTIVE across restarts.
                 const deliver =
                     consumers === undefined
                         ? Effect.void
-                        : consumers
-                              .publish(parsed.data)
-                              .pipe(
-                                  Effect.mapError(
-                                      (cause) => new StorageFailure({ cause })
-                                  )
+                        : Effect.gen(function* () {
+                              const already = yield* outbox.deliveredConsumers(
+                                  row.id
                               )
-                yield* deliver.pipe(
+                              return yield* consumers.publish(parsed.data, {
+                                  skip: already,
+                                  delivered: (consumer) =>
+                                      outbox.markConsumerDelivered(
+                                          row.id,
+                                          consumer
+                                      ),
+                              })
+                          }).pipe(
+                              Effect.mapError(
+                                  (cause) => new StorageFailure({ cause })
+                              )
+                          )
+                // Local consumers first, then tell the other replicas. A notify failure keeps the row unsent so the
+                // retry reaches it again; consumers are idempotent (see `EventConsumer`).
+                const fanOut =
+                    bus === undefined
+                        ? deliver
+                        : deliver.pipe(
+                              Effect.andThen(bus.notify(parsed.data.eventId))
+                          )
+                yield* fanOut.pipe(
                     Effect.andThen(outbox.markSent(row.id)),
                     Effect.catch((error) =>
                         Effect.gen(function* () {

@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import { Pool } from 'pg'
 
 import { setupContract } from '@deployer/bff-contracts'
-import { inBoundary, procedure } from '@deployer/nest-effect'
+import { accessPublic, inBoundary, procedure } from '@deployer/nest-effect'
 import { NodeConfigRepository } from '@deployer/node-state'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
 
@@ -38,6 +38,9 @@ export class SetupController {
     getState() {
         return procedure(setupContract.getState)
             .use(publicAccess())
+            .use(
+                accessPublic('the setup wizard runs before any account exists')
+            )
             .effect(function* () {
                 const initialization = yield* InitializationService
                 return yield* initialization.getSetupState()
@@ -48,6 +51,9 @@ export class SetupController {
     getNodeStatus() {
         return procedure(setupContract.getNodeStatus)
             .use(publicAccess())
+            .use(
+                accessPublic('the setup wizard runs before any account exists')
+            )
             .effect(function* () {
                 const initialization = yield* InitializationService
                 return yield* initialization.getNodeStatus()
@@ -64,6 +70,9 @@ export class SetupController {
     probeDatabase() {
         return procedure(setupContract.probeDatabase)
             .use(publicAccess())
+            .use(
+                accessPublic('the setup wizard runs before any account exists')
+            )
             .effect(function* ({ input }) {
                 const initialization = yield* InitializationService
                 yield* initialization.assertSetupMutable()
@@ -115,6 +124,9 @@ export class SetupController {
     triggerInitialize() {
         return procedure(setupContract.triggerInitialize)
             .use(publicAccess())
+            .use(
+                accessPublic('the setup wizard runs before any account exists')
+            )
             .effect(function* ({ input }) {
                 const initialization = yield* InitializationService
                 yield* initialization.assertSetupMutable()
@@ -135,6 +147,9 @@ export class SetupController {
     getInitializeStream() {
         return procedure(setupContract.getInitializeStream)
             .use(publicAccess())
+            .use(
+                accessPublic('the setup wizard runs before any account exists')
+            )
             .effect(function* () {
                 const initialization = yield* InitializationService
                 return initialization.getInitializeStream()
@@ -151,6 +166,9 @@ export class SetupController {
     listPostSetupHints() {
         return procedure(setupContract.listPostSetupHints)
             .use(publicAccess())
+            .use(
+                accessPublic('the setup wizard runs before any account exists')
+            )
             .effect(function* () {
                 // A constant, but still an Effect: `.effect()` is the ONE handler form, so
                 // a reader never has to ask which kind a procedure is. The `yield*` is what
@@ -169,6 +187,9 @@ export class SetupController {
     setupDismissPostSetupHint() {
         return procedure(setupContract.dismissPostSetupHint)
             .use(publicAccess())
+            .use(
+                accessPublic('the setup wizard runs before any account exists')
+            )
             .effect(function* ({ input }) {
                 const initialization = yield* InitializationService
                 const nodeConfig = yield* NodeConfigRepository
@@ -212,6 +233,9 @@ export class SetupController {
     getPostSetupDestination() {
         return procedure(setupContract.getPostSetupDestination)
             .use(publicAccess())
+            .use(
+                accessPublic('the setup wizard runs before any account exists')
+            )
             .effect(function* () {
                 const destination = yield* PostSetupDestinationService
                 return yield* destination.resolve()
@@ -229,6 +253,9 @@ export class SetupController {
     getPostSetupVerification() {
         return procedure(setupContract.getPostSetupVerification)
             .use(publicAccess())
+            .use(
+                accessPublic('the setup wizard runs before any account exists')
+            )
             .effect(function* () {
                 const verification = yield* PostSetupVerificationService
                 return yield* verification.verify()
@@ -239,6 +266,9 @@ export class SetupController {
     getPostSetupVerificationStream() {
         return procedure(setupContract.getPostSetupVerificationStream)
             .use(publicAccess())
+            .use(
+                accessPublic('the setup wizard runs before any account exists')
+            )
             .effect(function* ({ context }) {
                 const verification = yield* PostSetupVerificationService
                 // The ports are captured once; each tick re-enters the request boundary for the timer-driven probe.

@@ -104,8 +104,7 @@ export function StatStripItem({
             <span className="text-muted-foreground text-xs">{label}</span>
             {loading ? (
                 <span
-                    role="status"
-                    aria-label={`Loading ${label}`}
+                    aria-hidden
                     className="bg-muted/60 inline-block h-4 w-8 animate-pulse rounded motion-reduce:animate-none"
                 />
             ) : (

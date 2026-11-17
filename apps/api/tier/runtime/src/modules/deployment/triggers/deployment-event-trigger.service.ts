@@ -85,7 +85,10 @@ export class DeploymentEventTriggerService extends Context.Service<
 
                 const input = resolution.input
                 const deployment =
-                    yield* deploymentService.triggerDeploymentAsSystem(input)
+                    yield* deploymentService.triggerDeploymentAsSystem(
+                        input,
+                        actor.id
+                    )
                 yield* Effect.logInfo(
                     `Deployment ${deployment.id} queued by system actor '${actor.id}' ` +
                         `(delivery=${deliveryId ?? 'none'}, trigger=${resolution.sourceId}, service=${input.serviceId})`

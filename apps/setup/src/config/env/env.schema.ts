@@ -40,6 +40,22 @@ export const setupEnvSchema = z.object({
      */
     SETUP_API_URL: z.url(),
 
+    /**
+     * The one-time operator claim token (SETUP-003).
+     *
+     * OPTIONAL by design: the installer writes a generated value into `.env` and
+     * prints the claim URL, but a dev boot with no value must still work. When it
+     * is absent (or empty, which compose passes for "unset") the app generates
+     * one and logs the claim URL, so no run is ever claim-less.
+     *
+     * The length floor is the issuance check; `setup-claim.ts` refuses a shorter
+     * value rather than silently accepting a weak one.
+     */
+    SETUP_CLAIM_TOKEN: z.preprocess(
+        (value) => (value === '' ? undefined : value),
+        z.string().min(16).optional()
+    ),
+
     NODE_ENV: z.enum(['development', 'production', 'test']),
 })
 

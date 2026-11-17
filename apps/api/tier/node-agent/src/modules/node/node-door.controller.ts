@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer'
+
 import { Controller } from '@nestjs/common'
 import { Effect } from 'effect'
 
@@ -8,8 +10,10 @@ import { nodeAgentContract } from '@deployer/node-agent-contracts'
 import { requireNodeDoor } from '../../core/orpc/node-door.guard'
 import { serveMeshPeer } from '../../core/orpc/serve'
 
+import { ImageDistribution } from './services/image-distribution.service'
 import { NodeLabels } from './services/node-labels.service'
 import { NodeSettings } from './services/node-settings.service'
+import { SealedSecrets } from './services/sealed-secrets.service'
 import { NodeState } from './services/node-state.service'
 import { NodeStatus } from './services/node-status.service'
 
@@ -55,6 +59,30 @@ export class NodeDoorController extends MeshController {
             group: 'node',
             key: 'labels',
             contract: node.labels,
+        },
+        sealedSecret: {
+            door: 'node',
+            group: 'node',
+            key: 'sealedSecret',
+            contract: node.sealedSecret,
+        },
+        revokeSealedSecret: {
+            door: 'node',
+            group: 'node',
+            key: 'revokeSealedSecret',
+            contract: node.revokeSealedSecret,
+        },
+        putImage: {
+            door: 'node',
+            group: 'node',
+            key: 'putImage',
+            contract: node.putImage,
+        },
+        pullImage: {
+            door: 'node',
+            group: 'node',
+            key: 'pullImage',
+            contract: node.pullImage,
         },
     })
 
@@ -113,6 +141,66 @@ export class NodeDoorController extends MeshController {
                     yield* requireNodeDoor(context)
                     const service = yield* NodeLabels
                     return yield* service.merge(input.labels)
+                })
+            )
+        })
+    }
+
+
+    /** The sealed secret as this node can read it (NET-077). Admin door only: the value never rides the peer door. */
+    sealedSecret() {
+        return procedure(node.sealedSecret).effect(function* ({ input, context }) {
+            return yield* serveMeshPeer(context)(
+                Effect.gen(function* () {
+                    yield* requireNodeDoor(context)
+                    const sealed = yield* SealedSecrets
+                    return yield* sealed.get(input.id)
+                })
+            )
+        })
+    }
+
+    /** Drops one node's entitlement by re-sealing the secret without it. Admin door only. */
+    revokeSealedSecret() {
+        return procedure(node.revokeSealedSecret).effect(function* ({
+            input,
+            context,
+        }) {
+            return yield* serveMeshPeer(context)(
+                Effect.gen(function* () {
+                    yield* requireNodeDoor(context)
+                    const sealed = yield* SealedSecrets
+                    return yield* sealed.revoke(input.id, input.revokedNodeId)
+                })
+            )
+        })
+    }
+
+    /** Stores an image blob the local runner built, after hashing it (NET-079). Admin door only. */
+    putImage() {
+        return procedure(node.putImage).effect(function* ({ input, context }) {
+            return yield* serveMeshPeer(context)(
+                Effect.gen(function* () {
+                    yield* requireNodeDoor(context)
+                    const distribution = yield* ImageDistribution
+                    return yield* distribution.store(
+                        input.digest,
+                        new Uint8Array(Buffer.from(input.data, 'base64'))
+                    )
+                })
+            )
+        })
+    }
+
+
+    /** Fetches an image digest from a peer, verifying it before storing (NET-079). Admin door only. */
+    pullImage() {
+        return procedure(node.pullImage).effect(function* ({ input, context }) {
+            return yield* serveMeshPeer(context)(
+                Effect.gen(function* () {
+                    yield* requireNodeDoor(context)
+                    const distribution = yield* ImageDistribution
+                    return yield* distribution.acquire(input.digest)
                 })
             )
         })

@@ -197,6 +197,24 @@ export class ServiceController {
             })
     }
 
+    @Implement(serviceContract.lifecycle.deletionImpact)
+    deletionImpact() {
+        return procedure(serviceContract.lifecycle.deletionImpact)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('delete').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const services = yield* ServiceService
+                return yield* services.getDeletionImpact(
+                    input.params.id,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
     // ========================================
     // DEPENDENCIES
     // ========================================
@@ -234,6 +252,45 @@ export class ServiceController {
                     input.params.id,
                     input.body.dependsOnServiceId,
                     input.body.isRequired,
+                    input.body.targetConfig,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(serviceContract.dependencies.graph)
+    getDependencyGraph() {
+        return procedure(serviceContract.dependencies.graph)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('read').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const services = yield* ServiceService
+                return yield* services.getDependencyGraph(
+                    input.params.id,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(serviceContract.dependencies.update)
+    updateDependency() {
+        return procedure(serviceContract.dependencies.update)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('update').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const services = yield* ServiceService
+                return yield* services.updateDependency(
+                    input.params.id,
+                    input.params.dependencyId,
+                    input.body ?? {},
                     actorFromContext(context).userId
                 )
             })

@@ -14,6 +14,7 @@ import {
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
 import { DeploymentScaleService } from '../services/deployment-scale.service'
 import { DeploymentService } from '../services/deployment.service'
+import { PreviewTeardownService } from '../services/preview-teardown.service'
 import { OrphanReconciliationService } from '../services/orphan-reconciliation.service'
 import { DeploymentEventTriggerService } from '../triggers/deployment-event-trigger.service'
 
@@ -69,6 +70,21 @@ export class DeploymentController {
                     input,
                     context.systemActor.deliveryId
                 )
+            })
+    }
+
+    /**
+     * DEPLOY-104: retire a preview's runner resource. Peer-only for the same
+     * reason as `triggerFromEvent` — fleet owns the preview lifecycle (PR close,
+     * TTL sweep) and has no user session to present.
+     */
+    @Implement(deploymentContract.teardownPreview)
+    teardownPreview() {
+        return procedure(deploymentContract.teardownPreview)
+            .use(requireSystemActor('runtime'))
+            .effect(function* ({ input }) {
+                const teardown = yield* PreviewTeardownService
+                return yield* teardown.teardown(input.params.deploymentId)
             })
     }
 

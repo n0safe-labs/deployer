@@ -1,7 +1,10 @@
 import { Context, Effect } from 'effect'
 
 import { DomainAdapter } from '@deployer/shared/core/modules/domain/adapters/domain.adapter'
-import { DomainAlreadyExistsError } from '@deployer/shared/core/modules/domain/errors/domain-errors'
+import {
+    DomainAlreadyExistsError,
+    DomainReservedHostError,
+} from '@deployer/shared/core/modules/domain/errors/domain-errors'
 import {
     ProjectDomainDeletionError,
     ProjectDomainNotFoundError,
@@ -10,6 +13,11 @@ import {
 import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 import { ServiceDomainMappingRepository } from '@deployer/shared/core/modules/domain/repositories/service-domain-mapping.repository'
 import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification.service'
+import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+import {
+    isReservedHost,
+    reservedHosts,
+} from '@deployer/shared/core/modules/platform-ingress/services/reserved-hosts'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import { toFailure, refuse } from '@/modules/project/project-effects'
@@ -46,6 +54,23 @@ export class DomainProjectServiceImpl {
     addProjectDomain(input: AddProjectDomainInput, requesterId: string) {
         return Effect.gen(function* () {
             yield* assertAccess(input.projectId, requesterId)
+
+            // A tenant may not claim a host the platform itself answers on (NET-006):
+            // the ingress drops such routes, but rejecting the name here is what tells
+            // the operator why instead of leaving a domain that can never route.
+            const lanes = yield* IngressLanesService
+            const current = yield* lanes.getLanes()
+            const reserved = reservedHosts([
+                current.private.domain,
+                current.public?.domain,
+            ])
+            if (isReservedHost(input.domain, reserved)) {
+                return yield* Effect.fail(
+                    toFailure(
+                        new DomainReservedHostError({ domain: input.domain })
+                    )
+                )
+            }
 
             const domains = yield* ProjectDomainRepository
             const existing = yield* refuse(

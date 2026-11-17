@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest'
+
+import type { GlobalDatabase as Database } from '../modules/database/services/global-database.service'
+
+import {
+    PAGINATION_MAX_LIMIT,
+    listBuilder,
+    type PaginationInput,
+} from './drizzle-filter.utils'
+
+/**
+ * Drizzle's chain is only used for its shape here: each terminal await resolves to the
+ * rows the test supplies, while `limit`/`offset` are captured to prove what would have
+ * been interpolated into SQL.
+ */
+function fakeDatabase(rows: unknown[] = []) {
+    const captured: { limit?: number; offset?: number } = {}
+
+    const chain = {
+        $dynamic: () => chain,
+        from: () => chain,
+        where: () => chain,
+        orderBy: () => chain,
+        limit: (limit: number) => {
+            captured.limit = limit
+            return chain
+        },
+        offset: (offset: number) => {
+            captured.offset = offset
+            return chain
+        },
+        then: <T>(
+            onFulfilled?: ((value: unknown[]) => T) | null,
+            onRejected?: ((reason: unknown) => T) | null
+        ) => Promise.resolve(rows).then(onFulfilled, onRejected),
+    }
+
+    return {
+        db: { select: () => chain } as unknown as Database,
+        captured,
+    }
+}
+
+async function execute(
+    pagination: PaginationInput,
+    rows: unknown[] = []
+): Promise<{ meta: unknown; captured: { limit?: number; offset?: number } }> {
+    const { db, captured } = fakeDatabase(rows)
+    const result = await listBuilder(null)
+        .pagination(pagination)
+        .execute(db, {} as never)
+    return { meta: result.meta, captured }
+}
+
+describe('listBuilder pagination validation', () => {
+    it('rejects a negative offset with a typed 400 instead of a Postgres 2201X', async () => {
+        await expect(
+            execute({ limit: 10, offset: -1 })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST', httpStatus: 400 })
+    })
+
+    it.each([0, -5, Number.NaN, Number.POSITIVE_INFINITY, 1.5])(
+        'rejects an invalid limit (%s) with a typed 400',
+        async (limit) => {
+            await expect(
+                execute({ limit, offset: 0 })
+            ).rejects.toMatchObject({ code: 'BAD_REQUEST', httpStatus: 400 })
+        }
+    )
+
+    it.each([0, -1, Number.NaN, 2.5])(
+        'rejects an invalid page (%s) with a typed 400',
+        async (page) => {
+            await expect(
+                execute({ limit: 10, page })
+            ).rejects.toMatchObject({ code: 'BAD_REQUEST', httpStatus: 400 })
+        }
+    )
+
+    it('rejects a negative pageSize with a typed 400', async () => {
+        await expect(
+            execute({ limit: 10, page: 2, pageSize: -20 })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST', httpStatus: 400 })
+    })
+
+    it('clamps an oversized limit to the configured maximum', async () => {
+        const { meta, captured } = await execute({
+            limit: PAGINATION_MAX_LIMIT * 50,
+            offset: 0,
+        })
+
+        expect(captured.limit).toBe(PAGINATION_MAX_LIMIT)
+        expect(meta).toMatchObject({ limit: PAGINATION_MAX_LIMIT })
+    })
+
+    it('clamps an oversized pageSize and keeps the derived offset consistent', async () => {
+        const { meta, captured } = await execute({
+            limit: 10,
+            page: 3,
+            pageSize: PAGINATION_MAX_LIMIT * 10,
+        })
+
+        expect(captured).toMatchObject({
+            limit: PAGINATION_MAX_LIMIT,
+            offset: PAGINATION_MAX_LIMIT * 2,
+        })
+        expect(meta).toMatchObject({
+            limit: PAGINATION_MAX_LIMIT,
+            pageSize: PAGINATION_MAX_LIMIT,
+            page: 3,
+        })
+    })
+
+    it('accepts a valid offset window unchanged', async () => {
+        const { meta, captured } = await execute({ limit: 25, offset: 50 })
+
+        expect(captured).toMatchObject({ limit: 25, offset: 50 })
+        expect(meta).toMatchObject({ limit: 25, offset: 50 })
+    })
+})

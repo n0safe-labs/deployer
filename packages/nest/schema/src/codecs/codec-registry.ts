@@ -270,6 +270,45 @@ export const encryptedText = customType<{
 })
 
 /**
+ * Encrypt-at-rest JSONB column (PROJ-020).
+ *
+ * The WHOLE document is sealed as one envelope, not one entry at a time: these
+ * columns are free-form maps (`{ KEY: value }`) whose KEYS are as telling as the
+ * values (`STRIPE_LIVE_KEY`, `AWS_SECRET_ACCESS_KEY`), and nothing queries
+ * INSIDE them. Sealing the map also means one envelope per row instead of one
+ * per variable.
+ *
+ * Stored form: a jsonb SCALAR holding the sealed envelope (`"enc:v1:{…}"`). The
+ * physical column stays `jsonb` (no migration, no consumer change: the codec is
+ * where the driver value is read/written), and a row written before this codec
+ * existed is still a real JSON object — it is returned as-is, so old rows stay
+ * readable until `reseal-secrets --apply --seal-plaintext` rewrites them.
+ */
+export const encryptedJson = customType<{
+    data: unknown
+    driverData: string
+    notNull: boolean
+    default: false
+}>({
+    dataType() {
+        return 'jsonb'
+    },
+    fromDriver(value: unknown): unknown {
+        if (value === null || value === undefined) return value
+        // A legacy (pre-codec) row is an object/array: nothing to open.
+        if (typeof value !== 'string') return value
+        if (value === '') return value
+        return JSON.parse(decryptSecret(value)) as unknown
+    },
+    toDriver(value: unknown): string {
+        // `JSON.stringify` is required: the parameter is cast text→jsonb, so it
+        // must be valid JSON (the sealed envelope as a JSON string scalar). A
+        // NULL never reaches here — the SQL builder passes it through untouched.
+        return JSON.stringify(encryptSecret(JSON.stringify(value)))
+    },
+})
+
+/**
  * JSONB column holding the app's traefik config builder. The builder comes from
  * the app via `configureSchemaCodecs`, so this package does not depend on a
  * feature module.

@@ -9,17 +9,25 @@ import { requireNodeDoor } from '../../../core/orpc/node-door.guard'
 import { serveMeshPeer } from '../../../core/orpc/serve'
 import { AgentStore } from '../../../local/agent-store'
 import { ROTATION_GRACE_MS } from '../../../local/swarm-credential'
-import { OVERLAY_SELF_SECRET, parseOverlaySelf } from '../../../network/overlay'
+import {
+    OVERLAY_SELF_SECRET,
+    RELAY_FRESH_LINKS_SECRET,
+    parseFreshLinks,
+    parseOverlaySelf,
+} from '../../../network/overlay'
 import { NodeLabels } from '../../node/services/node-labels.service'
 import { NodeState } from '../../node/services/node-state.service'
+import { MeshNotAuthorized, MeshQuorumNotReached } from '../mesh.errors'
+import { isSecretSettingKey } from '../rules/roster-settings'
 import { CredentialRotation } from '../services/credential-rotation.service'
 import { FleetSecrets } from '../services/fleet-secrets.service'
-import { PlatformSecretOps } from '../services/platform-secret-ops.service'
 import { JoinTokens } from '../services/join-tokens.service'
 import { NodeAgents } from '../services/node-agents.service'
 import { NodeIdentity } from '../services/node-identity.service'
-import { AdvertisedAddress } from '../services/roster-gossip.service'
-import { RosterGossip } from '../services/roster-gossip.service'
+import { PlatformSecretOps } from '../services/platform-secret-ops.service'
+import { RosterAuthority } from '../services/roster-authority.service'
+import { AdvertisedAddress, RosterGossip } from '../services/roster-gossip.service'
+import { RosterQuorum } from '../services/roster-quorum.service'
 
 const roster = nodeAgentContract.roster
 
@@ -56,6 +64,7 @@ export class RosterController extends MeshController {
         exchange: { door: 'peer', group: 'roster', contract: roster.exchange },
         join: { door: 'peer', group: 'roster', contract: roster.join },
         check: { door: 'peer', group: 'roster', contract: roster.check },
+        cosign: { door: 'peer', group: 'roster', contract: roster.cosign },
         token: { door: 'peer', group: 'roster', contract: roster.token },
         revoke: { door: 'peer', group: 'roster', contract: roster.revoke },
         rotate: { door: 'peer', group: 'roster', contract: roster.rotate },
@@ -223,11 +232,18 @@ export class RosterController extends MeshController {
                     return {
                         learned,
                         agents: known.map(
-                            ({ nodeId, address, overlay, labels }) => ({
+                            ({
                                 nodeId,
                                 address,
                                 overlay,
                                 labels,
+                                freshLinks,
+                            }) => ({
+                                nodeId,
+                                address,
+                                overlay,
+                                labels,
+                                freshLinks,
                             })
                         ),
                     }
@@ -320,6 +336,20 @@ export class RosterController extends MeshController {
             return yield* serveMeshPeer(context)(
                 Effect.gen(function* () {
                     yield* requireNodeDoor(context)
+                    // IDEA-004: when a policy exists, the node that writes a setting must hold its prefix capability.
+                    const self = yield* NodeIdentity
+                    const authority = yield* RosterAuthority
+                    if (
+                        !(yield* authority.mayWrite(self.nodeId, input.key))
+                    ) {
+                        return yield* Effect.fail(
+                            new MeshNotAuthorized({
+                                action: 'write setting',
+                                subject: input.key,
+                                reason: `${self.nodeId} holds no capability for that prefix`,
+                            })
+                        )
+                    }
                     const store = yield* AgentStore
                     const updatedAt = Date.now()
                     yield* store.putSetting(input.key, input.value, updatedAt)
@@ -345,6 +375,11 @@ export class RosterController extends MeshController {
                     const labels = yield* (yield* NodeLabels)
                         .read()
                         .pipe(Effect.catch(() => Effect.succeed({})))
+                    const freshLinks = parseFreshLinks(
+                        yield* store
+                            .secret(RELAY_FRESH_LINKS_SECRET)
+                            .pipe(Effect.catch(() => Effect.succeed(undefined)))
+                    )
                     const known = yield* (yield* NodeAgents).known()
                     return {
                         self: {
@@ -352,6 +387,7 @@ export class RosterController extends MeshController {
                             address: advertised.address,
                             overlay,
                             labels,
+                            freshLinks,
                         },
                         agents: known.map(
                             ({
@@ -359,11 +395,13 @@ export class RosterController extends MeshController {
                                 address,
                                 overlay: theirs,
                                 labels: theirLabels,
+                                freshLinks: theirFreshLinks,
                             }) => ({
                                 nodeId,
                                 address,
                                 overlay: theirs,
                                 labels: theirLabels,
+                                freshLinks: theirFreshLinks,
                             })
                         ),
                     }
@@ -372,14 +410,95 @@ export class RosterController extends MeshController {
         })
     }
 
-    /** Excludes a node from this agent: it is forgotten, and nothing it gossips is absorbed from now on. */
+    /** One member's answer to a cosign request: its own roster authority decides, never the caller's claim. */
+    cosign() {
+        return procedure(roster.cosign).effect(function* ({ input, context }) {
+            return yield* serveMeshPeer(context)(
+                Effect.gen(function* () {
+                    const self = yield* NodeIdentity
+                    const authority = yield* RosterAuthority
+                    const verdict = yield* authority.cosign(
+                        self.nodeId,
+                        input.requestedBy,
+                        input.subject
+                    )
+                    return {
+                        approve: verdict.approve,
+                        nodeId: self.nodeId,
+                        reason: verdict.reason,
+                    }
+                })
+            )
+        })
+    }
+
+    /**
+     * Excludes a node from this agent: it is forgotten, and nothing it gossips is absorbed from now on.
+     *
+     * IDEA-004: a plain member is revoked by one capable member; an `admit`/`revoke` holder needs the policy's quorum of
+     * distinct capable members, collected over the mesh. NET-007: a revoke also drops this node's local copy of the
+     * credential-bearing settings and rotates the swarm credential, so a stolen node does not keep the old one.
+     */
     block() {
         return procedure(roster.block).effect(function* ({ input, context }) {
             return yield* serveMeshPeer(context)(
                 Effect.gen(function* () {
+                    const self = yield* NodeIdentity
+                    const authority = yield* RosterAuthority
+                    if (
+                        !(yield* authority.mayInitiateRevoke(
+                            self.nodeId,
+                            input.nodeId
+                        ))
+                    ) {
+                        return yield* Effect.fail(
+                            new MeshNotAuthorized({
+                                action: 'revoke',
+                                subject: input.nodeId,
+                                reason: `${self.nodeId} holds no capability to revoke it`,
+                            })
+                        )
+                    }
+                    const required = yield* authority.revokeQuorum(
+                        input.nodeId
+                    )
+                    if (required > 1) {
+                        const outcome = yield* (yield* RosterQuorum).collect(
+                            self.nodeId,
+                            input.nodeId
+                        )
+                        if (!outcome.reached) {
+                            return yield* Effect.fail(
+                                new MeshQuorumNotReached({
+                                    action: 'revoke',
+                                    subject: input.nodeId,
+                                    required: outcome.required,
+                                    approved: [...outcome.approved],
+                                })
+                            )
+                        }
+                    }
+
                     const store = yield* AgentStore
                     yield* store.blockNode(input.nodeId)
                     yield* (yield* NodeAgents).forget(input.nodeId)
+                    // NET-007 interim: the revoked node's token must not stay in this node's roster store.
+                    for (const setting of yield* store.settings()) {
+                        if (isSecretSettingKey(setting.key)) {
+                            yield* store.deleteSetting(setting.key)
+                        }
+                    }
+                    // NET-007: rotate what the revoked node still holds. Gossip carries the new epoch to every member
+                    // still trusted; a rotation that cannot broadcast is logged and leaves the credential as it was.
+                    yield* (yield* CredentialRotation).rotate().pipe(
+                        Effect.catch((error) =>
+                            Effect.sync(() => {
+                                console.warn(
+                                    `[node-agent] could not rotate the credential after revoking ${input.nodeId} (${error.operation})`
+                                )
+                            })
+                        )
+                    )
                     return { blocked: [...(yield* store.blockedNodes())] }
                 })
             )

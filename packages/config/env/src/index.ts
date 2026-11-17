@@ -169,6 +169,27 @@ export const apiEnvSchema = zod
         // shared package no longer reads an env var or guesses a default path.
         NODE_LOCAL_DB_PATH: zod.string().default('/app/data/local.db'),
 
+        // ─── Config repository (FEAT-160) ──────────────────────────────────
+        // A local git repository on a volume. `apply` reads it; nothing writes
+        // to it except the operator's own commits and a fast-forward sync.
+        CONFIG_REPO_PATH: zod.string().default('/app/data/config-repo'),
+        /** Optional GitHub (or any git) remote; sync is fetch + fast-forward only. */
+        CONFIG_REPO_REMOTE_URL: zod.string().optional(),
+        CONFIG_REPO_BRANCH: zod.string().default('main'),
+        /**
+         * Who may move the desired-state head. Comma-separated. A signed commit
+         * whose `%GK` fingerprint matches wins; otherwise the author email must
+         * be trusted. With neither list set, nothing is trusted.
+         */
+        CONFIG_REPO_TRUSTED_SIGNERS: zod.string().default(''),
+        CONFIG_REPO_TRUSTED_AUTHORS: zod.string().default(''),
+        /**
+         * Explicit opt-out of the trust check (single-operator dev installs).
+         * Off by default: a repository that can rewrite every project is not
+         * something to leave open because a key was never configured.
+         */
+        CONFIG_REPO_ALLOW_UNTRUSTED: booleanEnv().default(false),
+
         // ─── Setup onboarding (hosted by the orchestrator) ─────────────────
         // The setup app is a view + proxy now; the wizard's state, gate, stream,
         // cluster and handover live in the orchestrator. These keys are NOT
@@ -400,7 +421,8 @@ export const apiEnvSchema = zod
             .max(65535)
             .default(5432),
         MANAGED_GLOBAL_DB_USER: zod.string().optional().default('deployer'),
-        MANAGED_GLOBAL_DB_PASSWORD: zod.string().optional().default('deployer'),
+        /** No default: a known password is not a password. Compose supplies a dev value; production must set one. */
+        MANAGED_GLOBAL_DB_PASSWORD: zod.string().optional(),
         MANAGED_GLOBAL_DB_NAME: zod.string().optional().default('deployer'),
         MANAGED_GLOBAL_DB_IMAGE: zod
             .string()
@@ -470,11 +492,10 @@ export const apiEnvSchema = zod
         // carries its data path on this node's MESH address, which the mesh agent
         // derives from the node's own WireGuard key. That is what keeps
         // 2377/7946/4789 off every public interface (docs/edge-mesh-architecture.md).
-        // Election cadence, quorum cap and heartbeat windows are protocol
-        // constants now (DEFAULT_SWARM_ELECTION / DEFAULT_SWARM_QUORUM_MAX in
-        // @deployer/swarm). They were never install-specific, and an env key
-        // that shadowed them was a second place to set a value with no reader
-        // in the app's actual election path.
+        // The quorum cap is a protocol constant now (DEFAULT_SWARM_QUORUM_MAX in
+        // @deployer/swarm). Election cadence and heartbeat windows are gone with the
+        // platform's fake master election (CLUSTER-014): Docker Swarm's Raft leader is
+        // the only leader, and the cluster view reads it from the engine.
 
         // ─── Database service primitive (scaled Postgres instances) ──────
         // A "database service" is a scaled set of managed Postgres instances
@@ -570,7 +591,8 @@ export const managedGlobalDbSchema = zod.object({
     host: zod.string().optional().default('global-db'),
     port: zod.coerce.number().int().min(1).max(65535).default(5432),
     user: zod.string().optional().default('deployer'),
-    password: zod.string().optional().default('deployer'),
+    /** No default: a known password is not a password (SEC-020). */
+    password: zod.string().optional(),
     name: zod.string().optional().default('deployer'),
     image: zod.string().min(1).default('postgres:16-alpine'),
 })
@@ -607,7 +629,8 @@ export const managedDatabaseSchema = zod.object({
     host: zod.string().optional().default('database'),
     port: zod.coerce.number().int().min(1).max(65535).default(5432),
     user: zod.string().optional().default('deployer'),
-    password: zod.string().optional().default('deployer'),
+    /** No default: a known password is not a password (SEC-020). */
+    password: zod.string().optional(),
     name: zod.string().optional().default('deployer'),
     image: zod.string().min(1).default('postgres:16-alpine'),
     dataVolumeBase: zod.string().optional().default('deployer-database-data'),
@@ -636,7 +659,14 @@ export function resolveManagedGlobalDbUrl(managed: ManagedGlobalDbEnv): string {
     const host = managed.host ?? 'global-db'
     const port = managed.port ?? 5432
     const user = managed.user ?? 'deployer'
-    const password = managed.password ?? 'deployer'
+    // SEC-020: no default password. A deployment that supervises its own database must choose one
+    // (`MANAGED_GLOBAL_DB_PASSWORD`, or `MANAGED_GLOBAL_DB_PASSWORD_FILE` for a Docker secret).
+    if (managed.password === undefined || managed.password === '') {
+        throw new Error(
+            'MANAGED_GLOBAL_DB_PASSWORD is required to build the database URL (or set MANAGED_GLOBAL_DB_URL, or MANAGED_GLOBAL_DB_PASSWORD_FILE for a Docker secret)'
+        )
+    }
+    const password = managed.password
     const database = managed.name ?? 'deployer'
     return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${database}`
 }

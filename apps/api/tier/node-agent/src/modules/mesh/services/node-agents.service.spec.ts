@@ -16,6 +16,7 @@ const agent = (nodeId: string, address = `ws://${nodeId}`): AgentInfo => ({
     address,
     overlay: null,
     labels: {},
+    freshLinks: [],
 })
 
 const fakeLink = () => ({

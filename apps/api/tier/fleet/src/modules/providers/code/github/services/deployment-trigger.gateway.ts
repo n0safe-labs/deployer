@@ -14,6 +14,13 @@ export type TriggerRelayResult = {
     reason: string | null
 }
 
+export type PreviewTeardownRelayResult = {
+    deploymentId: string
+    cancelled: boolean
+    resourceRemoved: boolean
+    alreadyGone: boolean
+}
+
 /**
  * Hands a verified provider event to `svc-runtime`, which owns deployments.
  *
@@ -35,6 +42,18 @@ export type DeploymentTriggerGatewayShape = {
         unknown,
         SystemActorClients | PlatformSecret
     >
+    /**
+     * DEPLOY-104: stop a retired preview's runner resource. Same system-actor
+     * contract call as `relay`; idempotent on the runtime side, so the TTL sweep
+     * and a repeated PR close can both call it.
+     */
+    readonly teardownPreview: (
+        deploymentId: string
+    ) => Effect.Effect<
+        PreviewTeardownRelayResult,
+        unknown,
+        SystemActorClients | PlatformSecret
+    >
 }
 
 /** Tag and implementation together: the tag is the contract, `live` the one implementation. */
@@ -43,12 +62,8 @@ export class DeploymentTriggerGateway extends Context.Service<
     DeploymentTriggerGatewayShape
 >()('fleet/DeploymentTriggerGateway') {
     static readonly live = class DeploymentTriggerGatewayImpl implements DeploymentTriggerGatewayShape {
-        relay(event: {
-            provider: string
-            eventName: string
-            deliveryId: string
-            payload: unknown
-        }): ReturnType<DeploymentTriggerGatewayShape['relay']> {
+        /** Sign a runtime-audience claim and bind the runtime deployment client. */
+        private runtimeClient(source: string, deliveryId: string) {
             return Effect.gen(function* () {
                 const secrets = yield* PlatformSecret
                 const secret = yield* secrets.get()
@@ -63,20 +78,34 @@ export class DeploymentTriggerGateway extends Context.Service<
                 const token = yield* attemptSync(() =>
                     signSystemActorClaim(
                         {
-                            source: `${event.provider}-${event.eventName}`,
-                            deliveryId: event.deliveryId,
+                            source,
+                            deliveryId,
                             aud: 'runtime',
                         },
                         secret
                     )
                 )
                 const clients = yield* SystemActorClients
-                const client = yield* attemptSync(() =>
+                return yield* attemptSync(() =>
                     clients.systemActorClientFor(
                         'runtime',
                         deploymentContract,
                         token
                     )
+                )
+            })
+        }
+
+        relay(event: {
+            provider: string
+            eventName: string
+            deliveryId: string
+            payload: unknown
+        }): ReturnType<DeploymentTriggerGatewayShape['relay']> {
+            return Effect.gen({ self: this }, function* () {
+                const client = yield* this.runtimeClient(
+                    `${event.provider}-${event.eventName}`,
+                    event.deliveryId
                 )
                 return yield* attempt((): Promise<TriggerRelayResult> =>
                     client.triggerFromEvent({
@@ -84,6 +113,22 @@ export class DeploymentTriggerGateway extends Context.Service<
                         eventName: event.eventName,
                         deliveryId: event.deliveryId,
                         payload: event.payload,
+                    })
+                )
+            })
+        }
+
+        teardownPreview(
+            deploymentId: string
+        ): ReturnType<DeploymentTriggerGatewayShape['teardownPreview']> {
+            return Effect.gen({ self: this }, function* () {
+                const client = yield* this.runtimeClient(
+                    'fleet-preview-teardown',
+                    `teardown-${deploymentId}`
+                )
+                return yield* attempt((): Promise<PreviewTeardownRelayResult> =>
+                    client.teardownPreview({
+                        params: { deploymentId },
                     })
                 )
             })

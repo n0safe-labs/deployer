@@ -1,0 +1,61 @@
+import * as z from 'zod'
+
+import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+
+/**
+ * PROJ-100 confirmation + PROJ-044 volume lifecycle, project-side only.
+ *
+ * What project rows can answer today: the subtree, the dependency edges that
+ * point at this service (a required dependent blocks deletion), and the volumes
+ * the saved runner config mounts. Runtime-owned counts (containers, routes,
+ * DNS records, previews) belong to the deploy-side teardown consumer
+ * (DEPLOY-079) and are deliberately absent here rather than guessed.
+ */
+const serviceDeletionVolumeSchema = z.object({
+    /** Stable identity: survives redeploys and service renames. */
+    name: z.string(),
+    mountPath: z.string(),
+    /** Bind source path, or null for a Docker volume. */
+    source: z.string().nullable(),
+    type: z.enum(['bind', 'volume']),
+    readOnly: z.boolean(),
+})
+
+const serviceDeletionImpactOutputSchema = z.object({
+    serviceId: z.uuid(),
+    projectId: z.uuid(),
+    name: z.string(),
+    /** Sub-services deleted with this one. */
+    children: z.array(z.object({ id: z.uuid(), name: z.string() })),
+    /** Services whose graph references this one. */
+    dependents: z.array(
+        z.object({
+            serviceId: z.uuid(),
+            name: z.string(),
+            isRequired: z.boolean(),
+        })
+    ),
+    /** Required dependents: deletion is refused until those edges are removed. */
+    requiredDependents: z.array(z.uuid()),
+    /** Volumes mounted by the saved config, with their stable names. */
+    volumes: z.array(serviceDeletionVolumeSchema),
+})
+
+export type ServiceDeletionImpact = z.infer<
+    typeof serviceDeletionImpactOutputSchema
+>
+
+const serviceDeletionImpactOps = standard.zod(
+    serviceDeletionImpactOutputSchema,
+    'serviceDeletionImpact'
+)
+
+export const serviceDeletionImpactContract = serviceDeletionImpactOps
+    .read()
+    .summary('Preview what deleting a service destroys (confirmation)')
+    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/deletion-impact`))
+    .output(serviceDeletionImpactOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export { serviceDeletionVolumeSchema }

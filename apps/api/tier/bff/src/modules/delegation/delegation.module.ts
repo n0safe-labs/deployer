@@ -21,6 +21,7 @@ import { AnalyticsDelegationController } from './generated/analytics.delegation'
 import { ApprovalDelegationController } from './generated/approval.delegation'
 import { AuditDelegationController } from './generated/audit.delegation'
 import { ClusterDelegationController } from './generated/cluster.delegation'
+import { DatabaseDelegationController } from './generated/database.delegation'
 import { DeploymentDelegationController } from './generated/deployment.delegation'
 import { DockerDelegationController } from './generated/docker.delegation'
 import { DomainDelegationController } from './generated/domain.delegation'
@@ -29,6 +30,7 @@ import { MeshDelegationController } from './generated/mesh.delegation'
 import { NodesDelegationController } from './generated/nodes.delegation'
 import { PlatformDelegationController } from './generated/platform.delegation'
 import { ProjectDelegationController } from './generated/project.delegation'
+import { PreviewsDelegationController } from './generated/previews.delegation'
 import { ProvidersDelegationController } from './generated/providers.delegation'
 import { ProviderSchemaDelegationController } from './generated/providerSchema.delegation'
 import { PushDelegationController } from './generated/push.delegation'
@@ -38,6 +40,7 @@ import { SecretsDelegationController } from './generated/secrets.delegation'
 import { ServiceDelegationController } from './generated/service.delegation'
 import { ServicePreviewTopologyDelegationController } from './generated/servicePreviewTopology.delegation'
 import { StepUpDelegationController } from './generated/stepUp.delegation'
+import { TemplateDelegationController } from './generated/template.delegation'
 import { UserDelegationController } from './generated/user.delegation'
 
 export class DelegationModule extends createModuleContext({
@@ -46,6 +49,7 @@ export class DelegationModule extends createModuleContext({
         ApprovalDelegationController,
         AuditDelegationController,
         ClusterDelegationController,
+        DatabaseDelegationController,
         DeploymentDelegationController,
         DockerDelegationController,
         DomainDelegationController,
@@ -54,6 +58,7 @@ export class DelegationModule extends createModuleContext({
         NodesDelegationController,
         PlatformDelegationController,
         ProjectDelegationController,
+        PreviewsDelegationController,
         ProviderSchemaDelegationController,
         ProvidersDelegationController,
         PushDelegationController,
@@ -63,6 +68,7 @@ export class DelegationModule extends createModuleContext({
         ServiceDelegationController,
         ServicePreviewTopologyDelegationController,
         StepUpDelegationController,
+        TemplateDelegationController,
         UserDelegationController,
     ],
 }) {}

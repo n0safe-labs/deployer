@@ -88,6 +88,18 @@ export const deploymentQueueJobs = pgTable(
             table.leaseExpiresAt
         ),
         index('deployment_queue_jobs_deployment_idx').on(table.deploymentId),
+        // The claim reads `status = 'queued' AND available_at <= now()` ORDER BY available_at,
+        // created_at: this index serves the filter AND the order, so no sort step. `listQueueJobs`
+        // filters by status and orders by created_at newest-first.
+        index('deployment_queue_jobs_claim_order_idx').on(
+            table.status,
+            table.availableAt,
+            table.createdAt
+        ),
+        index('deployment_queue_jobs_status_created_idx').on(
+            table.status,
+            table.createdAt
+        ),
     ]
 )
 

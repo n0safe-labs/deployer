@@ -2,7 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { bffConsoleContract } from '@deployer/bff-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessDelegated, accessPublic, procedure } from '@deployer/nest-effect'
 
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
 
@@ -36,10 +36,16 @@ export class ConsoleControlController {
     /** The managed web app's current state. */
     @Implement(bffConsoleContract.webState)
     webState() {
-        return procedure(bffConsoleContract.webState).effect(function* () {
-            const managedWeb = yield* ManagedWebClient
-            return yield* managedWeb.state()
-        })
+        return procedure(bffConsoleContract.webState)
+            .use(
+                accessPublic(
+                    'the fallback console must render while the web app is stopped and no session is available'
+                )
+            )
+            .effect(function* () {
+                const managedWeb = yield* ManagedWebClient
+                return yield* managedWeb.state()
+            })
     }
 
     /** Flip the enabled flag and converge. */
@@ -47,6 +53,11 @@ export class ConsoleControlController {
     toggleWeb() {
         return procedure(bffConsoleContract.toggleWeb)
             .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'fleet decides the managed-web permission; this is a typed client call'
+                )
+            )
             .effect(function* () {
                 const managedWeb = yield* ManagedWebClient
                 return yield* managedWeb.toggle()
@@ -58,6 +69,11 @@ export class ConsoleControlController {
     restartWeb() {
         return procedure(bffConsoleContract.restartWeb)
             .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'fleet decides the managed-web permission; this is a typed client call'
+                )
+            )
             .effect(function* () {
                 const managedWeb = yield* ManagedWebClient
                 return yield* managedWeb.restart()
@@ -69,6 +85,11 @@ export class ConsoleControlController {
     setWebOrigin() {
         return procedure(bffConsoleContract.setWebOrigin)
             .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'fleet decides the managed-web permission; this is a typed client call'
+                )
+            )
             .effect(function* ({ input }) {
                 const managedWeb = yield* ManagedWebClient
                 return yield* managedWeb.setOrigin(input)
@@ -80,6 +101,11 @@ export class ConsoleControlController {
     enableWebTunnel() {
         return procedure(bffConsoleContract.enableWebTunnel)
             .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'fleet decides the managed-web permission; this is a typed client call'
+                )
+            )
             .effect(function* ({ input }) {
                 const managedWeb = yield* ManagedWebClient
                 return yield* managedWeb.enableTunnel(input)
@@ -91,6 +117,11 @@ export class ConsoleControlController {
     disableWebTunnel() {
         return procedure(bffConsoleContract.disableWebTunnel)
             .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'fleet decides the managed-web permission; this is a typed client call'
+                )
+            )
             .effect(function* () {
                 const managedWeb = yield* ManagedWebClient
                 return yield* managedWeb.disableTunnel()

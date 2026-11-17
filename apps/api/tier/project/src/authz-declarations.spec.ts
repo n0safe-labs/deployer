@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { auditController, type AccessAudit } from '@deployer/nest-effect'
 import { projectServiceContract } from '@deployer/project-contracts'
 
+import { ConfigRepoController } from './modules/config-repo/controllers/config-repo.controller'
 import { ProjectController } from './modules/project/controllers/project.controller'
 import { ProjectDomainController } from './modules/domain/controllers/project-domain.controller'
 import { ServiceDomainController } from './modules/domain/controllers/service-domain.controller'
+import { ManifestController } from './modules/manifest/controllers/manifest.controller'
 import { ServiceController } from './modules/service/controllers/service.controller'
 
 /**
@@ -16,8 +18,10 @@ import { ServiceController } from './modules/service/controllers/service.control
  * catalog's own tests; the audit here is about the *presence* of a decision, which is what a new route silently drops.
  */
 
+const configRepo = auditController(new ConfigRepoController(), 'configRepo')
 const project = auditController(new ProjectController(), 'project')
 const service = auditController(new ServiceController(), 'service')
+const manifest = auditController(new ManifestController(), 'manifest')
 const domain: AccessAudit = (() => {
     const audits = [
         auditController(new ProjectDomainController(), 'domain'),
@@ -28,11 +32,14 @@ const domain: AccessAudit = (() => {
         undeclared: audits.flatMap((audit) => audit.undeclared),
         publicSurface: audits.flatMap((audit) => audit.publicSurface),
         deferred: audits.flatMap((audit) => audit.deferred),
+        delegated: audits.flatMap((audit) => audit.delegated),
     }
 })()
 
 const audited = new Map<string, AccessAudit>([
+    ['configRepo', configRepo],
     ['domain', domain],
+    ['manifest', manifest],
     ['project', project],
     ['service', service],
 ])
@@ -48,9 +55,11 @@ describe('project authz declarations', () => {
         expect(
             [...audited].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
+            ['configRepo', 8],
             ['domain', 13],
+            ['manifest', 4],
             ['project', 44],
-            ['service', 16],
+            ['service', 19],
         ])
     })
 
@@ -70,6 +79,14 @@ describe('project authz declarations', () => {
             'project.streamQuery',
             'service.list',
             'service.streamQuery',
+            'configRepo.status',
+            'configRepo.plan',
+            'configRepo.apply',
+            'configRepo.rollback',
+            'configRepo.drift',
+            'configRepo.history',
+            'configRepo.managed',
+            'configRepo.sync',
         ])
     })
 

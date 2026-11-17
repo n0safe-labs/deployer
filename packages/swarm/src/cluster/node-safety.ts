@@ -1,4 +1,4 @@
-import { isQuorumIntact } from '../election/quorum-planner'
+import { isQuorumIntact } from './quorum'
 import { SwarmInvalid } from '../errors'
 
 /**

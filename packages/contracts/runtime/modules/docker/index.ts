@@ -46,6 +46,7 @@ import {
     dockerRuntimeEventsStreamContract,
     dockerRuntimeSnapshotContract,
 } from './runtime'
+import { dockerSwarmDataContract } from './swarm'
 import { dockerVolumesContract, dockerListVolumesContract } from './volumes'
 
 export const dockerContract = oc
@@ -57,7 +58,10 @@ export const dockerContract = oc
         volumes: dockerVolumesContract,
         runtime: dockerRuntimeContract,
         entity: dockerEntityContract,
+        swarmData: dockerSwarmDataContract,
     })
+
+export * from './swarm'
 
 export type DockerContract = typeof dockerContract
 

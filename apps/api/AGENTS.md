@@ -81,7 +81,7 @@ There is no combined `@deployer/contracts-entities`. A router combining every se
 exceeds TypeScript's declaration-serialization limit (TS7056), so it is composed
 per-app in `src/orpc/app-contract.ts`, where `declaration` is false. The two
 copies of that composition are kept identical by
-`scripts/check-service-surface-parity.py`.
+`scripts/check-service-surface-parity.ts`.
 
 See `packages/contracts/AGENTS.md` for the full contract rules.
 
@@ -242,11 +242,11 @@ bun --bun x vitest run <pattern>  # one spec
 The suites share one local SQLite file. **Run them sequentially** — in parallel
 they fail with `database is locked`, which looks like a real failure.
 
-The BFF also has generators; run them from `apps/api/bff`:
+The BFF also has generators; run them from the repo root:
 
 ```bash
-python3 scripts/check-service-surface-parity.py   # from the repo root
-python3 scripts/gen-bff-delegation.py             # regenerates src/modules/delegation/generated
+bun --bun scripts/check-service-surface-parity.ts   # fails if the two copies diverge
+python3 scripts/gen-bff-delegation.py               # regenerates src/modules/delegation/generated
 ```
 
 ## Boundaries

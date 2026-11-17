@@ -15,6 +15,8 @@ type EventPayload = {
     readonly environment?: unknown
     readonly commitSha?: unknown
     readonly status?: unknown
+    readonly host?: unknown
+    readonly notAfter?: unknown
     readonly indicators?: readonly {
         readonly name?: unknown
         readonly status?: unknown
@@ -38,6 +40,8 @@ const labelFor = (
         return asString(payload.service) ?? event.aggregateId
     if (event.aggregateType === 'deployment')
         return asString(payload.deploymentId) ?? event.aggregateId
+    if (event.aggregateType === 'certificate')
+        return asString(payload.host) ?? event.aggregateId
     return event.aggregateId
 }
 
@@ -55,6 +59,10 @@ const titleFor = (eventType: string, label: string): string => {
             return `Node down — ${label}`
         case 'node.up':
             return `Node recovered — ${label}`
+        case 'certificate.expiring':
+            return `Certificate expiring — ${label}`
+        case 'certificate.expired':
+            return `Certificate expired — ${label}`
         default:
             return `${eventType} — ${label}`
     }
@@ -62,8 +70,10 @@ const titleFor = (eventType: string, label: string): string => {
 
 const severityFor = (eventType: string): NotificationSeverity => {
     if (isRecoveryEvent(eventType)) return 'resolved'
+    if (eventType === 'certificate.expiring') return 'warning'
     if (eventType.endsWith('.failed') || eventType.endsWith('.down'))
         return 'critical'
+    if (eventType.endsWith('.expired')) return 'critical'
     return 'info'
 }
 
@@ -79,6 +89,8 @@ const bodyFor = (
     if (environment !== null) facts.push(`environment: ${environment}`)
     if (commit !== null) facts.push(`commit: ${commit.slice(0, 7)}`)
     if (status !== null) facts.push(`status: ${status}`)
+    const notAfter = asString(payload.notAfter)
+    if (notAfter !== null) facts.push(`expires: ${notAfter}`)
 
     const failing = (payload.indicators ?? [])
         .filter((indicator) => asString(indicator.status) !== 'up')

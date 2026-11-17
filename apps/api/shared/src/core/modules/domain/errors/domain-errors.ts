@@ -13,6 +13,18 @@ export class DomainAlreadyExistsError extends domainError(
     }
 }
 
+/** A platform-owned host (the lane apex or `api.`/`web.`/`setup.`/`console.`) cannot be claimed by a tenant (NET-006). */
+export class DomainReservedHostError extends domainError(
+    'DomainReservedHostError',
+    'conflict'
+)<{
+    readonly domain: string
+}>() {
+    override publicMessage() {
+        return `Domain '${this.domain}' is reserved by the platform and cannot be added`
+    }
+}
+
 /** An operation requires a verified domain. */
 export class DomainNotVerifiedError extends domainError(
     'DomainNotVerifiedError',

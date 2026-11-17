@@ -15,7 +15,7 @@ import { DatabasePort } from '@identity/core/database/database.port'
 import { AuditService } from '@identity/modules/audit/audit.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
-import { RoleForbidden, RoleInvalid } from './role.errors'
+import { RoleForbidden, RoleInvalid, RoleNotFound } from './role.errors'
 import {
     RoleRepository,
     type RoleRepositoryShape,
@@ -43,9 +43,7 @@ describe('RoleService', () => {
         create: vi.fn(),
         update: vi.fn(),
         delete: vi.fn(),
-        countUsersWithRole: vi.fn(),
         loadCatalogue: vi.fn(),
-        bumpEpoch: vi.fn(),
         isKnownPlatformRole: vi.fn(),
         seed: vi.fn(),
     }
@@ -64,9 +62,7 @@ describe('RoleService', () => {
         repo.update.mockImplementation(() =>
             Effect.succeed(roleRow({ id: 'role-2', isSystem: false }))
         )
-        repo.delete.mockImplementation(() => Effect.void)
-        repo.countUsersWithRole.mockImplementation(() => Effect.succeed(0))
-        repo.bumpEpoch.mockImplementation(() => Effect.void)
+        repo.delete.mockImplementation(() => Effect.succeed('deleted'))
         repo.loadCatalogue.mockImplementation(() =>
             Effect.succeed({
                 epoch: 1,
@@ -259,13 +255,14 @@ describe('RoleService', () => {
         expect(outcome).toBeInstanceOf(RoleForbidden)
     })
 
-    it('refuses to delete a role an account still holds', async () => {
+    it('refuses to delete a role an account still holds (the DELETE itself refuses)', async () => {
         repo.findById.mockImplementation(() =>
             Effect.succeed(
                 roleRow({ id: 'role-2', isSystem: false, name: 'auditor' })
             )
         )
-        repo.countUsersWithRole.mockImplementation(() => Effect.succeed(2))
+        // The conditional DELETE is the guard: an account holding the name means nothing is deleted.
+        repo.delete.mockImplementation(() => Effect.succeed('held'))
 
         const outcome = await Effect.runPromise(
             Effect.flip(
@@ -274,7 +271,23 @@ describe('RoleService', () => {
         )
 
         expect(outcome).toBeInstanceOf(RoleInvalid)
-        expect(repo.delete).not.toHaveBeenCalled()
+    })
+
+    it('answers NotFound when the row vanished before the delete', async () => {
+        repo.findById.mockImplementation(() =>
+            Effect.succeed(
+                roleRow({ id: 'role-2', isSystem: false, name: 'auditor' })
+            )
+        )
+        repo.delete.mockImplementation(() => Effect.succeed('missing'))
+
+        const outcome = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('a1', 'admin'), (r) => r.remove('role-2'))
+            )
+        )
+
+        expect(outcome).toBeInstanceOf(RoleNotFound)
     })
 
     it('deletes an unused custom role', async () => {
@@ -283,6 +296,7 @@ describe('RoleService', () => {
                 roleRow({ id: 'role-2', isSystem: false, name: 'auditor' })
             )
         )
+        repo.delete.mockImplementation(() => Effect.succeed('deleted'))
 
         await Effect.runPromise(
             run(Actor.user('a1', 'admin'), (r) => r.remove('role-2'))

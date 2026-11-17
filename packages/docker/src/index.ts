@@ -35,8 +35,11 @@ export type {
     ImagePullPolicy,
     ImagesShape,
     PullOptions,
+    PushOptions,
+    PushedImage,
     ImagePruneResult,
 } from './engine/images/images'
+export { splitImageReference } from './engine/images/images'
 export {
     findRegistryCredential,
     imageRegistryHost,

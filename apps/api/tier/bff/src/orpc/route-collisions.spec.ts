@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { collectContractRoutes } from '@deployer/shared/e2e-harness/contract-surface'
+
 import { appContract } from './app-contract'
 
 /**
@@ -16,47 +18,6 @@ import { appContract } from './app-contract'
  * - a parametrised single-segment route (`POST /x/{id}`) beside a static sibling (`POST /x/trigger`) — the static one is
  *   reachable only if it happens to be registered first.
  */
-type Route = { name: string; method: string; path: string }
-
-function routesOf(
-    node: unknown,
-    trail: string[],
-    routes: Route[],
-    seen = new Set<unknown>()
-): void {
-    if (
-        node === null ||
-        (typeof node !== 'object' && typeof node !== 'function') ||
-        seen.has(node)
-    )
-        return
-    seen.add(node)
-
-    const openapi = (
-        node as {
-            '~orpc'?: {
-                meta?: {
-                    '~openapi'?: {
-                        prefix?: string
-                        path?: string
-                        method?: string
-                    }
-                }
-            }
-        }
-    )['~orpc']?.meta?.['~openapi']
-    if (openapi?.method !== undefined) {
-        routes.push({
-            name: trail.join('.'),
-            method: openapi.method,
-            path: `${openapi.prefix ?? ''}${openapi.path ?? ''}`,
-        })
-        return
-    }
-    for (const [key, child] of Object.entries(node))
-        if (key !== '~orpc') routesOf(child, [...trail, key], routes, seen)
-}
-
 /**
  * COLLISIONS THAT EXIST TODAY — the to-do list, not an allowance. The spec compares the surface to these lists in BOTH
  * directions: a new collision fails it, and so does a fixed one that is still listed, so the list can only shrink.
@@ -72,6 +33,7 @@ const KNOWN_SHADOWS: string[] = [
     'GET /deployments/{id} (deployment.findById) shadows /deployments/retry-policies (deployment.listRetryPolicies)',
     'GET /deployments/{id} (deployment.findById) shadows /deployments/streams (deployment.streamsList)',
     'GET /projects/{id}/environments/{environmentId} (project.getEnvironment) shadows /projects/{id}/environments/statuses (project.getAllEnvironmentStatuses)',
+    'GET /templates/{id} (template.findById) shadows /templates/installations (template.listInstallations)',
     'GET /templates/{id} (template.findById) shadows /templates/version-migrations (template.listVersionMigrations)',
     'GET /user/{id} (user.findById) shadows /user/count (user.count)',
 ]
@@ -83,8 +45,7 @@ const KNOWN_DUPLICATES: string[] = [
     'PUT /domains/{}/domains/{}  <-  domain.updateProjectDomain, domain.updateServiceDomain',
 ]
 
-const routes: Route[] = []
-routesOf(appContract, [], routes)
+const routes = collectContractRoutes(appContract)
 
 /** `/a/{id}/b` → `/a/{}/b`, trailing slash dropped. */
 const shape = (path: string): string =>

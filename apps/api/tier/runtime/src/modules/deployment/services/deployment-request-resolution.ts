@@ -263,7 +263,9 @@ function resolveBuilderAndRunner(
     const image = stringField(providerConfig, 'image')
 
     if (source.sourceType === 'custom' || image !== null) {
-        return { builder: 'external', runner: 'docker', dockerfilePath }
+        // The caller did not choose a runner: leave it open so the runtime can pick
+        // swarm on a swarm cluster (DEPLOY-058) instead of pinning a single container.
+        return { builder: 'external', runner: null, dockerfilePath }
     }
 
     if (COMPOSE_BUILDER_IDS.has(builderId)) {
@@ -285,8 +287,9 @@ function resolveBuilderAndRunner(
     }
 
     // No builder saved: the artifact builder auto-detects a Dockerfile in the checkout
-    // and fails with an actionable message when there is none (DEPLOY-001/010).
-    return { builder: null, runner: 'docker', dockerfilePath }
+    // and fails with an actionable message when there is none (DEPLOY-001/010). The
+    // runner is left unset on purpose: the registry picks swarm when a swarm is active.
+    return { builder: null, runner: null, dockerfilePath }
 }
 
 function resolveRuntimeRunnerOptions(input: {
@@ -432,7 +435,12 @@ export type ReleaseManifest = {
     environment: string
     environmentId: string | null
     createdAt: string
-    actor: { userId: string | null }
+    /**
+     * DEPLOY-013: who asked for this attempt. A user, or — for a webhook, a schedule, a reconcile —
+     * the verified system actor (`system:<source>`). `userId` is null then, because the column it
+     * mirrors is a foreign key to `user`.
+     */
+    actor: { userId: string | null; systemActor: string | null }
     parentDeploymentId: string | null
     source: DeploymentTriggerSource
     plan: {
@@ -482,6 +490,8 @@ export function hashReleasePlan(input: {
     environment: string
     environmentId: string | null
     actorUserId: string | null
+    /** DEPLOY-013: the verified system source (`system:webhook`) when nobody was logged in. */
+    actorSystemId?: string | null
     parentDeploymentId?: string | null
     settings: ResolvedDeploymentSettings
     environmentVariables: Record<string, string>
@@ -501,7 +511,10 @@ export function hashReleasePlan(input: {
         environment: input.environment,
         environmentId: input.environmentId,
         createdAt: (input.now ?? new Date()).toISOString(),
-        actor: { userId: input.actorUserId },
+        actor: {
+            userId: input.actorUserId,
+            systemActor: input.actorSystemId ?? null,
+        },
         parentDeploymentId: input.parentDeploymentId ?? null,
         source: input.settings.source,
         plan: {

@@ -1,18 +1,134 @@
-import { and, eq, lt } from 'drizzle-orm'
+import { and, desc, eq, lt } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
+import {
+    projects,
+    services,
+} from '@deployer/nest-schema/global/project/deployment'
 import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
 
 import { FleetDb } from '@/core/database/fleet-db'
 
-const PREVIEW_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
+/** Fallback only: the project's `autoCleanupDays` wins when it is set (PROJ-071). */
+const DEFAULT_PREVIEW_TTL_HOURS = 7 * 24
+
+/** One row of the project previews read model (WEB-048 / PROJ-073). */
+export type ProjectPreviewRow = {
+    id: string
+    subdomain: string
+    fullDomain: string
+    isActive: boolean
+    webhookTriggered: boolean
+    expiresAt: Date | null
+    deploymentId: string
+    serviceId: string
+    serviceName: string
+    branchName: string | null
+    pullRequestUrl: string | null
+    /** Runtime state of the deployment behind the preview (resource chip). */
+    deploymentStatus: string
+    containerName: string | null
+    containerImage: string | null
+    createdAt: Date
+    updatedAt: Date
+}
+
+/** The project-level preview policy (from the flat project settings blob). */
+export type PreviewPolicy = {
+    ttlHours: number
+    maxPreviews: number | null
+}
 
 /**
  * Data access for the preview environment lifecycle (`preview_environments` + `deployments`).
  * Drizzle only: no constructor DI, every method yields `FleetDb` when it runs.
  */
 export class PreviewEnvironmentStoreImpl {
+    /** The active preview row for a preview name (subdomain), if any. */
+    findActiveBySubdomain(subdomain: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const [row] = await db
+                    .select({
+                        id: previewEnvironments.id,
+                        deploymentId: previewEnvironments.deploymentId,
+                        serviceId: deployments.serviceId,
+                        fullDomain: previewEnvironments.fullDomain,
+                    })
+                    .from(previewEnvironments)
+                    .innerJoin(
+                        deployments,
+                        eq(deployments.id, previewEnvironments.deploymentId)
+                    )
+                    .where(
+                        and(
+                            eq(previewEnvironments.subdomain, subdomain),
+                            eq(previewEnvironments.isActive, true)
+                        )
+                    )
+                    .limit(1)
+                return row ?? null
+            })
+        })
+    }
+
+    /** A preview row by id, whatever its state (destroy is idempotent). */
+    findById(previewId: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const [row] = await db
+                    .select({
+                        id: previewEnvironments.id,
+                        deploymentId: previewEnvironments.deploymentId,
+                        serviceId: deployments.serviceId,
+                        subdomain: previewEnvironments.subdomain,
+                        fullDomain: previewEnvironments.fullDomain,
+                        expiresAt: previewEnvironments.expiresAt,
+                        isActive: previewEnvironments.isActive,
+                    })
+                    .from(previewEnvironments)
+                    .innerJoin(
+                        deployments,
+                        eq(deployments.id, previewEnvironments.deploymentId)
+                    )
+                    .where(eq(previewEnvironments.id, previewId))
+                    .limit(1)
+                return row ?? null
+            })
+        })
+    }
+
+    /** Push a preview's expiry out (extend). Returns null when the row is gone. */
+    extendExpiry(previewId: string, expiresAt: Date) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const [row] = await db
+                    .update(previewEnvironments)
+                    .set({ expiresAt, updatedAt: new Date() })
+                    .where(eq(previewEnvironments.id, previewId))
+                    .returning({ id: previewEnvironments.id })
+                return row ?? null
+            })
+        })
+    }
+
+    /** Mark one preview inactive (destroy). Idempotent. */
+    deactivateById(previewId: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            yield* database.use(async (db) => {
+                await db
+                    .update(previewEnvironments)
+                    .set({ isActive: false, updatedAt: new Date() })
+                    .where(eq(previewEnvironments.id, previewId))
+            })
+        })
+    }
+
     /** Mark every active preview row matching a full domain inactive. */
     deactivateByFullDomain(fullDomain: string) {
         return Effect.gen(function* () {
@@ -62,8 +178,8 @@ export class PreviewEnvironmentStoreImpl {
                     .select({ id: deployments.id })
                     .from(deployments)
                     .where(eq(deployments.serviceId, serviceId))
-                    .orderBy(deployments.createdAt)
-                    .limit(10)
+                    .orderBy(desc(deployments.createdAt))
+                    .limit(1)
                 return deployment ?? null
             })
         })
@@ -76,12 +192,15 @@ export class PreviewEnvironmentStoreImpl {
         fullDomain: string
         branchName?: string
         pullRequestUrl?: string
+        /** TTL from the project settings; the platform default when absent. */
+        ttlHours?: number
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
             yield* database.use(async (db) => {
                 const now = new Date()
-                const expiresAt = new Date(Date.now() + PREVIEW_TTL_MS)
+                const ttlHours = input.ttlHours ?? DEFAULT_PREVIEW_TTL_HOURS
+                const expiresAt = new Date(now.getTime() + ttlHours * 3_600_000)
                 const metadata = {
                     branchName: input.branchName ?? undefined,
                     pullRequestUrl: input.pullRequestUrl ?? undefined,
@@ -114,6 +233,141 @@ export class PreviewEnvironmentStoreImpl {
                         },
                     })
             })
+        })
+    }
+
+    /**
+     * The project's preview policy: `settings.autoCleanupDays` drives the TTL and
+     * `settings.maxPreviewEnvironments` caps the number of active previews
+     * (PROJ-071). Settings are a flat JSONB blob, so an absent key means the
+     * platform default.
+     */
+    findPolicyForService(serviceId: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const [row] = await db
+                    .select({ settings: projects.settings })
+                    .from(services)
+                    .innerJoin(projects, eq(projects.id, services.projectId))
+                    .where(eq(services.id, serviceId))
+                    .limit(1)
+                const settings =
+                    row && typeof row.settings === 'object' && row.settings
+                        ? (row.settings as Record<string, unknown>)
+                        : {}
+                const autoCleanupDays = settings['autoCleanupDays']
+                const maxPreviews = settings['maxPreviewEnvironments']
+                return {
+                    ttlHours:
+                        typeof autoCleanupDays === 'number' &&
+                        Number.isFinite(autoCleanupDays) &&
+                        autoCleanupDays > 0
+                            ? Math.round(autoCleanupDays * 24)
+                            : DEFAULT_PREVIEW_TTL_HOURS,
+                    maxPreviews:
+                        typeof maxPreviews === 'number' &&
+                        Number.isFinite(maxPreviews) &&
+                        maxPreviews > 0
+                            ? Math.floor(maxPreviews)
+                            : null,
+                } satisfies PreviewPolicy
+            })
+        })
+    }
+
+    /** Active previews of the project that owns `serviceId` (quota check). */
+    countActiveForServiceProject(serviceId: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const [owner] = await db
+                    .select({ projectId: services.projectId })
+                    .from(services)
+                    .where(eq(services.id, serviceId))
+                    .limit(1)
+                if (!owner) return 0
+                const rows = await db
+                    .select({ id: previewEnvironments.id })
+                    .from(previewEnvironments)
+                    .innerJoin(
+                        deployments,
+                        eq(deployments.id, previewEnvironments.deploymentId)
+                    )
+                    .innerJoin(services, eq(services.id, deployments.serviceId))
+                    .where(
+                        and(
+                            eq(previewEnvironments.isActive, true),
+                            eq(services.projectId, owner.projectId)
+                        )
+                    )
+                return rows.length
+            })
+        })
+    }
+
+    /**
+     * The project's previews with the runtime facts the UI needs: TTL, PR
+     * link, branch, deployment status and the container name/image (resource
+     * chip). Read-only projection; the lifecycle stays in the services.
+     */
+    listByProject(projectId: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(
+                async (db): Promise<ProjectPreviewRow[]> => {
+                    const rows = await db
+                        .select({
+                            id: previewEnvironments.id,
+                            subdomain: previewEnvironments.subdomain,
+                            fullDomain: previewEnvironments.fullDomain,
+                            isActive: previewEnvironments.isActive,
+                            webhookTriggered:
+                                previewEnvironments.webhookTriggered,
+                            expiresAt: previewEnvironments.expiresAt,
+                            deploymentId: previewEnvironments.deploymentId,
+                            serviceId: deployments.serviceId,
+                            serviceName: services.name,
+                            deploymentsMetadata: previewEnvironments.metadata,
+                            deploymentStatus: deployments.status,
+                            containerName: deployments.containerName,
+                            containerImage: deployments.containerImage,
+                            createdAt: previewEnvironments.createdAt,
+                            updatedAt: previewEnvironments.updatedAt,
+                        })
+                        .from(previewEnvironments)
+                        .innerJoin(
+                            deployments,
+                            eq(deployments.id, previewEnvironments.deploymentId)
+                        )
+                        .innerJoin(
+                            services,
+                            eq(services.id, deployments.serviceId)
+                        )
+                        .where(eq(services.projectId, projectId))
+                        .orderBy(desc(previewEnvironments.createdAt))
+
+                    return rows.map((row) => ({
+                        id: row.id,
+                        subdomain: row.subdomain,
+                        fullDomain: row.fullDomain,
+                        isActive: row.isActive,
+                        webhookTriggered: row.webhookTriggered,
+                        expiresAt: row.expiresAt,
+                        deploymentId: row.deploymentId,
+                        serviceId: row.serviceId,
+                        serviceName: row.serviceName,
+                        branchName: row.deploymentsMetadata?.branchName ?? null,
+                        pullRequestUrl:
+                            row.deploymentsMetadata?.pullRequestUrl ?? null,
+                        deploymentStatus: row.deploymentStatus,
+                        containerName: row.containerName ?? null,
+                        containerImage: row.containerImage ?? null,
+                        createdAt: row.createdAt,
+                        updatedAt: row.updatedAt,
+                    }))
+                }
+            )
         })
     }
 }

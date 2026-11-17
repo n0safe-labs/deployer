@@ -2,6 +2,8 @@ import * as z from 'zod'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
+import { serviceDependencyTargetConfigSchema } from './shared'
+
 /** A single dependency edge (own or sub-service). */
 const dependencyEdgeSchema = z.object({
     id: z.uuid(),
@@ -13,6 +15,8 @@ const dependencyEdgeSchema = z.object({
         type: z.string(),
     }),
     isRequired: z.boolean(),
+    /** PROJ-164: shared/staging/isolated/ephemeral/external + link config. */
+    targetConfig: serviceDependencyTargetConfigSchema,
     // The API returns ISO-8601 strings, not Date objects.
     createdAt: z.string(),
 })

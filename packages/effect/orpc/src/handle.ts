@@ -64,6 +64,21 @@ const reportDomainCause = (
     report(cause, error._tag, correlationId)
 }
 
+/**
+ * Run one observer on the failure path.
+ *
+ * `handle` promises that observers (`onDomainCause`, `onDomainFailure`) never change the answer, and callers wire audit
+ * sinks and reporters into them. A sink that throws would otherwise become a defect, and a clean 403/404 would leave
+ * the boundary as a 500 — the exact inversion the promise rules out.
+ */
+const withoutThrowing = (observer: string, run: () => void): void => {
+    try {
+        run()
+    } catch (cause) {
+        console.error(`[domain] ${observer} threw`, cause)
+    }
+}
+
 export const handle =
     (onDefect: DefectLogger, options: HandleOptions = {}) =>
     <A, E, R>(
@@ -75,9 +90,16 @@ export const handle =
     > =>
         Effect.gen(function* () {
             const { id } = yield* Correlation
+            const onDomainFailure = options.onDomainFailure
             return yield* catchDomainErrors(effect, (error) => {
-                reportDomainCause(error, id, options)
-                options.onDomainFailure?.(error, id)
+                withoutThrowing('onDomainCause', () => {
+                    reportDomainCause(error, id, options)
+                })
+                if (onDomainFailure !== undefined) {
+                    withoutThrowing('onDomainFailure', () => {
+                        onDomainFailure(error, id)
+                    })
+                }
             })
         }).pipe(
             Effect.catchCause((cause) =>

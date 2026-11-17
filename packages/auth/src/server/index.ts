@@ -13,6 +13,32 @@ export type { TrustedOriginsEnv } from './origins'
 // Constant-time secret comparison, for every bearer/static-token check
 export { bearerToken, secretsMatch } from './secrets'
 
+// The actor claim: what the BFF tells a service about the caller (`AUTH-057`, `ARCH-054`, `SEC-030`)
+export {
+    ACTOR_CLAIM_TTL_SECONDS,
+    actorFromClaim,
+    CLAIM_HEADER,
+    claimKeyPairFromPem,
+    claimKeyPairFromSeed,
+    claimKeyPairFromSecret,
+    claimPublicKeyFromSecret,
+    claimPublicKeyPem,
+    claimSchema,
+    memoryClaimReplayGuard,
+    SERVICE_TOKEN_TTL_SECONDS,
+    signActorClaim,
+    signServiceToken,
+    verifyClaim,
+    type ActorClaim,
+    type ActorClaimSubject,
+    type Claim,
+    type ClaimKeyPair,
+    type ClaimReplayGuard,
+    type ServiceClaim,
+    type ServiceTokenSubject,
+    type VerifyClaimOptions,
+} from './actor-claim'
+
 // Credential verifiers: one credential per request, failure closed (`AUTH-054`, `AUTH-056`, `AUTH-059`)
 export {
     authenticate,

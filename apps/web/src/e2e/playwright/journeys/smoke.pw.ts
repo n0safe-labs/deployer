@@ -6,7 +6,6 @@
  *
  * Tags: @smoke @pr. Skipped when no stack is configured.
  */
-// @ts-expect-error optional dependency — install @playwright/test with the harness (see README.md)
 import { expect, test } from '@playwright/test'
 
 import { isStackConfigured } from '../fixtures/stack'
@@ -28,11 +27,10 @@ test.describe('smoke @smoke @pr', () => {
 
     test('home page renders its hero within the page-load budget', async ({
         page,
-    }: {
-        page: E2ePage
     }) => {
+        const e2ePage = page as unknown as E2ePage
         const started = Date.now()
-        const response = await page.goto('/')
+        const response = await e2ePage.goto('/')
         expect(response?.status()).toBe(200)
         await expect(
             page.getByRole('heading', { name: 'A private deploy console' })
@@ -42,11 +40,7 @@ test.describe('smoke @smoke @pr', () => {
         expect(Date.now() - started).toBeLessThan(30_000)
     })
 
-    test('sign-in form is reachable by label', async ({
-        page,
-    }: {
-        page: E2ePage
-    }) => {
+    test('sign-in form is reachable by label', async ({ page }) => {
         await page.goto('/auth/signin')
         await expect(page.getByLabel('Email address')).toBeVisible()
         await expect(page.getByLabel('Password')).toBeVisible()

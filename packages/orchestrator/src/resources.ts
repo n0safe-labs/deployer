@@ -5,10 +5,12 @@
  * released only while the node is unconfigured. The tier below it is ordered so
  * that nothing starts before what it reads:
  *
- *   infrastructure -> stateless services -> BFF (last) -> web
+ *   infrastructure -> stateless services + BFF -> web
  *
- * The BFF is last because every service it calls must already answer, and it is
- * the public edge: a BFF serving before its services is a 502 with a login page.
+ * The BFF is released WITH the services, not after them: it is the process that
+ * applies the global migrations on `/setup/trigger`, and the services cannot pass
+ * preflight on a cold database until those migrations exist. Its own preflight
+ * still refuses readiness until the schema lands, so it cannot serve early.
  */
 export const RESOURCES = [
     'setup',
@@ -51,6 +53,7 @@ import type { Phase } from './phase'
 export function phaseFor(resource: Resource): Phase {
     if (resource === 'setup') return 'collecting'
     if (INFRASTRUCTURE.includes(resource)) return 'launching'
-    if (SERVICES.includes(resource)) return 'ready'
+    // Provisioning the schema is a service (see the header): same phase as them.
+    if (resource === 'bff' || SERVICES.includes(resource)) return 'ready'
     return 'running'
 }

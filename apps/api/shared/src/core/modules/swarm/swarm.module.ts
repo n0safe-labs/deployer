@@ -53,22 +53,17 @@ import {
 } from '@deployer/node-state'
 
 import {
-    DEFAULT_SWARM_ELECTION,
     DEFAULT_SWARM_QUORUM_MAX,
     SwarmBootPolicyService,
     SwarmBootstrap,
     SwarmCluster,
-    SwarmElectionConfigService,
     SwarmFleet,
-    SwarmHostHooksService,
     SwarmJoinConfigService,
     SwarmJoinGrant,
     SwarmLayer,
-    SwarmLeadership,
     SwarmLifecycle,
     SwarmParticipation,
     SwarmParticipationDefaultsService,
-    type SwarmLifecycleShape,
 } from '@deployer/swarm'
 
 import { EnvModule, EnvService } from '../../../config/env/env.module'
@@ -114,10 +109,6 @@ export class SwarmCoreModule extends createModuleContext({
 
         // ── THE CONFIG THIS APP DECIDES ──────────────────────────────────────────
         {
-            provide: SwarmElectionConfigService,
-            useFactory: () => DEFAULT_SWARM_ELECTION,
-        },
-        {
             // Joiners are handed the addresses the managers advertise (read from the
             // engine), so there is no address list to configure.
             provide: SwarmJoinConfigService,
@@ -145,17 +136,9 @@ export class SwarmCoreModule extends createModuleContext({
             provide: SwarmBootPolicyService,
             useValue: { convergeOnBoot: true },
         },
-        {
-            provide: SwarmHostHooksService,
-            useValue: {
-                convergeOnBoot: true,
-                metricsProvider: null,
-                eventSink: null,
-            },
-        },
-
         // The swarm services' process-lifetime work: the boot convergence runs before
-        // serving, then the election loop for the life of the context.
+        // serving. There is no election loop — Docker Swarm's Raft leader is the only
+        // leader the platform reads (CLUSTER-014).
         serviceLifecycle(SwarmLifecycle),
     ],
     // Re-exported so an importer sees what the swarm services YIELD, not just the services: the
@@ -166,11 +149,8 @@ export class SwarmCoreModule extends createModuleContext({
         SwarmParticipation,
         SwarmJoinGrant,
         SwarmBootstrap,
-        SwarmLeadership,
-        SwarmElectionConfigService,
         SwarmJoinConfigService,
         SwarmParticipationDefaultsService,
         SwarmBootPolicyService,
-        SwarmHostHooksService,
     ],
 }) {}

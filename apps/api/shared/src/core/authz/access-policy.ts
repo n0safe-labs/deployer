@@ -18,6 +18,25 @@ import { recordShadowDecision } from './shadow-report'
 let areaModes: AuthzAreaModes = {}
 let killSwitch: AuthzMode | null = null
 
+/**
+ * Whether this process proved that every controller it mounts declares access.
+ *
+ * `enforce` is only reachable from here (`SEC-083`): the boot audit arms the flag after a strict run with an empty ledger.
+ * A settings row that asks for `enforce` before that is honoured as `shadow`, so a flip can never turn an undeclared
+ * procedure into a denial — or, worse, into a lockout nobody can diagnose.
+ */
+let enforceCovered = false
+
+/** The boot audit proved full coverage (strict, no undeclared procedure, empty ledger). Called once, by the host. */
+export function armAuthzEnforce(covered: boolean): void {
+    enforceCovered = covered
+}
+
+/** Whether an area may be flipped to `enforce` in this process. */
+export function authzEnforceArmed(): boolean {
+    return enforceCovered
+}
+
 /** Install the `authz.mode.<area>` rows; the refresher calls this on the same tick as the catalogue. */
 export function installAuthzSettings(
     modes: AuthzAreaModes,
@@ -88,9 +107,19 @@ export function accessPolicy(): AuthzOptions {
     return {
         store: roleTableStore(),
         mode,
-        // `AUTHZ-020`: a per-area flip overrides the default, and the kill switch clamps every area back to shadow.
-        modeFor: (permission) =>
-            modeForArea(permission, areaModes, mode, killSwitch),
+        // `AUTHZ-020`: a per-area flip overrides the default, and the kill switch clamps every area back to shadow. A flip
+        // to `enforce` is honoured only when the boot audit proved every mounted controller declares access (`SEC-083`).
+        modeFor: (permission) => {
+            const resolved = modeForArea(
+                permission,
+                areaModes,
+                mode,
+                killSwitch
+            )
+            return resolved === 'enforce' && !enforceCovered
+                ? 'shadow'
+                : resolved
+        },
         // Shadow mode is only useful if the would-denies are visible: one line per refusal, no payload.
         onDecision: (event: DecisionEvent) => {
             // The bounded per-area report (`AUTHZ-013`): the exit criterion for flipping an area to `enforce`.

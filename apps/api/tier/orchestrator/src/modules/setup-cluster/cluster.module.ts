@@ -12,18 +12,15 @@ import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-state.module'
 import {
-    DEFAULT_SWARM_ELECTION,
     DEFAULT_SWARM_QUORUM_MAX,
     SwarmBootstrap,
     SwarmBootPolicyService,
     SwarmCluster,
-    SwarmElectionConfigService,
     SwarmFleet,
     SwarmJoinConfigService,
     SwarmJoinGrant,
     SwarmParticipation,
     SwarmParticipationDefaultsService,
-    type SwarmElectionConfig,
     type SwarmJoinConfig,
     type SwarmParticipationDefaults,
 } from '@deployer/swarm'
@@ -49,17 +46,11 @@ import { SwarmBootstrapService } from './services/swarm-bootstrap.service'
 const swarmProviders = (config: {
     inject: (InjectionToken | OptionalFactoryDependency)[]
     configs: (...deps: never[]) => {
-        readonly election: SwarmElectionConfig
         readonly join: SwarmJoinConfig
         readonly participation: SwarmParticipationDefaults
         readonly convergeOnBoot: boolean
     }
 }): Provider[] => [
-    {
-        provide: SwarmElectionConfigService,
-        useFactory: (...deps: never[]) => config.configs(...deps).election,
-        inject: config.inject,
-    },
     {
         provide: SwarmJoinConfigService,
         useFactory: (...deps: never[]) => config.configs(...deps).join,
@@ -134,9 +125,6 @@ export class SetupClusterModule extends createModuleContext({
         ...swarmProviders({
             inject: [EnvService],
             configs: (env: EnvService) => ({
-                // Setup does not run the election loop — it only founds or joins.
-                // The contract still needs the values; the API app is what elects.
-                election: DEFAULT_SWARM_ELECTION,
                 // ── SWARM RIDES THE MESH ─────────────────────────────────────────────
                 // The address Swarm binds is this node's mesh address, read from its mesh
                 // agent when needed (the agent derives it from its own key). No env key

@@ -30,6 +30,16 @@
 # only appears once its task is running. Preflight WAITS for that (60s by default), so
 # the container is legitimately unhealthy-but-alive for a while — `start_period`
 # covers the process boot, and the retry budget covers the wait.
+# ── WHO HOLDS THE ENGINE SOCKET (`ARCH-060`) ───────────────────────────
+# The list is CLOSED, and every entry is here because it drives the daemon:
+#   bff          the supervisor host and the setup wizard's provisioning steps
+#   svc-runtime  containers, images and deployments
+#   svc-fleet    swarm events and the leadership election
+#   setup        the orchestrator profile: it schedules the tier before the BFF exists
+# Traefik mounts it READ-ONLY for container discovery. `svc-identity`, `svc-project`
+# and `svc-health` must never mount it; the swarm scheduler applies the same allowlist
+# (`dockerSocketApps()` in `services-tier-provisioner.service.ts`, which used to mount
+# it into EVERY tier app).
 # =====================================================================
 
 x-api-service-common: &api-service-common
@@ -199,6 +209,13 @@ x-api-service-common: &api-service-common
     # values per service is how they drift.
     BETTER_AUTH_SECRET: ${AUTH_SECRET:-}
     AUTH_SECRET: ${AUTH_SECRET:-}
+    # ── THE ACTOR-CLAIM SIGNING KEY (`AUTH-057`, `ARCH-054`) ────────────────
+    # The BFF mints a 30 s, audience-bound Ed25519 claim per fan-out leg and every service verifies it. The keypair is
+    # DERIVED from this secret, so the BFF (signer) and the services (verifiers) agree without provisioning a second
+    # file. DELIBERATELY SEPARATE from `AUTH_SECRET`: the claim key is a signing authority for identities, not a session
+    # secret, and rotating one must not silently invalidate the other. Unset means no claim is minted (the cookie path
+    # stays), which is why it is not defaulted here — a shared default would be one key everywhere, including production.
+    ACTOR_CLAIM_SECRET: ${ACTOR_CLAIM_SECRET:-}
     AUTH_BASE_DOMAIN: ${AUTH_BASE_DOMAIN:-.deployer.localhost}
     DEV_AUTH_KEY: ${DEV_AUTH_KEY:-}
     # ── WHICH CONTAINER SERVES `web.deployer.localhost` ────────────────────

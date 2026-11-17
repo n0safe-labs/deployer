@@ -85,7 +85,10 @@ function SetupGate() {
     if (!setupStatus?.needsSetup) return null
 
     return (
-        <div className="bg-background/80 fixed inset-0 z-50 flex items-center justify-center">
+        <div
+            role="status"
+            className="bg-background/80 fixed inset-0 z-50 flex items-center justify-center"
+        >
             <div className="text-muted-foreground flex items-center gap-2 text-sm">
                 <Spinner /> Redirecting to setup...
             </div>

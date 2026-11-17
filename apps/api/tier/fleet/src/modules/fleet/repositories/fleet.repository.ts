@@ -213,7 +213,10 @@ export class FleetRepository extends Context.Service<
                             )
                         )
                         .where(
-                            inArray(clusterServerAllocations.serverNodeId, nodeIds)
+                            inArray(
+                                clusterServerAllocations.serverNodeId,
+                                nodeIds
+                            )
                         )
                         .orderBy(desc(clusterServerAllocations.updatedAt))
                 })
@@ -260,63 +263,22 @@ export class FleetRepository extends Context.Service<
             })
         }
 
-        findAllocation(
-            serverNodeId: string
-        ): ReturnType<FleetRepositoryShape['findAllocation']> {
-            return Effect.gen(function* () {
-                const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    return database.db
-                        .select()
-                        .from(clusterServerAllocations)
-                        .where(
-                            eq(
-                                clusterServerAllocations.serverNodeId,
-                                serverNodeId
-                            )
-                        )
-                        .limit(1)
-                })
-            })
-        }
-
-        updateAllocation(
-            id: string,
-            values: {
-                allocationMode: string
-                cpuMillicores: number
-                memoryMb: number
-                maxServices: number | null
-                isEnabled: boolean
-            }
-        ): ReturnType<FleetRepositoryShape['updateAllocation']> {
-            return Effect.gen(function* () {
-                const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    return database.db
-                        .update(clusterServerAllocations)
-                        .set({
-                            allocationMode: values.allocationMode as never,
-                            cpuMillicores: values.cpuMillicores,
-                            memoryMb: values.memoryMb,
-                            maxServices: values.maxServices,
-                            isEnabled: values.isEnabled,
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(clusterServerAllocations.id, id))
-                        .returning()
-                })
-            })
-        }
-
-        insertAllocation(values: {
+        /**
+         * The write half of an allocation upsert, as ONE statement.
+         *
+         * `cluster_server_allocations` has a unique index on `server_node_id`, so the insert is
+         * the lock: two concurrent upserts of the same node serialise in the database and both
+         * end with the last submitted values, instead of one reading "absent" while the other
+         * inserts and the loser failing on the constraint.
+         */
+        upsertAllocation(values: {
             serverNodeId: string
             allocationMode: string
             cpuMillicores: number
             memoryMb: number
             maxServices: number | null
             isEnabled: boolean
-        }): ReturnType<FleetRepositoryShape['insertAllocation']> {
+        }): ReturnType<FleetRepositoryShape['upsertAllocation']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
                 return yield* attempt(async () => {
@@ -329,6 +291,17 @@ export class FleetRepository extends Context.Service<
                             memoryMb: values.memoryMb,
                             maxServices: values.maxServices,
                             isEnabled: values.isEnabled,
+                        })
+                        .onConflictDoUpdate({
+                            target: clusterServerAllocations.serverNodeId,
+                            set: {
+                                allocationMode: values.allocationMode as never,
+                                cpuMillicores: values.cpuMillicores,
+                                memoryMb: values.memoryMb,
+                                maxServices: values.maxServices,
+                                isEnabled: values.isEnabled,
+                                updatedAt: new Date(),
+                            },
                         })
                         .returning()
                 })
@@ -434,13 +407,20 @@ export class FleetRepository extends Context.Service<
             })
         }
 
-        updateAdmissionRequestDecision(
+        /**
+         * Decide a PENDING request, as one conditional statement.
+         *
+         * `status = 'pending'` is in the WHERE, so the database (not a prior read) picks the
+         * winner: two reviewers deciding the same request concurrently produce exactly one row,
+         * and the loser gets `[]` and reports a conflict instead of overwriting the decision.
+         */
+        decideAdmissionRequestIfPending(
             requestId: string,
             decision: string,
             reviewerNote: string | null,
             decisionServerNodeId: string | null,
             reviewedByUserId: string
-        ): ReturnType<FleetRepositoryShape['updateAdmissionRequestDecision']> {
+        ): ReturnType<FleetRepositoryShape['decideAdmissionRequestIfPending']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
                 return yield* attempt(async () => {
@@ -454,7 +434,12 @@ export class FleetRepository extends Context.Service<
                             reviewedAt: new Date(),
                             updatedAt: new Date(),
                         })
-                        .where(eq(clusterAdmissionRequests.id, requestId))
+                        .where(
+                            and(
+                                eq(clusterAdmissionRequests.id, requestId),
+                                eq(clusterAdmissionRequests.status, 'pending')
+                            )
+                        )
                         .returning()
                     return row ?? null
                 })
@@ -522,7 +507,9 @@ export type FleetRepositoryShape = {
         unknown,
         FleetDatabasePort
     >
-    readonly listAllocationsForRequester: (requesterUserId: string) => Effect.Effect<
+    readonly listAllocationsForRequester: (
+        requesterUserId: string
+    ) => Effect.Effect<
         {
             allocation: typeof clusterServerAllocations.$inferSelect
             serverUrl: string | null
@@ -540,28 +527,7 @@ export type FleetRepositoryShape = {
         unknown,
         FleetDatabasePort
     >
-    readonly findAllocation: (
-        serverNodeId: string
-    ) => Effect.Effect<
-        (typeof clusterServerAllocations.$inferSelect)[],
-        unknown,
-        FleetDatabasePort
-    >
-    readonly updateAllocation: (
-        id: string,
-        values: {
-            allocationMode: string
-            cpuMillicores: number
-            memoryMb: number
-            maxServices: number | null
-            isEnabled: boolean
-        }
-    ) => Effect.Effect<
-        (typeof clusterServerAllocations.$inferSelect)[],
-        unknown,
-        FleetDatabasePort
-    >
-    readonly insertAllocation: (values: {
+    readonly upsertAllocation: (values: {
         serverNodeId: string
         allocationMode: string
         cpuMillicores: number
@@ -603,7 +569,7 @@ export type FleetRepositoryShape = {
         unknown,
         FleetDatabasePort
     >
-    readonly updateAdmissionRequestDecision: (
+    readonly decideAdmissionRequestIfPending: (
         requestId: string,
         decision: string,
         reviewerNote: string | null,

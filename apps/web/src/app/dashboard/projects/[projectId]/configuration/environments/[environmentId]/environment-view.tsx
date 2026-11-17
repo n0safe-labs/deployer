@@ -13,7 +13,11 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 
 import { PageSkeleton, StatusBadge } from '@/components/dashboard'
-import { useProject, useProjectEnvironment } from '@/domains/project/hooks'
+import {
+    useEnvironmentVariables,
+    useProject,
+    useProjectEnvironment,
+} from '@/domains/project/hooks'
 import {
     AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId,
     AuthDashboardProjectsProjectIdEnvironments,
@@ -23,6 +27,8 @@ import { useParams } from '@/routes/hooks'
 import { IdChip } from '../../../../_components/workload/CopyButton'
 import { RelativeTime } from '../../../../_components/workload/RelativeTime'
 import { InlineError } from '../../../../_components/workload/WorkloadStates'
+
+import { EnvironmentVariablesCard } from './_components/environment-variables-card'
 
 function Fact({
     label,
@@ -47,6 +53,7 @@ export function DashboardProjectEnvironmentView() {
 
     const projectQuery = useProject(projectId)
     const envQuery = useProjectEnvironment(projectId, environmentId)
+    const variablesQuery = useEnvironmentVariables(projectId, environmentId)
     const env = envQuery.data
 
     if (projectQuery.isLoading || envQuery.isLoading)
@@ -110,15 +117,15 @@ export function DashboardProjectEnvironmentView() {
                         <StatusBadge status={env.status} />
                     </div>
                     <CardDescription>
-                        {env.description ?? 'No description.'} This view is
-                        read-only — edit the environment from{' '}
+                        {env.description ?? 'No description.'} Identity and
+                        rules are read-only here — edit them from{' '}
                         <AuthDashboardProjectsProjectIdEnvironments.Link
                             projectId={projectId}
                             className="underline underline-offset-2"
                         >
                             the project Environments page
                         </AuthDashboardProjectsProjectIdEnvironments.Link>
-                        .
+                        . Its environment variables are editable below.
                     </CardDescription>
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                         <AuthDashboardProjectsProjectIdEnvironments.Link
@@ -175,6 +182,29 @@ export function DashboardProjectEnvironmentView() {
                     </dl>
                 </CardContent>
             </Card>
+
+            {variablesQuery.isLoading ? (
+                <PageSkeleton
+                    blocks={1}
+                    withStrip={false}
+                    label="Loading environment variables"
+                />
+            ) : variablesQuery.error ? (
+                <InlineError
+                    title="Could not load the environment variables"
+                    error={variablesQuery.error}
+                    onRetry={() => {
+                        void variablesQuery.refetch()
+                    }}
+                />
+            ) : (
+                <EnvironmentVariablesCard
+                    key={env.id}
+                    projectId={projectId}
+                    environmentId={env.id}
+                    variables={variablesQuery.data?.variables ?? []}
+                />
+            )}
 
             <Card>
                 <CardHeader>

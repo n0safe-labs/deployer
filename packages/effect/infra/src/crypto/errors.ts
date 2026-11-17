@@ -34,3 +34,12 @@ export class SealError extends Data.TaggedError('SealError')<{
 export class OpenFailed extends Data.TaggedError('OpenFailed')<{
     readonly kid: string
 }> {}
+
+/**
+ * Signature verification failed: malformed token, wrong key id, tampering, or a key
+ * derived for another purpose. One error for the same reason `OpenFailed` is one.
+ */
+export class SignatureInvalid extends Data.TaggedError('SignatureInvalid')<{
+    readonly kid: string
+    readonly reason: string
+}> {}

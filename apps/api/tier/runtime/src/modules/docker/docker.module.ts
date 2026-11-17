@@ -5,21 +5,27 @@ import {
     type PlatformSecretShape,
 } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
+import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 
 import { DockerCatalogModule } from './catalog/docker-catalog.module'
 import { DockerCommonModule } from './common/docker-common.module'
 import { DockerController } from './controllers/docker.controller'
+import { DockerSwarmDataController } from './controllers/docker-swarm-data.controller'
 import { DockerContainersModule } from './domains/containers/docker-containers.module'
+import { ContainerTenancy } from './domains/containers/runtime/container-tenancy'
 import { DockerEntityModule } from './domains/entity/docker-entity.module'
 import { DockerImagesModule } from './domains/images/docker-images.module'
 import { DockerRuntimeModule } from './domains/runtime/docker-runtime.module'
+import { DockerSwarmDataModule } from './domains/swarm/docker-swarm-data.module'
 import { DockerRepositoriesModule } from './repositories/docker-repositories.module'
 
 export class DockerDomainModule extends createModuleContext(
     {
         imports: [
             CoreDockerModule,
+            // Container -> project tenancy reads the project's owner and collaborator rows (`CLUSTER-005`).
+            ProjectCoreModule,
             DockerCommonModule,
             DockerRepositoriesModule,
             DockerContainersModule,
@@ -27,8 +33,9 @@ export class DockerDomainModule extends createModuleContext(
             DockerImagesModule,
             DockerCatalogModule,
             DockerEntityModule,
+            DockerSwarmDataModule,
         ],
-        controllers: [DockerController],
+        controllers: [DockerController, DockerSwarmDataController],
         providers: [
             // Opening a shell in a container is destructive-adjacent: `container:exec` may need a second person (`SEC-072`).
             {
@@ -39,6 +46,7 @@ export class DockerDomainModule extends createModuleContext(
                 ) => new ApprovalGuard.live(services, secrets),
                 inject: [ServiceClient, PlatformSecret],
             },
+            { provide: ContainerTenancy, useClass: ContainerTenancy.live },
         ],
         exports: [
             DockerCommonModule,
@@ -48,6 +56,8 @@ export class DockerDomainModule extends createModuleContext(
             DockerImagesModule,
             DockerCatalogModule,
             DockerEntityModule,
+            DockerSwarmDataModule,
+            ContainerTenancy,
         ],
     },
     ApprovalGuard

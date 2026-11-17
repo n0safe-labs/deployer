@@ -46,7 +46,13 @@ import type {
 import {
     PreviewEnvironmentStore,
     type PreviewEnvironmentStoreShape,
+    type ProjectPreviewRow,
 } from '../repositories/preview-environment.repository'
+
+import {
+    DeploymentTriggerGateway,
+    type DeploymentTriggerGatewayShape,
+} from './deployment-trigger.gateway'
 
 export type PreviewProvisionInput = {
     serviceId: string
@@ -67,6 +73,8 @@ export type PreviewProvisionResult = {
     dnsRecord: { name: string; type: string; content: string } | null
     routeApplied: boolean
     recorded: boolean
+    /** Cleanup only: the preview's runner resource was removed. */
+    resourceRemoved?: boolean
 }
 
 /** What resolving the preview host reads: the routing service and what it reads in turn. */
@@ -84,6 +92,23 @@ type DnsRequirements =
 /** What recording and expiring preview rows read: the store and what it reads in turn. */
 type StoreRequirements =
     PreviewEnvironmentStore | RequirementsOf<PreviewEnvironmentStoreShape>
+
+/** What stopping a retired preview's runner resource reads: the runtime relay. */
+type TeardownRequirements =
+    DeploymentTriggerGateway | RequirementsOf<DeploymentTriggerGatewayShape>
+
+/** Extend/destroy answer for the preview list endpoints. */
+export type PreviewMutationResult = {
+    previewId: string
+    /** Set by extend: the new expiry. */
+    expiresAt: string | null
+    /** Set by destroy. */
+    destroyed: boolean
+    /** The runner resource was removed (or was already absent). */
+    resourceRemoved: boolean
+    /** No preview row exists for this id. */
+    alreadyGone: boolean
+}
 
 /** An expired preview as the TTL scheduler sees it. */
 export type ExpiredPreview = {
@@ -226,7 +251,12 @@ export class PreviewProvisioningService extends Context.Service<
             })
         }
 
-        /** Record the preview row when the pull request has a deployment to attach it to. */
+        /**
+         * Record the preview row when the pull request has a deployment to attach
+         * it to. The TTL comes from the project (`autoCleanupDays`) and the
+         * project's preview cap is enforced here: refreshing an existing preview
+         * is always allowed, creating a new one above the cap is skipped.
+         */
         private recordPreviewRow(
             input: PreviewProvisionInput,
             host: string
@@ -245,15 +275,58 @@ export class PreviewProvisioningService extends Context.Service<
                     return false
                 }
 
+                const policy = yield* store.findPolicyForService(
+                    input.serviceId
+                )
+                const existing = yield* store.findActiveBySubdomain(
+                    input.previewName
+                )
+                if (existing === null && policy.maxPreviews !== null) {
+                    const active = yield* store.countActiveForServiceProject(
+                        input.serviceId
+                    )
+                    if (active >= policy.maxPreviews) {
+                        yield* Effect.logWarning(
+                            `Preview ${input.previewName} not recorded: ${String(active)} active previews already reach the project cap of ${String(policy.maxPreviews)}`
+                        )
+                        return false
+                    }
+                }
+
                 yield* store.upsertPreview({
                     deploymentId: deployment.id,
                     subdomain: input.previewName,
                     fullDomain: host,
                     branchName: input.branchName ?? undefined,
                     pullRequestUrl: input.pullRequestUrl ?? undefined,
+                    ttlHours: policy.ttlHours,
                 })
 
                 return true
+            })
+        }
+
+        /**
+         * DEPLOY-104: stop the runner resource behind a preview row. Best effort
+         * like the DNS/route steps — a runtime failure is logged and the rest of
+         * the teardown still runs, so a failed peer never leaves the route or the
+         * row claiming the preview is live.
+         */
+        private teardownDeployment(
+            deploymentId: string | null
+        ): Effect.Effect<boolean, never, TeardownRequirements> {
+            if (deploymentId === null) return Effect.succeed(false)
+            return Effect.gen(function* () {
+                const gateway = yield* DeploymentTriggerGateway
+                return yield* recover(
+                    gateway
+                        .teardownPreview(deploymentId)
+                        .pipe(Effect.map((result) => result.resourceRemoved)),
+                    (error) =>
+                        Effect.logWarning(
+                            `Preview resource teardown failed for deployment ${deploymentId}: ${describeFailure(error)}`
+                        ).pipe(Effect.as(false))
+                )
             })
         }
 
@@ -354,12 +427,28 @@ export class PreviewProvisioningService extends Context.Service<
                     )
                 }
 
-                // Mark any matching preview rows inactive.
+                // Stop the runner resource behind the preview (DEPLOY-104). The
+                // row is read BEFORE it is deactivated, because the id is what
+                // names the deployment to tear down.
                 const store = yield* PreviewEnvironmentStore
+                const active = yield* store
+                    .findActiveBySubdomain(input.previewName)
+                    .pipe(
+                        Effect.catch((error) =>
+                            Effect.logWarning(
+                                `Preview row lookup during cleanup failed for ${host}: ${describeFailure(error)}`
+                            ).pipe(Effect.as(null))
+                        )
+                    )
+                const resourceRemoved = yield* this.teardownDeployment(
+                    active?.deploymentId ?? null
+                )
+
+                // Mark any matching preview rows inactive.
                 yield* store.deactivateByFullDomain(host)
 
                 yield* Effect.logInfo(
-                    `Preview cleaned: ${host} (route=${String(routeApplied)})`
+                    `Preview cleaned: ${host} (route=${String(routeApplied)}, resource=${String(resourceRemoved)})`
                 )
                 return {
                     action: 'cleaned',
@@ -368,6 +457,7 @@ export class PreviewProvisioningService extends Context.Service<
                     dnsRecord,
                     routeApplied,
                     recorded: false,
+                    resourceRemoved,
                 } satisfies PreviewProvisionResult
             })
         }
@@ -392,6 +482,112 @@ export class PreviewProvisioningService extends Context.Service<
             })
         }
 
+        /**
+         * Push a preview's TTL out (WEB-048 / DEPLOY-108). Extends from the
+         * current expiry when it is still in the future, so repeated clicks do
+         * not shorten a preview.
+         */
+        extendPreview(
+            previewId: string,
+            hours = 24
+        ): ReturnType<PreviewProvisioningServiceShape['extendPreview']> {
+            return Effect.gen(function* () {
+                const store = yield* PreviewEnvironmentStore
+                const row = yield* store.findById(previewId)
+                if (!row) {
+                    return {
+                        previewId,
+                        expiresAt: null,
+                        destroyed: false,
+                        resourceRemoved: false,
+                        alreadyGone: true,
+                    } satisfies PreviewMutationResult
+                }
+
+                const now = new Date()
+                const base =
+                    row.expiresAt && row.expiresAt.getTime() > now.getTime()
+                        ? row.expiresAt
+                        : now
+                const expiresAt = new Date(
+                    base.getTime() + Math.max(1, hours) * 3_600_000
+                )
+                const updated = yield* store.extendExpiry(previewId, expiresAt)
+                return {
+                    previewId,
+                    expiresAt: updated ? expiresAt.toISOString() : null,
+                    destroyed: false,
+                    resourceRemoved: false,
+                    alreadyGone: updated === null,
+                } satisfies PreviewMutationResult
+            })
+        }
+
+        /**
+         * Destroy a preview now (WEB-048 / DEPLOY-108), the same teardown as a
+         * PR close: route + DNS + runner resource + row. Idempotent — a second
+         * call answers `alreadyGone` instead of failing.
+         */
+        destroyPreview(
+            previewId: string,
+            reason = 'preview_destroyed'
+        ): ReturnType<PreviewProvisioningServiceShape['destroyPreview']> {
+            return Effect.gen({ self: this }, function* () {
+                const store = yield* PreviewEnvironmentStore
+                const row = yield* store.findById(previewId)
+                if (!row) {
+                    return {
+                        previewId,
+                        expiresAt: null,
+                        destroyed: false,
+                        resourceRemoved: false,
+                        alreadyGone: true,
+                    } satisfies PreviewMutationResult
+                }
+
+                const resourceRemoved = yield* this.teardownDeployment(
+                    row.deploymentId
+                )
+
+                const routing = yield* DomainRouting
+                yield* recover(
+                    routing.removePreviewRoute(row.serviceId, row.fullDomain),
+                    (error) =>
+                        Effect.logWarning(
+                            `Preview route cleanup failed for ${row.fullDomain}: ${describeFailure(error)}`
+                        ).pipe(Effect.as(false))
+                )
+
+                const found = yield* recover(
+                    this.findPreviewRecord(row.fullDomain),
+                    (error) =>
+                        Effect.logWarning(
+                            `Preview DNS lookup during destroy failed for ${row.fullDomain}: ${describeFailure(error)}`
+                        ).pipe(Effect.as(null))
+                )
+                if (found !== null) {
+                    yield* recover(this.deletePreviewRecord(found), (error) =>
+                        Effect.logWarning(
+                            `Preview DNS record removal failed for ${row.fullDomain}: ${describeFailure(error)}`
+                        )
+                    )
+                }
+
+                yield* store.deactivateById(previewId)
+                yield* Effect.logInfo(
+                    `Preview destroyed: ${row.fullDomain} (${reason}, resource=${String(resourceRemoved)})`
+                )
+
+                return {
+                    previewId,
+                    expiresAt: null,
+                    destroyed: true,
+                    resourceRemoved,
+                    alreadyGone: false,
+                } satisfies PreviewMutationResult
+            })
+        }
+
         /** Active preview environments that have expired (expiresAt < now). Used by the TTL cleanup scheduler. */
         findExpiredPreviews(
             now: Date = new Date()
@@ -405,6 +601,16 @@ export class PreviewProvisioningService extends Context.Service<
                     previewName: r.subdomain,
                     fullDomain: r.fullDomain,
                 }))
+            })
+        }
+
+        /** The project's previews with TTL, PR link and resource facts (WEB-048). */
+        listProjectPreviews(
+            projectId: string
+        ): ReturnType<PreviewProvisioningServiceShape['listProjectPreviews']> {
+            return Effect.gen(function* () {
+                const store = yield* PreviewEnvironmentStore
+                return yield* store.listByProject(projectId)
             })
         }
     }
@@ -430,7 +636,10 @@ export type PreviewProvisioningServiceShape = {
     ) => Effect.Effect<
         PreviewProvisionResult,
         unknown,
-        RoutingRequirements | DnsRequirements | StoreRequirements
+        | RoutingRequirements
+        | DnsRequirements
+        | StoreRequirements
+        | TeardownRequirements
     >
     readonly expirePreview: (
         previewId: string,
@@ -439,8 +648,29 @@ export type PreviewProvisioningServiceShape = {
     ) => Effect.Effect<
         PreviewProvisionResult,
         unknown,
-        RoutingRequirements | DnsRequirements | StoreRequirements
+        | RoutingRequirements
+        | DnsRequirements
+        | StoreRequirements
+        | TeardownRequirements
     >
+    readonly extendPreview: (
+        previewId: string,
+        hours?: number
+    ) => Effect.Effect<PreviewMutationResult, unknown, StoreRequirements>
+    readonly destroyPreview: (
+        previewId: string,
+        reason?: string
+    ) => Effect.Effect<
+        PreviewMutationResult,
+        unknown,
+        | RoutingRequirements
+        | DnsRequirements
+        | StoreRequirements
+        | TeardownRequirements
+    >
+    readonly listProjectPreviews: (
+        projectId: string
+    ) => Effect.Effect<ProjectPreviewRow[], unknown, StoreRequirements>
     readonly findExpiredPreviews: (
         now?: Date
     ) => Effect.Effect<ExpiredPreview[], unknown, StoreRequirements>

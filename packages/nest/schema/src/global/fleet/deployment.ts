@@ -18,7 +18,7 @@ import { environmentVariables } from '@deployer/nest-schema/global/project/envir
 import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
 import { zodEnumToPgEnumValues } from '@deployer/nest-schema/global/utils/zod-enum'
 
-import { encryptedText } from '../../codecs/codec-registry'
+import { encryptedJson, encryptedText } from '../../codecs/codec-registry'
 import { traefikConfigBuilder } from '../../codecs/codec-registry'
 
 // Preview environments - temporary deployments with subdomains
@@ -34,7 +34,9 @@ export const previewEnvironments = pgTable('preview_environments', {
     expiresAt: timestamp('expires_at'), // Auto-cleanup date
     isActive: boolean('is_active').default(true).notNull(),
     webhookTriggered: boolean('webhook_triggered').default(false).notNull(),
-    environmentVariables: jsonb('environment_variables').$type<
+    // Encrypted at rest (PROJ-020): a preview is a temporary deployment of the
+    // same service, so its overlay carries the same credentials.
+    environmentVariables: encryptedJson('environment_variables').$type<
         Record<string, string>
     >(),
     metadata: jsonb('metadata').$type<{

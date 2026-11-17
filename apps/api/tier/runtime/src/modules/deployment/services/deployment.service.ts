@@ -96,6 +96,19 @@ import {
     copyReleaseManifestForRollback,
     resolveDeploymentRequest,
 } from './deployment-request-resolution'
+import {
+    planDeploymentCascade,
+    type CascadeDependencyEdge,
+} from './deployment-cascade.policy'
+import {
+    assertPreviewRunSafe,
+    injectPreviewLinks,
+    isOwnedPreviewMode,
+    parsePreviewRunPlan,
+    previewResourceName,
+    type PreviewRunDependency,
+} from './preview-run.plan'
+import type { DeploymentRunRepositoryShape } from '../repositories/deployment-run.repository'
 import type { CodeProviderRegistryShape } from '../../providers/code/shared/code-provider-registry.service'
 import type { UploadBundleRegistryShape } from '../../providers/code/upload/services/upload-bundle-registry.service'
 import { DEFAULT_UPLOADS_DIR } from '../../providers/code/upload/services/upload-bundle-registry.service'
@@ -274,6 +287,8 @@ export type DeploymentServicePorts = {
     readonly storagePolicies: StoragePolicyResolverRegistryShape
     readonly workflow: DeploymentExecutionWorkflowShape
     readonly queue: DeploymentQueueLifecycleShape
+    /** DEPLOY-080 / PROJ-164: the durable cascade/preview RUN ledger (waves, owned resources). */
+    readonly deploymentRuns: DeploymentRunRepositoryShape
     readonly deploymentStateMachineService: DeploymentStateMachineShape
     readonly uploadBundles: UploadBundleRegistryShape
     readonly projectAccessService: ProjectAccessService['Service']
@@ -301,6 +316,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         storagePolicies,
         workflow,
         queue,
+        deploymentRuns,
         deploymentStateMachineService,
         uploadBundles,
         projectAccessService,
@@ -808,16 +824,55 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
      * The caller must already have established the right to act — the controller only
      * reaches this with a verified system-actor claim. Everything else (runtime constraints,
      * state machine, storage) still runs, because it lives in `queueTriggeredDeployment`.
-     * `triggeredBy` is stored as null, which the column allows "for webhook triggers".
+     * `triggeredBy` is stored as null (the column is a foreign key to `user`); the verified
+     * `system:<source>` identity is recorded on the sealed release manifest instead.
      */
-    async function triggerDeploymentAsSystem(input: DeploymentTriggerInput) {
-        return queueTriggeredDeployment(input, null)
+    async function triggerDeploymentAsSystem(
+        input: DeploymentTriggerInput,
+        systemActor: string
+    ) {
+        // The claim's `source` names the component (`github-push`); the recorded identity says WHAT it
+        // is, so the row and the manifest can never be read as a user id.
+        const normalized = systemActor.startsWith('system:')
+            ? systemActor
+            : `system:${systemActor}`
+        return queueTriggeredDeployment(input, null, normalized)
     }
 
     async function queueTriggeredDeployment(
         input: DeploymentTriggerInput,
-        triggeredBy: string | null
+        triggeredBy: string | null,
+        systemActor: string | null = null
     ) {
+        const { deployment, enqueue } = await resolveDeploymentAttempt(input, {
+            triggeredBy,
+            systemActor,
+        })
+        await enqueueQueueJob(enqueue)
+        return deployment
+    }
+
+    /**
+     * DEPLOY-006/DEPLOY-080: resolve, persist and prepare ONE attempt, without enqueueing it.
+     *
+     * A fresh trigger enqueues it immediately; a cascade persists every wave up front and enqueues a
+     * wave only when the previous one succeeded. The manifest, the row and the exact queue job are
+     * produced together, so a wave member is complete before anything is claimed.
+     */
+    async function resolveDeploymentAttempt(
+        input: DeploymentTriggerInput,
+        actor: {
+            triggeredBy: string | null
+            systemActor: string | null
+            parentDeploymentId?: string | null
+        }
+    ): Promise<{
+        deployment: Awaited<
+            ReturnType<typeof deploymentRepository.create>
+        >
+        enqueue: DeploymentQueueEnqueueInput
+    }> {
+        const { triggeredBy, systemActor } = actor
         const runtimeConfigurationSeed =
             await deploymentRepository.getRuntimeConfigurationSeed(
                 input.serviceId
@@ -996,6 +1051,8 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             environment: input.environment,
             environmentId,
             actorUserId: triggeredBy,
+            actorSystemId: systemActor,
+            parentDeploymentId: actor.parentDeploymentId ?? null,
             settings,
             environmentVariables:
                 resolvedRuntimeConfiguration.effective.environment,
@@ -1026,59 +1083,959 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 resolvedRuntimeRunner,
                 planHash: releaseManifest.planHash,
                 hasStorageBinding: Boolean(storageBinding),
+                ...(systemActor ? { systemActor } : {}),
                 structured: true,
             },
         })
 
         await emitLifecycleQueued(deployment, null, 'Deployment queued')
 
-        await enqueueQueueJob({
-            type: 'deploy',
-            idempotencyKey: `deploy:${deployment.id}:trigger`,
-            payload: {
-                deploymentId: deployment.id,
-                serviceId: deployment.serviceId,
-                projectId: runtimeConfigurationSeed.projectId,
-                environment: deployment.environment,
-                observability: {
-                    correlationId,
+        return {
+            deployment,
+            enqueue: {
+                type: 'deploy',
+                idempotencyKey: `deploy:${deployment.id}:trigger`,
+                payload: {
+                    deploymentId: deployment.id,
+                    serviceId: deployment.serviceId,
+                    projectId: runtimeConfigurationSeed.projectId,
+                    environment: deployment.environment,
+                    observability: {
+                        correlationId,
+                        source: 'deployment.trigger',
+                    },
+                    context: {
+                        sourceType: deployment.sourceType,
+                        triggeredBy,
+                        correlationId,
+                        executionPlan: {
+                            builder: resolvedBuilder,
+                            runner: resolvedRuntimeRunner,
+                            runtimeRunnerOptions:
+                                settings.runtimeRunnerOptions,
+                            customCommands: null,
+                            healthChecks: null,
+                        },
+                        ...(sourceCheckout ? { sourceCheckout } : {}),
+                        storageBinding,
+                        dependencyGraph: {
+                            serviceId: input.serviceId,
+                            dependencies: serviceDependencies.map(
+                                (dependency) => ({
+                                    dependsOnServiceId:
+                                        dependency.dependsOnServiceId,
+                                    isRequired: dependency.isRequired,
+                                    // PROJ-164: the per-edge share/isolate policy
+                                    // travels with the graph so the plan/preview
+                                    // can act on it instead of rediscovering it.
+                                    targetConfig: dependency.targetConfig,
+                                })
+                            ),
+                            requiredServiceIds: serviceDependencies
+                                .filter((dependency) => dependency.isRequired)
+                                .map(
+                                    (dependency) =>
+                                        dependency.dependsOnServiceId
+                                ),
+                        },
+                        runtimeConfiguration:
+                            resolvedRuntimeConfiguration.effective,
+                    },
+                },
+                maxAttempts: 5,
+                metadata: {
+                    reason: 'deployment_trigger',
                     source: 'deployment.trigger',
-                },
-                context: {
-                    sourceType: deployment.sourceType,
-                    triggeredBy,
-                    correlationId,
-                    executionPlan: {
-                        builder: resolvedBuilder,
-                        runner: resolvedRuntimeRunner,
-                        runtimeRunnerOptions: settings.runtimeRunnerOptions,
-                        customCommands: null,
-                        healthChecks: null,
-                    },
-                    ...(sourceCheckout ? { sourceCheckout } : {}),
-                    storageBinding,
-                    dependencyGraph: {
-                        serviceId: input.serviceId,
-                        dependencies: serviceDependencies.map((dependency) => ({
-                            dependsOnServiceId: dependency.dependsOnServiceId,
-                            isRequired: dependency.isRequired,
-                        })),
-                        requiredServiceIds: serviceDependencies
-                            .filter((dependency) => dependency.isRequired)
-                            .map((dependency) => dependency.dependsOnServiceId),
-                    },
-                    runtimeConfiguration:
-                        resolvedRuntimeConfiguration.effective,
+                    ...(actor.parentDeploymentId
+                        ? { parentDeploymentId: actor.parentDeploymentId }
+                        : {}),
                 },
             },
-            maxAttempts: 5,
-            metadata: {
-                reason: 'deployment_trigger',
-                source: 'deployment.trigger',
-            },
+        }
+    }
+
+    // ── DEPLOY-080 / PROJ-164: dependency-ordered RUNS ──────────────────────
+    // A run owns waves of deployments. The per-deployment work stays in the one executor
+    // (`workflow.deployFromManifest`); a run only decides what to create, in what order, with which
+    // links, and what it owns for teardown.
+
+    type DeploymentRunMember = {
+        /** The plan key (`db`, `api`, `web`); for a cascade this is the service id. */
+        key: string
+        serviceId: string
+        deploymentId: string
+        mode: string
+        owned: boolean
+        resourceId: string | null
+        isRequired: boolean
+    }
+
+    type DeploymentRunWave = {
+        index: number
+        members: DeploymentRunMember[]
+    }
+
+    type DeploymentRunPlan = {
+        runId: string
+        kind: 'cascade' | 'preview'
+        rootKey: string
+        waves: DeploymentRunWave[]
+        /** The prepared enqueue input per deployment, so a later wave survives a restart. */
+        queue: Record<string, DeploymentQueueEnqueueInput>
+        links: Record<string, Record<string, string>>
+    }
+
+    /** Defensive read of our own persisted row: a truncated run plan must fail, not half-run. */
+    function readRunPlan(plan: Record<string, unknown>): DeploymentRunPlan | null {
+        const { waves, queue, links } = plan
+        if (!Array.isArray(waves) || !isRecord(queue)) return null
+        const parsedWaves: DeploymentRunWave[] = []
+        for (const wave of waves) {
+            if (!isRecord(wave) || !Array.isArray(wave.members)) return null
+            const members: DeploymentRunMember[] = []
+            for (const member of wave.members) {
+                if (
+                    !isRecord(member) ||
+                    typeof member.key !== 'string' ||
+                    typeof member.serviceId !== 'string' ||
+                    typeof member.deploymentId !== 'string'
+                ) {
+                    return null
+                }
+                members.push({
+                    key: member.key,
+                    serviceId: member.serviceId,
+                    deploymentId: member.deploymentId,
+                    mode: typeof member.mode === 'string' ? member.mode : 'deploy',
+                    owned: member.owned === true,
+                    resourceId:
+                        typeof member.resourceId === 'string'
+                            ? member.resourceId
+                            : null,
+                    isRequired: member.isRequired !== false,
+                })
+            }
+            parsedWaves.push({
+                index:
+                    typeof wave.index === 'number'
+                        ? wave.index
+                        : parsedWaves.length,
+                members,
+            })
+        }
+        return {
+            runId: typeof plan.runId === 'string' ? plan.runId : '',
+            kind: plan.kind === 'preview' ? 'preview' : 'cascade',
+            rootKey: typeof plan.rootKey === 'string' ? plan.rootKey : '',
+            waves: parsedWaves.sort((a, b) => a.index - b.index),
+            queue: queue as Record<string, DeploymentQueueEnqueueInput>,
+            links: isRecord(links)
+                ? (links as Record<string, Record<string, string>>)
+                : {},
+        }
+    }
+
+    function runMetaOf(
+        metadata: Record<string, unknown> | null | undefined
+    ): { runId: string; waveIndex: number; key: string } | null {
+        const run = isRecord(metadata) ? metadata.run : null
+        if (
+            !isRecord(run) ||
+            typeof run.runId !== 'string' ||
+            typeof run.waveIndex !== 'number' ||
+            typeof run.key !== 'string'
+        ) {
+            return null
+        }
+        return { runId: run.runId, waveIndex: run.waveIndex, key: run.key }
+    }
+
+    /** A deployment row's metadata is typed; a run marker is additive bookkeeping, never a rule. */
+    function runMetadata(patch: Record<string, unknown>): never {
+        return patch as never
+    }
+
+    /**
+     * A run's bookkeeping must never mask the error that failed it: mark the rows, release nothing,
+     * and keep the original failure as the one the caller sees.
+     */
+    async function bestEffort(
+        action: () => Promise<unknown> | undefined
+    ): Promise<void> {
+        try {
+            await action()
+        } catch {
+            // The run is already failing; a second write failing changes nothing for the operator.
+        }
+    }
+
+    /**
+     * Every dependency edge reachable from `rootServiceId` in the PERSISTED graph. A cross-project edge
+     * is refused (DEC-DEPLOY-6), loudly, before anything is created.
+     */
+    async function collectCascadeEdges(
+        rootServiceId: string,
+        projectId: string
+    ): Promise<CascadeDependencyEdge[]> {
+        const edges: CascadeDependencyEdge[] = []
+        const seen = new Set<string>([rootServiceId])
+        const pending = [rootServiceId]
+        while (pending.length > 0) {
+            const current = pending.shift()
+            if (current === undefined) continue
+            for (const dependency of await deploymentRepository.getServiceDependencies(
+                current
+            )) {
+                if (dependency.dependsOnProjectId !== projectId) {
+                    throw new RuntimeInvalid({
+                        reason: `Service '${current}' depends on '${dependency.dependsOnServiceId}' in another project; a cascade cannot deploy across project boundaries`,
+                    })
+                }
+                // PROJ-164 / PROJ-091: the persisted per-edge policy says whether the target is
+                // deployed by this cascade or reused/linked. A reused target is never ordered.
+                const targetConfig = isRecord(dependency.targetConfig)
+                    ? dependency.targetConfig
+                    : null
+                const mode =
+                    typeof targetConfig?.mode === 'string'
+                        ? targetConfig.mode
+                        : null
+                const deployable =
+                    mode === null ||
+                    mode === 'isolated' ||
+                    mode === 'ephemeral'
+                edges.push({
+                    serviceId: current,
+                    dependsOnServiceId: dependency.dependsOnServiceId,
+                    isRequired: dependency.isRequired && deployable,
+                    deployable,
+                })
+                if (!seen.has(dependency.dependsOnServiceId)) {
+                    seen.add(dependency.dependsOnServiceId)
+                    pending.push(dependency.dependsOnServiceId)
+                }
+            }
+        }
+        return edges
+    }
+
+    async function markRunRowsFailed(
+        runId: string,
+        reason: string
+    ): Promise<void> {
+        const run = await host.runUnwrapped(deploymentRuns.findRun(runId))
+        const plan = run ? readRunPlan(run.plan) : null
+        if (!plan) return
+        for (const wave of plan.waves) {
+            for (const member of wave.members) {
+                await bestEffort(() =>
+                    deploymentRepository.updateStatus(
+                        member.deploymentId,
+                        'failed',
+                        runMetadata({
+                            failedAt: new Date().toISOString(),
+                            runId,
+                            runBlockedReason: reason,
+                        })
+                    )
+                )
+                await bestEffort(() =>
+                    deploymentRepository.insertLog(member.deploymentId, {
+                        level: 'error',
+                        message: reason,
+                        phase: 'failed',
+                        step: 'run_failed',
+                        stage: 'dependency',
+                        correlationId: member.deploymentId,
+                        metadata: { structured: true, runId },
+                    })
+                )
+            }
+        }
+    }
+
+    /**
+     * DEPLOY-080: deploy a service AND its dependencies, dependency-first.
+     *
+     * The order comes from `service_dependencies` (the persisted graph); the waves are recorded on a
+     * durable run row before anything is enqueued, and only the first wave is queued. Each completed
+     * wave enqueues the next. A failed REQUIRED dependency fails the rest of the run with a reason —
+     * the stack can never deploy on a broken prerequisite.
+     */
+    async function deployCascade(
+        input: DeploymentTriggerInput,
+        userId: string,
+        actorPlatformRole: PlatformRole | null = null
+    ): Promise<{
+        runId: string
+        waves: {
+            index: number
+            deployments: { serviceId: string; deploymentId: string }[]
+        }[]
+    }> {
+        await assertDeploymentServiceAccess(
+            input.serviceId,
+            userId,
+            ['owner', 'maintainer', 'deployer'],
+            actorPlatformRole
+        )
+        if (input.environment === 'production') {
+            await host.runUnwrapped(
+                approvalGuard.require(
+                    userId,
+                    'deployment:create',
+                    'deployment.create',
+                    [input.serviceId]
+                )
+            )
+        }
+
+        const projectId = await deploymentRepository.getServiceProjectId(
+            input.serviceId
+        )
+        if (!projectId) {
+            throw new RuntimeNotFound({
+                reason: `Service '${input.serviceId}' not found`,
+            })
+        }
+        const edges = await collectCascadeEdges(input.serviceId, projectId)
+        const plan = planDeploymentCascade({
+            rootServiceId: input.serviceId,
+            edges,
         })
 
-        return deployment
+        if (plan.waves.length === 0) {
+            // Nothing depends on anything: a cascade of one is the normal trigger.
+            const deployment = await queueTriggeredDeployment(input, userId)
+            return {
+                runId: deployment.id,
+                waves: [
+                    {
+                        index: 0,
+                        deployments: [
+                            {
+                                serviceId: input.serviceId,
+                                deploymentId: deployment.id,
+                            },
+                        ],
+                    },
+                ],
+            }
+        }
+
+        const runId = randomUUID()
+        await host.runUnwrapped(
+            deploymentRuns.createRun({
+                id: runId,
+                kind: 'cascade',
+                rootServiceId: input.serviceId,
+                environment: input.environment,
+                plan: {},
+                actor: { userId },
+            })
+        )
+
+        const waves: DeploymentRunWave[] = []
+        const queueInputs: Record<string, DeploymentQueueEnqueueInput> = {}
+        try {
+            const claim = async (
+                key: string,
+                serviceId: string,
+                deploymentId: string,
+                isRequired: boolean
+            ) => {
+                const resourceId = `run-${runId}-${key}`
+                const claimed = await host.runUnwrapped(
+                    deploymentRuns.claimResource({
+                        runId,
+                        dependencyKey: key,
+                        mode: 'cascade',
+                        owned: true,
+                        resourceId,
+                        deploymentId,
+                    })
+                )
+                if (claimed === null) {
+                    throw new RuntimeInvalid({
+                        reason: `Run '${runId}' could not claim '${resourceId}': another live run owns it`,
+                    })
+                }
+                return { resourceId, serviceId, deploymentId, isRequired }
+            }
+
+            for (const [waveIndex, wave] of plan.waves.entries()) {
+                const members: DeploymentRunMember[] = []
+                for (const node of wave) {
+                    const attempt = await resolveDeploymentAttempt(
+                        {
+                            serviceId: node.serviceId,
+                            environment: input.environment,
+                        },
+                        { triggeredBy: userId, systemActor: null }
+                    )
+                    const claimed = await claim(
+                        node.serviceId,
+                        node.serviceId,
+                        attempt.deployment.id,
+                        node.isRequired
+                    )
+                    queueInputs[attempt.deployment.id] = attempt.enqueue
+                    members.push({
+                        key: node.serviceId,
+                        serviceId: node.serviceId,
+                        deploymentId: attempt.deployment.id,
+                        mode: 'deploy',
+                        owned: true,
+                        resourceId: claimed.resourceId,
+                        isRequired: node.isRequired,
+                    })
+                }
+                waves.push({ index: waveIndex, members })
+            }
+
+            const rootAttempt = await resolveDeploymentAttempt(input, {
+                triggeredBy: userId,
+                systemActor: null,
+            })
+            const rootClaim = await claim(
+                input.serviceId,
+                input.serviceId,
+                rootAttempt.deployment.id,
+                true
+            )
+            queueInputs[rootAttempt.deployment.id] = rootAttempt.enqueue
+            waves.push({
+                index: waves.length,
+                members: [
+                    {
+                        key: input.serviceId,
+                        serviceId: input.serviceId,
+                        deploymentId: rootAttempt.deployment.id,
+                        mode: 'deploy',
+                        owned: true,
+                        resourceId: rootClaim.resourceId,
+                        isRequired: true,
+                    },
+                ],
+            })
+
+            const runPlan: DeploymentRunPlan = {
+                runId,
+                kind: 'cascade',
+                rootKey: input.serviceId,
+                waves,
+                queue: queueInputs,
+                links: {},
+            }
+            await host.runUnwrapped(
+                deploymentRuns.updateRun(runId, {
+                    plan: runPlan as unknown as Record<string, unknown>,
+                })
+            )
+            await enqueueRunWave(runPlan, 0)
+        } catch (error) {
+            const reason =
+                error instanceof Error ? error.message : String(error)
+            await bestEffort(() =>
+                host.runUnwrapped(
+                    deploymentRuns.updateRun(runId, {
+                        status: 'failed',
+                        error: reason,
+                    })
+                )
+            )
+            throw error
+        }
+
+        return {
+            runId,
+            waves: waves.map((wave) => ({
+                index: wave.index,
+                deployments: wave.members.map((member) => ({
+                    serviceId: member.serviceId,
+                    deploymentId: member.deploymentId,
+                })),
+            })),
+        }
+    }
+
+    /**
+     * PROJ-164: a PREVIEW RUN over a multi-service graph, from the plan the preview resolver produced.
+     *
+     * Per dependency: `shared`/`staging`/`external` are LINKED, never created or mutated;
+     * `isolated`/`ephemeral` are created by this run and recorded as owned. Each deployment gets the
+     * plan's links for the keys it depends on, the waves follow the graph, and only the first wave is
+     * queued. The ledger is written BEFORE the first wave, so teardown (and a restart) always knows
+     * what the run owns.
+     */
+    async function deployPreviewRun(
+        input: { plan: unknown },
+        userId: string,
+        actorPlatformRole: PlatformRole | null = null
+    ): Promise<{
+        runId: string
+        waves: {
+            index: number
+            deployments: {
+                key: string
+                mode: string
+                deploymentId: string | null
+            }[]
+        }[]
+    }> {
+        const plan = parsePreviewRunPlan(input.plan)
+        assertPreviewRunSafe(plan)
+        const dependencyByKey = new Map(
+            plan.dependencies.map((dependency) => [dependency.key, dependency])
+        )
+        const root = dependencyByKey.get(plan.rootKey)
+        if (!root || !root.serviceId || !isOwnedPreviewMode(root.mode)) {
+            throw new RuntimeInvalid({
+                reason: `Preview run root '${plan.rootKey}' must name a serviceId and an owned mode (isolated or ephemeral)`,
+            })
+        }
+        await assertDeploymentServiceAccess(
+            root.serviceId,
+            userId,
+            ['owner', 'maintainer', 'deployer'],
+            actorPlatformRole
+        )
+
+        const edges = plan.dependencies.flatMap((dependency) =>
+            dependency.dependsOn.map((dependsOnKey) => ({
+                serviceId: dependency.key,
+                dependsOnServiceId: dependsOnKey,
+                // The preview plan does not encode required/optional: every edge of an owned
+                // dependency is required for the preview to be meaningful.
+                isRequired: true,
+            }))
+        )
+        const graphPlan = planDeploymentCascade({
+            rootServiceId: plan.rootKey,
+            edges,
+        })
+
+        const runId = randomUUID()
+        const createdDeployments: string[] = []
+        try {
+            await host.runUnwrapped(
+                deploymentRuns.createRun({
+                    id: runId,
+                    kind: 'preview',
+                    rootServiceId: root.serviceId,
+                    environment: 'preview',
+                    plan: {},
+                    actor: { userId },
+                })
+            )
+
+            const waves: DeploymentRunWave[] = []
+            const queueInputs: Record<string, DeploymentQueueEnqueueInput> = {}
+
+            const deployDependency = async (
+                dependency: PreviewRunDependency,
+                waveIndex: number
+            ) => {
+                const serviceId = dependency.serviceId
+                if (!serviceId) {
+                    throw new RuntimeInvalid({
+                        reason: `Preview dependency '${dependency.key}' is '${dependency.mode}' but names no serviceId`,
+                    })
+                }
+                await assertDeploymentServiceAccess(
+                    serviceId,
+                    userId,
+                    ['owner', 'maintainer', 'deployer'],
+                    actorPlatformRole
+                )
+                const attempt = await resolveDeploymentAttempt(
+                    { serviceId, environment: 'preview' },
+                    { triggeredBy: userId, systemActor: null }
+                )
+                createdDeployments.push(attempt.deployment.id)
+                const resourceId =
+                    dependency.resourceId ??
+                    previewResourceName(runId, dependency.key)
+                const claimed = await host.runUnwrapped(
+                    deploymentRuns.claimResource({
+                        runId,
+                        dependencyKey: dependency.key,
+                        mode: dependency.mode,
+                        owned: true,
+                        resourceId,
+                        deploymentId: attempt.deployment.id,
+                    })
+                )
+                if (claimed === null) {
+                    throw new RuntimeInvalid({
+                        reason: `Preview resource '${resourceId}' is already owned by another live run; refusing to route two previews to one resource`,
+                    })
+                }
+                queueInputs[attempt.deployment.id] = withPreviewLinks(
+                    attempt.enqueue,
+                    {
+                        runId,
+                        resourceId,
+                        links: plan.links,
+                        dependsOnKeys: dependency.dependsOn,
+                    }
+                )
+                const wave = waves.find((entry) => entry.index === waveIndex)
+                const member: DeploymentRunMember = {
+                    key: dependency.key,
+                    serviceId,
+                    deploymentId: attempt.deployment.id,
+                    mode: dependency.mode,
+                    owned: true,
+                    resourceId,
+                    isRequired: true,
+                }
+                if (wave) wave.members.push(member)
+                else waves.push({ index: waveIndex, members: [member] })
+            }
+
+            for (const [waveIndex, wave] of graphPlan.waves.entries()) {
+                for (const node of wave) {
+                    const dependency = dependencyByKey.get(node.serviceId)
+                    if (!dependency) continue
+                    if (isOwnedPreviewMode(dependency.mode)) {
+                        await deployDependency(dependency, waveIndex)
+                        continue
+                    }
+                    // Reused: recorded so teardown can see it, never claimed as owned.
+                    await host.runUnwrapped(
+                        deploymentRuns.claimResource({
+                            runId,
+                            dependencyKey: dependency.key,
+                            mode: dependency.mode,
+                            owned: false,
+                            resourceId:
+                                dependency.externalUrl ??
+                                dependency.serviceId ??
+                                null,
+                            deploymentId: null,
+                        })
+                    )
+                }
+            }
+            await deployDependency(root, graphPlan.waves.length)
+
+            const runPlan: DeploymentRunPlan = {
+                runId,
+                kind: 'preview',
+                rootKey: plan.rootKey,
+                waves: waves.sort((a, b) => a.index - b.index),
+                queue: queueInputs,
+                links: plan.links,
+            }
+            await host.runUnwrapped(
+                deploymentRuns.updateRun(runId, {
+                    plan: runPlan as unknown as Record<string, unknown>,
+                })
+            )
+            await enqueueRunWave(runPlan, runPlan.waves[0]?.index ?? 0)
+
+            return {
+                runId,
+                waves: runPlan.waves.map((wave) => ({
+                    index: wave.index,
+                    deployments: wave.members.map((member) => ({
+                        key: member.key,
+                        mode: member.mode,
+                        deploymentId: member.deploymentId,
+                    })),
+                })),
+            }
+        } catch (error) {
+            const reason =
+                error instanceof Error ? error.message : String(error)
+            await bestEffort(() =>
+                host.runUnwrapped(
+                    deploymentRuns.updateRun(runId, {
+                        status: 'failed',
+                        error: reason,
+                    })
+                )
+            )
+            for (const deploymentId of createdDeployments) {
+                await bestEffort(() =>
+                    deploymentRepository.updateStatus(
+                        deploymentId,
+                        'failed',
+                        runMetadata({
+                            failedAt: new Date().toISOString(),
+                            runId,
+                            runBlockedReason: reason,
+                        })
+                    )
+                )
+            }
+            throw error
+        }
+    }
+
+    /** Adds the preview run's link values and ownership markers to a prepared enqueue input. */
+    function withPreviewLinks(
+        enqueue: DeploymentQueueEnqueueInput,
+        input: {
+            runId: string
+            resourceId: string
+            links: Record<string, Record<string, string>>
+            dependsOnKeys: readonly string[]
+        }
+    ): DeploymentQueueEnqueueInput {
+        const context = isRecord(enqueue.payload.context)
+            ? enqueue.payload.context
+            : {}
+        const runtimeConfiguration = isRecord(context.runtimeConfiguration)
+            ? context.runtimeConfiguration
+            : {}
+        const baseEnvironment = isRecord(runtimeConfiguration.environment)
+            ? Object.fromEntries(
+                  Object.entries(runtimeConfiguration.environment).filter(
+                      (entry): entry is [string, string] =>
+                          typeof entry[1] === 'string'
+                  )
+              )
+            : null
+        const environment = injectPreviewLinks({
+            base: baseEnvironment,
+            links: input.links,
+            dependsOnKeys: input.dependsOnKeys,
+        })
+        return {
+            ...enqueue,
+            payload: {
+                ...enqueue.payload,
+                runId: input.runId,
+                context: {
+                    ...context,
+                    previewRunId: input.runId,
+                    previewResourceId: input.resourceId,
+                    runtimeConfiguration: {
+                        ...runtimeConfiguration,
+                        environment,
+                    },
+                },
+            },
+        }
+    }
+
+    /** Queues ONE wave. A wave with no owned member is skipped: the next wave starts immediately. */
+    async function enqueueRunWave(
+        plan: DeploymentRunPlan,
+        waveIndex: number
+    ): Promise<void> {
+        let index = waveIndex
+        for (;;) {
+            const wave = plan.waves.find((entry) => entry.index === index)
+            if (!wave) return
+            const runnable = wave.members.filter(
+                (member) => member.owned && plan.queue[member.deploymentId]
+            )
+            if (runnable.length === 0) {
+                index++
+                continue
+            }
+            for (const member of runnable) {
+                const enqueue = plan.queue[member.deploymentId]
+                if (!enqueue) continue
+                await host.runUnwrapped(
+                    queue.enqueueQueueJob({
+                        ...enqueue,
+                        payload: { ...enqueue.payload, runId: plan.runId },
+                        metadata: {
+                            ...(enqueue.metadata ?? {}),
+                            run: {
+                                runId: plan.runId,
+                                waveIndex: index,
+                                key: member.key,
+                            },
+                        },
+                    })
+                )
+            }
+            return
+        }
+    }
+
+    /**
+     * A wave member finished. When every member of its wave succeeded, the next wave is queued; after
+     * the last wave the run is `succeeded`. Anything still live means "wait"; a failure is handled by
+     * `blockRunAfterFailure`.
+     */
+    async function advanceRun(job: DeploymentQueueJob): Promise<void> {
+        const meta = runMetaOf(job.metadata)
+        if (!meta) return
+        const run = await host.runUnwrapped(deploymentRuns.findRun(meta.runId))
+        if (!run || run.status !== 'running') return
+        const plan = readRunPlan(run.plan)
+        if (!plan) {
+            await host.runUnwrapped(
+                deploymentRuns.updateRun(meta.runId, {
+                    status: 'failed',
+                    error: 'Run plan is unreadable; the run cannot advance',
+                })
+            )
+            return
+        }
+        const wave = plan.waves.find((entry) => entry.index === meta.waveIndex)
+        if (!wave) return
+
+        for (const member of wave.members) {
+            if (!member.owned) continue
+            const jobs = await host.runUnwrapped(
+                queue.listQueueJobs({
+                    deploymentId: member.deploymentId,
+                    limit: 1,
+                    offset: 0,
+                })
+            )
+            const status = jobs.items[0]?.status
+            if (status === 'failed' || status === 'cancelled') return
+            if (status !== 'succeeded') return
+        }
+
+        const lastIndex = plan.waves.at(-1)?.index ?? meta.waveIndex
+        if (meta.waveIndex >= lastIndex) {
+            await host.runUnwrapped(
+                deploymentRuns.updateRun(meta.runId, { status: 'succeeded' })
+            )
+            return
+        }
+        await enqueueRunWave(plan, meta.waveIndex + 1)
+    }
+
+    /**
+     * A wave member failed or was cancelled. A required member stops the rest of the run LOUDLY: every
+     * later deployment row is failed with a reason naming the prerequisite, and the run is failed. The
+     * stack never deploys on a broken dependency.
+     */
+    async function blockRunAfterFailure(
+        job: DeploymentQueueJob,
+        error: string
+    ): Promise<void> {
+        const meta = runMetaOf(job.metadata)
+        if (!meta) return
+        const run = await host.runUnwrapped(deploymentRuns.findRun(meta.runId))
+        if (!run || run.status !== 'running') return
+        const plan = readRunPlan(run.plan)
+        if (!plan) return
+        const wave = plan.waves.find((entry) => entry.index === meta.waveIndex)
+        const member = wave?.members.find((entry) => entry.key === meta.key)
+        if (member && !member.isRequired) {
+            // Optional: the run does not inherit the failure, it advances when the wave settles.
+            await advanceRun(job)
+            return
+        }
+        const reason =
+            `Blocked by required dependency '${member?.serviceId ?? meta.key}' ` +
+            `(deployment ${job.payload.deploymentId ?? 'unknown'}): ${error}`
+        await bestEffort(() =>
+            host.runUnwrapped(
+                deploymentRuns.updateRun(plan.runId, {
+                    status: 'failed',
+                    error: reason,
+                })
+            )
+        )
+        await markRunRowsFailed(plan.runId, reason)
+        for (const laterWave of plan.waves) {
+            if (laterWave.index <= meta.waveIndex) continue
+            for (const later of laterWave.members) {
+                if (!later.owned) continue
+                await bestEffort(() =>
+                    host.runUnwrapped(
+                        queue.cancelJobsForDeployment(later.deploymentId, reason)
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * PROJ-164 teardown: release ONLY the resources this run created, and stop work that is still
+     * running. Idempotent — a second call releases nothing. Reused (`shared`/`staging`/`external`)
+     * resources are never touched.
+     */
+    async function teardownRun(
+        runId: string,
+        userId: string,
+        actorPlatformRole: PlatformRole | null = null
+    ): Promise<{
+        runId: string
+        alreadyTornDown: boolean
+        released: {
+            key: string
+            resourceId: string | null
+            deploymentId: string | null
+        }[]
+    }> {
+        const run = await host.runUnwrapped(deploymentRuns.findRun(runId))
+        if (!run) {
+            throw new RuntimeNotFound({ reason: `Run '${runId}' not found` })
+        }
+        await assertDeploymentServiceAccess(
+            run.rootServiceId,
+            userId,
+            ['owner', 'maintainer', 'deployer'],
+            actorPlatformRole
+        )
+        if (run.status === 'torn_down') {
+            return { runId, alreadyTornDown: true, released: [] }
+        }
+        const released = await host.runUnwrapped(
+            deploymentRuns.releaseOwnedResources(runId)
+        )
+        for (const resource of released) {
+            const deploymentId = resource.deploymentId
+            if (!deploymentId) continue
+            const deployment = await deploymentRepository
+                .findById(deploymentId)
+                .catch(() => null)
+            if (
+                deployment &&
+                CANCELLABLE_STATUSES.includes(
+                    deployment.status as (typeof CANCELLABLE_STATUSES)[number]
+                )
+            ) {
+                await bestEffort(() =>
+                    cancelDeployment(
+                        deploymentId,
+                        userId,
+                        `preview teardown of run ${runId}`,
+                        actorPlatformRole
+                    )
+                )
+            }
+            await bestEffort(() =>
+                deploymentRepository.insertLog(deploymentId, {
+                    level: 'info',
+                    message: `Run ${runId} torn down: released '${resource.resourceId ?? resource.dependencyKey}'`,
+                    phase: 'active',
+                    step: 'teardown',
+                    stage: 'run',
+                    correlationId: deploymentId,
+                    metadata: {
+                        structured: true,
+                        runId,
+                        resourceId: resource.resourceId,
+                    },
+                })
+            )
+        }
+        await host.runUnwrapped(
+            deploymentRuns.updateRun(runId, { status: 'torn_down' })
+        )
+        return {
+            runId,
+            alreadyTornDown: false,
+            released: released.map((resource) => ({
+                key: resource.dependencyKey,
+                resourceId: resource.resourceId,
+                deploymentId: resource.deploymentId,
+            })),
+        }
     }
 
     async function cancelDeployment(
@@ -2134,58 +3091,51 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             })
         }
 
-        if (existing.type === 'deploy' && existing.payload.deploymentId) {
-            await host.runUnwrapped(
-                workflow.persistBuildExecutionResult(
-                    existing.payload.deploymentId,
-                    input.result,
-                    existing.payload.observability ?? null
-                )
-            )
-        }
-
-        if (existing.type === 'retry' && existing.payload.deploymentId) {
-            await host.runUnwrapped(
-                workflow.persistBuildExecutionResult(
-                    existing.payload.deploymentId,
-                    input.result,
-                    existing.payload.observability ?? null
-                )
-            )
-        }
-
-        if (existing.type === 'rollback' && existing.payload.deploymentId) {
-            const targetDeploymentId = getResultString(
-                existing.payload.context,
-                'targetDeploymentId'
-            )
-            if (!targetDeploymentId) {
+        if (existing.payload.deploymentId) {
+            const deploymentId = existing.payload.deploymentId
+            const isRollback = existing.type === 'rollback'
+            const targetDeploymentId = isRollback
+                ? getResultString(
+                      existing.payload.context,
+                      'targetDeploymentId'
+                  )
+                : null
+            if (isRollback && !targetDeploymentId) {
                 throw new RuntimeInvalid({
                     reason: `Rollback job '${existing.id}' has no targetDeploymentId in its context — cannot determine what to roll back to`,
                 })
             }
-            // DEPLOY-074: execute the revert BEFORE recording it. A failed execution throws here, so the job fails
-            // and the rollback row is marked failed — it can never be reported as a success that did not happen.
+            // DEPLOY-006: ONE executor for trigger, retry and rollback. A deploy/retry records the
+            // artifact the worker built; a rollback replays the sealed manifest and its recorded image
+            // and never builds. A failed execution throws HERE, before the terminal write, so the job
+            // fails and the row is failed — it can never be reported as a success that did not happen.
             await host.runUnwrapped(
-                workflow.executeRollbackDeployment({
-                    rollbackDeploymentId: existing.payload.deploymentId,
-                    targetDeploymentId,
+                workflow.deployFromManifest({
+                    deploymentId,
+                    mode: isRollback ? 'replay' : 'build',
+                    ...(targetDeploymentId ? { targetDeploymentId } : {}),
+                    result: input.result,
                     context: existing.payload.context,
                     observability: existing.payload.observability ?? null,
                 })
             )
-            await host.runUnwrapped(
-                workflow.persistRollbackExecutionResult(
-                    existing.payload.deploymentId,
-                    getResultString(existing.payload.context, 'rollbackId'),
-                    getResultString(
-                        existing.payload.context,
-                        'fromDeploymentId'
-                    ),
-                    existing.payload.observability ?? null,
-                    input.result
+            if (isRollback) {
+                await host.runUnwrapped(
+                    workflow.persistRollbackExecutionResult(
+                        deploymentId,
+                        getResultString(
+                            existing.payload.context,
+                            'rollbackId'
+                        ),
+                        getResultString(
+                            existing.payload.context,
+                            'fromDeploymentId'
+                        ),
+                        existing.payload.observability ?? null,
+                        input.result
+                    )
                 )
-            )
+            }
         }
 
         const completion = await host.runUnwrapped(
@@ -2209,6 +3159,10 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             existing.type === 'retry'
         ) {
             ingressRefresher.refresh()
+        }
+        // DEPLOY-080: a cascade/preview wave advances only after this job is durably succeeded.
+        if (runMetaOf(existing.metadata) !== null) {
+            await advanceRun(existing)
         }
         return completion
     }
@@ -2297,6 +3251,12 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     input.error
                 )
             )
+        }
+
+        // DEPLOY-080: a terminal failure of a wave member stops the run when it is required.
+        // A retryable failure re-queues the same job, so it is not terminal and must not block.
+        if (failure.transition.job.status === 'failed') {
+            await blockRunAfterFailure(failure.failedJob, input.error)
         }
 
         return failure.transition
@@ -3536,6 +4496,9 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             promoteServicePreview,
             triggerDeployment,
             triggerDeploymentAsSystem,
+            deployCascade,
+            deployPreviewRun,
+            teardownRun,
             cancelDeployment,
             rollbackDeployment,
             getDeploymentLogs,

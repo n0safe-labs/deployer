@@ -21,6 +21,7 @@ function Bone({ className }: { className?: string }) {
 export function PageSkeleton({
     blocks = 2,
     withStrip = true,
+    header = true,
     label = 'Loading…',
     className,
 }: {
@@ -28,6 +29,11 @@ export function PageSkeleton({
     blocks?: number
     /** Render the vitals strip placeholder. */
     withStrip?: boolean
+    /**
+     * Draw header bones. Pass `false` inside a shell that already renders the
+     * real title (project/service tabs), or the page shows two headers.
+     */
+    header?: boolean
     /** Announced to assistive tech. */
     label?: string
     className?: string
@@ -38,11 +44,13 @@ export function PageSkeleton({
             aria-label={label}
             className={cn('space-y-6', className)}
         >
-            <div className="space-y-2">
-                <Bone className="h-3 w-24" />
-                <Bone className="h-7 w-64 max-w-full" />
-                <Bone className="h-4 w-96 max-w-full" />
-            </div>
+            {header ? (
+                <div className="space-y-2">
+                    <Bone className="h-3 w-24" />
+                    <Bone className="h-7 w-64 max-w-full" />
+                    <Bone className="h-4 w-96 max-w-full" />
+                </div>
+            ) : null}
             {withStrip ? (
                 <div className="border-border/60 flex flex-wrap gap-x-6 gap-y-3 rounded-xl border px-4 py-3">
                     {[0, 1, 2, 3].map((i) => (

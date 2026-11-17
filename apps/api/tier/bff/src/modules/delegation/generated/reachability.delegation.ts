@@ -7,7 +7,7 @@
  * several and join the answers, and what the removed proxy middleware could not do,
  * because it relayed bytes it never parsed.
  *
- * ── WHY THERE IS NO `requireAuth()` HERE ────────────────────────────────────
+ * ── WHY THERE IS NO `requireAuth()` HERE, AND WHAT IS DECLARED INSTEAD ──────
  * Authorization is a property of the PROCEDURE, and the service enforces it on the leg it
  * receives (it applies `requireAuth()`, `requireMesh()` and role gates to the procedures
  * that need them). Re-applying a blanket session requirement at the BFF would BREAK the
@@ -15,6 +15,11 @@
  * setup surface — and would put one policy in two places, where the copy that drifts is
  * the one nobody reads. The caller's credentials still travel (see `service-auth-context`),
  * so the service decides with the real session in hand.
+ *
+ * `accessDelegated(reason)` says exactly that to the boot audit: the decision belongs to
+ * `fleet`, and this route is listed in the audit's delegated surface rather than in the
+ * public one. It is a declaration, not an omission — an empty chain would make the BFF
+ * unenforceable, which is what `AUTHZ-012` exists to remove.
  *
  * ── WHY THE CLIENT BINDS THE NAMESPACE CONTRACT ─────────────────────────────
  * `clients.effectFor(service, <namespaceContract>)` — not the service's combined contract. The
@@ -24,9 +29,9 @@
  * unambiguous by construction, with no aliasing rules to remember.
  *
  * ── WHY THE HANDLER YIELDS THE CLIENTS ──────────────────────────────────────
- * Every endpoint here is `procedure(contract).effect(...)`, the one handler form the
- * requirement audit understands. The registry is an Effect service (`ServiceClients`), so a
- * missing provider is a build error rather than a boot-time `undefined`.
+ * Every endpoint here is `procedure(contract).use(accessDelegated(…)).effect(...)`, the one
+ * handler form the requirement audit understands. The registry is an Effect service
+ * (`ServiceClients`), so a missing provider is a build error rather than a boot-time `undefined`.
  *
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
@@ -43,14 +48,16 @@ import { getNodeNetworkConfigContract } from '@deployer/fleet-contracts'
 import { getPublicAccessPointContract } from '@deployer/fleet-contracts'
 import { getPublicIpContract } from '@deployer/fleet-contracts'
 import { getReachabilityConfigContract } from '@deployer/fleet-contracts'
+import { listCertificatesContract } from '@deployer/fleet-contracts'
 import { listNodeNetworkConfigsContract } from '@deployer/fleet-contracts'
+import { refreshCertificatesContract } from '@deployer/fleet-contracts'
 import { revokeMeshMemberContract } from '@deployer/fleet-contracts'
 import { teardownPublicEdgeContract } from '@deployer/fleet-contracts'
 import { updateIngressContract } from '@deployer/fleet-contracts'
 import { updateNodeNetworkConfigContract } from '@deployer/fleet-contracts'
 import { updateReachabilityConfigContract } from '@deployer/fleet-contracts'
 import { watchPublicAccessPointContract } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 
 import { ServiceClients } from '../../../clients/service-clients'
 
@@ -58,173 +65,273 @@ import { ServiceClients } from '../../../clients/service-clients'
 export class ReachabilityDelegationController {
     @Implement(checkReachabilityContract)
     check() {
-        return procedure(checkReachabilityContract).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .check(input)
-        })
+        return procedure(checkReachabilityContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .check(input)
+            })
     }
 
     @Implement(getReachabilityConfigContract)
     getConfig() {
-        return procedure(getReachabilityConfigContract).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .getConfig(input)
-        })
+        return procedure(getReachabilityConfigContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .getConfig(input)
+            })
     }
 
     @Implement(updateReachabilityConfigContract)
     updateConfig() {
-        return procedure(updateReachabilityConfigContract).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .updateConfig(input)
-        })
+        return procedure(updateReachabilityConfigContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .updateConfig(input)
+            })
     }
 
     @Implement(checkDomainReachabilityContract)
     checkDomain() {
-        return procedure(checkDomainReachabilityContract).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .checkDomain(input)
-        })
+        return procedure(checkDomainReachabilityContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .checkDomain(input)
+            })
     }
 
     @Implement(getPublicIpContract)
     getPublicIp() {
-        return procedure(getPublicIpContract).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .getPublicIp(input)
-        })
+        return procedure(getPublicIpContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .getPublicIp(input)
+            })
     }
 
     @Implement(getNodeNetworkConfigContract)
     getNodeNetworkConfig() {
-        return procedure(getNodeNetworkConfigContract).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .getNodeNetworkConfig(input)
-        })
+        return procedure(getNodeNetworkConfigContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .getNodeNetworkConfig(input)
+            })
     }
 
     @Implement(updateNodeNetworkConfigContract)
     updateNodeNetworkConfig() {
-        return procedure(updateNodeNetworkConfigContract).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .updateNodeNetworkConfig(input)
-        })
+        return procedure(updateNodeNetworkConfigContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .updateNodeNetworkConfig(input)
+            })
     }
 
     @Implement(listNodeNetworkConfigsContract)
     listNodeNetworkConfigs() {
-        return procedure(listNodeNetworkConfigsContract).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .listNodeNetworkConfigs(input)
-        })
+        return procedure(listNodeNetworkConfigsContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .listNodeNetworkConfigs(input)
+            })
     }
 
     @Implement(checkDomainGateContract)
     checkDomainGate() {
-        return procedure(checkDomainGateContract).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .checkDomainGate(input)
-        })
+        return procedure(checkDomainGateContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .checkDomainGate(input)
+            })
+    }
+
+    @Implement(listCertificatesContract)
+    listCertificates() {
+        return procedure(listCertificatesContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .listCertificates(input)
+            })
+    }
+
+    @Implement(refreshCertificatesContract)
+    refreshCertificates() {
+        return procedure(refreshCertificatesContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .refreshCertificates(input)
+            })
     }
 
     @Implement(getPublicAccessPointContract)
     getPublicAccessPoint() {
-        return procedure(getPublicAccessPointContract).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .getPublicAccessPoint(input)
-        })
+        return procedure(getPublicAccessPointContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .getPublicAccessPoint(input)
+            })
     }
 
     @Implement(watchPublicAccessPointContract)
     watchPublicAccessPoint() {
-        return procedure(watchPublicAccessPointContract).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .watchPublicAccessPoint(input)
-        })
+        return procedure(watchPublicAccessPointContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .watchPublicAccessPoint(input)
+            })
     }
 
     @Implement(getIngressContract)
     getIngress() {
-        return procedure(getIngressContract).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .getIngress(input)
-        })
+        return procedure(getIngressContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .getIngress(input)
+            })
     }
 
     @Implement(updateIngressContract)
     updateIngress() {
-        return procedure(updateIngressContract).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .updateIngress(input)
-        })
+        return procedure(updateIngressContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .updateIngress(input)
+            })
     }
 
     @Implement(teardownPublicEdgeContract)
     teardownPublicEdge() {
-        return procedure(teardownPublicEdgeContract).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .teardownPublicEdge(input)
-        })
+        return procedure(teardownPublicEdgeContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .teardownPublicEdge(input)
+            })
     }
 
     @Implement(revokeMeshMemberContract)
     revokeMeshMember() {
-        return procedure(revokeMeshMemberContract).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('fleet', reachabilityContract)
-                .revokeMeshMember(input)
-        })
+        return procedure(revokeMeshMemberContract)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', reachabilityContract)
+                    .revokeMeshMember(input)
+            })
     }
 }

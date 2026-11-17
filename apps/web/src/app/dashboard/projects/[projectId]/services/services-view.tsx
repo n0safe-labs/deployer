@@ -374,7 +374,7 @@ export function DashboardProjectServicesView() {
                                 />
                             ) : (
                                 <div className="overflow-x-auto rounded-lg border">
-                                    <Table>
+                                    <Table aria-label="Services in this project">
                                         <TableHeader className="bg-card sticky top-0">
                                             <TableRow>
                                                 <TableHead>Service</TableHead>

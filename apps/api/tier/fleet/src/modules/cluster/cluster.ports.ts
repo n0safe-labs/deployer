@@ -1,10 +1,6 @@
-import { Context } from 'effect'
+import { Context, type Effect } from 'effect'
 
-import {
-    ClusterNodeInventoryRepository,
-    type ClusterNodeInventoryRepositoryShape,
-    type ClusterNodeRepositoryShape,
-} from '@deployer/node-state'
+import type { ClusterNodeInventoryRepositoryShape } from '@deployer/node-state'
 import type {
     SwarmClusterShape,
     SwarmFleetShape,
@@ -41,11 +37,43 @@ export class SwarmParticipationPort extends Context.Service<
     SwarmParticipationPort,
     SwarmParticipationShape
 >()('fleet/SwarmParticipationPort') {}
-export class ClusterNodeRepoPort extends Context.Service<
-    ClusterNodeRepoPort,
-    ClusterNodeRepositoryShape
->()('fleet/ClusterNodeRepoPort') {}
 export class NodeInventoryPort extends Context.Service<
     NodeInventoryPort,
     ClusterNodeInventoryRepositoryShape
 >()('fleet/NodeInventoryPort') {}
+/**
+ * Mesh membership revocation, for the remove-node saga (CLUSTER-018).
+ *
+ * The ingress service owns the page's state; the saga only asks it to drop the removed node from this
+ * node's mesh agent. `Pick` keeps the cluster module from reaching the rest of that service.
+ */
+export class MeshMemberRevokePort extends Context.Service<
+    MeshMemberRevokePort,
+    {
+        readonly revokeMeshMember: (
+            memberId: string,
+            reason: string
+        ) => Effect.Effect<unknown, unknown>
+    }
+>()('fleet/MeshMemberRevokePort') {}
+
+/** The node's public-address row, deleted once the node is gone. */
+export class NodeNetworkConfigPort extends Context.Service<
+    NodeNetworkConfigPort,
+    {
+        readonly deleteByNodeId: (
+            nodeId: string
+        ) => Effect.Effect<number, unknown>
+    }
+>()('fleet/NodeNetworkConfigPort') {}
+
+/** The event bus, so a removal is announced (and audited downstream) instead of silent. */
+export class NodeEventPort extends Context.Service<
+    NodeEventPort,
+    {
+        readonly enqueue: (input: {
+            readonly topic: string
+            readonly payload: Record<string, unknown>
+        }) => Effect.Effect<void, unknown>
+    }
+>()('fleet/NodeEventPort') {}

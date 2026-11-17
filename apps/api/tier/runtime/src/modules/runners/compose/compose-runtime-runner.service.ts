@@ -1,0 +1,368 @@
+import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+
+import { Context, Effect } from 'effect'
+
+import type { ComposeRealizationPlan } from '@deployer/contracts-entities'
+import {
+    DockerEngine,
+    platformOverlayForPrefix,
+    type DockerEngineShape,
+} from '@deployer/docker'
+
+import { attempt } from '../../../core/effects'
+import { RuntimeInvalid } from '../../../core/runtime.errors'
+
+import { SwarmComposeRealizer } from '../swarm/swarm-compose-realizer.service'
+
+import type {
+    DeploymentRuntimeRunner,
+    RuntimeExecutionInput,
+    RuntimeExecutionResult,
+} from '../runtime-runner.interface'
+
+const RUNNER_TYPE = 'docker_compose' as const
+
+/** Compose files Docker itself accepts, in Docker's own precedence order. */
+const COMPOSE_CANDIDATES = [
+    'docker-compose.yml',
+    'docker-compose.yaml',
+    'compose.yml',
+    'compose.yaml',
+] as const
+
+/** What the compose runner reads from the Effect context while it runs. */
+export type ComposeRunnerServices = DockerEngine | SwarmComposeRealizer
+
+/**
+ * ComposeRuntimeRunner — a compose project becomes a real swarm stack.
+ *
+ * ── WHY THIS EXISTS (DEPLOY-047) ──────────────────────────────────────────
+ * `SwarmComposeRealizer` implemented the whole compose→swarm transform and was
+ * called by nothing: the compose runner delegated to the single-container
+ * docker runner, which either had no image (failed) or started one container
+ * for a multi-service project. Both are wrong; this runner calls the realizer
+ * and the stack is what runs.
+ *
+ * ── WHERE THE COMPOSE FILE COMES FROM ─────────────────────────────────────
+ * The builder built this project from the SAME checkout the git service created
+ * (`WORKSPACE_DIR/deployment-<id>`, see `GitModule`). The checkout is still
+ * there while the deployment runs; a missing one is a named failure, not a
+ * silent empty stack.
+ *
+ * ── IMAGES ────────────────────────────────────────────────────────────────
+ * A service with `image:` uses it. A build-only service uses the tag compose
+ * itself produced during `docker compose build` (`<project>-<service>`); that
+ * image must exist locally, otherwise the deploy fails naming it rather than
+ * starting a placeholder.
+ */
+export class ComposeRuntimeRunner extends Context.Service<
+    ComposeRuntimeRunner,
+    DeploymentRuntimeRunner<ComposeRunnerServices>
+>()('runtime/ComposeRuntimeRunner') {
+    static readonly live = class ComposeRuntimeRunnerImpl implements DeploymentRuntimeRunner<ComposeRunnerServices> {
+        runnerType = RUNNER_TYPE
+
+        executeRuntime(
+            input: RuntimeExecutionInput
+        ): ReturnType<
+            DeploymentRuntimeRunner<ComposeRunnerServices>['executeRuntime']
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const docker = yield* DockerEngine
+                const realizer = yield* SwarmComposeRealizer
+                return yield* this.execute(docker, realizer, input)
+            })
+        }
+
+        private execute(
+            docker: DockerEngineShape,
+            realizer: Context.Service.Shape<typeof SwarmComposeRealizer>,
+            input: RuntimeExecutionInput
+        ): Effect.Effect<
+            RuntimeExecutionResult,
+            unknown,
+            ComposeRunnerServices
+        > {
+            return Effect.gen(function* () {
+                const { deployment, healthGateConfig, convergenceConfig } =
+                    input
+                const projectId = deployment.projectId
+                if (!projectId) {
+                    return yield* new RuntimeInvalid({
+                        reason: "The 'docker_compose' runner needs a project: a compose stack is scoped to one project overlay",
+                    })
+                }
+
+                const buildContextPath = buildContextPathFor(
+                    deployment.deploymentId
+                )
+                const composeFile = COMPOSE_CANDIDATES.find((candidate) =>
+                    existsSync(path.join(buildContextPath, candidate))
+                )
+                if (composeFile === undefined) {
+                    return yield* new RuntimeInvalid({
+                        reason: `Compose file not found in ${buildContextPath}: the 'docker_compose' runner realizes the project the builder built, and no docker-compose.yml/compose.yaml is there`,
+                    })
+                }
+                const yamlText = yield* attempt(() =>
+                    readFile(path.join(buildContextPath, composeFile), 'utf8')
+                )
+                const parsed = yield* realizer.parseComposeYaml(yamlText)
+
+                // A build-only service's image is the one compose build produced.
+                const projectName = `deployer-${deployment.deploymentId.slice(0, 12)}`
+                const resolved = {
+                    ...parsed,
+                    services: parsed.services.map((service) => ({
+                        ...service,
+                        image:
+                            service.image ??
+                            `${projectName}-${service.name}`,
+                    })),
+                }
+                yield* Effect.forEach(
+                    resolved.services,
+                    (service) =>
+                        docker.images.exists(service.image ?? '').pipe(
+                            Effect.flatMap((present) =>
+                                present
+                                    ? Effect.void
+                                    : Effect.fail(
+                                          new RuntimeInvalid({
+                                              reason: `Compose service '${service.name}' has no image: expected '${service.image ?? ''}' from the build. Build-only services must be built before the stack is realized`,
+                                          })
+                                      )
+                            )
+                        ),
+                    { concurrency: 'unbounded', discard: true }
+                )
+
+                const compatibility =
+                    yield* realizer.validateCompatibility(resolved)
+                const blocking = compatibility.issues.filter(
+                    (issue) => issue.severity === 'error'
+                )
+                if (blocking.length > 0) {
+                    return yield* new RuntimeInvalid({
+                        reason: `Compose project is not swarm-compatible: ${blocking
+                            .map((issue) => `${issue.path}: ${issue.message}`)
+                            .join('; ')}`,
+                    })
+                }
+
+                const plan = yield* realizer.realizeCompose(resolved, {
+                    projectId,
+                    deploymentId: deployment.deploymentId,
+                })
+                const reachable = yield* attachPlatformOverlay(docker, plan)
+                const applied = yield* realizer.executeComposePlan(reachable)
+
+                const serviceNames = [
+                    ...applied.createdServices,
+                    ...applied.updatedServices,
+                ]
+                const maxRetries = Math.max(1, healthGateConfig.maxRetries)
+                const retryIntervalMs = Math.max(
+                    500,
+                    healthGateConfig.retryIntervalMs
+                )
+                // Independent services converge independently: probe them in
+                // parallel instead of paying the retry interval once per service.
+                const converged = yield* Effect.forEach(
+                    serviceNames,
+                    (serviceName) =>
+                        waitForService(
+                            docker,
+                            serviceName,
+                            maxRetries,
+                            retryIntervalMs
+                        ),
+                    { concurrency: 'unbounded' }
+                )
+
+                const verifiedAt = new Date().toISOString()
+                const primary = converged[0]
+                const image = reachable.services[0]?.spec.image ?? ''
+                yield* Effect.logInfo(
+                    `Compose stack for project ${projectId} converged: ${serviceNames.length} service(s)`
+                )
+
+                // Same label-based statement the swarm runner makes: the Traefik
+                // swarm provider converges from service labels, not from a write.
+                const routeVerification = {
+                    applied: true,
+                    syncResult: {
+                        configId: `compose-${projectId}`,
+                        configName: `compose-${projectId}`,
+                        action: 'labels_applied',
+                        message: `Compose stack services carry deployer labels (${serviceNames.length})`,
+                        syncedAt: verifiedAt as string | null,
+                    },
+                    healthSummary: converged.map((service) => ({
+                        service: service.serviceName,
+                        tasks: service.taskIds.length,
+                    })) as unknown,
+                    attempts: Math.max(
+                        1,
+                        convergenceConfig?.traefikSyncMaxAttempts ?? 1
+                    ),
+                    verifiedAt,
+                }
+
+                return {
+                    containerId: primary?.serviceId ?? '',
+                    containerName: serviceNames[0] ?? '',
+                    containerImage: image,
+                    routeVerification,
+                    healthGate: {
+                        passed: true as const,
+                        containerId: primary?.serviceId ?? '',
+                        healthCheckUrl: deployment.healthCheckUrl ?? null,
+                        maxRetries,
+                        retryIntervalMs,
+                        verifiedAt,
+                    },
+                    serviceId: primary?.serviceId ?? null,
+                    serviceName: serviceNames[0] ?? null,
+                    taskIds: converged.flatMap((service) => service.taskIds),
+                    managedRuntime: {
+                        managedBy: 'deployment_service' as const,
+                        managedReason: 'deployment_execution',
+                        deploymentId: deployment.deploymentId,
+                        serviceId: deployment.serviceId,
+                        projectId,
+                        imageRef: image,
+                        networkMode: deployment.networkMode ?? null,
+                        labels: {
+                            'deployer.managed': 'true',
+                            'deployer.managed_by': 'compose_realizer',
+                            'deployer.project_id': projectId,
+                            'deployer.deployment_id': deployment.deploymentId,
+                        },
+                    },
+                }
+            })
+        }
+    }
+}
+
+/** Where the git service cloned/extracted this deployment's context. */
+function buildContextPathFor(deploymentId: string): string {
+    const workspaceDir =
+        process.env.WORKSPACE_DIR ?? '/tmp/deployer-workspace'
+    return path.join(workspaceDir, `deployment-${deploymentId}`)
+}
+
+/**
+ * Every stack service must also join the platform overlay, or the ingress
+ * cannot resolve it: Traefik routes to the service NAME, and that name only
+ * resolves on a network Traefik is attached to.
+ *
+ * `default` is dropped: a swarm task cannot join it (it is node-local), which
+ * is exactly the difference between compose-on-a-host and compose-on-swarm.
+ * Each attachment gets the short compose name as an alias so sibling services
+ * keep resolving each other by the name they use in the compose file.
+ */
+function attachPlatformOverlay(
+    docker: DockerEngineShape,
+    plan: ComposeRealizationPlan
+): Effect.Effect<ComposeRealizationPlan, unknown> {
+    return Effect.gen(function* () {
+        if (plan.services.length === 0) {
+            return plan
+        }
+        const platformOverlay = platformOverlayForPrefix(
+            process.env.DEPLOYER_PREFIX
+        )
+        yield* docker.networks.ensureOverlay({
+            name: platformOverlay,
+            driver: 'overlay',
+            attachable: true,
+            ingress: false,
+            labels: {
+                'deployer.managed': 'true',
+                'deployer.platform': 'true',
+            },
+            enableIpv6: false,
+        })
+        return {
+            ...plan,
+            services: plan.services.map(({ serviceName, spec }) => ({
+                serviceName,
+                spec: {
+                    ...spec,
+                    networks: [
+                        ...spec.networks
+                            .filter((network) => network.target !== 'default')
+                            .map((network) => ({
+                                ...network,
+                                aliases:
+                                    network.aliases.length > 0
+                                        ? network.aliases
+                                        : [serviceName],
+                            })),
+                        { target: platformOverlay, aliases: [serviceName] },
+                    ],
+                },
+            })),
+        }
+    })
+}
+
+/** Waits for one stack service's tasks to run; the same rule as the single-service runner. */
+function waitForService(
+    docker: DockerEngineShape,
+    serviceName: string,
+    maxRetries: number,
+    retryIntervalMs: number
+): Effect.Effect<
+    { serviceId: string; serviceName: string; taskIds: string[] },
+    unknown
+> {
+    return Effect.gen(function* () {
+        const summary = yield* docker.swarmServices.inspect(serviceName)
+        const serviceId = summary.ID
+        if (serviceId === undefined) {
+            return yield* Effect.fail(
+                new RuntimeInvalid({
+                    reason: `Compose service ${serviceName} was inspected without an ID`,
+                })
+            )
+        }
+        for (let attempt = 1; attempt <= maxRetries; attempt++) {
+            const tasks = yield* docker.swarmServices.listTasks(serviceId)
+            const running = tasks.filter(
+                (task) => task.Status.State === 'running'
+            ).length
+            const failed = tasks.filter(
+                (task) =>
+                    task.Status.State === 'failed' ||
+                    task.Status.State === 'rejected'
+            ).length
+            if (running >= 1 && failed === 0) {
+                return {
+                    serviceId,
+                    serviceName,
+                    taskIds: tasks.map((task) => task.ID),
+                }
+            }
+            if (failed > 0) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({
+                        reason: `Compose service ${serviceName} tasks failed to converge (${String(failed)} failed)`,
+                    })
+                )
+            }
+            if (attempt < maxRetries) {
+                yield* Effect.sleep(retryIntervalMs)
+            }
+        }
+        return yield* Effect.fail(
+            new RuntimeInvalid({
+                reason: `Compose service ${serviceName} did not reach running state within ${String(maxRetries * retryIntervalMs)}ms`,
+            })
+        )
+    })
+}

@@ -41,7 +41,9 @@ import {
 import {
     deployments,
     previewEnvironments,
+    projectDomains,
     projects,
+    serviceDomainMappings,
     services,
 } from '@deployer/nest-schema/global'
 import { nodeNetworkConfig } from '@deployer/nest-schema/global'
@@ -89,6 +91,11 @@ export const supervisedRouteSchema = z
         hosts: z.array(z.string().min(1)),
         visibility: routeVisibilitySchema,
         source: supervisedRouteSourceSchema,
+        /**
+         * The path prefix the mapping binds this host under (`/api`), or null for the whole host. It becomes a
+         * PathPrefix rule plus a strip-prefix middleware: the container sees the path without the public prefix.
+         */
+        basePath: z.string().min(1).max(255).nullable().default(null),
         target: supervisedRouteTargetSchema,
     })
     .refine((route) => route.label !== null || route.hosts.length > 0, {
@@ -154,6 +161,21 @@ export function routeNameFromHost(host: string): string {
         .replace(/^-+|-+$/g, '')
         .slice(0, 60)
     return `${ROUTE_NAME_PREFIX}${slug}`
+}
+
+/**
+ * A mapping's `basePath` as a Traefik rule can carry it: one leading slash, no trailing one, and only path-safe
+ * characters. Null means "the whole host" (empty or `/`), or a path unsafe to interpolate — the host still routes,
+ * just without a prefix.
+ */
+export function normalizeBasePath(raw: string | null | undefined): string | null {
+    if (raw === null || raw === undefined) return null
+    const trimmed = raw.trim()
+    if (trimmed === '' || trimmed === '/') return null
+    if (!/^[A-Za-z0-9._~/-]+$/.test(trimmed)) return null
+    const withLead = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
+    const withoutTrail = withLead.replace(/\/+$/, '')
+    return withoutTrail === '' ? null : withoutTrail
 }
 
 /** Extract the hostname from a URL-ish string (`https://app.x.com/path` → `app.x.com`). */
@@ -228,6 +250,7 @@ export class PlatformRoutesSource extends Context.Service<
                         name: routeNameFromHost(publicHost),
                         label: null,
                         hosts: [publicHost],
+                        basePath: null,
                         visibility: 'public',
                         source: 'global-hostname',
                         target: { kind: 'api' },
@@ -272,18 +295,97 @@ export class PlatformRoutesSource extends Context.Service<
                     const port = service.port
                     if (!containerName || port === null || port < 1) continue
 
-                    const hosts: string[] = []
-                    const fromDomainUrl = hostnameOf(deployment.domainUrl ?? '')
-                    if (fromDomainUrl !== null) hosts.push(fromDomainUrl)
-                    // Free-text `service.customDomains` is NOT routable: a hostname becomes a
-                    // route only through a verified project domain + service mapping.
+                    // Hosts are NOT taken from the deployment: `domainUrl` is frozen at deploy time and
+                    // `service.customDomains` is free text. A public hostname becomes a route only through a
+                    // verified service-domain mapping (`serviceDomainRoutes`), so binding a domain needs no deploy.
                     const label = dnsLabel(service.name, project.name)
                     routes.push({
                         name: routeNameFromHost(label),
                         label,
-                        hosts,
+                        hosts: [],
+                        basePath: null,
                         visibility: serviceVisibility(service.network),
                         source: 'deployment',
+                        target: {
+                            kind: 'container',
+                            name: containerName,
+                            port,
+                        },
+                    })
+                }
+                return routes
+            })
+        }
+
+        /**
+         * Verified service-domain mappings → the container of that service's newest successful deployment.
+         *
+         * This is the ONE source of custom hosts (NET-015). A mapping carries the host (subdomain or apex), an
+         * optional `basePath` and whether it is primary; a mapping whose domain is unverified routes nothing. The
+         * newest successful deployment supplies the container, so a rollback (a fake row without a container name)
+         * is skipped rather than routed to a name that does not exist.
+         */
+        private serviceDomainRoutes(): Effect.Effect<
+            SupervisedRoute[],
+            StorageFailure
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            mapping: serviceDomainMappings,
+                            domain: projectDomains,
+                            service: services,
+                            deployment: deployments,
+                        })
+                        .from(serviceDomainMappings)
+                        .innerJoin(
+                            projectDomains,
+                            eq(
+                                serviceDomainMappings.projectDomainId,
+                                projectDomains.id
+                            )
+                        )
+                        .innerJoin(
+                            services,
+                            eq(serviceDomainMappings.serviceId, services.id)
+                        )
+                        .innerJoin(
+                            deployments,
+                            and(
+                                eq(deployments.serviceId, services.id),
+                                eq(deployments.status, 'success')
+                            )
+                        )
+                        .where(
+                            eq(projectDomains.verificationStatus, 'verified')
+                        )
+                        .orderBy(
+                            desc(deployments.createdAt),
+                            serviceDomainMappings.createdAt
+                        )
+                )
+
+                const routes: SupervisedRoute[] = []
+                const claimed = new Set<string>()
+                for (const { mapping, domain, service, deployment } of rows) {
+                    if (claimed.has(mapping.id)) continue
+                    claimed.add(mapping.id)
+                    const containerName = deployment.containerName?.trim()
+                    const port = service.port
+                    if (!containerName || port === null || port < 1) continue
+                    const host =
+                        mapping.subdomain === null
+                            ? domain.domain
+                            : `${mapping.subdomain}.${domain.domain}`
+                    const basePath = normalizeBasePath(mapping.basePath)
+                    routes.push({
+                        name: routeNameFromHost(`${host}${basePath ?? ''}`),
+                        label: null,
+                        hosts: [host],
+                        basePath,
+                        visibility: serviceVisibility(service.network),
+                        source: 'custom-domain',
                         target: {
                             kind: 'container',
                             name: containerName,
@@ -342,6 +444,7 @@ export class PlatformRoutesSource extends Context.Service<
                         name: routeNameFromHost(host),
                         label: dnsLabel(host.split('.')[0] ?? host),
                         hosts: [host],
+                        basePath: null,
                         visibility: serviceVisibility(service.network),
                         source: 'preview',
                         target: {
@@ -362,6 +465,7 @@ export class PlatformRoutesSource extends Context.Service<
                 const ordered = [
                     ...(yield* this.globalHostnameRoutes()),
                     ...(yield* this.deploymentRoutes()),
+                    ...(yield* this.serviceDomainRoutes()),
                     ...(yield* this.previewRoutes()),
                 ]
                 return yield* Effect.try({

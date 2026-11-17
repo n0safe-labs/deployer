@@ -67,6 +67,12 @@ export const DEFAULT_LOG_TAIL = 300
 export const MAX_SEEN_LOG_KEYS = 3_000
 export const TERMINAL_SESSION_HISTORY_LIMIT = 500
 export const TERMINAL_SESSION_RETAIN_MS = 60_000
+/**
+ * A shell nobody touched for this long is closed (`CLUSTER-065`): an idle root
+ * shell left open on a production container is a standing privilege, not a
+ * convenience. Reset by input and by output, so a long `tail -f` stays open.
+ */
+export const TERMINAL_SESSION_IDLE_TIMEOUT_MS = 30 * 60_000
 export const TERMINAL_ATTACH_TIMEOUT_MS = 8_000
 
 export function buildInteractiveShellCommand(

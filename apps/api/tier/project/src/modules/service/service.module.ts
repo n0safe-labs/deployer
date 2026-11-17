@@ -31,6 +31,7 @@ import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 
 import { ServiceController } from './controllers/service.controller'
+
 import { ServiceStore } from './repositories/service.repository'
 import { PreviewTopologyService } from './services/preview-topology.service'
 import {
@@ -110,7 +111,7 @@ export class ServiceDomainModule extends createModuleContext(
                 useValue: ServiceNetworkService.live,
             },
         ],
-        exports: [],
+        exports: [ServiceStore, ServiceService, ServiceEventService],
     },
     DatabasePort
 ) {}

@@ -1,9 +1,9 @@
 # DOCKER / SWARM / CLUSTER / FLEET roadmap
-> Owner prefix: CLUSTER · Sources: docker-cluster.md, journeys.md (J5, quick wins #6/#7/#16, §8-9), bench-dokploy-dockhand.md, bench-coolify.md, parity.md (docker rows, gaps #6/#7/#14) · Last verified: 2026-10-26
+> Owner prefix: CLUSTER · Sources: docker-cluster.md, journeys.md (J5, quick wins #6/#7/#16, §8-9), bench-dokploy-dockhand.md, bench-coolify.md, parity.md (docker rows, gaps #6/#7/#14) · Last verified: 2026-11-18
 
 ## Summary
-The Docker/Swarm layer is broad but largely unguarded and partly facade. Swarm bring-up, join grants, supervisors, container list/inspect/logs/exec/files over the mesh and the image scan pipeline are real. Everything else is thin: every docker/cluster/fleet procedure is `requireAuth()` only, join tokens leak to any logged-in user, node health is wrong (crashed nodes show active), election is a per-node SQLite CAS with fake metrics, node lifecycle (drain/promote/remove) does not exist, remote container actions fail on peers, and several UI paths lie (create container, pull, approve allocation, role label, cluster page without quorum guard).
-Multi-node swarm cannot work for real because images are never pushed to a registry, registries have no credentials, volumes are per-deployment and replicas are hardcoded to 1. Fleet rollout/readiness/drift services are dead code, capacity/allocations are not enforced, nothing frees disk. All fixes land twice until `apps/api` is deleted (ARCH).
+The Docker/Swarm layer is broad but largely unguarded and partly facade. Swarm bring-up, join grants, supervisors, container list/inspect/logs/exec/files over the mesh and the image scan pipeline are real. Everything else is thin: every docker/cluster/fleet procedure is `requireAuth()` only, join tokens leak to any logged-in user, node health is wrong (crashed nodes show active), the "election" was a per-node SQLite CAS with fake metrics (deleted 2026-11-18, `CLUSTER-014`; the Raft leader is the only leader), node removal was a drain/demote/rm without cleanup (now an idempotent saga, `CLUSTER-018`), remote container actions fail on peers, and several UI paths lie (create container, pull, approve allocation, role label, cluster page without quorum guard).
+Multi-node swarm could not work for real because images were never pushed to a registry and registries had no credentials (the encrypted credential store landed 2026-11-18, `CLUSTER-050`; the push/digest path is `CLUSTER-049`), volumes were per-deployment and replicas were hardcoded to 1. Fleet rollout/readiness/drift services are dead code, capacity/allocations are not enforced, nothing frees disk. All fixes land twice until `apps/api` is deleted (ARCH).
 Cross-area references (owned elsewhere): installer join mode `install.sh --join` (SETUP/W5.4), mesh `declaredAddresses`/relay/leave (NET/W5.12), event bus for notifications and audit (SUB-C, OBS), backup before removing the last manager (OPS), monolith deletion (ARCH).
 Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (totals line at end of file).
 
@@ -37,10 +37,11 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - Status: todo · Verified-in-code: no · Source: docker-cluster#1.1, #4.1
   - See also: `SEC-003`
 - [ ] `CLUSTER-005` **Project-scope container exec/files/actions (container -> project label -> membership)** · FIX · P1 · M · Deps: `SEC-001`
-  - Why/Problem: no tenancy check ties a container to a project, so any member reaches any container.
+  - Progress (2026-11-17) — `ContainerTenancy` (`container-tenancy.ts`) reads the container's `deployer.project_id` label and requires project membership through `ProjectAccessService` (read roles: owner/maintainer/deployer/member; write: owner/maintainer/deployer) on inspect, lifecycle actions, files list/read/write/delete/rename/mkdir and terminal open. Platform operators keep the documented bypass; an unlabelled container is platform-only. 5 unit tests cover owner/other-project/unlabelled/operator/remote.
+  - Remaining: list/grouped results are not filtered by project (needs a "projects of user" query in the shared project access repository); a container on a PEER node is not inspectable here, so the check runs on the owning node's own requests and the mesh hop (CLUSTER-034) is still unscoped.
   - Do: resolve container -> project label -> membership; require project role for exec/files/actions, platform admin for unlabelled containers; scope list/stream results too.
   - Done when: a member of project A cannot list, exec into or read files of project B's containers.
-  - Status: todo · Verified-in-code: no · Source: docker-cluster#4.1; journeys#F1
+  - Status: in progress · Verified-in-code: yes · Source: docker-cluster#4.1; journeys#F1
   - See also: `SEC-003`
 - [x] `CLUSTER-006` **Redact secrets in container inspect output** · FIX · P0 · S · Deps: `CLUSTER-001`
   - Why/Problem: `docker.repository.ts:1085` returns `Config.Env` unredacted; redaction at `:598-606` applies only to service entities.
@@ -60,6 +61,7 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - Do: filter by authenticated user id; record the reviewer from `context.auth.session.user.id`; forbid self-approval; per-user capacity math.
   - Done when: tests show user A sees only own rows, reviewer id persisted, self-approve rejected.
   - Status: done 2026-11-16 · Verified-in-code: unverified · Source: docker-cluster#1.2 (capacity/allocations), #3.1
+  - Concurrency 2026-11-17 — a review of the writers found and fixed two races: the DECISION is now one conditional `UPDATE … WHERE status='pending'` (`decideAdmissionRequestIfPending`), so two reviewers produce one decision and the loser gets "already decided"; the ALLOCATION upsert is one `INSERT … ON CONFLICT (server_node_id) DO UPDATE`, so two concurrent first writes converge instead of one failing on the unique index. Node inventory down-marking is one conditional `UPDATE` bounded by the sweep start (a stale sweep can no longer clobber a fresh `active`). Tests in `fleet.service.spec.ts` (`lets exactly one of two concurrent decisions win`, `lets two concurrent upserts of the same node converge on one row`). See `../concurrency-audit-2026-11-17.md`.
   - See also: `SEC-004`
 
 ### Truthful node health, election and streams
@@ -91,11 +93,15 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - Do: return/log typed errors; UI shows failure and degraded state; distinguish "no tasks" from "error".
   - Done when: a failing converge returns an error to `setSwarmConfig`; a task-list failure renders an error state, not 0 tasks.
   - Status: in progress · Verified-in-code: unverified · Source: docker-cluster#3.11, #4.15
-- [ ] `CLUSTER-014` **Make master election honest (decide: delete or make distributed)** · FIX · P1 · L · Deps: `DEC-CLUSTER-1`
+- [x] `CLUSTER-014` **Make master election honest (delete it; the Raft leader is the only leader)** · FIX · P1 · L · Deps: `DEC-CLUSTER-1`
   - Why/Problem: (a) no `metricsProvider` passed (`swarm.module.ts:69-110`) so `engineMetrics()` (`swarm-leadership.service.ts:243-262`) invents constants and the quorum-loss guard never fires; (b) `claimMaster` is a CAS on the node's OWN SQLite row, so each node elects itself; the docs promise shared PG (SW-045); (c) `persistSnapshot` -> `upsertFromSnapshot` overwrites `masterNodeId/masterTerm` with a fabricated raft leader (`swarm-cluster.service.ts:188-202`, `term: 1`), resetting the term; (d) `eventSink` null so `master-changed` notifies nobody; plus `planQuorum(snapshot.nodeCount, snapshot.managerCount)` passes manager count as `quorumMax` (meaningless plan).
   - Do: Option A: delete the custom election, use the swarm raft leader, remove "elected master" UI claims. Option B: store term/CAS in shared PG, real metrics provider (mesh RTT), stop `persistSnapshot` overwriting term, wire event sink, fix `planQuorum` args. Either way UI must not present it as authoritative until true.
   - Done when: no decision depends on the fake election; two nodes cannot both believe they are master; master change emits an event.
-  - Status: todo · Verified-in-code: partial · Source: docker-cluster#1.2, #3.4, #3.14, #4.4
+  - Status: done 2026-11-18 · Verified-in-code: yes · Source: docker-cluster#1.2, #3.4, #3.14, #4.4
+  - Decision (DEC-CLUSTER-1, Option A): a real distributed leader is out of scope, so the custom election is DELETED rather than fixed. Docker Swarm's Raft leader is the only leader; `cluster.getMaster` now derives it from the live engine snapshot (`ClusterSnapshot.master`, `reason: raft_leader | single_node`) and reports `healthy` because a leader the engine names is reachable by definition.
+  - Evidence (2026-11-18): `packages/swarm/src/election/{swarm-leadership,master-scorer}.ts` and their specs are gone, along with `SwarmLeadership`, `SwarmElectionLive`, `SwarmElectionConfigService`, `SwarmHostHooksService` (metricsProvider/eventSink) and the election loop; `SwarmLifecycle` drives ONLY the boot convergence (`bootstrap/swarm-lifecycle.ts`). The quorum arithmetic the node guards need moved to `cluster/quorum.ts` (`isQuorumIntact`); `planQuorum` was unused and deleted. `ClusterNodeRepoPort` and `getMaster`'s SQLite read are removed from the fleet cluster module. Master-change notification is the `cluster-events` hub: it re-reads the snapshot on every Docker `node` event and publishes the leader to `streamMaster`.
+  - Residual (not decided here): `cluster_node.master_node_id/master_term` columns and `ClusterNodeRepository.claimMaster/touchMasterHeartbeat/recordMasterHistory` are now unused; dropping them is a node-state/schema cleanup, not a behaviour change.
+  - See also: `CLUSTER-015` (stream/REST shapes now share the engine source)
 - [ ] `CLUSTER-015` **Unify cluster SSE/REST shapes and wire `notifyMutation`** · FIX · P2 · S · Deps: `CLUSTER-014`
   - Why/Problem: master SSE hardcodes `state:"healthy"` and raft leader/term 1 while `getMaster` reads the elected row; `readNodes()` (`cluster-swarm-events.service.ts:~330`) omits `availability/capacity/labels` so a drained node looks active with null capacity on the stream; `notifyMutation()` is never called so label/config changes appear only on the next engine event.
   - Do: single source for master; include omitted fields; call `notifyMutation()` after label/config writes.
@@ -117,11 +123,13 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - Do: use `packages/nest/swarm` quorum planner (fix its args, see CLUSTER-014) to refuse demote/drain/remove of the last manager or quorum loss; route manager-only ops to a manager over the mesh when local engine is a worker.
   - Done when: demoting the only manager is refused with a quorum explanation; label update from a worker node's API succeeds via a manager.
   - Status: in progress · Verified-in-code: no · Source: journeys#J5 steps 14-15, AC 4; docker-cluster#4.6
-- [ ] `CLUSTER-018` **Remove-node saga (drain -> demote -> node rm -> mesh revoke -> cleanup)** · NEW · P1 · L · Deps: `CLUSTER-016`,`OBS-001`
+- [x] `CLUSTER-018` **Remove-node saga (drain -> demote -> node rm -> mesh revoke -> cleanup)** · NEW · P1 · L · Deps: `CLUSTER-016`,`OBS-001`
   - Why/Problem: UI says "Removing them needs an API that does not exist yet" (`dashboard/nodes/page.tsx:135`); mesh revoke is real but cleans nothing else.
   - Do: idempotent, resumable saga: drain, demote if manager, `node rm`, mesh revoke, delete `node_network_config` row, drop DNS A records (direct edge), reschedule edge connector / rotate tunnel token (NET), write audit entry; type-the-name confirmation.
   - Done when: after removal the node is absent from `docker node ls`, roster, fleet list, DNS provider and `node_network_config`.
-  - Status: todo · Verified-in-code: yes · Source: journeys#J5 step 10, W5.7, AC 5
+  - Status: done 2026-11-18 (DNS step N/A, see residual) · Verified-in-code: yes · Source: journeys#J5 step 10, W5.7, AC 5
+  - Evidence (2026-11-18): `ClusterService.removeNode` runs the ordered saga and reports `stages[{step,status,detail}]` in the contract (`clusterNodeRemoveStageSchema`): drain → demote (quorum pre-check refuses first) → `node rm` → mesh revoke (`IngressEdgeService.revokeMeshMember` through `MeshMemberRevokePort`) → delete `node_network_config` row (`NodeNetworkConfigRepository.deleteByNodeId`, new) → delete the inventory row (`ClusterNodeInventoryRepository.deleteByNodeId`, new) → emit `node.removed` on the outbox (`NodeEventPort`). Every step is idempotent: an absent node reports `skipped`, and a mesh member the agent already forgot (`No mesh member`) is `skipped`, not failed — so an interrupted run is finished by calling the procedure again. Cleanup failures are reported in `stages` instead of raised, because the node is already out of the swarm. Quorum and "must run on a manager" still fail the whole call before anything is touched. Specs: `cluster.service.spec.ts` (worker, manager, absent node, cleanup failure, re-run).
+  - Residual: no per-node A record exists to drop (the direct edge plans lane records from live mesh members, not from `node_network_config`), and connector/tunnel rotation is NET — both are N/A until a node-owned DNS record exists.
   - Effect-impact (2026-10-26): saga maps to `withCompensation` (top-level steps only; finalizers skipped when a cluster owner abandons a run) once the `effect/workflow` prototype (DEPLOY-014) is evaluated; until then implement as an ordered idempotent procedure with explicit state. Deps: `EFF-122`.
 - [ ] `CLUSTER-019` **Add-node dialog (issue grant, one-liner, QR, live stages)** · NEW · P1 · M · Deps: `CLUSTER-001`,`CLUSTER-002`
   - Why/Problem: no "Add node" in the UI (`network/mesh/page.tsx:116-127`); `mesh.issueJoinGrant` (`packages/contracts/fleet/modules/mesh/index.ts:316,474`) exists but the web never calls it.
@@ -187,10 +195,11 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
 
 ### Fake UI and honesty
 - [ ] `CLUSTER-030` **"Create container" modal: wire to a real contract or remove it** · FIX · P1 · M · Deps: `CLUSTER-001`
+  - Verified (2026-11-17) — the false toast is gone: no page imports `_components/create-container-modal` and `containers/page.tsx` no longer reports "Container X created"; the submit hook that did not call the API no longer exists. Only the form model/validation + their test remain (unreferenced, web scope to delete). No `docker.container.create` procedure exists, so nothing claims creation. Reclassify as "deleted" once the dead form files are removed.
   - Why/Problem: `use-create-container-submit.ts` does not call the API; `containers/page.tsx:243-252` still toasts "Container X created". Also the Edit container modal in Dockhand parity is absent.
   - Do: add `docker.container.create` (+ edit/recreate-from-inspect) contract and implementation with role gate, or delete the modal. Remove the false toast either way.
   - Done when: UI never reports success for something that did not happen; created container appears in list.
-  - Status: todo · Verified-in-code: yes · Source: docker-cluster#1.1, #3.6, #4.5; bench-dokploy#2 (Create/Edit modal)
+  - Status: in progress · Verified-in-code: yes · Source: docker-cluster#1.1, #3.6, #4.5; bench-dokploy#2 (Create/Edit modal)
   - See also: `FEAT-137`, `WEB-069`
 - [ ] `CLUSTER-031` **Pull image: add a real pull procedure and honest UI** · NEW · P1 · M · Deps: `CLUSTER-051`
   - Why/Problem: no pull procedure; `use-pull-scan-flow.ts:136` fails with "Pull API wiring is not available from this modal"; progress watches events of an image that must already exist.
@@ -240,14 +249,16 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
 - [ ] `CLUSTER-038` **Replace hardcoded `replicas: 1`; add replicas/placement/resources to service config** · FIX · P1 · M · Deps: `PROJ-040`
   - Why/Problem: `swarm-runtime-runner.service.ts:198` `replicas: 1`; replicas/limits stored but ignored (bench).
   - Do: read replicas, placement, max replicas per node, spread, CPU/mem from the saved service config; wire restart policy.
+  - Blocked (2026-11-17): the saved service config has no `replicas` field for the swarm/manual runner, and the value would have to travel service config → `deployment-request-resolution` → `runtimeRunnerOptions` → `RuntimeDeploymentContext` → runner. Those are the deployment executor/builders (`PROJ-040` owns the field). The runner still emits `replicas: 1`; the scale procedure (CLUSTER-037) is the only path to >1 today. Restart policy for swarm is engine-owned (`RestartPolicy` defaults) and has no service-config field either.
   - Done when: a service configured with 3 replicas runs 3 tasks.
   - Status: todo · Verified-in-code: yes · Source: docker-cluster#1.2, #4.9; bench-dokploy#1; bench-coolify#2 (#13)
   - See also: `PROJ-042`, `DEPLOY-002`, `DEPLOY-059`
 - [ ] `CLUSTER-039` **Real resource reservations and capacity guard; fix `cpuShares` semantics** · FIX · P1 · M · Deps: `CLUSTER-038`
   - Why/Problem: `resourcesReservations: {}` always empty so the scheduler does not account for load; capacity guard SW-033 open; `cpuShares*1e9` -> NanoCPUs is semantically wrong; user workloads can starve Raft managers.
   - Do: set reservations; rename/convert cpu units properly; guard managers (control role, CLUSTER-022); close SW-033.
+  - Progress (2026-11-17) — the swarm runner now sets `resourcesReservations` to the same CPU/memory as the limits, so the scheduler accounts for a task's footprint instead of packing by limits alone; the `cpuShares` ×1e9 → NanoCPUs conversion is documented as correct (the field holds a CPU COUNT parsed from `resourceLimits.cpu`, only its name is misleading — renaming crosses CLUSTER-038's pipeline). Remaining: the capacity GUARD/clear pending-state message and manager-starvation (control role) enforcement.
   - Done when: a workload exceeding free capacity stays pending with a clear message; managers cannot be starved.
-  - Status: todo · Verified-in-code: partial · Source: docker-cluster#1.2, #3.10
+  - Status: in progress · Verified-in-code: yes · Source: docker-cluster#1.2, #3.10
   - See also: `PROJ-042`, `OPS-011`
 - [ ] `CLUSTER-040` **Enforce fleet allocations in deployment admission, or delete the allocation model** · FIX · P2 · M · Deps: `DEC-CLUSTER-3`
   - Why/Problem: nothing consumes `cluster_server_allocations` (no deployment/placement/runner reads it); not enforced.
@@ -264,7 +275,8 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - Why/Problem: default runner is `"docker"` (`deployment-queue.worker.service.ts:242`, `runtime-runner-registry.service.ts`); swarm runner is opt-in and not selectable in UI; F7.
   - Do: auto-select swarm when active; expose runner choice; fix flaws (CLUSTER-007, 043, 049); document if not default. Pass `X-Registry-Auth`. DEPLOY owns the pipeline side.
   - Done when: a deployment on a swarm runs as a swarm service with rolling update; tasks reschedule after node loss.
-  - Status: todo · Verified-in-code: yes · Source: docker-cluster#1.2, #4.13; journeys F7, W5.11; bench-coolify#31
+  - Status: in progress (split) · Verified-in-code: partial · Source: docker-cluster#1.2, #4.13; journeys F7, W5.11; bench-coolify#31
+  - Progress (2026-11-18): the runner-side half (default selection when a swarm is active, per-service stable name via `swarmServiceName`, start-first + `failureAction: rollback`, compose runner) is being landed by the runtime/executor owner in `RT/runners/*` and `RT/deployment/queue/*`. The fleet side that CLUSTER-042 depended on is in place: registry credentials exist (`CLUSTER-050`) and `RegistriesService.authForImage` resolves the auth payload per image host. Remaining done-when evidence (a real second Node starting a task) is the executor's to produce.
   - See also: `DEPLOY-058`, `DEPLOY-059`
 - [x] `CLUSTER-043` **Stable per-service storage volume name (data survives redeploy)** · FIX · P1 · S · Deps: none
   - Done 2026-11-16 — the swarm storage volume is keyed by service id, so a redeploy keeps the same volume; pre-existing deployment-id volumes are not adopted.
@@ -309,16 +321,22 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - Why/Problem: images built locally (`DockerService.buildImage`), no push; a task scheduled on another node fails to pull (J5 step 11). Also enables digest pull, N-image retention for rollback and digest dedupe for scans.
   - Do: platform-run or external registry; push builds, record digest (SUB-B), pin by digest.
   - Done when: a built service starts on a second node that never built it.
-  - Status: todo · Verified-in-code: yes · Source: docker-cluster#3.9, #4.7; journeys#J5 step 11, F5/W5.11; bench-dokploy#1 (Registry), #3 (#12); bench-coolify#20
+  - Status: in progress (split; credential + digest halves landed) · Verified-in-code: partial · Source: docker-cluster#3.9, #4.7; journeys#J5 step 11, F5/W5.11; bench-dokploy#1 (Registry), #3 (#12); bench-coolify#20
+  - Progress (2026-11-17, runtime half): `PublishedBuilderStrategy` + `RegistryPublisher` push every built image to `DEPLOYER_REGISTRY`, read the repo digest and return `repo@sha256:…`; the digest is merged into `release_manifest.artifact` (`DeploymentRepository.recordReleaseArtifact`) and the swarm runner deploys that reference. A failed push fails the deploy. Remaining: use the fleet credential store instead of `DEPLOYER_REGISTRY_*` env for the auth, and the "second node actually starts it" evidence.
+  - Progress (2026-11-18): `@deployer/docker` gained `images.push` returning `PushedImage` (repo digest read back from `RepoDigests`), and the executor's `registry-publisher.ts` pushes the built image under `DEPLOYER_REGISTRY`, records `{image, digest}` in the release manifest and returns the DIGEST reference — so the tag never has to be trusted across nodes. The credentialed store that push/pull resolve against is `CLUSTER-050` (`registries` + `RegistriesService.authForImage`). Remaining: the publisher currently reads its credential from env (`registry-config.ts`), not from the store — wiring `authForImage` into push and into the runner's pull is the executor's next step, and the second-node proof is unverified here.
   - See also: `DEPLOY-051`, `FEAT-043`, `NET-079`
-- [ ] `CLUSTER-050` **Registries CRUD with encrypted credentials (contract + UI)** · NEW · P1 · L · Deps: `SEC-001`
+- [x] `CLUSTER-050` **Registries CRUD with encrypted credentials (contract + UI)** · NEW · P1 · L · Deps: `SEC-001`
   - Why/Problem: registries contract procedures were removed; `docker.repository.ts:4056-4116` fabricates registries from image names (`authMode:"anonymous"`, `status:"unknown"`); UI page `admin/providers/code/docker-hub` says unavailable / "no place to store credentials"; private images cannot be deployed.
   - Do: encrypted credential table (pattern: dns/github providers), registries CRUD contract, real UI page replacing the fake list, test-connection.
   - Done when: a private registry can be added and listed with no secret returned.
-  - Status: todo · Verified-in-code: partial · Source: docker-cluster#1.1, #4.7; parity gap #6, rec #6, gap #14; bench-dokploy#1; bench-coolify
+  - Status: done 2026-11-18 (API + contract; UI page is `WEB-061`/`FEAT-041`) · Verified-in-code: yes · Source: docker-cluster#1.1, #4.7; parity gap #6, rec #6, gap #14; bench-dokploy#1; bench-coolify
+  - Evidence (2026-11-18): `registries` table (`packages/nest/schema/src/global/fleet/registries.ts`, migration `20261118120000_0053_registries`) stores `name/host/username/password/isActive`, unique on `host`, with the password in an `encryptedText` column (schema codec, same pattern as `dns_providers`). Contract `providers.registry.*` (`list/create/update/delete/checkConnection`) returns `registrySchema`, which HAS NO credential field; the service maps rows through one private `toView`, so the decrypted column cannot reach a response. Fleet: `modules/providers/registry/{repositories,services,controllers}`, provided and exported by `ProvidersModule`, operator-role gated on the `Registry` resource. `checkConnection` probes `GET /v2/` with the stored Basic credential and reports `{reachable,status,detail}` — an unreachable registry is a result, not a 500. `RegistriesService.authForImage(image)` is the pull/push seam: it resolves `X-Registry-Auth` through `@deployer/docker`'s `resolveRegistryAuth` for images whose host has an ACTIVE credential, and null for public images. BFF delegation regenerated (`providers.delegation.ts`). Spec: `registries.service.spec.ts` (read model carries no secret, host normalization, duplicate host refused, auth resolution by image host, inactive credential ignored, probe failure reported).
+  - Residual: the web page that replaces the fake Docker Hub list is `WEB-061`/`FEAT-041`; per-project scoping is `CLUSTER-052`.
   - See also: `FEAT-041`, `DEPLOY-037`, `WEB-061`
 - [ ] `CLUSTER-051` **Pass `registryAuth` on pulls and `X-Registry-Auth`/with-registry-auth on service create/update** · FIX · P1 · S · Deps: `CLUSTER-050`
-  - Progress (2026-11-16) — registry credential resolution + X-Registry-Auth/authconfig threading exists in the docker client (create/update/reconcile); the runtime runner and a credential store (CLUSTER-050) remain.
+  - Progress (2026-11-16) — registry credential resolution + X-Registry-Auth/authconfig threading exists in the docker client (create/update/reconcile).
+  - Progress (2026-11-18) — the credential store now exists (`CLUSTER-050`): `RegistriesService.authForImage(image)` answers the `authconfig` for an active credential or null. What remains is ONE caller: the runtime runner/publisher must resolve it for the image (they cannot call the fleet service synchronously today; a shared reader or a service call is the decision).
+  - Progress (2026-11-17, runtime caller) — `SwarmRuntimeRunner` now resolves `registryAuth` per image (`resolveRegistryAuth` over `DEPLOYER_REGISTRY_{USERNAME,PASSWORD}`) and passes it as `X-Registry-Auth` on service create/update (`swarm-runtime-runner.service.spec.ts` asserts the digest image + auth payload). The publisher sends the same payload on push. Remaining: read the credential from the fleet store rather than env, and supply it on `images.pull`.
   - Why/Problem: `registryAuth` exists only as a parameter on `DockerService.pullImage` (`docker.service.ts:1118`); nothing supplies it.
   - Do: resolve credentials by image host; pass in pull and swarm service create/update.
   - Done when: private image deploy works on a worker node.
@@ -344,11 +362,12 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
 
 ### Docker secrets and configs
 - [ ] `CLUSTER-055` **Swarm secrets/configs: emit `ContainerSpec.Secrets/Configs`, add API and UI, rotation** · NEW · P1 · L · Deps: `CLUSTER-001`
-  - Why/Problem: `createSwarmSecret/listSwarmSecrets/createSwarmConfig/listSwarmConfigs` (`docker.service.ts:3074-3150`) used only by the dead realizer; `swarm-spec.mapper.ts` never emits `Secrets/Configs`, so created secrets can never be mounted; no API/UI.
+  - Progress (2026-11-17) — the spec and the runtime path are real: `swarmServiceSpecInputSchema.secrets/.configs` (`source`, `target`, `uid/gid/mode`), `toDockerServiceSpec` emits `ContainerSpec.Secrets/Configs` (default `/run/secrets/<name>`), and the swarm runner resolves `executorOptions.secretRefs/configRefs` before create, refusing an unknown name with `SWARM_SECRET_NOT_FOUND` instead of an opaque engine error. `SwarmSecrets/SwarmConfigs` gained `inspect`/`remove`; the docker contract gained `swarmData` (list/create/remove/rotate/mount/unmount) served by `DockerSwarmDataController` + `SwarmDataService`, and rotation is create-versioned → repoint services (id dropped) → drop the old object only when nothing references it. UI remains (web scope).
+  - Remaining: the service-config → `executorOptions.secretRefs` hop lives in the deployment executor/resolver (`PROJ-023`, `DEPLOY-063`); until it lands, mounts are made through the API on the live service and a redeploy rebuilds the spec without them.
   - Do: extend `toDockerServiceSpec`, add contract + UI for secrets/configs, rotation workflow.
   - Done when: a secret created in the UI is mounted at `/run/secrets/x` in a service.
-  - Status: todo · Verified-in-code: yes · Source: docker-cluster#1.1, #6; parity gap #14
-  - See also: `SEC-020`
+  - Status: in progress · Verified-in-code: yes · Source: docker-cluster#1.1, #6; parity gap #14
+  - See also: `SEC-020`, `PROJ-023`
 - [ ] `CLUSTER-056` **Move sensitive user env values from plaintext `Env` to swarm secrets (SW-073)** · ENHANCE · P2 · M · Deps: `CLUSTER-055`
   - Why/Problem: user env vars go in plaintext `Env` of service specs, visible in `docker service inspect`.
   - Do: secret-flagged variables become swarm secrets (PROJ owns the store/flag).
@@ -406,16 +425,18 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
   - Status: todo · Verified-in-code: yes · Source: docker-cluster#5; bench-dokploy#4
   - See also: `WEB-070`
 - [ ] `CLUSTER-065` **Terminal audit log, idle timeout, role allow-list, shell auto-detect, reconnect** · ENHANCE · P1 · M · Deps: `CLUSTER-001`,`OBS-001`
+  - Progress (2026-11-17) — idle timeout: a session with no input AND no output for 30 min is closed (`TERMINAL_SESSION_IDLE_TIMEOUT_MS`), the timer restarts on both directions so a watched stream stays open, and it is cleared on finalize/shutdown; 3 tests. Shell profiles (shell/user/workingDir recommendations) already existed. Remaining: the AUDIT ENTRY (there is no audit sink in `svc-runtime`; it belongs to `OBS-001`) and reconnect/role allow-list.
   - Why/Problem: no auditing of shell sessions; viewer can exec (see 001); Dockhand has shell detection.
   - Do: log who/container/duration/commands metadata; idle timeout; optional per-role allow-list; shell/user detection; reconnect.
   - Done when: each session produces an audit entry.
-  - Status: todo · Verified-in-code: no · Source: docker-cluster#5; bench-dokploy#4; bench-coolify (Logs/terminal)
+  - Status: in progress · Verified-in-code: yes · Source: docker-cluster#5; bench-dokploy#4; bench-coolify (Logs/terminal)
   - See also: `OBS-075`, `IDEA-026`
 - [ ] `CLUSTER-066` **Image scan enhancements: SBOM, deploy policy gate, rescan schedule, history per digest, grype+trivy side-by-side, digest dedupe** · ENHANCE · P2 · M · Deps: `CLUSTER-049`
   - Why/Problem: scan runs but is not surfaced in deploy flow or gated.
   - Do: SBOM export, policy "block deploy on critical", scheduled rescans, history keyed by digest.
   - Done when: a deploy with a critical CVE is blocked per policy.
   - Status: todo · Verified-in-code: no · Source: docker-cluster#5; bench-dokploy#4; parity gap #19
+  - Audit follow-up (2026-11-17): the background auto-scan queue's S1 wedge is fixed — the drain now catches rejections, contains per-image failures and bounds one hung scan (`docker-image-auto-scan-listener.service.ts`); tests "keeps scanning later images when one scan and its error report both throw" and "gives up on a stuck scan and drains the next image" in `docker-image-auto-scan-listener.service.spec.ts`.
   - See also: `IDEA-018`, `FEAT-067`
 - [ ] `CLUSTER-067` **Scan-gated container/service update with digest check and pending-updates list** · NEW · P2 · M · Deps: `CLUSTER-066`
   - Why/Problem: missing; Dockhand `shouldBlockUpdate`, recreate-from-inspect, per-container schedule.
@@ -510,8 +531,9 @@ Counts: 89 items; P0 7 / P1 37 / P2 31 / P3 14; FIX 31 / ENHANCE 13 / NEW 45 (to
 - [ ] `CLUSTER-082` **Multi-node DinD e2e (SW-056): join, drain, node loss, election** · NEW · P1 · L · Deps: `CLUSTER-016`
   - Why/Problem: no e2e; uses `docker-compose.mesh-6.dev-supervised.yml` and `e2e-netns.sh`.
   - Do: `node-lifecycle.spec.ts` flow: add node, 2-replica deploy with 10 req/s prober (0 failures during drain), refuse last-manager demote, remove node (absent in engine/roster/DNS fixture), engine stop -> Down <= 60 s + webhook, replace node, viewer controls absent.
+  - Progress (2026-11-17) — spec written: `apps/api/tier/fleet/src/e2e/platform-workflows/cluster-node-lifecycle.e2e-spec.ts`. Always-on: node roster shape and the last-manager demote refusal (asserted 4xx + quorum wording + no state change). `DEPLOYER_E2E_SWARM_MUTATE=1`: drain → activate the local node. `DEPLOYER_E2E_SWARM_MULTI_NODE=1`: join and node-loss/re-election cases (needs the DinD cluster the roadmap describes; they stay skipped, not deleted). Attempted run: harness root-module import exceeded 45 s, so the suite failed before the cases ran — no assertion has executed yet.
   - Done when: spec passes nightly.
-  - Status: todo · Verified-in-code: no · Source: journeys#J5 E2E outline; docker-cluster#4.15
+  - Status: in progress · Verified-in-code: yes · Source: journeys#J5 E2E outline; docker-cluster#4.15
   - See also: `JRN-007`
 - [ ] `CLUSTER-083` **Unit tests for status mapping, enrollLocalNode, metrics upsert and retention** · NEW · P1 · S · Deps: `CLUSTER-009`,`CLUSTER-011`
   - Why/Problem: down/draining states and duplicate metrics are untested.

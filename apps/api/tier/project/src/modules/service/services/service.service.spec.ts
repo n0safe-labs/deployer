@@ -2,6 +2,7 @@ import { Effect, Stream } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Service } from '@deployer/contracts-entities'
+import { defaultServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import type { ProjectAccessShape } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
@@ -148,7 +149,9 @@ describe('ServiceService', () => {
             delete: vi.fn(() => Effect.void),
             toggleActive: vi.fn(() => Effect.succeed(mockService())),
             getDependencies: vi.fn(() => Effect.succeed([])),
+            listDependencyEdges: vi.fn(() => Effect.succeed([])),
             addDependency: vi.fn(() => Effect.succeed(mockDependency)),
+            updateDependency: vi.fn(() => Effect.succeed(mockDependency)),
             removeDependency: vi.fn(() => Effect.void),
             dependencyExists: vi.fn(() => Effect.succeed(false)),
         }
@@ -621,7 +624,15 @@ describe('ServiceService', () => {
 
         it('rejects a self dependency', async () => {
             await expect(
-                run(service.addDependency('svc-1', 'svc-1', true, 'user-1'))
+                run(
+                    service.addDependency(
+                        'svc-1',
+                        'svc-1',
+                        true,
+                        defaultServiceDependencyTargetConfig,
+                        'user-1'
+                    )
+                )
             ).rejects.toBeInstanceOf(ProjectInvalid)
             expect(store.addDependency).not.toHaveBeenCalled()
         })
@@ -630,20 +641,35 @@ describe('ServiceService', () => {
             store.dependencyExists = vi.fn(() => Effect.succeed(true))
 
             await expect(
-                run(service.addDependency('svc-1', 'svc-2', true, 'user-1'))
+                run(
+                    service.addDependency(
+                        'svc-1',
+                        'svc-2',
+                        true,
+                        defaultServiceDependencyTargetConfig,
+                        'user-1'
+                    )
+                )
             ).rejects.toBeInstanceOf(ProjectConflict)
             expect(store.addDependency).not.toHaveBeenCalled()
         })
 
         it('creates the edge and emits serviceDependencyAdded', async () => {
             const created = await run(
-                service.addDependency('svc-1', 'svc-2', true, 'user-1')
+                service.addDependency(
+                    'svc-1',
+                    'svc-2',
+                    true,
+                    defaultServiceDependencyTargetConfig,
+                    'user-1'
+                )
             )
 
             expect(store.addDependency).toHaveBeenCalledWith(
                 'svc-1',
                 'svc-2',
-                true
+                true,
+                defaultServiceDependencyTargetConfig
             )
             expect(events.emitEffect).toHaveBeenCalledWith(
                 'serviceDependencyAdded',
@@ -703,6 +729,205 @@ describe('ServiceService', () => {
                 environment: 'preview',
             })
             expect(result.environment).toBe('preview')
+        })
+    })
+
+    // ========================================
+    // PROJ-091 / PROJ-164: resolved graph, gating, deletion impact
+    // ========================================
+
+    const edge = (
+        serviceId: string,
+        dependsOnServiceId: string,
+        overrides: {
+            isRequired?: boolean
+            mode?: 'shared' | 'staging' | 'isolated' | 'ephemeral' | 'external'
+            dependsOnIsActive?: boolean
+        } = {}
+    ) => ({
+        serviceId,
+        serviceName: `${serviceId}-name`,
+        dependsOnServiceId,
+        dependsOnName: `${dependsOnServiceId}-name`,
+        isRequired: overrides.isRequired ?? true,
+        dependsOnIsActive: overrides.dependsOnIsActive ?? true,
+        targetConfig: {
+            ...defaultServiceDependencyTargetConfig,
+            mode: overrides.mode ?? 'shared',
+        },
+    })
+
+    describe('getDependencyGraph', () => {
+        it('orders required targets dependency-first and reports concurrency waves', async () => {
+            store.findById = vi.fn(() => Effect.succeed(mockService()))
+            store.listDependencyEdges = vi.fn(() =>
+                Effect.succeed([
+                    edge('svc-1', 'svc-2', { isRequired: true }),
+                    edge('svc-2', 'svc-3', { isRequired: true }),
+                ])
+            )
+
+            const graph = await run(
+                service.getDependencyGraph('svc-1', 'user-1')
+            )
+
+            expect(graph.order).toEqual(['svc-3', 'svc-2', 'svc-1'])
+            expect(graph.waves).toEqual([['svc-3'], ['svc-2'], ['svc-1']])
+            expect(graph.requiredServiceIds).toEqual(['svc-2', 'svc-3'])
+            expect(graph.inactiveRequiredServiceIds).toEqual([])
+        })
+
+        it('reuses a staging target instead of ordering it as deployed', async () => {
+            store.findById = vi.fn(() => Effect.succeed(mockService()))
+            store.listDependencyEdges = vi.fn(() =>
+                Effect.succeed([
+                    edge('svc-1', 'svc-2', { isRequired: true }),
+                    edge('svc-1', 'svc-3', {
+                        isRequired: true,
+                        mode: 'staging',
+                    }),
+                ])
+            )
+
+            const graph = await run(
+                service.getDependencyGraph('svc-1', 'user-1')
+            )
+
+            expect(graph.order).toEqual(['svc-2', 'svc-1'])
+            expect(graph.reusedServiceIds).toEqual(['svc-3'])
+            expect(graph.requiredServiceIds).toEqual(['svc-2'])
+            expect(
+                graph.edges.find((e) => e.dependsOnServiceId === 'svc-3')
+            ).toEqual(expect.objectContaining({ disposition: 'reuse' }))
+        })
+
+        it('gates on a required shared target that is inactive', async () => {
+            store.findById = vi.fn(() => Effect.succeed(mockService()))
+            store.listDependencyEdges = vi.fn(() =>
+                Effect.succeed([
+                    edge('svc-1', 'svc-2', { dependsOnIsActive: false }),
+                ])
+            )
+
+            const graph = await run(
+                service.getDependencyGraph('svc-1', 'user-1')
+            )
+            expect(graph.inactiveRequiredServiceIds).toEqual(['svc-2'])
+        })
+    })
+
+    describe('deleteService required-dependency gating', () => {
+        it('refuses to delete a required dependency of another service', async () => {
+            store.findById = vi.fn(() => Effect.succeed(mockService()))
+            store.listDependencyEdges = vi.fn(() =>
+                Effect.succeed([edge('svc-9', 'svc-1', { isRequired: true })])
+            )
+
+            await expect(
+                run(service.deleteService('svc-1', 'user-1'))
+            ).rejects.toBeInstanceOf(ProjectConflict)
+            expect(store.delete).not.toHaveBeenCalled()
+        })
+
+        it('allows the delete when only optional dependents point at it', async () => {
+            store.findById = vi.fn(() => Effect.succeed(mockService()))
+            store.listDependencyEdges = vi.fn(() =>
+                Effect.succeed([edge('svc-9', 'svc-1', { isRequired: false })])
+            )
+
+            await run(service.deleteService('svc-1', 'user-1'))
+            expect(store.delete).toHaveBeenCalledWith('svc-1')
+        })
+    })
+
+    describe('getDeletionImpact', () => {
+        it('lists dependents, children and stable volume names', async () => {
+            store.findById = vi.fn(() =>
+                Effect.succeed(
+                    mockService({
+                        builderConfig: {
+                            strategy: 'rolling',
+                            startCommand: '',
+                            args: [],
+                            ports: [],
+                            volumeMounts: ['/data'],
+                            secretRefs: [],
+                            networkMode: 'bridge',
+                            gracefulShutdownSeconds: 30,
+                        },
+                    })
+                )
+            )
+            store.listChildren = vi.fn(() =>
+                Effect.succeed([
+                    mockService({ id: 'svc-child', name: 'worker' }),
+                ])
+            )
+            store.listDependencyEdges = vi.fn(() =>
+                Effect.succeed([edge('svc-9', 'svc-1', { isRequired: true })])
+            )
+
+            const impact = await run(
+                service.getDeletionImpact('svc-1', 'user-1')
+            )
+
+            expect(impact.children).toEqual([
+                { id: 'svc-child', name: 'worker' },
+            ])
+            expect(impact.requiredDependents).toEqual(['svc-9'])
+            expect(impact.volumes).toEqual([
+                {
+                    name: 'deployer_svc1_data',
+                    mountPath: '/data',
+                    source: null,
+                    type: 'volume',
+                    readOnly: false,
+                },
+            ])
+        })
+    })
+
+    // ========================================
+    // PROJ-040: typed config writes
+    // ========================================
+
+    describe('typed service config', () => {
+        it('rejects a providerConfig that does not match the provider', async () => {
+            store.create = vi.fn(() => Effect.succeed(mockService()))
+
+            await expect(
+                run(
+                    service.createService(
+                        {
+                            projectId: 'proj-1',
+                            name: 'api',
+                            type: 'application',
+                            providerId: 'container-registry',
+                            providerConfig: { unknownField: true },
+                            builderId: 'manual',
+                        } as never,
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(store.create).not.toHaveBeenCalled()
+        })
+
+        it('rejects a builderConfig that does not match the builder', async () => {
+            store.findById = vi.fn(() =>
+                Effect.succeed(mockService({ builderId: 'compose' }))
+            )
+
+            await expect(
+                run(
+                    service.updateService(
+                        'svc-1',
+                        { builderConfig: { strategy: 'rolling' } } as never,
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(store.update).not.toHaveBeenCalled()
         })
     })
 })

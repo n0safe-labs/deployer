@@ -1,0 +1,113 @@
+import { oc } from '@orpc/contract'
+import { describe, expect, it } from 'vitest'
+
+import {
+    clusterContract,
+    eventSyncContract,
+    meshContract,
+    meshEnrollmentContract,
+    nodesContract,
+    platformContract,
+    previewsContract,
+    providerSchemaContract,
+    providersContract,
+    reachabilityContract,
+    secretContract,
+} from '@deployer/fleet-contracts'
+import {
+    collectControllerRoutes,
+    collectContractRoutes,
+    routeKey,
+} from '@deployer/shared/e2e-harness/contract-surface'
+
+/**
+ * The fleet service serves its contract — every procedure, and nothing else.
+ *
+ * See `apps/api/tier/project/src/contract-surface.spec.ts` for why the contract is
+ * composed here and why the gap list shrinks in both directions.
+ */
+const contract = oc.router({
+    cluster: clusterContract,
+    nodes: nodesContract,
+    platform: platformContract,
+    providerSchema: providerSchemaContract,
+    providers: providersContract,
+    reachability: reachabilityContract,
+    mesh: meshContract,
+    // The join handshake a node without a session calls; served by this service.
+    meshEnrollment: meshEnrollmentContract,
+    previews: previewsContract,
+    secrets: secretContract,
+    events: eventSyncContract,
+})
+
+/**
+ * Procedures the contract promises and this service does not implement yet.
+ *
+ * `mesh.ping` and the event streams are the node-agent's surface: the mesh view reads the
+ * agent, and these two groups have no fleet handler. The `events` namespace is declared
+ * but mounted nowhere. Both are tracked in the roadmap rather than implemented here.
+ */
+const KNOWN_GAPS: readonly string[] = [
+    'GET /events (events.listStreams)',
+    'GET /events/sync/{}/stream (events.streamSync)',
+    'GET /events/{} (events.findStreamById)',
+    'GET /mesh (mesh.listEventStreams)',
+    'GET /mesh/node/config (mesh.getNodeConfig)',
+    'GET /mesh/node/metrics (mesh.getNodeMetrics)',
+    'GET /mesh/ping (mesh.ping)',
+    'GET /mesh/streams/{} (mesh.findEventStreamById)',
+    'GET /mesh/streams/{}/subscribe (mesh.subscribeEventStream)',
+    'POST /mesh/node/config (mesh.updateNodeConfig)',
+    'POST /mesh/node/config/test-db (mesh.testNodeConfigDb)',
+]
+
+const glob = (
+    import.meta as unknown as {
+        glob: (
+            patterns: string[],
+            options: { eager: true }
+        ) => Record<string, Record<string, unknown>>
+    }
+).glob
+
+const controllers = Object.values(
+    glob(['./**/*.controller.ts', '!./**/*.spec.ts'], { eager: true })
+)
+    .flatMap((module) => Object.values(module))
+    .filter(
+        (value): value is { readonly prototype: object } =>
+            typeof value === 'function'
+    )
+
+const served = new Set(collectControllerRoutes(controllers).map(routeKey))
+const promised = new Map(
+    collectContractRoutes(contract).map((route) => [routeKey(route), route.name])
+)
+
+describe('the fleet service contract surface', () => {
+    it('really walked both sides', () => {
+        expect(controllers.length).toBeGreaterThan(10)
+        expect(promised.size).toBeGreaterThan(100)
+    })
+
+    it('implements every contracted procedure, except the listed gaps', () => {
+        const missing = [...promised]
+            .filter(([key]) => !served.has(key))
+            .map(([key, name]) => `${key} (${name})`)
+            .sort()
+
+        expect(missing, 'a contracted procedure with no @Implement answers 404').toEqual(
+            [...KNOWN_GAPS].sort()
+        )
+    })
+
+    it('serves no route the contract does not declare', () => {
+        const extra = [...served].filter((key) => !promised.has(key)).sort()
+
+        expect(
+            extra,
+            'a served route the contract dropped: its client can no longer reach it'
+        ).toEqual([])
+    })
+})

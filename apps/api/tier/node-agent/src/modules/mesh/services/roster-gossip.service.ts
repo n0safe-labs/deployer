@@ -16,17 +16,27 @@ import {
     SwarmCredential,
     type SwarmCredentialShape,
 } from '../../../local/swarm-credential'
-import { OVERLAY_SELF_SECRET, parseOverlaySelf } from '../../../network/overlay'
+import {
+    OVERLAY_SELF_SECRET,
+    RELAY_FRESH_LINKS_SECRET,
+    parseFreshLinks,
+    parseOverlaySelf,
+} from '../../../network/overlay'
 import {
     NodeLabels,
     type NodeLabelsShape,
 } from '../../node/services/node-labels.service'
+import {
+    isSecretSettingKey,
+    rosterSecretsKeepLocal,
+} from '../rules/roster-settings'
 
 import {
     AgentLinkFactory,
     type AgentLinkFactoryShape,
 } from './agent-link-factory.service'
 import { MeshDirectory } from './directory.service'
+import { RosterAuthority } from './roster-authority.service'
 import {
     NodeAgents,
     type KnownAgent,
@@ -83,6 +93,7 @@ type GossipDeps =
     | AgentStore
     | SwarmCredential
     | NodeLabels
+    | RosterAuthority
 
 export type RosterGossipShape = {
     /** Answers a peer's exchange: takes in what it knows, returns what this agent knows. */
@@ -127,16 +138,26 @@ const view: () => Effect.Effect<MeshRosterView, never, GossipDeps> = Effect.fn(
     }))
     const known = (yield* agents.known())
         .filter((agent) => !blocked.has(agent.nodeId))
-        .map(({ nodeId, address, overlay, labels: theirs }) => ({
+        .map(({ nodeId, address, overlay, labels: theirs, freshLinks }) => ({
             nodeId,
             address,
             overlay,
             labels: theirs,
+            freshLinks,
         }))
     // The overlay identity is written by the WireGuard pass; an agent that has not run one (or has no keys) advertises none
     // and still takes part in the mesh by address.
     const overlay = parseOverlaySelf(
         yield* readSecret(store, OVERLAY_SELF_SECRET)
+    )
+    // The relay's candidate fact: which peers this node had a fresh handshake with at its last overlay pass (NET-073).
+    const freshLinks = parseFreshLinks(
+        yield* readSecret(store, RELAY_FRESH_LINKS_SECRET)
+    )
+    // NET-007: `MESH_ROSTER_SECRETS=local` keeps credential-bearing settings on the node that received them.
+    const settings = (yield* readSettings(store)).filter(
+        (setting) =>
+            !rosterSecretsKeepLocal() || !isSecretSettingKey(setting.key)
     )
     return {
         from: {
@@ -144,6 +165,7 @@ const view: () => Effect.Effect<MeshRosterView, never, GossipDeps> = Effect.fn(
             address: advertised.address,
             overlay,
             labels: selfLabels,
+            freshLinks,
         },
         replicas,
         agents: [
@@ -152,11 +174,12 @@ const view: () => Effect.Effect<MeshRosterView, never, GossipDeps> = Effect.fn(
                 address: advertised.address,
                 overlay,
                 labels: selfLabels,
+                freshLinks,
             },
             ...known,
         ],
         // A local store hiccup must not stop gossip: the node keeps the settings it already had, and the next round retries.
-        settings: [...(yield* readSettings(store))],
+        settings: [...settings],
         // When this agent installed its credential: a peer behind it fetches `roster.credential` and converges.
         credentialEpoch: credential.epoch(),
     } satisfies MeshRosterView
@@ -172,6 +195,7 @@ const absorb = Effect.fn('RosterGossip.absorb')(function* (
     const self = yield* NodeIdentity
     const store = yield* AgentStore
     const credential = yield* SwarmCredential
+    const authority = yield* RosterAuthority
 
     // A revoked node is not absorbed at all: neither its replicas nor its agents, whatever credential it presents.
     const blocked = yield* readBlocked(store)
@@ -194,6 +218,19 @@ const absorb = Effect.fn('RosterGossip.absorb')(function* (
         stored.set(setting.key, setting)
     }
     for (const setting of incoming.settings) {
+        // NET-007: a secret-bearing setting never crosses the gossip channel when the deployment keeps secrets local.
+        if (rosterSecretsKeepLocal() && isSecretSettingKey(setting.key)) {
+            continue
+        }
+        // IDEA-004: only a member with the prefix's capability may write a replicated setting.
+        if (!(yield* authority.mayWrite(incoming.from.nodeId, setting.key))) {
+            warnRejectedSetting(
+                incoming.from.nodeId,
+                setting.key,
+                'it holds no capability for that prefix'
+            )
+            continue
+        }
         const current = stored.get(setting.key)
         if (current === undefined || setting.updatedAt > current.updatedAt) {
             yield* store
@@ -220,6 +257,22 @@ const absorb = Effect.fn('RosterGossip.absorb')(function* (
     }
     return changed
 })
+
+/** One warn per (sender, key): a rejected setting arrives every round and must not fill the log. */
+const rejectedSettingWarned = new Set<string>()
+
+function warnRejectedSetting(
+    sender: string,
+    key: string,
+    reason: string
+): void {
+    const id = `${sender}\u0000${key}`
+    if (rejectedSettingWarned.has(id)) return
+    rejectedSettingWarned.add(id)
+    console.warn(
+        `[node-agent] refused setting ${key} from ${sender}: ${reason}; the roster authority decides who may write it`
+    )
+}
 
 /** The last time each peer was reported, so a partition is visible once a minute instead of once a round. */
 const peerWarnedAt = new Map<string, number>()
@@ -478,11 +531,18 @@ export class RosterGossip extends Context.Service<
                 return {
                     ...result,
                     agents: known.map(
-                        ({ nodeId, address: where, overlay, labels }) => ({
+                        ({
                             nodeId,
                             address: where,
                             overlay,
                             labels,
+                            freshLinks,
+                        }) => ({
+                            nodeId,
+                            address: where,
+                            overlay,
+                            labels,
+                            freshLinks,
                         })
                     ),
                 }

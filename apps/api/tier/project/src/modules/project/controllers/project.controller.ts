@@ -24,6 +24,7 @@ import {
 
 import { DeploymentRuleService } from '../services/deployment-rule.service'
 import { EnvironmentStatusService } from '../services/environment-status.service'
+import { EnvironmentVariableService } from '../services/environment-variable.service'
 import { ProjectNetworkService } from '../services/project-network.service'
 import { ProjectService } from '../services/project.service'
 
@@ -341,6 +342,73 @@ export class ProjectController {
                     actorFromContext(context).userId,
                     input.params.environmentId,
                     input.body
+                )
+            })
+    }
+
+    // ========================================
+    // PER-ENVIRONMENT VARIABLES
+    // ========================================
+
+    @Implement(projectContract.listEnvironmentVariables)
+    listEnvironmentVariables() {
+        return procedure(projectContract.listEnvironmentVariables)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const variables = yield* EnvironmentVariableService
+                return yield* variables.list(
+                    input.params.id,
+                    input.params.environmentId,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(projectContract.updateEnvironmentVariables)
+    updateEnvironmentVariables() {
+        return procedure(projectContract.updateEnvironmentVariables)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const variables = yield* EnvironmentVariableService
+                return yield* variables.replace(
+                    input.params.id,
+                    input.params.environmentId,
+                    actorFromContext(context).userId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(projectContract.resolveServiceEnvironmentVariables)
+    resolveServiceEnvironmentVariables() {
+        return procedure(projectContract.resolveServiceEnvironmentVariables)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('read').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const variables = yield* EnvironmentVariableService
+                const required = (input.query?.required ?? '')
+                    .split(',')
+                    .map((key) => key.trim())
+                    .filter((key) => key.length > 0)
+                return yield* variables.resolveForService(
+                    input.params.id,
+                    input.params.serviceId,
+                    actorFromContext(context).userId,
+                    required
                 )
             })
     }

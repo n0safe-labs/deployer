@@ -15,6 +15,11 @@ export const meshNodeStatusPeerSchema = z.object({
     endpoint: z.string().nullable(),
     /** Null until WireGuard has completed a handshake with this peer, or when the interface is absent. */
     latestHandshakeAt: z.number().nullable(),
+    /**
+     * Whether this peer's traffic is planned through another member's UDP relay (NET-073). Defaulted so an agent that
+     * predates the field still parses.
+     */
+    relayed: z.boolean().default(false),
 })
 
 export const meshNodeLoadSchema = z.object({
@@ -33,6 +38,10 @@ export const meshNodeRelaySchema = z.object({
     noRoute: z.number().int().nonnegative(),
     /** Direct links that failed at the transport, and are remembered as unreachable for a while. */
     unreachable: z.number().int().nonnegative(),
+    /** Datagrams this member forwarded between two peers over its UDP relay. Defaulted for older agents. */
+    udpRelayed: z.number().int().nonnegative().default(0),
+    /** Datagrams this member's UDP relay dropped (rate cap, no target endpoint, client cap). */
+    udpDropped: z.number().int().nonnegative().default(0),
 })
 
 export const meshNodeStatusSchema = z.object({
@@ -56,6 +65,8 @@ export const meshNodeStatusSchema = z.object({
         forwarded: 0,
         noRoute: 0,
         unreachable: 0,
+        udpRelayed: 0,
+        udpDropped: 0,
     }),
     interfaceUp: z.boolean(),
     meshAddress: z.string().nullable(),

@@ -81,7 +81,13 @@ export function DashboardServiceMonitoringView() {
         serviceQuery.isLoading ||
         environmentsQuery.isLoading
     ) {
-        return <PageSkeleton label="Loading monitoring" blocks={2} />
+        return (
+            <PageSkeleton
+                label="Loading monitoring"
+                blocks={2}
+                header={false}
+            />
+        )
     }
     const loadError =
         projectQuery.error ?? serviceQuery.error ?? environmentsQuery.error

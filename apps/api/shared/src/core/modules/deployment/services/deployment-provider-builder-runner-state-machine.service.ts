@@ -28,6 +28,8 @@ export const deploymentRunnerKindSchema = z.enum([
     'nixpacks',
     'buildpack',
     'railpack',
+    'static',
+    'swarm',
 ])
 export type DeploymentRunnerKind = z.infer<typeof deploymentRunnerKindSchema>
 

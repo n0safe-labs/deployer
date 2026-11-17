@@ -23,9 +23,12 @@ import {
 
 import { DatabasePortModule } from '@project/core/database/database.module'
 
+import { ConfigRepoModule } from './modules/config-repo/config-repo.module'
 import { DomainModule } from './modules/domain/domain.module'
+import { ManifestDomainModule } from './modules/manifest/manifest.module'
 import { ProjectDomainModule } from './modules/project/project.module'
 import { ServiceDomainModule } from './modules/service/service.module'
+import { TemplateDomainModule } from './modules/template/template.module'
 
 // Module-load, not a lifecycle hook: the column codecs run at QUERY time and the
 // first query can happen during bootstrap — before any `onModuleInit`.
@@ -99,8 +102,11 @@ export class ProjectServiceModule extends createModuleContext({
         EffectRuntimeModule,
 
         ProjectDomainModule,
+        ConfigRepoModule,
         ServiceDomainModule,
+        TemplateDomainModule,
         DomainModule,
+        ManifestDomainModule,
         DatabasePortModule,
     ],
     providers: [

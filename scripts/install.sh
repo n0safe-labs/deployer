@@ -164,6 +164,15 @@ random_secret() {
     fi
 }
 
+# URL-safe, so the claim URL can carry it in a query string without escaping.
+random_token() {
+    if command -v openssl >/dev/null 2>&1; then
+        openssl rand -hex 24
+    else
+        head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'
+    fi
+}
+
 append_env() {
     local key=$1 value=$2
     if [ "$DRY_RUN" -eq 1 ]; then
@@ -200,6 +209,10 @@ ensure_env() {
         append_env AUTH_SECRET "$(random_secret)"
     grep -q '^MANAGED_GLOBAL_DB_PASSWORD=' "$ENV_FILE" 2>/dev/null ||
         append_env MANAGED_GLOBAL_DB_PASSWORD "$(random_secret)"
+    # SETUP-003: one-time claim token. Kept on a re-run, like every other secret,
+    # so a retried install still prints the SAME working claim URL.
+    grep -q '^SETUP_CLAIM_TOKEN=' "$ENV_FILE" 2>/dev/null ||
+        append_env SETUP_CLAIM_TOKEN "$(random_token)"
 
     local auth
     auth=$(env_get AUTH_SECRET)
@@ -339,6 +352,9 @@ fi
 prefix=$(env_get DEPLOYER_PREFIX)
 wizard_host="setup.deployer.localhost"
 [ -z "$prefix" ] || wizard_host="setup.${prefix}.deployer.localhost"
+claim_token=$(env_get SETUP_CLAIM_TOKEN)
+claim_query=""
+[ -z "$claim_token" ] || claim_query="?claim=${claim_token}"
 
 compose ps || true
 cat <<EOF
@@ -348,7 +364,13 @@ From your workstation:
 
     sudo ssh -N -L 80:127.0.0.1:80 <user>@<this-host>
 
-then open http://${wizard_host}/ in the browser.
+then open this claim URL in the browser (single use — it authorises THIS
+onboarding run; the wizard refuses an unclaimed trigger and probe):
+
+    http://${wizard_host}/${claim_query}
+
+If you lose the link, it is in \`.env\` as SETUP_CLAIM_TOKEN and in
+\`docker compose ... logs setup-prod\`.
 
 Watch the run:
     docker compose --env-file ${ENV_FILE} -f ${COMPOSE_FILE} logs -f setup-prod

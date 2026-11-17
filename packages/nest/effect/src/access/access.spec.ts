@@ -20,11 +20,13 @@ import { procedure, type RequiredBy } from '../requirements'
 import {
     AccessPolicy,
     accessDeferred,
+    accessDelegated,
     accessDescriptorOf,
     accessOfProcedure,
     accessPublic,
     accessRequired,
     accessSelf,
+    anyOf,
     assertAccessDeclared,
     auditController,
     Authorized,
@@ -32,6 +34,7 @@ import {
     defineResource,
     ScopeNotFound,
     ServiceScope,
+    SubjectCapabilities,
     type AuthenticatedContext,
     type ContractInput,
     type ScopeResolverShape,
@@ -346,6 +349,24 @@ describe('the other forms', () => {
         expect(() => accessDeferred('')).toThrow('reason')
     })
 
+    it('accessDelegated needs a reason, takes no actor, and is never the public surface', async () => {
+        expect(() => accessDelegated(' ')).toThrow('reason')
+        const p = procedure<typeof list, object>(list)
+            .use(accessDelegated('health is decided by svc-health'))
+            .effect(function* ({ context }) {
+                yield* Effect.void
+                return context.access.delegated.reason
+            })
+        await expect(call(p, {}, { context: {} })).resolves.toBe(
+            'health is decided by svc-health'
+        )
+        const audit = auditRouter({ p })
+        expect(audit.publicSurface).toEqual([])
+        expect(audit.delegated).toEqual([
+            { path: 'p', reason: 'health is decided by svc-health' },
+        ])
+    })
+
     it('every access middleware carries a descriptor the boot audit can read', () => {
         expect(
             accessDescriptorOf(accessRequired(Service.can('read')))
@@ -445,6 +466,7 @@ describe('boot audit', () => {
             undeclared: ['service.sneaky'],
             publicSurface: [{ path: 'health', reason: 'liveness probe' }],
             deferred: ['transfer'],
+            delegated: [],
         })
     })
 
@@ -488,6 +510,7 @@ describe('boot audit', () => {
             undeclared: [],
             publicSurface: [],
             deferred: [],
+            delegated: [],
         })
     })
 })
@@ -837,5 +860,216 @@ describe('the inferred mapping: accessRequired(({ input }) => Resource.can(…).
                 SubjectUser.can('get').on(input.params.id)
             )
         )
+    })
+})
+
+const many = oc.input(z.object({ serviceIds: z.array(z.string()) }))
+
+describe('.onEach: one requirement over a list', () => {
+    const bulk = () =>
+        procedure<typeof many, Ctx>(many)
+            .use(accessRequired(Service.can('deploy').onEach('serviceIds')))
+            .effect(function* ({ context }) {
+                yield* Effect.void
+                return context.access.service.ids ?? []
+            })
+
+    it('passes when every id is granted, and reports the ids it covered', async () => {
+        setPolicy({
+            store: storeOf({
+                'service:svc1': ['service:deploy'],
+                'service:svc2': ['service:deploy'],
+            }),
+            mode: 'enforce',
+        })
+        await expect(
+            call(
+                bulk(),
+                { serviceIds: ['svc1', 'svc2'] },
+                {
+                    context: caller('u1', withScope),
+                }
+            )
+        ).resolves.toEqual(['svc1', 'svc2'])
+    })
+
+    it('refuses naming the ids that failed, not just the first', async () => {
+        setPolicy({
+            store: storeOf({ 'service:svc1': ['service:deploy'] }),
+            mode: 'enforce',
+        })
+        await expect(
+            call(
+                bulk(),
+                { serviceIds: ['svc1', 'svc2', 'svc3'] },
+                {
+                    context: caller('u1', withScope),
+                }
+            )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    })
+
+    it('passes vacuously on an empty list', async () => {
+        setPolicy({ store: storeOf({}), mode: 'enforce' })
+        await expect(
+            call(
+                bulk(),
+                { serviceIds: [] },
+                {
+                    context: caller('u1', withScope),
+                }
+            )
+        ).resolves.toEqual([])
+    })
+})
+
+describe('anyOf: either requirement decides', () => {
+    const either = () =>
+        procedure<typeof deploy, Ctx>(deploy)
+            .use(
+                anyOf(
+                    Service.can('deploy').as('deployer'),
+                    Service.can('update').as('editor')
+                )
+            )
+            .effect(function* ({ context }) {
+                yield* Effect.void
+                return context.access.matched
+            })
+
+    it('names the alternative that matched', async () => {
+        setPolicy({
+            store: storeOf({ 'service:svc1': ['service:update'] }),
+            mode: 'enforce',
+        })
+        await expect(
+            call(
+                either(),
+                { serviceId: 'svc1' },
+                {
+                    context: caller('u1', withScope),
+                }
+            )
+        ).resolves.toBe('editor')
+    })
+
+    it('refuses when every alternative refuses', async () => {
+        setPolicy({ store: storeOf({}), mode: 'enforce' })
+        await expect(
+            call(
+                either(),
+                { serviceId: 'svc1' },
+                {
+                    context: caller('u1', withScope),
+                }
+            )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    })
+})
+
+describe('.notAbove: the subset rule', () => {
+    const setRole = () =>
+        procedure<typeof update, Ctx>(update)
+            .use(accessRequired(User.can('update').notAbove()))
+            .effect(function* ({ context }) {
+                yield* Effect.void
+                return context.access.user.permission
+            })
+    const withSubjects = (
+        permissions: readonly Permission[]
+    ): Context.Context<never> =>
+        Context.make(SubjectCapabilities, {
+            capabilities: () =>
+                Effect.succeed({ permissions, sources: ['test'] }),
+        })
+
+    it('allows acting on a subject with strictly fewer permissions', async () => {
+        setPolicy({
+            store: storeOf({ 'platform:': ['user:update', 'user:delete'] }),
+            mode: 'enforce',
+        })
+        await expect(
+            call(
+                setRole(),
+                { userId: 'u2' },
+                {
+                    context: caller('u1', withSubjects(['user:update'])),
+                }
+            )
+        ).resolves.toBe('user:update')
+    })
+
+    it('refuses a peer with the same permissions, and a superior', async () => {
+        setPolicy({
+            store: storeOf({ 'platform:': ['user:update'] }),
+            mode: 'enforce',
+        })
+        await expect(
+            call(
+                setRole(),
+                { userId: 'u2' },
+                {
+                    context: caller('u1', withSubjects(['user:update'])),
+                }
+            )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        await expect(
+            call(
+                setRole(),
+                { userId: 'u2' },
+                {
+                    context: caller(
+                        'u1',
+                        withSubjects(['user:update', 'user:delete'])
+                    ),
+                }
+            )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    })
+})
+
+describe('the oRPC spike: several `.as` names on one call', () => {
+    it('carries three named proofs, none replacing another', async () => {
+        setPolicy({
+            store: storeOf({
+                'platform:': ['user:get', 'user:list', 'user:update'],
+            }),
+            mode: 'enforce',
+        })
+        const three = procedure<typeof nested, Ctx>(nested)
+            .use(
+                accessRequired(
+                    User.can('get')
+                        .on<ContractInput<typeof nested>>(
+                            ({ input }) => input.params.id
+                        )
+                        .as('target'),
+                    User.can('list')
+                        .on<ContractInput<typeof nested>>(
+                            ({ input }) => input.params.id
+                        )
+                        .as('directory'),
+                    User.can('update')
+                        .on<ContractInput<typeof nested>>(
+                            ({ input }) => input.params.id
+                        )
+                        .as('editor')
+                )
+            )
+            .effect(function* ({ context }) {
+                yield* Effect.void
+                return [
+                    context.access.target.permission,
+                    context.access.directory.permission,
+                    context.access.editor.permission,
+                ]
+            })
+        await expect(
+            call(
+                three,
+                { params: { id: 'x' }, body: { role: 'r' } },
+                { context: caller('u1') }
+            )
+        ).resolves.toEqual(['user:get', 'user:list', 'user:update'])
     })
 })

@@ -78,7 +78,6 @@ version (with how long, and whether they are reachable). A rotation can be pause
 ## 6. Rotation of the platform secret (SEC-101), decided 2026-11-06
 
 The platform secret becomes a **ring of generations**: one current value and the previous ones that are still accepted.
-
 - **Generation = version.** The first secret is generation 1. A rotation generates a new value, makes it generation N+1 and moves
   the old one into `previous`. The generation number is what the key ring already calls a generation (`column:1`, `column:2`) and
   what Better Auth calls a secret `version`, so each consumer maps onto a mechanism it already has.
@@ -111,3 +110,66 @@ record is a tolerant parse, so an old record that still carries the key decodes 
 Left for a separate step: `peerServiceToken` (stored and forwarded by the legacy join flow, verified by nothing now), and the
 mixed-version window in which an old agent still answers the secret inventory with a `mesh` entry (its answer no longer parses, so the
 fleet cannot show that node's secrets until its agent upgrades).
+
+## 7. Delivering a bootstrap secret as a file (SEC-020)
+
+A variable that is still needed before the platform secret exists (a managed database password, a provider credential) can be
+delivered as a **Docker secret**: set `<KEY>_FILE` to the mounted path and the app reads the file instead of the variable. Each
+app's `ConfigModule` validator resolves it (`withSecretFiles` in `@deployer/environment`) before the schema runs, so the value
+never appears in `docker service inspect`, `/proc/<pid>/environ` or a process command line. A declared but unreadable file is a
+boot failure, not an empty password. One trailing newline from `echo`/`printf` is stripped.
+
+There is **no default credential in code**: `MANAGED_GLOBAL_DB_PASSWORD` and `MANAGED_DATABASE_PASSWORD` have no fallback (the
+URL and provisioning builders refuse and name the variable), and managed web refuses to start without the node's platform
+secret instead of signing sessions with a literal. Dev compose still injects a literal dev password; it must not be copied to a
+production stack.
+
+## 8. Signing with the ring (SEC-019)
+
+The ring derives an HMAC-SHA256 key per `kid` next to the AES key, from the same root and purpose (`Signer` in
+`@deployer/effect-infra`). A signed token is `<kid>.<base64url payload>.<base64url mac>`: the verifier picks the key by id, so a
+retired generation fails as `UnknownKeyId` instead of a generic mismatch, and the MAC covers the id so swapping it cannot
+validate. Verification is `crypto.subtle.verify`, the only comparison point. Rotation and retirement are the platform secret's
+(`§6`): sign with `current`, verify every `accepted`.
+
+## 8. Node-scoped sealed secrets (NET-077 / IDEA-027), implemented 2026-11-17
+
+Some values must be readable on SOME nodes and nowhere else — the Cloudflare tunnel token is the reference case: it used
+to sit in `roster.json` in plaintext on every member (`NET-007`).
+
+**Why ECIES and not `SecretBox`.** `SecretBox` is *at-rest* encryption: one symmetric key derived from the platform
+root, so every holder of that root opens every value. That is the wrong shape for a recipient boundary — the roster
+setting is gossiped to every member, and the question is not "is this stored encrypted?" but "may THIS node read it?".
+A sealed box answers the second question: the body is encrypted under a random data key, and that key is wrapped once
+per entitled node with ECIES (ephemeral X25519 → HKDF-SHA256 → AES-256-GCM). A node without a wrap cannot derive the
+data key at all, even with the roster, the platform secret and the database.
+
+**One crypto path, not two.** The X25519 imports, key agreement and HKDF→AES derivation live in
+`packages/effect/infra/src/crypto/x25519.ts` — the same HKDF-SHA256/AES-256-GCM primitives `key-ring.ts` uses, with
+the caller supplying the purpose-bound salt/info. The envelope itself is
+`apps/api/shared/src/core/modules/secrets/sealed-box.ts` (pure, no services).
+
+**Where the keys live.**
+
+| Key | Lives in | Published how |
+|---|---|---|
+| Recipient public key (X25519) | the node's WireGuard key pair, already in the agent's store (`wireguard.public-key`) | the roster: `agentInfo.overlay.wireguardKey` |
+| Recipient private key | the node's own store (`wireguard.private-key`, file `0600`) | never |
+| Data key | nowhere: generated per seal, wrapped, dropped | inside each wrap |
+
+**Lifecycle.**
+- **Publish:** the API seals for the allowed node ids; the box `{ciphertext, wraps}` is written as the roster setting
+  `sealed-secret.<id>` and gossiped like any setting. The plaintext never enters the roster, the global DB or the log.
+- **Read:** `node.sealedSecret` on the agent's ADMIN door (`0600` unix socket) opens the wrap for its own node and
+  returns the value; a node with no wrap answers `entitled: false` with `value: null`.
+- **Revoke:** `node.revokeSealedSecret` has an entitled holder re-seal under a NEW data key for the remaining nodes
+  (the revoked id is excluded and blocked nodes are excluded). Dropping a wrap alone is not enough — whoever kept the
+  old box could still open it. The replacement is published as the same setting; gossip carries it to the swarm.
+  Rotation of a provider token itself is `NET-007`'s "rotate on revoke".
+- **Blast radius:** a revoked node can still read the values it already saw; only re-sealing new values helps. The
+  workflow is revoke → re-seal (this) → rotate the provider credential (`NET-007`).
+
+**Proof.** `sealed-box.spec.ts` (allowed node opens, stranger/revoked fails, tamper fails, rewrap under a new key) and
+`src/boot/sealed-secrets.spec.ts` (three real agents: two entitled, one not; revoke on a holder; the revoked node cannot
+open the replacement). The agent-store schema needed no migration: the box is an ordinary replicated setting.
+
