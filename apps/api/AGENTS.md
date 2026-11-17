@@ -116,8 +116,9 @@ contains a rule.
 
 ## Effect services are provided as tags
 
-A package's Effect service reaches Nest as `{ provide: Tag, useFactory: make<X> }` and is injected with
-`@Inject(Tag)`; there is no `nest-effect` host or Promise face per feature (see `shared/AGENTS.md`).
+A package's Effect service reaches Nest as `{ provide: Tag, useClass: Tag.live }` (or `useFactory: (…) => new Tag.live({ … })`
+for a stateful service) and is injected with `@Inject(Tag)`; there is no `make<X>` factory, no `serviceOver` and no
+Promise face per feature (see `shared/AGENTS.md`).
 
 ## Effect contexts belong to the module
 

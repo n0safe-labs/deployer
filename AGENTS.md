@@ -4,6 +4,31 @@ This file defines how AI coding agents must operate in this repository. It exist
 
 ## Golden Rules (Must Follow)
 
+0) Services are classes with `static live`, never `make*` factories (hard rule)
+- **Never write a `make<X>(…)` function factory, `serviceOver(…)`, a `Ports` record, or `implOverPorts(…)`.** The
+  project banned this pattern; it is not a stylistic preference. The operator's rule is normative in
+  [`docs/architecture/service-implementation-rule.md`](docs/architecture/service-implementation-rule.md).
+- Every service is a `Context.Service` tag whose `static readonly live` is the implementation class itself:
+  ```ts
+  export class FooService extends Context.Service<FooService, FooServiceShape>()('scope/FooService') {
+      static readonly live = class FooServiceImpl implements FooServiceShape {
+          method(): ReturnType<FooServiceShape['method']> {
+              return Effect.gen({ self: this }, function* () {
+                  const port = yield* SomePort // yielded HERE, in the method that needs it
+                  return yield* port.something()
+              })
+          }
+      }
+  }
+  ```
+  Provide it with `useClass`, or with `useFactory: (…) => new FooService.live({ … })` when it owns state passed as a
+  constructor argument with a default. A spec instantiates `new FooService.live(…)`.
+- **Pure functions with no collaborators are allowed** (`planLaneDnsRecords`, `toMeshView`, …): they take values and return
+  a value. The ban is on factories that build a service shape or hide a class behind a closure.
+- Existing `make*` debt is not an excuse: code you add or rewrite must use the class form, and a file you touch that still
+  has the pattern should be converted in the same change when it is the service you are editing.
+- This applies to every agent and subagent working in this repository, including generated tasks.
+
 1) Always load repo context via MCP first
 - Use the MCP server in `packages/mcp-repo-manager` as your primary interface.
 - Before changing anything, call these resources in order:

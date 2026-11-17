@@ -99,28 +99,33 @@ export type ClusterServiceShape = {
   readonly listNodes:   (includeDown: boolean) => Effect.Effect<NodeInventoryRow[], unknown, ClusterServicePorts>;
 };
 
-export class ClusterService extends Context.Service<ClusterService, Over<ClusterServiceShape, ClusterServicePorts>>()("fleet/ClusterService") {
-  static readonly live = serviceOver(
-    Effect.all({ swarmClusterService: SwarmClusterPort, env: ClusterEnvPort /* … */ }),
-    makeClusterService,
-  );
-}
+export class ClusterService extends Context.Service<ClusterService, ClusterServiceShape>()("fleet/ClusterService") {
+  static readonly live = class ClusterServiceImpl implements ClusterServiceShape {
+    getSnapshot(): ReturnType<ClusterServiceShape["getSnapshot"]> {
+      return Effect.gen({ self: this }, function* () {
+        const swarm = yield* SwarmClusterPort; // yielded in the method that uses it
+        return yield* swarm.getSnapshot();
+      });
+    }
 
-function makeClusterService(ports: Ports): ClusterServiceShape {
-  return { getSnapshot: () => /* an Effect that uses ports.swarmClusterService */ , /* … */ };
+    listNodes(includeDown: boolean): ReturnType<ClusterServiceShape["listNodes"]> {
+      return Effect.gen({ self: this }, function* () {
+        const swarm = yield* SwarmClusterPort;
+        return yield* swarm.listNodes(includeDown);
+      });
+    }
+  };
 }
 ```
 
-- `makeClusterService(ports)` is an ordinary function that closes over its ports and returns the methods. No class, no
-  `this`, no decorator.
-- `serviceOver(deps, make)` (`@n0safe-labs/effect-core`) resolves the ports from the Effect context **each time a method runs**
-  and forwards to `make`'s method. The result is a plain constant, which is why a module can provide it with `useValue`
-  and why `R` of every method includes the ports (`Over<Shape, Ports>`).
-- Use `serviceOver` for **stateless** services. `make` runs again on each call, so it must not hold state.
-
-**When the service has state or a resource** (a pool, a map of subscribers, a timer), do not use `serviceOver`. Build the
-shape once in a factory (`{ provide: Tag, useFactory: makeX, inject: [...] }`), keep the state in the closure, and declare
-its lifetime in the shape (§8).
+- The logic lives in the `live` class that declares the shape. There is **no** `make<X>(ports)` factory, **no**
+  `serviceOver(deps, make)`, **no** `Ports` record and **no** `implOverPorts(…)` — the operator banned that form and
+  [`docs/architecture/service-implementation-rule.md`](service-implementation-rule.md) is the normative rule.
+- A method yields the collaborator at the point it needs it, so the requirement channel is per method instead of the union
+  of every port.
+- **When the service has state or a resource** (a pool, a map of subscribers, a timer), keep it in `private` class fields
+  and take what cannot be yielded as a constructor argument with a default; the module builds it with
+  `useFactory: (…) => new Tag.live({ … })` and declares its lifetime in the shape (§8).
 
 ### 2.3 What a method may fail with
 
@@ -171,9 +176,10 @@ export class ClusterController {
 
 1. Write the **shape** (methods → `Effect`), from what callers actually use.
 2. List what the class received in its constructor; each becomes a **port** (or an existing tag).
-3. Move each method body into `make…(ports)`, replacing `this.dep.x()` with the port's value and `throw` with a failed
-   tagged error (§3). `async` bodies become `Effect.tryPromise` / `attempt(...)` with a typed error.
-4. Add the tag + `static live`.
+3. Move each method body into the `static readonly live` implementation class, replacing `this.dep.x()` with a
+   `yield*` of the port (or an existing tag) inside that method and `throw` with a failed tagged error (§3). `async`
+   bodies become `Effect.tryPromise` / `attempt(...)` with a typed error. No `make<X>(ports)` factory.
+4. Declare `static readonly live = class XImpl implements XShape { … }` on the tag.
 5. In the module: `{ provide: Tag, useValue: Tag.live }` (stateless) or `useFactory` (stateful), and bind each port.
 6. Replace every `constructor(private readonly x: X)` consumer with `yield* X`.
 7. If it had `OnModuleInit`/`OnModuleDestroy`, move that to §8 in the same change — never leave a half-migrated class.
@@ -535,7 +541,7 @@ everywhere. What remains is `@Injectable` services, lifecycle hooks, thrown Nest
 
 | I need to… | Write |
 |---|---|
-| a new use case | a shape + `make…(ports)` + tag with `static live`; provide with `useValue` |
+| a new use case | a shape + a tag whose `static readonly live` is the `XImpl` class; provide with `useClass` |
 | depend on another package's service | a **port** tag, bound with `useExisting` |
 | fail | `yield* new MyDomainError({...})` (`domainError(tag, kind)`) |
 | protect an endpoint | `.use(accessRequired(Service.can("deploy")))` in the controller (interim: `.meta(access({ permission }))` on the contract) |
