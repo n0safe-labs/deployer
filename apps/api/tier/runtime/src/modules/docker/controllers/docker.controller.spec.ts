@@ -3,6 +3,9 @@ import '@orpc/effect/extensions/effect'
 import { Context, Effect, Stream } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
+
+import { AccessPolicy } from '@deployer/nest-effect'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
@@ -91,8 +94,16 @@ const controller = new DockerController()
  * Only the fields the auth middlewares read, plus the Effect context the converted
  * handlers yield from. A stream handler resolves its orchestrator through
  * `DockerContainersOrchestratorService`, so that service has to be present — the same
- * way the module provides it in production.
+ * way the module provides it in production. `AccessPolicy` runs in `off` mode, which is
+ * what production does until an area flips (`AUTHZ_MODE`).
  */
+const policy = {
+    store: {
+        capabilities: () => Promise.resolve({ permissions: [], sources: [] }),
+    },
+    mode: 'off',
+} as const
+
 const call = <T>(implementation: unknown, input: unknown, role: string) =>
     callProcedure<T>(implementation, input, {
         auth: {
@@ -103,6 +114,8 @@ const call = <T>(implementation: unknown, input: unknown, role: string) =>
         request: { headers: { 'x-correlation-id': 'c-1' } },
         ...effectContext(
             Context.empty().pipe(
+                Context.add(AccessPolicy, policy as never),
+                Context.add(CurrentActor, Actor.user('u1', role, 's1')),
                 Context.add(DockerImageSecurityScanService, scanService),
                 Context.add(DockerContainersOrchestratorService, {
                     // The contract's output is an ASYNC ITERABLE, and an empty one has no
@@ -164,29 +177,65 @@ describe('DockerController authorization', () => {
         })
     })
 
-    it("refuses a viewer's filesystem mutation and terminal session", async () => {
-        const writes = [
-            call(
-                controller.writeContainerFile(),
-                { containerId: 'c1', path: '/etc/hosts', content: 'x' },
-                'viewer'
-            ),
-            call(
-                controller.openContainerTerminalSession(),
-                {
-                    containerId: 'c1',
-                    shell: 'bash',
-                    user: 'root',
-                    workingDir: '/',
-                },
-                'viewer'
-            ),
-        ]
+    /** Every exec/file mutation: a viewer keeps the reads, never the controls (`SEC-003`). */
+    const MUTATIONS: [string, () => unknown, unknown][] = [
+        [
+            'container action',
+            () => controller.runContainerAction(),
+            CONTAINER_ACTION,
+        ],
+        [
+            'file write',
+            () => controller.writeContainerFile(),
+            { containerId: 'c1', path: '/etc/hosts', content: 'x' },
+        ],
+        [
+            'file delete',
+            () => controller.deleteContainerPath(),
+            { containerId: 'c1', path: '/tmp/x' },
+        ],
+        [
+            'file rename',
+            () => controller.renameContainerPath(),
+            { containerId: 'c1', path: '/tmp/x', nextPath: '/tmp/y' },
+        ],
+        [
+            'directory create',
+            () => controller.createContainerDirectory(),
+            { containerId: 'c1', path: '/tmp/x' },
+        ],
+        [
+            'terminal open',
+            () => controller.openContainerTerminalSession(),
+            {
+                containerId: 'c1',
+                shell: 'bash',
+                user: 'root',
+                workingDir: '/',
+            },
+        ],
+        [
+            'terminal input',
+            () => controller.sendContainerTerminalInput(),
+            { sessionId: 's1', input: 'id\n' },
+        ],
+        [
+            'terminal close',
+            () => controller.closeContainerTerminalSession(),
+            { sessionId: 's1' },
+        ],
+    ]
 
-        for (const write of writes) {
-            await expect(write).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    it.each(MUTATIONS)(
+        "refuses a viewer's %s with FORBIDDEN",
+        async (_name, implementation, input) => {
+            await expect(
+                call(implementation(), input, 'viewer')
+            ).rejects.toMatchObject({
+                code: 'FORBIDDEN',
+            })
         }
-    })
+    )
 
     it('lets an operator past the gate to the scan job', async () => {
         const result = await call(
@@ -210,7 +259,7 @@ describe('DockerController authorization', () => {
         expect(auth.requireAuth).toHaveBeenCalledTimes(3)
     })
 
-    it('leaves the reads on requireAuth alone', async () => {
+    it('leaves the reads authenticated and declared', async () => {
         auth.requireAuth.mockClear()
 
         // A viewer REACHES this read: the boundary hands the transport an async iterator,

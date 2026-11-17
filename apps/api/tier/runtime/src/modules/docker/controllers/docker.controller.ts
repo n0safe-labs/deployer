@@ -2,7 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 import { Effect, Stream } from 'effect'
 
-import { procedure } from '@deployer/nest-effect'
+import { accessRequired, procedure } from '@deployer/nest-effect'
 import { standardErrorOptions } from '@deployer/orpc-utils'
 import { dockerContract } from '@deployer/runtime-contracts'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
@@ -37,6 +37,8 @@ import {
 } from '../domains/runtime/orchestration/docker-runtime-activity.service'
 import { DockerRuntimeOrchestratorService } from '../domains/runtime/orchestration/docker-runtime-orchestrator.service'
 
+import { Container } from './docker.resources'
+
 import type { DockerCatalogPorts } from '../catalog/docker-catalog'
 
 /** The contracts carry dates as strings; the handlers answer with `Date`, as oRPC expects. */
@@ -52,6 +54,7 @@ export class DockerController {
     listContainers() {
         return procedure(dockerContract.containers.list)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const resolution = yield* DockerContainerResolution
                 const ports =
@@ -66,6 +69,7 @@ export class DockerController {
     listContainersGrouped() {
         return procedure(dockerContract.containers.grouped)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const resolution = yield* DockerContainerResolution
                 const ports =
@@ -80,6 +84,7 @@ export class DockerController {
     listContainersLinked() {
         return procedure(dockerContract.containers.linked)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input, context }) {
                 const containers = yield* DockerContainers
                 const ports = yield* Effect.context<DockerContainersPorts>()
@@ -93,6 +98,7 @@ export class DockerController {
     inspectContainer() {
         return procedure(dockerContract.containers.inspect)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const resolution = yield* DockerContainerResolution
                 const ports =
@@ -107,6 +113,7 @@ export class DockerController {
     runContainerAction() {
         return procedure(dockerContract.containers.actions.run)
             .use(requireAuth())
+            .use(accessRequired(Container.can('write')))
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
@@ -128,6 +135,7 @@ export class DockerController {
     inspectImage() {
         return procedure(dockerContract.images.inspect)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const images = yield* DockerImages
                 const ports = yield* Effect.context<DockerImagesPorts>()
@@ -141,6 +149,7 @@ export class DockerController {
     streamInspectContainer() {
         return procedure(dockerContract.containers.streams.inspect)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const runtime = yield* DockerRuntimeOrchestratorService
                 return runtime.streamContainerInspect(input.query)
@@ -151,6 +160,7 @@ export class DockerController {
     streamContainerLogs() {
         return procedure(dockerContract.containers.streams.logs)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainersOrchestratorService
                 return containers.streamContainerLogs(input.query)
@@ -161,6 +171,7 @@ export class DockerController {
     listContainerLogs() {
         return procedure(dockerContract.containers.logs.list)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
                 const ports = yield* Effect.context<DockerContainersPorts>()
@@ -178,6 +189,7 @@ export class DockerController {
     listContainerProcesses() {
         return procedure(dockerContract.containers.processes.list)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
                 const ports = yield* Effect.context<DockerContainersPorts>()
@@ -195,6 +207,7 @@ export class DockerController {
     streamContainerProcesses() {
         return procedure(dockerContract.containers.streams.processes)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainersOrchestratorService
                 return containers.streamContainerProcesses(input.query).pipe(
@@ -212,6 +225,7 @@ export class DockerController {
     streamContainerProcessLogs() {
         return procedure(dockerContract.containers.streams.processLogs)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainersOrchestratorService
                 return containers.streamContainerProcessLogs(input.query)
@@ -222,6 +236,7 @@ export class DockerController {
     listContainerFiles() {
         return procedure(dockerContract.containers.filesystem.list)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
                 const ports = yield* Effect.context<DockerContainersPorts>()
@@ -239,6 +254,7 @@ export class DockerController {
     readContainerFile() {
         return procedure(dockerContract.containers.filesystem.read)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
                 const ports = yield* Effect.context<DockerContainersPorts>()
@@ -256,6 +272,7 @@ export class DockerController {
     writeContainerFile() {
         return procedure(dockerContract.containers.filesystem.write)
             .use(requireAuth())
+            .use(accessRequired(Container.can('files:write')))
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
@@ -277,6 +294,7 @@ export class DockerController {
     deleteContainerPath() {
         return procedure(dockerContract.containers.filesystem.deletePath)
             .use(requireAuth())
+            .use(accessRequired(Container.can('files:write')))
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
@@ -298,6 +316,7 @@ export class DockerController {
     renameContainerPath() {
         return procedure(dockerContract.containers.filesystem.renamePath)
             .use(requireAuth())
+            .use(accessRequired(Container.can('files:write')))
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
@@ -319,6 +338,7 @@ export class DockerController {
     createContainerDirectory() {
         return procedure(dockerContract.containers.filesystem.createDirectory)
             .use(requireAuth())
+            .use(accessRequired(Container.can('files:write')))
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
@@ -340,6 +360,7 @@ export class DockerController {
     openContainerTerminalSession() {
         return procedure(dockerContract.containers.terminal.open)
             .use(requireAuth())
+            .use(accessRequired(Container.can('exec')))
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
             .effect(function* ({ input, context }) {
                 // A shell in a container is a shell next to production data: whoever lacks `container:exec` needs an approval
@@ -371,6 +392,7 @@ export class DockerController {
     streamContainerTerminalSession() {
         return procedure(dockerContract.containers.terminal.stream)
             .use(requireAuth())
+            .use(accessRequired(Container.can('exec')))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainersOrchestratorService
                 return containers.streamContainerTerminalSession(input.query)
@@ -381,6 +403,7 @@ export class DockerController {
     sendContainerTerminalInput() {
         return procedure(dockerContract.containers.terminal.sendInput)
             .use(requireAuth())
+            .use(accessRequired(Container.can('exec')))
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
@@ -402,6 +425,7 @@ export class DockerController {
     closeContainerTerminalSession() {
         return procedure(dockerContract.containers.terminal.close)
             .use(requireAuth())
+            .use(accessRequired(Container.can('exec')))
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
@@ -423,6 +447,7 @@ export class DockerController {
     streamInspectImage() {
         return procedure(dockerContract.images.streams.inspect)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const images = yield* DockerImages
                 const ports = yield* Effect.context<DockerImagesPorts>()
@@ -436,6 +461,7 @@ export class DockerController {
     streamImageSecurityScan() {
         return procedure(dockerContract.images.security.scanning.stream)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const scans = yield* DockerImageSecurityScanService
@@ -447,6 +473,7 @@ export class DockerController {
     listImages() {
         return procedure(dockerContract.images.list)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const images = yield* DockerImages
                 const ports = yield* Effect.context<DockerImagesPorts>()
@@ -460,6 +487,7 @@ export class DockerController {
     listNetworks() {
         return procedure(dockerContract.networks.list)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const catalog = yield* DockerCatalog
                 const ports = yield* Effect.context<DockerCatalogPorts>()
@@ -473,6 +501,7 @@ export class DockerController {
     listVolumes() {
         return procedure(dockerContract.volumes.list)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const catalog = yield* DockerCatalog
                 const ports = yield* Effect.context<DockerCatalogPorts>()
@@ -486,6 +515,7 @@ export class DockerController {
     runtimeSnapshot() {
         return procedure(dockerContract.runtime.snapshot)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* () {
                 const activity = yield* DockerRuntimeActivity
                 const ports =
@@ -500,6 +530,7 @@ export class DockerController {
     stream() {
         return procedure(dockerContract.runtime.stream)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const runtime = yield* DockerRuntimeOrchestratorService
                 return runtime.stream(input.query)
@@ -510,6 +541,7 @@ export class DockerController {
     runtimeActivityList() {
         return procedure(dockerContract.runtime.activity.list)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const activity = yield* DockerRuntimeActivity
                 const ports =
@@ -524,6 +556,7 @@ export class DockerController {
     runtimeActivityDetail() {
         return procedure(dockerContract.runtime.activity.detail)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const activity = yield* DockerRuntimeActivity
                 const ports =
@@ -538,6 +571,7 @@ export class DockerController {
     runtimeActivityStream() {
         return procedure(dockerContract.runtime.activityStream)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const runtime = yield* DockerRuntimeOrchestratorService
                 return runtime.streamRuntimeActivities(input.query ?? {})
@@ -552,6 +586,7 @@ export class DockerController {
     entityList() {
         return procedure(dockerContract.entity.list)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input, errors }) {
                 const entities = yield* DockerEntity
                 const ports = yield* Effect.context<DockerEntityPorts>()
@@ -589,6 +624,7 @@ export class DockerController {
     entityInspect() {
         return procedure(dockerContract.entity.inspect)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input, errors }) {
                 const entities = yield* DockerEntity
                 const ports = yield* Effect.context<DockerEntityPorts>()
@@ -626,6 +662,7 @@ export class DockerController {
     entityStream() {
         return procedure(dockerContract.entity.stream)
             .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const entities = yield* DockerEntityOrchestratorService
                 return entities.streamEntities(input.query ?? {})

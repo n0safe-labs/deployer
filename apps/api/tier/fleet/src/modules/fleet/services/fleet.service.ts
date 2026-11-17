@@ -209,15 +209,12 @@ export class FleetServiceImpl {
         })
     }
 
-    checkMyAdmission(
-        userId: string,
-        input: {
-            requestedCpuMillicores: number
-            requestedMemoryMb: number
-            requestedServices: number
-            serverNodeId?: string
-        }
-    ) {
+    checkMyAdmission(input: {
+        requestedCpuMillicores: number
+        requestedMemoryMb: number
+        requestedServices: number
+        serverNodeId?: string
+    }) {
         return Effect.gen({ self: this }, function* () {
             const rows = yield* this.repository.findEnabledAllocations(
                 input.serverNodeId

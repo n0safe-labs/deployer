@@ -82,12 +82,9 @@ export class FleetController {
         return procedure(nodesContract.checkMyAdmission)
             .use(requireAuth())
             .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
-            .effect(function* ({ input, context }) {
+            .effect(function* ({ input }) {
                 const fleet = yield* FleetService
-                const result = yield* fleet.checkMyAdmission(
-                    context.auth.user.id,
-                    input
-                )
+                const result = yield* fleet.checkMyAdmission(input)
                 return { status: 201 as const, headers: {}, body: result }
             })
     }

@@ -299,7 +299,7 @@ describe('FleetService', () => {
             repo.findEnabledAllocations.mockResolvedValue([mkAllocationRow()])
 
             const result = await run(
-                service.checkMyAdmission('user-1', request)
+                service.checkMyAdmission(request)
             )
 
             expect(result.allowed).toBe(true)
@@ -310,7 +310,7 @@ describe('FleetService', () => {
             repo.findEnabledAllocations.mockResolvedValue([])
 
             const result = await run(
-                service.checkMyAdmission('user-1', request)
+                service.checkMyAdmission(request)
             )
 
             expect(result.allowed).toBe(false)
@@ -333,7 +333,7 @@ describe('FleetService', () => {
             ])
 
             const result = await run(
-                service.checkMyAdmission('user-1', request)
+                service.checkMyAdmission(request)
             )
 
             expect(result.allowed).toBe(false)
@@ -356,7 +356,7 @@ describe('FleetService', () => {
             ])
 
             const result = await run(
-                service.checkMyAdmission('user-1', request)
+                service.checkMyAdmission(request)
             )
 
             expect(result.candidates[0]?.availableCpuMillicores).toBe(0)
@@ -374,7 +374,7 @@ describe('FleetService', () => {
             ])
 
             const result = await run(
-                service.checkMyAdmission('user-1', {
+                service.checkMyAdmission({
                     ...request,
                     requestedServices: 0,
                 })
@@ -394,7 +394,7 @@ describe('FleetService', () => {
             ])
 
             const result = await run(
-                service.checkMyAdmission('user-1', {
+                service.checkMyAdmission({
                     ...request,
                     requestedServices: 5,
                 })
@@ -414,7 +414,7 @@ describe('FleetService', () => {
             ])
 
             const result = await run(
-                service.checkMyAdmission('user-1', {
+                service.checkMyAdmission({
                     ...request,
                     requestedServices: 999,
                 })
