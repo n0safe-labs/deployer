@@ -9,9 +9,12 @@
 import { useQuery, useMutation, useSuspenseQuery } from '@tanstack/react-query'
 
 import { wrapWithInvalidations } from '../shared/helpers'
+import { useStreamedInvalidation } from '../shared/use-streamed-invalidation'
 
 import { projectEndpoints } from './endpoints'
 import { projectInvalidations } from './invalidations'
+
+import type { QueryKey } from '@tanstack/react-query'
 
 const enhancedProject = wrapWithInvalidations(
     projectEndpoints,
@@ -34,6 +37,29 @@ export function useProjectList(
     input: Parameters<typeof projectEndpoints.list.call>[0]
 ) {
     return useQuery(projectEndpoints.list.queryOptions({ input }))
+}
+
+const PROJECT_STREAM_KEYS: readonly QueryKey[] = [
+    projectEndpoints.list.key(),
+    projectEndpoints.findById.key(),
+]
+
+/**
+ * Project events for the caller's projects → invalidate the project caches.
+ *
+ * `ownerId` is the stream's only tenant selector; the event carries `projectId`,
+ * so a shared project's updates also appear when the ID filter matches the
+ * event payload.
+ */
+export function useProjectStreamInvalidation(ownerId: string | null) {
+    const enabled = typeof ownerId === 'string' && ownerId.length > 0
+    const options =
+        projectEndpoints.streamQuery.experimental_streamedObservableOptions({
+            input: { query: { ownerId: ownerId ?? '', replay: false } },
+            enabled,
+            refetchInterval: false,
+        })
+    return useStreamedInvalidation(options, PROJECT_STREAM_KEYS, enabled)
 }
 
 /** The same read, SUSPENDING — see `useFleetServersSuspense`. */
@@ -147,7 +173,8 @@ export function useDeleteDeploymentRule() {
     )
 }
 
-export function useProjectVariableTemplates(projectId: string) {    return useQuery({
+export function useProjectVariableTemplates(projectId: string) {
+    return useQuery({
         ...projectEndpoints.listVariableTemplates.queryOptions({
             input: { params: { id: projectId } },
         }),

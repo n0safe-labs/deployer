@@ -1,3 +1,5 @@
+'use client'
+
 import {
     Download,
     Eye,
@@ -13,13 +15,16 @@ import {
     Upload,
 } from 'lucide-react'
 
-import type { DockerFileEntry } from '@deployer/contracts-entities'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     ContextMenuItem,
     ContextMenuLabel,
     ContextMenuSeparator,
 } from '@n0safe-labs/ui/components/shadcn/context-menu'
+
+import type { DockerFileEntry } from '@deployer/contracts-entities'
+
+import { useCan } from '@/lib/access/permissions'
 
 import { DockerFileBrowser } from '../../docker-file-browser'
 
@@ -87,6 +92,7 @@ export function DockerContainerFilesTab({
     onGoToTerminalPath,
     onOpenNewTerminalPath,
 }: DockerContainerFilesTabProps) {
+    const canWrite = useCan('container:files:write')
     return (
         <div className="flex min-h-0 flex-col gap-3 text-sm">
             <div className="bg-muted/30 space-y-3 rounded border p-3">
@@ -176,34 +182,44 @@ export function DockerContainerFilesTab({
                 ) : null}
 
                 <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={onOpenCreateFolder}
-                    >
-                        <FolderPlus className="mr-1 h-3.5 w-3.5" />
-                        New folder
-                    </Button>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={onTriggerUploadPicker}
-                    >
-                        <Upload className="mr-1 h-3.5 w-3.5" />
-                        Upload files
-                    </Button>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={!selectedFile}
-                        onClick={onOpenEditFileModal}
-                    >
-                        <FilePenLine className="mr-1 h-3.5 w-3.5" />
-                        Edit file
-                    </Button>
+                    {canWrite ? (
+                        <>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={onOpenCreateFolder}
+                            >
+                                <FolderPlus className="mr-1 h-3.5 w-3.5" />
+                                New folder
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={onTriggerUploadPicker}
+                            >
+                                <Upload className="mr-1 h-3.5 w-3.5" />
+                                Upload files
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={!selectedFile}
+                                onClick={onOpenEditFileModal}
+                            >
+                                <FilePenLine className="mr-1 h-3.5 w-3.5" />
+                                Edit file
+                            </Button>
+                        </>
+                    ) : (
+                        <p className="text-muted-foreground text-xs">
+                            Requires maintainer — editing files in a container
+                            needs `container:files:write`. Browsing and
+                            downloading stay available.
+                        </p>
+                    )}
                     <input
                         ref={uploadInputRef}
                         type="file"
@@ -239,28 +255,32 @@ export function DockerContainerFilesTab({
                 }}
                 renderRowActions={(entry) => (
                     <>
-                        <button
-                            type="button"
-                            title="Rename"
-                            className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded-sm transition-colors"
-                            onClick={(event) => {
-                                event.stopPropagation()
-                                onRenameFile(entry.path, entry.type)
-                            }}
-                        >
-                            <Pencil className="h-3 w-3" />
-                        </button>
-                        <button
-                            type="button"
-                            title="Change permission"
-                            className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded-sm transition-colors"
-                            onClick={(event) => {
-                                event.stopPropagation()
-                                onChmodFile(entry.path, entry.type)
-                            }}
-                        >
-                            <Shield className="h-3 w-3" />
-                        </button>
+                        {canWrite ? (
+                            <>
+                                <button
+                                    type="button"
+                                    title="Rename"
+                                    className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded-sm transition-colors"
+                                    onClick={(event) => {
+                                        event.stopPropagation()
+                                        onRenameFile(entry.path, entry.type)
+                                    }}
+                                >
+                                    <Pencil className="h-3 w-3" />
+                                </button>
+                                <button
+                                    type="button"
+                                    title="Change permission"
+                                    className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded-sm transition-colors"
+                                    onClick={(event) => {
+                                        event.stopPropagation()
+                                        onChmodFile(entry.path, entry.type)
+                                    }}
+                                >
+                                    <Shield className="h-3 w-3" />
+                                </button>
+                            </>
+                        ) : null}
                         {entry.type === 'file' ? (
                             <button
                                 type="button"
@@ -274,17 +294,19 @@ export function DockerContainerFilesTab({
                                 <Download className="h-3 w-3" />
                             </button>
                         ) : null}
-                        <button
-                            type="button"
-                            title="Delete"
-                            className="text-destructive hover:bg-destructive/10 inline-flex h-7 w-7 items-center justify-center rounded-sm transition-colors"
-                            onClick={(event) => {
-                                event.stopPropagation()
-                                onDeletePath(entry.path, entry.type)
-                            }}
-                        >
-                            <Trash2 className="text-destructive h-3 w-3" />
-                        </button>
+                        {canWrite ? (
+                            <button
+                                type="button"
+                                title="Delete"
+                                className="text-destructive hover:bg-destructive/10 inline-flex h-7 w-7 items-center justify-center rounded-sm transition-colors"
+                                onClick={(event) => {
+                                    event.stopPropagation()
+                                    onDeletePath(entry.path, entry.type)
+                                }}
+                            >
+                                <Trash2 className="text-destructive h-3 w-3" />
+                            </button>
+                        ) : null}
                     </>
                 )}
                 renderRowContextMenu={(entry) => (
@@ -335,23 +357,27 @@ export function DockerContainerFilesTab({
 
                         <ContextMenuSeparator />
 
-                        <ContextMenuItem
-                            onSelect={() => {
-                                onRenameFile(entry.path, entry.type)
-                            }}
-                        >
-                            <Pencil className="mr-2 h-4 w-4" />
-                            Rename
-                        </ContextMenuItem>
+                        {canWrite ? (
+                            <>
+                                <ContextMenuItem
+                                    onSelect={() => {
+                                        onRenameFile(entry.path, entry.type)
+                                    }}
+                                >
+                                    <Pencil className="mr-2 h-4 w-4" />
+                                    Rename
+                                </ContextMenuItem>
 
-                        <ContextMenuItem
-                            onSelect={() => {
-                                onChmodFile(entry.path, entry.type)
-                            }}
-                        >
-                            <Shield className="mr-2 h-4 w-4" />
-                            Change permission
-                        </ContextMenuItem>
+                                <ContextMenuItem
+                                    onSelect={() => {
+                                        onChmodFile(entry.path, entry.type)
+                                    }}
+                                >
+                                    <Shield className="mr-2 h-4 w-4" />
+                                    Change permission
+                                </ContextMenuItem>
+                            </>
+                        ) : null}
 
                         {entry.type === 'file' ? (
                             <ContextMenuItem
@@ -366,15 +392,17 @@ export function DockerContainerFilesTab({
 
                         <ContextMenuSeparator />
 
-                        <ContextMenuItem
-                            className="text-destructive focus:text-destructive"
-                            onSelect={() => {
-                                onDeletePath(entry.path, entry.type)
-                            }}
-                        >
-                            <Trash2 className="mr-2 h-4 w-4" />
-                            Delete
-                        </ContextMenuItem>
+                        {canWrite ? (
+                            <ContextMenuItem
+                                className="text-destructive focus:text-destructive"
+                                onSelect={() => {
+                                    onDeletePath(entry.path, entry.type)
+                                }}
+                            >
+                                <Trash2 className="mr-2 h-4 w-4" />
+                                Delete
+                            </ContextMenuItem>
+                        ) : null}
                     </>
                 )}
             />

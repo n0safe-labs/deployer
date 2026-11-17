@@ -245,12 +245,12 @@ export const dockerFixtures: FixtureMap = {
             ]),
     },
     useDockerContainerLogsStream: {
-        empty: undefined,
-        raw: () => ({ lines: [], status: 'connected' }),
+        empty: [],
+        populated: [],
     },
     useDockerContainerLogsSnapshot: {
-        empty: dockerList([]),
-        populated: dockerList([]),
+        empty: { generatedAt: minutesAgo(1), entries: [] },
+        populated: { generatedAt: minutesAgo(1), entries: [] },
     },
     useDockerImageInspect: { empty: undefined },
     useDockerRuntimeEntityDetail: { empty: undefined },

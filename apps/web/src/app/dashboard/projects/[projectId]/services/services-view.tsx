@@ -45,14 +45,25 @@ import {
     Freshness,
     StatStrip,
     StatStripItem,
+    StreamReconnectBanner,
 } from '@/components/dashboard'
+import { ProjectViewerNote } from '@/components/auth/RequireProjectPermission'
 import {
     useDeploymentList,
+    useProjectDeploymentStream,
     useServicePreviews,
 } from '@/domains/deployment/hooks'
 import { useProjectServiceEnvironmentLinks } from '@/domains/project/hooks'
 import { filterProjectTopLevelServices } from '@/domains/service/hierarchy'
-import { useServiceList, useDeleteService } from '@/domains/service/hooks'
+import {
+    useServiceList,
+    useDeleteService,
+    useServiceStreamInvalidation,
+} from '@/domains/service/hooks'
+import {
+    useIsProjectViewer,
+    useProjectCan,
+} from '@/lib/access/project-permissions'
 import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
@@ -93,6 +104,11 @@ type ActivityFilter = 'all' | 'active' | 'inactive'
 export function DashboardProjectServicesView() {
     const params = useParams(AuthDashboardProjectsProjectIdServices)
     const projectId = params.projectId || ''
+    const canCreateService = useProjectCan(projectId, 'service:create')
+    const canDeleteService = useProjectCan(projectId, 'service:delete')
+    const isViewer = useIsProjectViewer(projectId)
+    const serviceStream = useServiceStreamInvalidation(projectId)
+    const deploymentStream = useProjectDeploymentStream(projectId)
 
     const servicesQuery = useServiceList({ query: { limit: 100, offset: 0 } })
     const deploymentsQuery = useDeploymentList({
@@ -206,13 +222,23 @@ export function DashboardProjectServicesView() {
     const deleteConfirmed =
         deletingService !== null &&
         deleteConfirmationMatches(deleteConfirmText, deletingService.name)
+    const streamStatus =
+        serviceStream.status !== 'connected'
+            ? serviceStream.status
+            : deploymentStream.status
+    const streamError =
+        serviceStream.error?.message ?? deploymentStream.error?.message ?? null
+    const lastEventAt = Math.max(
+        serviceStream.lastEventAt ?? 0,
+        deploymentStream.lastEventAt ?? 0
+    )
     const filtered = searchQuery.trim() !== '' || statusFilter !== 'all'
     const clearFilters = () => {
         setSearchQuery('')
         setStatusFilter('all')
     }
     const activeCount = localServices.filter((s) => s.isActive).length
-    const createButton = (
+    const createButton = canCreateService ? (
         <Button
             size="sm"
             onClick={() => {
@@ -222,7 +248,7 @@ export function DashboardProjectServicesView() {
             <Plus className="mr-1.5 size-4" />
             Create service
         </Button>
-    )
+    ) : null
 
     return (
         <div className="space-y-5">
@@ -237,6 +263,14 @@ export function DashboardProjectServicesView() {
                         {localServices.length > 0 ? createButton : null}
                     </div>
                 }
+            />
+
+            {isViewer ? <ProjectViewerNote /> : null}
+
+            <StreamReconnectBanner
+                status={streamStatus}
+                lastEventAt={lastEventAt > 0 ? lastEventAt : null}
+                lastError={streamError}
             />
 
             {servicesQuery.isError ? (
@@ -258,12 +292,16 @@ export function DashboardProjectServicesView() {
                     icon={Settings}
                     title="No services in this project yet"
                     description="A service is one thing you deploy: a web app, an API, a worker or a compose stack. Create the first one from a Git repository, an image or an upload."
-                    action={{
-                        label: 'Create your first service',
-                        onClick: () => {
-                            setCreateDialogOpen(true)
-                        },
-                    }}
+                    action={
+                        canCreateService
+                            ? {
+                                  label: 'Create your first service',
+                                  onClick: () => {
+                                      setCreateDialogOpen(true)
+                                  },
+                              }
+                            : undefined
+                    }
                 />
             ) : (
                 <>
@@ -471,6 +509,9 @@ export function DashboardProjectServicesView() {
                                                                     className="text-destructive hover:text-destructive size-8"
                                                                     title="Delete service"
                                                                     aria-label={`Delete ${service.name}`}
+                                                                    disabled={
+                                                                        !canDeleteService
+                                                                    }
                                                                     onClick={() => {
                                                                         setDeleteConfirmText(
                                                                             ''

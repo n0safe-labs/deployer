@@ -39,6 +39,7 @@ import {
     useRollbackDeployment,
     useTriggerDeployment,
 } from '@/domains/deployment/hooks'
+import { useProjectCan } from '@/lib/access/project-permissions'
 import { formatDateTime } from '@/lib/format/date'
 import {
     getErrorMessage,
@@ -68,12 +69,14 @@ import {
  * itself stays the active toggle in the header, which maps to `toggleActive`.
  */
 export function ServiceActions({
+    projectId,
     serviceId,
     providerId,
     providerConfig,
     deployments,
     selectedEnv,
 }: {
+    projectId: string
     serviceId: string
     providerId?: string | null
     providerConfig?: Record<string, unknown> | null
@@ -81,6 +84,9 @@ export function ServiceActions({
     /** The environment switcher selection; `all` falls back to production. */
     selectedEnv: string
 }) {
+    const canDeploy = useProjectCan(projectId, 'deployment:create')
+    const canCancel = useProjectCan(projectId, 'deployment:cancel')
+    const canRollback = useProjectCan(projectId, 'deployment:rollback')
     const trigger = useTriggerDeployment()
     const cancel = useCancelDeployment()
     const rollback = useRollbackDeployment()
@@ -89,12 +95,11 @@ export function ServiceActions({
 
     const running = cancellableDeployment(deployments)
     const restore = rollbackPair(deployments)
-    const targetEnvironment: DeploymentEnvironment =
-        (DEPLOYMENT_ENVIRONMENT_VALUES as readonly string[]).includes(
-            selectedEnv
-        )
-            ? (selectedEnv as DeploymentEnvironment)
-            : 'production'
+    const targetEnvironment: DeploymentEnvironment = (
+        DEPLOYMENT_ENVIRONMENT_VALUES as readonly string[]
+    ).includes(selectedEnv)
+        ? (selectedEnv as DeploymentEnvironment)
+        : 'production'
 
     const deploy = async () => {
         try {
@@ -160,62 +165,78 @@ export function ServiceActions({
 
     return (
         <div className="flex flex-wrap items-center gap-2">
-            <Button
-                size="sm"
-                onClick={() => void deploy()}
-                disabled={trigger.isPending}
-            >
-                {trigger.isPending ? (
-                    <Loader2 className="mr-1.5 size-4 animate-spin" />
-                ) : (
-                    <Play className="mr-1.5 size-4" />
-                )}
-                Deploy
-            </Button>
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button size="sm" variant="outline" aria-label="More deploy actions">
-                        Actions <ChevronDown className="ml-1.5 size-3.5" />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
-                    <DropdownMenuLabel>
-                        {targetEnvironment === 'production'
-                            ? 'Production'
-                            : targetEnvironment}
-                    </DropdownMenuLabel>
-                    <DropdownMenuItem
-                        disabled={trigger.isPending}
-                        onSelect={() => void deploy()}
-                    >
-                        <RotateCcw className="mr-2 size-4" />
-                        Redeploy latest source
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                        disabled={running === null}
-                        onSelect={() => {
-                            if (running !== null) setCancelOpen(true)
-                        }}
-                    >
-                        <XCircle className="mr-2 size-4" />
-                        {running === null
-                            ? 'Nothing to cancel'
-                            : 'Cancel running deploy…'}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                        disabled={restore === null}
-                        onSelect={() => {
-                            if (restore !== null) setRollbackOpen(true)
-                        }}
-                    >
-                        <Square className="mr-2 size-4" />
-                        {restore === null
-                            ? 'No earlier version to restore'
-                            : 'Roll back…'}
-                    </DropdownMenuItem>
-                </DropdownMenuContent>
-            </DropdownMenu>
+            {canDeploy ? (
+                <Button
+                    size="sm"
+                    onClick={() => void deploy()}
+                    disabled={trigger.isPending}
+                >
+                    {trigger.isPending ? (
+                        <Loader2 className="mr-1.5 size-4 animate-spin" />
+                    ) : (
+                        <Play className="mr-1.5 size-4" />
+                    )}
+                    Deploy
+                </Button>
+            ) : null}
+            {canDeploy || canCancel || canRollback ? (
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            aria-label="More deploy actions"
+                        >
+                            Actions <ChevronDown className="ml-1.5 size-3.5" />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56">
+                        <DropdownMenuLabel>
+                            {targetEnvironment === 'production'
+                                ? 'Production'
+                                : targetEnvironment}
+                        </DropdownMenuLabel>
+                        {canDeploy ? (
+                            <DropdownMenuItem
+                                disabled={trigger.isPending}
+                                onSelect={() => void deploy()}
+                            >
+                                <RotateCcw className="mr-2 size-4" />
+                                Redeploy latest source
+                            </DropdownMenuItem>
+                        ) : null}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                            disabled={!canCancel || running === null}
+                            onSelect={() => {
+                                if (canCancel && running !== null)
+                                    setCancelOpen(true)
+                            }}
+                        >
+                            <XCircle className="mr-2 size-4" />
+                            {running === null
+                                ? 'Nothing to cancel'
+                                : 'Cancel running deploy…'}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                            disabled={!canRollback || restore === null}
+                            onSelect={() => {
+                                if (canRollback && restore !== null)
+                                    setRollbackOpen(true)
+                            }}
+                        >
+                            <Square className="mr-2 size-4" />
+                            {restore === null
+                                ? 'No earlier version to restore'
+                                : 'Roll back…'}
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            ) : (
+                <span className="text-muted-foreground text-xs">
+                    Viewer — deploy actions are hidden.
+                </span>
+            )}
 
             <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
                 <DialogContent>
@@ -256,7 +277,9 @@ export function ServiceActions({
             <Dialog open={rollbackOpen} onOpenChange={setRollbackOpen}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>Roll back to the previous version?</DialogTitle>
+                        <DialogTitle>
+                            Roll back to the previous version?
+                        </DialogTitle>
                         <DialogDescription>
                             {restore === null
                                 ? 'There is no earlier successful deployment to restore.'
@@ -302,8 +325,8 @@ export function ServiceActions({
                                                         ''
                                                 ).getTime() -
                                                     new Date(
-                                                        restore.target.createdAt ??
-                                                            ''
+                                                        restore.target
+                                                            .createdAt ?? ''
                                                     ).getTime()
                                             )
                                         )}{' '}

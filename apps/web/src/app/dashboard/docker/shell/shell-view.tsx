@@ -1,11 +1,18 @@
 'use client'
 
-import { TerminalSquare } from 'lucide-react'
+import { ShieldAlert, TerminalSquare } from 'lucide-react'
 import { useMemo, useState } from 'react'
+
+import {
+    Alert,
+    AlertDescription,
+    AlertTitle,
+} from '@n0safe-labs/ui/components/shadcn/alert'
 
 import { EmptyState } from '@/components/dashboard'
 import { useDockerContainerList } from '@/domains/docker/hooks'
 import { useDockerLiveRefetch } from '@/domains/docker/use-docker-live'
+import { useCan } from '@/lib/access/permissions'
 import { AuthDashboardDockerContainers } from '@/routes'
 
 import { DockerEngineError } from '../_components/docker-engine-error'
@@ -18,6 +25,7 @@ const CONTAINER_LIST_INPUT = { query: { limit: 100, offset: 0 } } as const
 
 export function DockerShellView() {
     const { nodeName } = useDockerNode()
+    const canExec = useCan('container:exec')
     const listQuery = useDockerContainerList(CONTAINER_LIST_INPUT)
     const { refetch } = listQuery
     const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -49,6 +57,20 @@ export function DockerShellView() {
     )
     const selected =
         running.find((container) => container.id === selectedId) ?? null
+
+    if (!canExec) {
+        return (
+            <Alert role="alert" className="max-w-2xl">
+                <ShieldAlert className="size-4" />
+                <AlertTitle>Requires maintainer</AlertTitle>
+                <AlertDescription>
+                    Opening a shell needs `container:exec`, which platform
+                    viewers do not hold. You can still read container logs from
+                    the Containers page.
+                </AlertDescription>
+            </Alert>
+        )
+    }
 
     if (listQuery.isLoading)
         return (

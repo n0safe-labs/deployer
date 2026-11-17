@@ -1,6 +1,6 @@
 'use client'
 
-import { Copy, Network, Plus, Star, Trash2 } from 'lucide-react'
+import { Network, Plus, Star, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -18,7 +18,6 @@ import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 import { EmptyState, StatusBadge } from '@/components/dashboard'
 import {
     useCloudflareDeleteTunnel,
-    useCloudflareGetTunnelToken,
     useCloudflareTunnels,
     useCloudflareZones,
 } from '@/domains/dns-providers/hooks'
@@ -29,7 +28,7 @@ import { AuthDashboardNetworkIngress } from '@/routes'
 import { RemoveAccountDialog } from '../../../../_components/remove-account-dialog'
 import { ProviderLoadError } from '../../../../_components/states'
 
-import { CreateTunnelDialog, TunnelTokenDialog } from './tunnel-dialogs'
+import { CreateTunnelDialog } from './tunnel-dialogs'
 
 /** Cloudflare reports `inactive` for a tunnel with no connector: say that, not "Inactive". */
 const TUNNEL_LABEL = {
@@ -49,7 +48,6 @@ export function TunnelsTab({ providerId }: { providerId: string }) {
     const zonesError = zonesQuery.data?.error ?? null
     const { data: ingress } = useIngress()
     const deleteTunnel = useCloudflareDeleteTunnel()
-    const getToken = useCloudflareGetTunnelToken()
 
     const stackTunnelId = useMemo(
         () =>
@@ -60,37 +58,11 @@ export function TunnelsTab({ providerId }: { providerId: string }) {
     )
 
     const [createOpen, setCreateOpen] = useState(false)
-    const [token, setToken] = useState<{ name: string; value: string } | null>(
-        null
-    )
-    const [fetchingTokenFor, setFetchingTokenFor] = useState<string | null>(
-        null
-    )
     const [removing, setRemoving] = useState<{
         id: string
         name: string
     } | null>(null)
     const [removeError, setRemoveError] = useState<string | null>(null)
-
-    const showToken = async (id: string, name: string) => {
-        setFetchingTokenFor(id)
-        try {
-            const result = await getToken.mutateAsync({
-                params: { providerId, id },
-            })
-            if (result.token) setToken({ name, value: result.token })
-            else toast.error('Cloudflare returned no run token for this tunnel')
-        } catch (err) {
-            toast.error('Could not fetch the run token', {
-                description: getErrorMessage(
-                    err,
-                    'Cloudflare refused the request.'
-                ),
-            })
-        } finally {
-            setFetchingTokenFor(null)
-        }
-    }
 
     const confirmRemove = async () => {
         if (!removing) return
@@ -242,22 +214,13 @@ export function TunnelsTab({ providerId }: { providerId: string }) {
                                             ))
                                         )}
                                     </div>
+                                    <p className="text-muted-foreground text-xs">
+                                        The run token is not readable from the
+                                        dashboard: it is delivered to the
+                                        connector server-side and never returned
+                                        to a client.
+                                    </p>
                                     <div className="flex flex-wrap gap-2">
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={
-                                                fetchingTokenFor === tunnel.id
-                                            }
-                                            onClick={() =>
-                                                void showToken(tunnel.id, label)
-                                            }
-                                        >
-                                            <Copy className="mr-1.5 size-3.5" />
-                                            {fetchingTokenFor === tunnel.id
-                                                ? 'Fetching…'
-                                                : 'Run token'}
-                                        </Button>
                                         <Button
                                             size="sm"
                                             variant="ghost"
@@ -288,15 +251,6 @@ export function TunnelsTab({ providerId }: { providerId: string }) {
                     zonesError={zonesError}
                     onClose={() => {
                         setCreateOpen(false)
-                    }}
-                />
-            ) : null}
-            {token ? (
-                <TunnelTokenDialog
-                    tunnelName={token.name}
-                    token={token.value}
-                    onClose={() => {
-                        setToken(null)
                     }}
                 />
             ) : null}

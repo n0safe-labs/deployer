@@ -236,6 +236,20 @@ export const projectsFixtures: FixtureMap = {
             }),
         ]),
     },
+    useDeploymentStream: { empty: [], populated: [] },
+    useServiceDeploymentStream: { empty: [], populated: [] },
+    useProjectDeploymentStream: {
+        empty: undefined,
+        raw: () => ({ status: 'connected', lastEventAt: null, error: null }),
+    },
+    useProjectStreamInvalidation: {
+        empty: undefined,
+        raw: () => ({ status: 'connected', lastEventAt: null, error: null }),
+    },
+    useServiceStreamInvalidation: {
+        empty: undefined,
+        raw: () => ({ status: 'connected', lastEventAt: null, error: null }),
+    },
     useProjectEnvironments: {
         empty: { environments: [] },
         populated: {
@@ -321,10 +335,9 @@ export const projectsFixtures: FixtureMap = {
     useProjectDomainMappingsForProjects: {
         empty: [],
         raw: (state, args) =>
-            perProjectQuery(
-                state,
-                [projectDomain({ domain: 'app.example.test' })],
-            )(args),
+            perProjectQuery(state, [
+                projectDomain({ domain: 'app.example.test' }),
+            ])(args),
     },
     useServiceDomains: { empty: [], populated: [] },
 }

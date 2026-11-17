@@ -7,15 +7,12 @@ import { AuthDashboardProjectsProjectIdServicesServiceIdLogs } from '@/routes'
 import { DashboardServiceLogsView, LIST_INPUT } from './logs-view'
 
 /**
- * Service → Activity (logs).
+ * Service → Logs.
  *
- * The event list is derived from two reads: the deployment history and the Docker
- * containers of this host. Both are prefetched with the same inputs the view's
- * `useDockerDeploymentList` / `useDockerContainerList` use (the container hook
- * always fills `filter`, hence the empty object).
- *
- * The mesh event stream is NOT prefetched: it is an SSE observable store, not a
- * request-time read.
+ * `Output` is the process/deploy output and needs only the deployment history
+ * plus this host's Docker containers, so those two reads are prefetched. The
+ * container log stream and the deployment stream are SSE observables, not
+ * request-time reads, and stay in the client.
  */
 
 export default AuthDashboardProjectsProjectIdServicesServiceIdLogs.Route(

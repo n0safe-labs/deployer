@@ -9,9 +9,12 @@
 import { useQuery, useMutation, useSuspenseQuery } from '@tanstack/react-query'
 
 import { wrapWithInvalidations } from '../shared/helpers'
+import { useStreamedInvalidation } from '../shared/use-streamed-invalidation'
 
 import { deploymentEndpoints } from './endpoints'
 import { deploymentInvalidations } from './invalidations'
+
+import type { QueryKey } from '@tanstack/react-query'
 
 const enhancedDeployment = wrapWithInvalidations(
     deploymentEndpoints,
@@ -77,6 +80,70 @@ export function useDeploymentLogs(
         }),
         enabled: isIdUsable(deploymentId),
     })
+}
+
+/**
+ * The live lifecycle of ONE deployment (`deployment.stream`).
+ *
+ * Replays the recent events on subscribe and then streams `statusChanged` /
+ * `logAppended` / `completed`. The streamed hook accumulates the events, so the
+ * caller can derive both the newest status and the log tail without polling.
+ */
+export function useDeploymentStream(
+    deploymentId: string,
+    options?: { enabled?: boolean }
+) {
+    return useQuery(
+        deploymentEndpoints.stream.experimental_streamedObservableOptions({
+            input: {
+                params: { id: deploymentId },
+                query: { replay: true, replayLimit: 500 },
+            },
+            enabled: isIdUsable(deploymentId) && (options?.enabled ?? true),
+            refetchInterval: false,
+        })
+    )
+}
+
+/** All deployments of a service (`deployment.streamService`). */
+export function useServiceDeploymentStream(
+    serviceId: string,
+    options?: { enabled?: boolean }
+) {
+    return useQuery(
+        deploymentEndpoints.streamService.experimental_streamedObservableOptions(
+            {
+                input: {
+                    params: { serviceId },
+                    query: { replay: false, replayLimit: 100 },
+                },
+                enabled: isIdUsable(serviceId) && (options?.enabled ?? true),
+                refetchInterval: false,
+            }
+        )
+    )
+}
+
+const DEPLOYMENT_LIST_KEYS: readonly QueryKey[] = [
+    deploymentEndpoints.list.key(),
+    deploymentEndpoints.findById.key(),
+]
+
+/**
+ * A project's deployment events → invalidate the deployment caches.
+ *
+ * `WEB-031`: the list stops polling; an event emitted elsewhere (another tab,
+ * the CLI, a webhook) refetches exactly what the page shows.
+ */
+export function useProjectDeploymentStream(projectId: string) {
+    const enabled = isIdUsable(projectId)
+    const options =
+        deploymentEndpoints.streamQuery.experimental_streamedObservableOptions({
+            input: { query: { projectId, replay: false } },
+            enabled,
+            refetchInterval: false,
+        })
+    return useStreamedInvalidation(options, DEPLOYMENT_LIST_KEYS, enabled)
 }
 
 export function useDeploymentRollbackHistory(deploymentId: string) {

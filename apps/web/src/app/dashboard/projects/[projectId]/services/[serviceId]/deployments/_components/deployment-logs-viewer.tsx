@@ -6,7 +6,6 @@ import {
     Download,
     Pause,
     Play,
-    RefreshCw,
     ScrollText,
     WrapText,
 } from 'lucide-react'
@@ -15,12 +14,28 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Toggle } from '@n0safe-labs/ui/components/shadcn/toggle'
 
-import { EmptyState, Freshness, LineSkeleton } from '@/components/dashboard'
-import { useDeploymentLogs } from '@/domains/deployment/hooks'
+import type { DeploymentLog } from '@deployer/contracts-entities'
+
+import {
+    EmptyState,
+    Freshness,
+    LineSkeleton,
+    StreamReconnectBanner,
+} from '@/components/dashboard'
+import type { StreamConnectionStatus } from '@/components/dashboard/freshness'
+import {
+    useDeploymentLogs,
+    useDeploymentStream,
+} from '@/domains/deployment/hooks'
 import { formatDateTime } from '@/lib/format/date'
 
 import { InlineError } from '../../../../../_components/workload/WorkloadStates'
 import { isInProgress } from '../../../../../_utils/workload'
+import {
+    mergeDeploymentLogs,
+    streamedLogs,
+    streamedStatus,
+} from '../_utils/deployment-logs'
 
 const LEVEL_CLASS: Record<string, string> = {
     error: 'text-red-300',
@@ -30,8 +45,12 @@ const LEVEL_CLASS: Record<string, string> = {
 }
 
 /**
- * Real build/deploy output of ONE deployment (`deployment.getLogs`). Follows the
- * newest line while the run is in progress; pause, wrap, copy and download.
+ * Real build/deploy output of ONE deployment (`deployment.getLogs` plus the
+ * `deployment.stream` tail). The REST read is the history; the stream appends
+ * `logAppended` events and moves the status, so no polling is involved.
+ *
+ * Lines are followed while the run is in progress; pause, wrap, copy and
+ * download are unchanged.
  */
 export function DeploymentLogsViewer({
     deploymentId,
@@ -40,41 +59,56 @@ export function DeploymentLogsViewer({
     deploymentId: string
     status: string
 }) {
-    const running = isInProgress(status)
     const [wrap, setWrap] = useState(true)
-    const [follow, setFollow] = useState(running)
+    const [follow, setFollow] = useState(() => isInProgress(status))
     const [paused, setPaused] = useState(false)
+    const [pausedSnapshot, setPausedSnapshot] = useState<
+        readonly DeploymentLog[] | null
+    >(null)
     const [copied, setCopied] = useState(false)
     const viewportRef = useRef<HTMLDivElement | null>(null)
 
+    const stream = useDeploymentStream(deploymentId)
     const query = useDeploymentLogs(deploymentId, { limit: 500, offset: 0 })
-    const logs = useMemo(() => query.data?.logs ?? [], [query.data])
 
-    // Poll while the run is live and the operator has not paused.
-    const { refetch } = query
-    useEffect(() => {
-        if (!running || paused) return
-        const id = window.setInterval(() => {
-            void refetch()
-        }, 4000)
-        return () => {
-            window.clearInterval(id)
-        }
-    }, [running, paused, refetch])
+    const liveStatus = useMemo(
+        () => streamedStatus(stream.data ?? [], status),
+        [status, stream.data]
+    )
+    const running = isInProgress(liveStatus)
+
+    const logs = useMemo(
+        () =>
+            mergeDeploymentLogs(
+                query.data?.logs ?? [],
+                streamedLogs(stream.data ?? [])
+            ),
+        [query.data, stream.data]
+    )
+    const displayedLogs = paused ? (pausedSnapshot ?? logs) : logs
 
     useEffect(() => {
         if (follow && viewportRef.current)
             viewportRef.current.scrollTop = viewportRef.current.scrollHeight
-    }, [logs, follow])
+    }, [displayedLogs, follow])
 
     const lines = useMemo(
         () =>
-            logs.map(
+            displayedLogs.map(
                 (l) =>
                     `${formatDateTime(l.timestamp)} [${l.level}]${l.phase ? ` [${l.phase}]` : ''} ${l.message}`
             ),
-        [logs]
+        [displayedLogs]
     )
+
+    const lastEventAt = logs.at(-1)?.timestamp ?? null
+    const streamState: StreamConnectionStatus = stream.isError
+        ? 'error'
+        : stream.fetchStatus === 'fetching'
+          ? 'connected'
+          : stream.isLoading
+            ? 'connecting'
+            : 'disconnected'
 
     if (query.isError) {
         return (
@@ -94,7 +128,14 @@ export function DeploymentLogsViewer({
                         variant="outline"
                         size="sm"
                         pressed={paused}
-                        onPressedChange={setPaused}
+                        onPressedChange={(value) => {
+                            if (value) {
+                                setPausedSnapshot(logs)
+                            } else {
+                                setPausedSnapshot(null)
+                            }
+                            setPaused(value)
+                        }}
                         aria-label={
                             paused
                                 ? 'Resume live updates'
@@ -173,40 +214,38 @@ export function DeploymentLogsViewer({
                 >
                     <Download className="size-3.5" /> Download
                 </Button>
-                <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 gap-1.5"
-                    onClick={() => void query.refetch()}
-                    disabled={query.isFetching}
-                >
-                    <RefreshCw
-                        className={`size-3.5 ${query.isFetching ? 'animate-spin motion-reduce:animate-none' : ''}`}
-                    />{' '}
-                    Refresh
-                </Button>
                 <span
                     className="text-muted-foreground ml-auto flex items-center gap-2 text-sm"
                     role="status"
                 >
                     {query.isLoading
                         ? 'Loading…'
-                        : `${String(logs.length)} line${logs.length === 1 ? '' : 's'}${query.data?.hasMore ? ' (first 500)' : ''}`}
+                        : `${String(displayedLogs.length)} line${displayedLogs.length === 1 ? '' : 's'}${query.data?.hasMore ? ' · history window full' : ''}`}
                 </span>
-                {running && !paused ? (
+                {running ? (
                     <Freshness
-                        dataUpdatedAt={query.dataUpdatedAt}
+                        dataUpdatedAt={Math.max(
+                            query.dataUpdatedAt,
+                            stream.dataUpdatedAt
+                        )}
                         staleAfterMs={10_000}
                     />
                 ) : null}
-                {!running && logs.length > 0 ? (
+                {!running && displayedLogs.length > 0 ? (
                     <span className="text-muted-foreground text-xs">
                         Stream ended — this run is finished and its output is
                         final.
                     </span>
                 ) : null}
             </div>
+
+            {streamState === 'connected' ? null : (
+                <StreamReconnectBanner
+                    status={streamState}
+                    lastEventAt={lastEventAt}
+                    lastError={stream.error?.message ?? null}
+                />
+            )}
 
             {query.isLoading ? (
                 <div className="border-border/60 rounded-md border bg-[#070b14] p-3">
@@ -225,7 +264,7 @@ export function DeploymentLogsViewer({
                     }
                     description={
                         running
-                            ? 'The run has started but has not written a log line yet. This view refreshes every 4 seconds unless you pause it.'
+                            ? 'The run has started but has not written a log line yet. New lines stream in as the build writes them.'
                             : 'This run ended without writing a build or deploy line. Output is kept only for runs that produced some.'
                     }
                     compact
@@ -238,7 +277,7 @@ export function DeploymentLogsViewer({
                     aria-label="Deployment logs"
                     className={`border-border/60 max-h-96 overflow-auto rounded-md border bg-[#070b14] p-3 font-mono text-xs ${wrap ? 'break-words whitespace-pre-wrap' : 'whitespace-pre'}`}
                 >
-                    {logs.map((l, index) => (
+                    {displayedLogs.map((l, index) => (
                         <p
                             key={l.id}
                             className={LEVEL_CLASS[l.level] ?? 'text-slate-100'}

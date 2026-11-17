@@ -1,6 +1,5 @@
 'use client'
 
-import { Copy } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
@@ -25,8 +24,6 @@ import {
 
 import { useCloudflareCreateTunnel } from '@/domains/dns-providers/hooks'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
-
-import { SecretInput } from '../../../../_components/secret-input'
 
 export interface ZoneOption {
     id: string
@@ -201,83 +198,6 @@ export function CreateTunnelDialog({
                         disabled={createTunnel.isPending}
                     >
                         {createTunnel.isPending ? 'Creating…' : 'Create tunnel'}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
-    )
-}
-
-/** Shows a tunnel's run token masked, with reveal and copy. Whoever holds it can run the tunnel. */
-export function TunnelTokenDialog({
-    tunnelName,
-    token,
-    onClose,
-}: {
-    tunnelName: string
-    token: string
-    onClose: () => void
-}) {
-    const copy = async () => {
-        try {
-            await navigator.clipboard.writeText(token)
-            toast.success('Tunnel token copied')
-        } catch {
-            toast.error('Could not copy', {
-                description: 'Reveal the token and copy it by hand.',
-            })
-        }
-    }
-    return (
-        <Dialog
-            open
-            onOpenChange={(open) => {
-                if (!open) onClose()
-            }}
-        >
-            <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-                <DialogHeader>
-                    <DialogTitle>Run token for {tunnelName}</DialogTitle>
-                    <DialogDescription>
-                        Anyone with this token can run this tunnel. Treat it
-                        like a password.
-                    </DialogDescription>
-                </DialogHeader>
-                <div className="space-y-3">
-                    <div className="flex items-start gap-2">
-                        <div className="min-w-0 flex-1">
-                            <SecretInput
-                                id="tun-token"
-                                value={token}
-                                onChange={() => undefined}
-                            />
-                        </div>
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            aria-label="Copy tunnel token"
-                            onClick={() => void copy()}
-                        >
-                            <Copy className="size-4" />
-                        </Button>
-                    </div>
-                    <ol className="text-muted-foreground list-inside list-decimal space-y-1 text-sm">
-                        <li>
-                            On the node, run{' '}
-                            <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs break-all">
-                                cloudflared tunnel --no-autoupdate run --token
-                                &lt;TOKEN&gt;
-                            </code>
-                        </li>
-                        <li>
-                            Cloudflare reports the tunnel healthy once a
-                            connector connects.
-                        </li>
-                    </ol>
-                </div>
-                <DialogFooter>
-                    <Button variant="outline" onClick={onClose}>
-                        Close
                     </Button>
                 </DialogFooter>
             </DialogContent>

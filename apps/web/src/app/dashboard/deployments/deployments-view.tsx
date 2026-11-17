@@ -37,6 +37,7 @@ import {
     FilteredEmptyState,
     StatStrip,
     StatStripItem,
+    Freshness,
 } from '@/components/dashboard'
 import { usePersistedViewState } from '@/components/dashboard/persisted-state'
 import { useNow } from '@/components/dashboard/use-now'
@@ -229,6 +230,9 @@ export function DeploymentsView() {
                 badge={<ScopeLabel scope={isNodeSelected ? 'node' : 'mesh'} />}
                 actions={
                     <>
+                        <Freshness
+                            dataUpdatedAt={deploymentsQuery.dataUpdatedAt}
+                        />
                         <Button
                             type="button"
                             variant="outline"

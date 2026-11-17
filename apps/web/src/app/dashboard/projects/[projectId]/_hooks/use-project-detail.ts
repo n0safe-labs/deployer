@@ -90,17 +90,19 @@ export function useProjectDetail() {
     })
 
     // Deployments
-    const { data: deploymentsData, refetch: refetchDeployments } =
-        useDeploymentList({
-            query: {
-                filter: {
-                    projectId: { operator: 'eq' as const, value: projectId },
-                },
-                limit: 50,
-                offset: 0,
+    const {
+        data: deploymentsData,
+        refetch: refetchDeployments,
+        dataUpdatedAt: deploymentsUpdatedAt,
+    } = useDeploymentList({
+        query: {
+            filter: {
+                projectId: { operator: 'eq' as const, value: projectId },
             },
-        })
-
+            limit: 50,
+            offset: 0,
+        },
+    })
     const project = useMemo(() => projectData ?? null, [projectData])
     const deployments = useMemo(
         () => deploymentsData?.data ?? [],
@@ -131,6 +133,7 @@ export function useProjectDetail() {
         localServices,
         subServiceNodes,
         deployments,
+        deploymentsUpdatedAt,
         dependencies,
         isLoading: projectLoading || servicesLoading,
         error: projectError,

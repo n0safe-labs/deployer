@@ -6,6 +6,7 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { statusLabel } from '@/components/dashboard'
+import { useCan } from '@/lib/access/permissions'
 import { cn } from '@/lib/utils'
 
 import { DockerExportActions } from '../../_components/docker-page-utilities'
@@ -71,6 +72,7 @@ export function ContainersToolbar({
     onCreate: () => void
     onRefresh: () => void
 }) {
+    const canWrite = useCan('container:write')
     return (
         <div className="border-border/60 bg-background/70 space-y-2 border-b px-3 py-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -170,7 +172,17 @@ export function ContainersToolbar({
                         />
                         Refresh
                     </Button>
-                    <Button type="button" size="sm" onClick={onCreate}>
+                    <Button
+                        type="button"
+                        size="sm"
+                        onClick={onCreate}
+                        disabled={!canWrite}
+                        title={
+                            canWrite
+                                ? undefined
+                                : 'Requires maintainer — creating containers needs container:write'
+                        }
+                    >
                         <Plus />
                         Create container
                     </Button>

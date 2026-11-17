@@ -4,6 +4,8 @@ export interface ProjectLite {
     id: string
     name: string
     description: string | null
+    /** Present on the API entity; optional here so older stubs still type-check. */
+    ownerId?: string
     createdAt: string
     updatedAt: string
 }

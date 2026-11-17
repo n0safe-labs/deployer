@@ -9,9 +9,12 @@
 import { useQuery, useMutation } from '@tanstack/react-query'
 
 import { wrapWithInvalidations } from '../shared/helpers'
+import { useStreamedInvalidation } from '../shared/use-streamed-invalidation'
 
 import { serviceEndpointOperations, serviceEndpoints } from './endpoints'
 import { serviceInvalidations } from './invalidations'
+
+import type { QueryKey } from '@tanstack/react-query'
 
 const enhancedService = wrapWithInvalidations(
     serviceEndpointOperations,
@@ -36,6 +39,23 @@ export function useServiceList(
     input: Parameters<typeof serviceEndpoints.crud.list.call>[0]
 ) {
     return useQuery(serviceEndpoints.crud.list.queryOptions({ input }))
+}
+
+const SERVICE_STREAM_KEYS: readonly QueryKey[] = [
+    serviceEndpointOperations.list.key(),
+    serviceEndpointOperations.findById.key(),
+]
+
+/** A project's service events → invalidate the service caches (`WEB-031`). */
+export function useServiceStreamInvalidation(projectId: string) {
+    const enabled = isServiceIdUsable(projectId)
+    const options =
+        serviceEndpoints.streams.query.experimental_streamedObservableOptions({
+            input: { query: { projectId, replay: false } },
+            enabled,
+            refetchInterval: false,
+        })
+    return useStreamedInvalidation(options, SERVICE_STREAM_KEYS, enabled)
 }
 
 export function useService(serviceId: string) {

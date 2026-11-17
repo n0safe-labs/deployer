@@ -35,10 +35,12 @@ import {
     PageHeader,
     EmptyState,
     FilteredEmptyState,
+    Freshness,
     ScopeLabel,
     StatStrip,
     StatStripItem,
     StatusBadge,
+    StreamReconnectBanner,
 } from '@/components/dashboard'
 import { useDeploymentList } from '@/domains/deployment/hooks'
 import {
@@ -46,8 +48,11 @@ import {
     useCreateProject,
     useUpdateProject,
     useDeleteProject,
+    useProjectStreamInvalidation,
 } from '@/domains/project/hooks'
 import { useServiceList } from '@/domains/service/hooks'
+import { useCan } from '@/lib/access/permissions'
+import { useSession } from '@/lib/auth'
 import {
     AuthDashboardDeployments,
     AuthDashboardProjectsProjectId,
@@ -97,6 +102,14 @@ export function DashboardProjectsView() {
     const createProject = useCreateProject()
     const updateProject = useUpdateProject()
     const deleteProject = useDeleteProject()
+    const { data: session } = useSession()
+    const stream = useProjectStreamInvalidation(session?.user.id ?? null)
+    const canCreateProject = useCan('project:create')
+    const canManageAnyProject = useCan('project:write')
+    const canDeleteAnyProject = useCan('project:delete')
+    const currentUserId = session?.user.id ?? null
+    const ownsProject = (ownerId: string | undefined) =>
+        currentUserId !== null && ownerId === currentUserId
 
     const [search, setSearch] = useState('')
     const [sort, setSort] = useState<ProjectSortKey>('updated')
@@ -210,6 +223,9 @@ export function DashboardProjectsView() {
                 badge={<ScopeLabel scope="mesh" />}
                 actions={
                     <>
+                        <Freshness
+                            dataUpdatedAt={projectsQuery.dataUpdatedAt}
+                        />
                         <Button asChild variant="outline">
                             <AuthDashboardDeployments.Link>
                                 All deployments
@@ -219,12 +235,19 @@ export function DashboardProjectsView() {
                             onClick={() => {
                                 setDialog({ kind: 'create' })
                             }}
+                            disabled={!canCreateProject}
                         >
                             <Plus className="mr-1.5 size-4" />
                             New project
                         </Button>
                     </>
                 }
+            />
+
+            <StreamReconnectBanner
+                status={stream.status}
+                lastEventAt={stream.lastEventAt}
+                lastError={stream.error?.message ?? null}
             />
 
             {projects.length > 0 ? (
@@ -272,12 +295,16 @@ export function DashboardProjectsView() {
                     icon={FolderKanban}
                     title="No projects yet"
                     description="A project is where your services live. Create one, then add a service from a Git repository, an image or an upload."
-                    action={{
-                        label: 'Create your first project',
-                        onClick: () => {
-                            setDialog({ kind: 'create' })
-                        },
-                    }}
+                    action={
+                        canCreateProject
+                            ? {
+                                  label: 'Create your first project',
+                                  onClick: () => {
+                                      setDialog({ kind: 'create' })
+                                  },
+                              }
+                            : undefined
+                    }
                 />
             ) : (
                 <Card>
@@ -468,6 +495,12 @@ export function DashboardProjectsView() {
                                                                 className="size-8"
                                                                 aria-label={`Rename ${project.name}`}
                                                                 title="Rename"
+                                                                disabled={
+                                                                    !canManageAnyProject &&
+                                                                    !ownsProject(
+                                                                        project.ownerId
+                                                                    )
+                                                                }
                                                                 onClick={() => {
                                                                     setDialog({
                                                                         kind: 'edit',
@@ -483,6 +516,12 @@ export function DashboardProjectsView() {
                                                                 className="text-destructive hover:text-destructive size-8"
                                                                 aria-label={`Delete ${project.name}`}
                                                                 title="Delete"
+                                                                disabled={
+                                                                    !canDeleteAnyProject &&
+                                                                    !ownsProject(
+                                                                        project.ownerId
+                                                                    )
+                                                                }
                                                                 onClick={() => {
                                                                     setDialog({
                                                                         kind: 'delete',

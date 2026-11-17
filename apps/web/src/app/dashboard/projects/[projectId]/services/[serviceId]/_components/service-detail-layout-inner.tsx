@@ -14,6 +14,7 @@ import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
 
+import { ProjectViewerNote } from '@/components/auth/RequireProjectPermission'
 import { PageHeader } from '@/components/dashboard'
 import { useDeploymentList } from '@/domains/deployment/hooks'
 import { useDockerContainerList } from '@/domains/docker/hooks'
@@ -23,6 +24,10 @@ import {
 } from '@/domains/project/hooks'
 import { useIngress } from '@/domains/reachability/hooks'
 import { useService, useToggleServiceActive } from '@/domains/service/hooks'
+import {
+    useIsProjectViewer,
+    useProjectCan,
+} from '@/lib/access/project-permissions'
 import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
@@ -112,6 +117,8 @@ export function ServiceDetailLayoutInner({
         query: { limit: 500, offset: 0 },
     })
     const { env, setEnv } = useServiceEnv()
+    const canUpdateService = useProjectCan(projectId, 'service:update')
+    const isViewer = useIsProjectViewer(projectId)
 
     const allDeployments = useMemo(
         () => deploymentsData?.data ?? [],
@@ -123,8 +130,7 @@ export function ServiceDetailLayoutInner({
     )
     const newest = newestDeployment(scopedDeployments)
     const environments = useMemo(
-        () =>
-            enabledServiceEnvironments(envLinksData?.links ?? [], serviceId),
+        () => enabledServiceEnvironments(envLinksData?.links ?? [], serviceId),
         [envLinksData, serviceId]
     )
 
@@ -370,13 +376,17 @@ export function ServiceDetailLayoutInner({
                                 {deploymentsLoading ? (
                                     'Last deploy: loading…'
                                 ) : newest === null ? (
-                                    env === 'all'
-                                        ? 'No deployments yet'
-                                        : `No deployments in ${env} yet`
+                                    env === 'all' ? (
+                                        'No deployments yet'
+                                    ) : (
+                                        `No deployments in ${env} yet`
+                                    )
                                 ) : (
                                     <>
                                         Last deploy:{' '}
-                                        <RelativeTime value={newest.createdAt} />
+                                        <RelativeTime
+                                            value={newest.createdAt}
+                                        />
                                         {newest.triggeredBy
                                             ? ` by ${newest.triggeredBy}`
                                             : ''}
@@ -391,9 +401,7 @@ export function ServiceDetailLayoutInner({
                             <span className="inline-flex items-center gap-1">
                                 URL <ServiceUrl state={publicUrl} />
                             </span>
-                            <span
-                                title="Local node only: replicas on other nodes are not visible to this API yet."
-                            >
+                            <span title="Local node only: replicas on other nodes are not visible to this API yet.">
                                 {containers.isLoading
                                     ? 'Replicas: loading…'
                                     : replicaHealth.total === 0
@@ -423,25 +431,30 @@ export function ServiceDetailLayoutInner({
                         />
                     ) : null}
                     <ServiceActions
+                        projectId={projectId}
                         serviceId={serviceId}
                         providerId={service.providerId}
                         providerConfig={service.providerConfig}
                         deployments={scopedDeployments}
                         selectedEnv={env}
                     />
-                    <label className="text-muted-foreground flex items-center gap-2 text-xs">
-                        {isActive ? 'Switched on' : 'Switched off'}
-                        <Switch
-                            aria-label="Switch this service on or off"
-                            checked={isActive}
-                            onCheckedChange={() => {
-                                void handleToggleActive()
-                            }}
-                            disabled={toggleActive.isPending}
-                        />
-                    </label>
+                    {canUpdateService ? (
+                        <label className="text-muted-foreground flex items-center gap-2 text-xs">
+                            {isActive ? 'Switched on' : 'Switched off'}
+                            <Switch
+                                aria-label="Switch this service on or off"
+                                checked={isActive}
+                                onCheckedChange={() => {
+                                    void handleToggleActive()
+                                }}
+                                disabled={toggleActive.isPending}
+                            />
+                        </label>
+                    ) : null}
                 </div>
             </div>
+
+            {isViewer ? <ProjectViewerNote /> : null}
 
             {/* ── Section navigation ── */}
             <ServiceSectionNav

@@ -60,6 +60,8 @@ import {
     StatusBadge,
     EmptyState,
     FilteredEmptyState,
+    Freshness,
+    StreamReconnectBanner,
 } from '@/components/dashboard'
 import { PageSkeleton } from '@/components/dashboard/Skeletons'
 import {
@@ -68,10 +70,12 @@ import {
     useRollbackDeployment,
     useRetryDeployment,
     useDeleteDeployment,
+    useProjectDeploymentStream,
 } from '@/domains/deployment/hooks'
 import { useProjectEnvironments } from '@/domains/project/hooks'
 import { filterProjectTopLevelServices } from '@/domains/service/hierarchy'
 import { useServiceList } from '@/domains/service/hooks'
+import { useProjectCan } from '@/lib/access/project-permissions'
 import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
@@ -110,9 +114,19 @@ const triggerSchema = z.object({
 })
 
 export function ProjectDeploymentsView() {
-    const { projectId, deployments, isLoading, error, refetchDeployments } =
-        useProjectDetail()
+    const {
+        projectId,
+        deployments,
+        deploymentsUpdatedAt,
+        isLoading,
+        error,
+        refetchDeployments,
+    } = useProjectDetail()
     const { filters, setFilters } = useDeploymentFilters()
+    const deploymentStream = useProjectDeploymentStream(projectId)
+    const canDeploy = useProjectCan(projectId, 'deployment:create')
+    const canCancel = useProjectCan(projectId, 'deployment:cancel')
+    const canRollback = useProjectCan(projectId, 'deployment:rollback')
 
     const triggerDeployment = useTriggerDeployment()
     const cancelDeployment = useCancelDeployment()
@@ -370,22 +384,30 @@ export function ProjectDeploymentsView() {
 
     return (
         <>
+            <StreamReconnectBanner
+                status={deploymentStream.status}
+                lastEventAt={deploymentStream.lastEventAt}
+                lastError={deploymentStream.error?.message ?? null}
+            />
             <Card>
                 <CardHeader className="flex flex-row items-center justify-between">
                     <div>
                         <CardTitle>Deployments</CardTitle>
-                        <CardDescription>
+                        <CardDescription className="flex flex-wrap items-center gap-2">
                             {filteredDeployments.length} deployment
                             {filteredDeployments.length !== 1 ? 's' : ''}
+                            <Freshness dataUpdatedAt={deploymentsUpdatedAt} />
                         </CardDescription>
                     </div>
                     <Dialog open={triggerOpen} onOpenChange={setTriggerOpen}>
-                        <DialogTrigger asChild>
-                            <Button size="sm">
-                                <Rocket className="mr-2 size-4" />
-                                New Deployment
-                            </Button>
-                        </DialogTrigger>
+                        {canDeploy ? (
+                            <DialogTrigger asChild>
+                                <Button size="sm">
+                                    <Rocket className="mr-2 size-4" />
+                                    New Deployment
+                                </Button>
+                            </DialogTrigger>
+                        ) : null}
                         <DialogContent className="sm:max-w-md">
                             <DialogHeader>
                                 <DialogTitle>Trigger Deployment</DialogTitle>
@@ -455,7 +477,9 @@ export function ProjectDeploymentsView() {
                                                                     className="capitalize"
                                                                 >
                                                                     <span className="inline-flex items-center gap-2">
-                                                                        {env.name}
+                                                                        {
+                                                                            env.name
+                                                                        }
                                                                         {env.kind
                                                                             ? ` · ${env.kind}`
                                                                             : ''}
@@ -489,7 +513,8 @@ export function ProjectDeploymentsView() {
                                             environmentsByName.get(
                                                 environmentName
                                             )
-                                        if (!isEnvironmentPaused(env)) return null
+                                        if (!isEnvironmentPaused(env))
+                                            return null
                                         return (
                                             <Alert>
                                                 <Pause className="size-4" />
@@ -534,7 +559,10 @@ export function ProjectDeploymentsView() {
                                 </Button>
                                 <triggerForm.Subscribe
                                     selector={(s) =>
-                                        [s.isSubmitting, s.values.environment] as const
+                                        [
+                                            s.isSubmitting,
+                                            s.values.environment,
+                                        ] as const
                                     }
                                 >
                                     {([isSubmitting, environmentName]) => {
@@ -696,12 +724,16 @@ export function ProjectDeploymentsView() {
                                 icon={Rocket}
                                 title="No deployments yet"
                                 description="Trigger a deployment to get started."
-                                action={{
-                                    label: 'Trigger deployment',
-                                    onClick: () => {
-                                        setTriggerOpen(true)
-                                    },
-                                }}
+                                action={
+                                    canDeploy
+                                        ? {
+                                              label: 'Trigger deployment',
+                                              onClick: () => {
+                                                  setTriggerOpen(true)
+                                              },
+                                          }
+                                        : undefined
+                                }
                             />
                         )
                     ) : (
@@ -804,6 +836,9 @@ export function ProjectDeploymentsView() {
                                                             variant="ghost"
                                                             size="icon"
                                                             className="size-7"
+                                                            disabled={
+                                                                !canCancel
+                                                            }
                                                             onClick={() => {
                                                                 setCancelId(
                                                                     dep.id
@@ -825,6 +860,9 @@ export function ProjectDeploymentsView() {
                                                             variant="ghost"
                                                             size="icon"
                                                             className="size-7"
+                                                            disabled={
+                                                                !canRollback
+                                                            }
                                                             onClick={() => {
                                                                 setRollbackId(
                                                                     dep.id
@@ -844,6 +882,9 @@ export function ProjectDeploymentsView() {
                                                             variant="ghost"
                                                             size="icon"
                                                             className="size-7"
+                                                            disabled={
+                                                                !canDeploy
+                                                            }
                                                             onClick={() => {
                                                                 void handleRetry(
                                                                     dep.id
@@ -864,6 +905,9 @@ export function ProjectDeploymentsView() {
                                                                 variant="ghost"
                                                                 size="icon"
                                                                 className="size-7"
+                                                                disabled={
+                                                                    !canRollback
+                                                                }
                                                                 onClick={() => {
                                                                     setDeleteId(
                                                                         dep.id
@@ -1036,4 +1080,3 @@ export function ProjectDeploymentsView() {
         </>
     )
 }
-

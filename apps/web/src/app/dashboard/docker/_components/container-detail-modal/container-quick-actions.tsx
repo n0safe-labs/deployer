@@ -10,8 +10,11 @@ import {
     Trash2,
 } from 'lucide-react'
 
-import type { DockerContainer } from '@deployer/contracts-entities'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+
+import type { DockerContainer } from '@deployer/contracts-entities'
+
+import { useCan } from '@/lib/access/permissions'
 
 import type { ContainerOp } from '../../_hooks/use-container-actions'
 import type { LucideIcon } from 'lucide-react'
@@ -89,6 +92,15 @@ export function ContainerQuickActions({
     disabled: boolean
     onAction: (op: ContainerOp) => void
 }) {
+    const canWrite = useCan('container:write')
+    if (!canWrite) {
+        return (
+            <p className="text-muted-foreground text-xs">
+                Requires maintainer — lifecycle actions are hidden.
+            </p>
+        )
+    }
+
     return (
         <div
             role="group"

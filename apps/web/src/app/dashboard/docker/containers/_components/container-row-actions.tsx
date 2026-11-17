@@ -2,7 +2,6 @@
 
 import { MoreHorizontal, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
 
-import type { DockerContainer } from '@deployer/contracts-entities'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     DropdownMenu,
@@ -11,6 +10,10 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@n0safe-labs/ui/components/shadcn/dropdown-menu'
+
+import type { DockerContainer } from '@deployer/contracts-entities'
+
+import { useCan } from '@/lib/access/permissions'
 
 import { DockerContainerDetailModalTrigger } from '../../_components/container-detail-modal'
 import { isLive } from '../_utils/container-rows'
@@ -41,6 +44,8 @@ export function ContainerRowActions({
     disabled: boolean
 }) {
     const live = isLive(row)
+    const canWrite = useCan('container:write')
+    const canExec = useCan('container:exec')
     return (
         <div className="flex items-center gap-1.5">
             <DockerContainerDetailModalTrigger
@@ -52,7 +57,7 @@ export function ContainerRowActions({
             >
                 Logs
             </DockerContainerDetailModalTrigger>
-            {live ? (
+            {live && canExec ? (
                 <DockerContainerDetailModalTrigger
                     id={row.id}
                     container={entity}
@@ -70,7 +75,12 @@ export function ContainerRowActions({
                         variant="ghost"
                         size="icon-sm"
                         aria-label={`More actions for ${row.name}`}
-                        disabled={disabled}
+                        title={
+                            canWrite
+                                ? undefined
+                                : 'Requires maintainer — lifecycle actions are hidden'
+                        }
+                        disabled={disabled || !canWrite}
                     >
                         <MoreHorizontal />
                     </Button>
