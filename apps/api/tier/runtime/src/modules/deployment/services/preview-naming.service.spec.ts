@@ -7,7 +7,7 @@ import {
 } from '@deployer/shared/core/modules/deployment/services/preview-naming.service'
 
 describe('PreviewNamingService', () => {
-    const service = PreviewNamingService.live
+    const service = new PreviewNamingService.live()
     const build = (input: Parameters<typeof service.buildPreviewName>[0]) =>
         Effect.runSync(service.buildPreviewName(input))
     const failure = (input: Parameters<typeof service.buildPreviewName>[0]) =>

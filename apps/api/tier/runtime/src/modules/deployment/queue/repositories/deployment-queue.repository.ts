@@ -178,80 +178,42 @@ export type DeploymentQueueRepositoryShape = {
     >
 }
 
-export class DeploymentQueueRepository extends Context.Service<
-    DeploymentQueueRepository,
-    DeploymentQueueRepositoryShape
->()('runtime/DeploymentQueueRepository') {}
-
 const LIVE_STATUSES = ['queued', 'claimed', 'running'] as const
 const HELD_STATUSES = ['claimed', 'running'] as const
 
-export function makeDeploymentQueueRepository(
-    database: DbShape<GlobalDatabase>
-): DeploymentQueueRepositoryShape {
-    const { use, transaction } = database
+/** The job `jobId` while `workerId` still holds it under `lockToken`. */
+const heldBy = (jobId: string, workerId: string, lockToken: string): SQL =>
+    sql`${eq(deploymentQueueJobs.id, jobId)} and ${eq(deploymentQueueJobs.workerId, workerId)} and ${eq(deploymentQueueJobs.lockToken, lockToken)} and ${inArray(deploymentQueueJobs.status, [...HELD_STATUSES])}`
 
-    /** The job `jobId` while `workerId` still holds it under `lockToken`. */
-    const heldBy = (jobId: string, workerId: string, lockToken: string): SQL =>
-        sql`${eq(deploymentQueueJobs.id, jobId)} and ${eq(deploymentQueueJobs.workerId, workerId)} and ${eq(deploymentQueueJobs.lockToken, lockToken)} and ${inArray(deploymentQueueJobs.status, [...HELD_STATUSES])}`
+const claimWhere = (
+    types: readonly DeploymentQueueJob['type'][] | undefined,
+    now: Date
+): SQL[] => {
+    const conditions: SQL[] = [
+        eq(deploymentQueueJobs.status, 'queued'),
+        lte(deploymentQueueJobs.availableAt, now),
+    ]
+    if (types !== undefined && types.length > 0)
+        conditions.push(inArray(deploymentQueueJobs.type, [...types]))
+    return conditions
+}
 
-    const claimWhere = (
-        types: readonly DeploymentQueueJob['type'][] | undefined,
-        now: Date
-    ): SQL[] => {
-        const conditions: SQL[] = [
-            eq(deploymentQueueJobs.status, 'queued'),
-            lte(deploymentQueueJobs.availableAt, now),
-        ]
-        if (types !== undefined && types.length > 0)
-            conditions.push(inArray(deploymentQueueJobs.type, [...types]))
-        return conditions
-    }
+/**
+ * The durable queue over the runtime's database handle.
+ *
+ * The handle is a constructor argument: the module builds the repository next to the module it belongs to
+ * (`new DeploymentQueueRepository.live(runtimeDbOver(database))`) and a spec hands in its own.
+ */
+export class DeploymentQueueRepositoryImpl implements DeploymentQueueRepositoryShape {
+    constructor(private readonly database: DbShape<GlobalDatabase>) {}
 
-    const enqueue: DeploymentQueueRepositoryShape['enqueue'] = (input) =>
-        use(async (db) => {
-            const inserted = await db
-                .insert(deploymentQueueJobs)
-                .values({
-                    type: input.type,
-                    idempotencyKey: input.idempotencyKey,
-                    payload: input.payload,
-                    deploymentId: input.payload.deploymentId ?? null,
-                    maxAttempts: input.maxAttempts,
-                    ...(input.availableAt === undefined
-                        ? {}
-                        : { availableAt: new Date(input.availableAt) }),
-                    metadata: input.metadata ?? null,
-                })
-                .onConflictDoNothing({
-                    target: deploymentQueueJobs.idempotencyKey,
-                })
-                .returning()
-            const created = inserted[0]
-            if (created !== undefined)
-                return { job: toQueueJob(created), deduplicated: false }
-
-            const existing = await db
-                .select()
-                .from(deploymentQueueJobs)
-                .where(
-                    eq(deploymentQueueJobs.idempotencyKey, input.idempotencyKey)
-                )
-                .limit(1)
-            const row = existing[0]
-            if (row === undefined)
-                throw new Error(
-                    `idempotency key ${input.idempotencyKey} conflicted but no row exists`
-                )
-            return { job: toQueueJob(row), deduplicated: true }
-        })
-
-    const claimRows = (
+    private claimRows(
         conditions: SQL[],
         input: DeploymentQueueClaimInput,
         limit: number
-    ): Effect.Effect<DeploymentQueueJob[], DbError> =>
-        transaction(
+    ): Effect.Effect<DeploymentQueueJob[], DbError> {
+        const { use, transaction } = this.database
+        return transaction(
             use(async (db) => {
                 const now = new Date()
                 const candidates = await db
@@ -291,26 +253,80 @@ export function makeDeploymentQueueRepository(
                 return claimed
             })
         )
+    }
 
-    const claim: DeploymentQueueRepositoryShape['claim'] = (input) =>
-        claimRows(claimWhere(input.types, new Date()), input, input.limit)
+    enqueue(
+        input: DeploymentQueueEnqueueInput
+    ): ReturnType<DeploymentQueueRepositoryShape['enqueue']> {
+        const { use } = this.database
+        return use(async (db) => {
+            const inserted = await db
+                .insert(deploymentQueueJobs)
+                .values({
+                    type: input.type,
+                    idempotencyKey: input.idempotencyKey,
+                    payload: input.payload,
+                    deploymentId: input.payload.deploymentId ?? null,
+                    maxAttempts: input.maxAttempts,
+                    ...(input.availableAt === undefined
+                        ? {}
+                        : { availableAt: new Date(input.availableAt) }),
+                    metadata: input.metadata ?? null,
+                })
+                .onConflictDoNothing({
+                    target: deploymentQueueJobs.idempotencyKey,
+                })
+                .returning()
+            const created = inserted[0]
+            if (created !== undefined)
+                return { job: toQueueJob(created), deduplicated: false }
 
-    const claimByIdempotencyKey: DeploymentQueueRepositoryShape['claimByIdempotencyKey'] =
-        (key, input) =>
-            claimRows(
-                [
-                    ...claimWhere(input.types, new Date()),
-                    eq(deploymentQueueJobs.idempotencyKey, key),
-                ],
-                input,
-                1
-            ).pipe(Effect.map((rows) => rows[0] ?? null))
+            const existing = await db
+                .select()
+                .from(deploymentQueueJobs)
+                .where(
+                    eq(deploymentQueueJobs.idempotencyKey, input.idempotencyKey)
+                )
+                .limit(1)
+            const row = existing[0]
+            if (row === undefined)
+                throw new Error(
+                    `idempotency key ${input.idempotencyKey} conflicted but no row exists`
+                )
+            return { job: toQueueJob(row), deduplicated: true }
+        })
+    }
 
-    const heartbeat: DeploymentQueueRepositoryShape['heartbeat'] = (
-        jobId,
-        input
-    ) =>
-        use(async (db) => {
+    claim(
+        input: DeploymentQueueClaimInput
+    ): ReturnType<DeploymentQueueRepositoryShape['claim']> {
+        return this.claimRows(
+            claimWhere(input.types, new Date()),
+            input,
+            input.limit
+        )
+    }
+
+    claimByIdempotencyKey(
+        key: string,
+        input: DeploymentQueueClaimInput
+    ): ReturnType<DeploymentQueueRepositoryShape['claimByIdempotencyKey']> {
+        return this.claimRows(
+            [
+                ...claimWhere(input.types, new Date()),
+                eq(deploymentQueueJobs.idempotencyKey, key),
+            ],
+            input,
+            1
+        ).pipe(Effect.map((rows) => rows[0] ?? null))
+    }
+
+    heartbeat(
+        jobId: string,
+        input: DeploymentQueueHeartbeatInput
+    ): ReturnType<DeploymentQueueRepositoryShape['heartbeat']> {
+        const { use } = this.database
+        return use(async (db) => {
             const now = new Date()
             const [row] = await db
                 .update(deploymentQueueJobs)
@@ -329,14 +345,16 @@ export function makeDeploymentQueueRepository(
                 .returning()
             return row === undefined ? null : toQueueJob(row)
         })
+    }
 
-    const complete: DeploymentQueueRepositoryShape['complete'] = (
-        jobId,
-        workerId,
-        lockToken,
-        result
-    ) =>
-        use(async (db) => {
+    complete(
+        jobId: string,
+        workerId: string,
+        lockToken: string,
+        result: Record<string, unknown> | undefined
+    ): ReturnType<DeploymentQueueRepositoryShape['complete']> {
+        const { use } = this.database
+        return use(async (db) => {
             const now = new Date()
             const [row] = await db
                 .update(deploymentQueueJobs)
@@ -356,9 +374,14 @@ export function makeDeploymentQueueRepository(
                 .returning()
             return row === undefined ? null : toQueueJob(row)
         })
+    }
 
-    const fail: DeploymentQueueRepositoryShape['fail'] = (jobId, input) =>
-        transaction(
+    fail(
+        jobId: string,
+        input: DeploymentQueueFailInput
+    ): ReturnType<DeploymentQueueRepositoryShape['fail']> {
+        const { use, transaction } = this.database
+        return transaction(
             use(async (db): Promise<FailOutcome | null> => {
                 const [held] = await db
                     .select()
@@ -436,9 +459,14 @@ export function makeDeploymentQueueRepository(
                 }
             })
         )
+    }
 
-    const cancel: DeploymentQueueRepositoryShape['cancel'] = (jobId, reason) =>
-        use(async (db) => {
+    cancel(
+        jobId: string,
+        reason: string
+    ): ReturnType<DeploymentQueueRepositoryShape['cancel']> {
+        const { use } = this.database
+        return use(async (db) => {
             const now = new Date()
             const [row] = await db
                 .update(deploymentQueueJobs)
@@ -459,37 +487,42 @@ export function makeDeploymentQueueRepository(
                 .returning()
             return row === undefined ? null : toQueueJob(row)
         })
+    }
 
-    const reapExpiredLeases: DeploymentQueueRepositoryShape['reapExpiredLeases'] =
-        (now = new Date()) =>
-            use(async (db) => {
-                const rows = await db
-                    .update(deploymentQueueJobs)
-                    .set({
-                        status: 'queued',
-                        workerId: null,
-                        lockToken: null,
-                        leaseExpiresAt: null,
-                        lastHeartbeatAt: null,
-                        availableAt: new Date(
-                            now.getTime() + REAPED_AVAILABLE_DELAY_MS
-                        ),
-                        updatedAt: now,
-                    })
-                    .where(
-                        and(
-                            inArray(deploymentQueueJobs.status, [
-                                ...HELD_STATUSES,
-                            ]),
-                            lte(deploymentQueueJobs.leaseExpiresAt, now)
-                        )
+    reapExpiredLeases(
+        now: Date = new Date()
+    ): ReturnType<DeploymentQueueRepositoryShape['reapExpiredLeases']> {
+        const { use } = this.database
+        return use(async (db) => {
+            const rows = await db
+                .update(deploymentQueueJobs)
+                .set({
+                    status: 'queued',
+                    workerId: null,
+                    lockToken: null,
+                    leaseExpiresAt: null,
+                    lastHeartbeatAt: null,
+                    availableAt: new Date(
+                        now.getTime() + REAPED_AVAILABLE_DELAY_MS
+                    ),
+                    updatedAt: now,
+                })
+                .where(
+                    and(
+                        inArray(deploymentQueueJobs.status, [...HELD_STATUSES]),
+                        lte(deploymentQueueJobs.leaseExpiresAt, now)
                     )
-                    .returning()
-                return rows.map(toQueueJob)
-            })
+                )
+                .returning()
+            return rows.map(toQueueJob)
+        })
+    }
 
-    const findById: DeploymentQueueRepositoryShape['findById'] = (jobId) =>
-        use(async (db) => {
+    findById(
+        jobId: string
+    ): ReturnType<DeploymentQueueRepositoryShape['findById']> {
+        const { use } = this.database
+        return use(async (db) => {
             const [row] = await db
                 .select()
                 .from(deploymentQueueJobs)
@@ -497,9 +530,13 @@ export function makeDeploymentQueueRepository(
                 .limit(1)
             return row === undefined ? null : toQueueJob(row)
         })
+    }
 
-    const list: DeploymentQueueRepositoryShape['list'] = (filters) =>
-        use(async (db) => {
+    list(
+        filters: QueueListFilters
+    ): ReturnType<DeploymentQueueRepositoryShape['list']> {
+        const { use } = this.database
+        return use(async (db) => {
             const conditions: SQL[] = []
             if (filters.type !== undefined)
                 conditions.push(eq(deploymentQueueJobs.type, filters.type))
@@ -538,46 +575,50 @@ export function makeDeploymentQueueRepository(
             ])
             return { items: rows.map(toQueueJob), total: totals[0]?.value ?? 0 }
         })
+    }
 
-    const hasLiveJobForDeployment: DeploymentQueueRepositoryShape['hasLiveJobForDeployment'] =
-        (deploymentId) =>
-            use(async (db) => {
-                const [row] = await db
-                    .select({ id: deploymentQueueJobs.id })
-                    .from(deploymentQueueJobs)
-                    .where(
-                        and(
-                            eq(deploymentQueueJobs.deploymentId, deploymentId),
-                            inArray(deploymentQueueJobs.status, [
-                                ...LIVE_STATUSES,
-                            ])
-                        )
+    hasLiveJobForDeployment(
+        deploymentId: string
+    ): ReturnType<DeploymentQueueRepositoryShape['hasLiveJobForDeployment']> {
+        const { use } = this.database
+        return use(async (db) => {
+            const [row] = await db
+                .select({ id: deploymentQueueJobs.id })
+                .from(deploymentQueueJobs)
+                .where(
+                    and(
+                        eq(deploymentQueueJobs.deploymentId, deploymentId),
+                        inArray(deploymentQueueJobs.status, [...LIVE_STATUSES])
                     )
-                    .limit(1)
-                return row !== undefined
-            })
+                )
+                .limit(1)
+            return row !== undefined
+        })
+    }
 
-    const liveJobsForDeployment: DeploymentQueueRepositoryShape['liveJobsForDeployment'] =
-        (deploymentId) =>
-            use(async (db) => {
-                const rows = await db
-                    .select()
-                    .from(deploymentQueueJobs)
-                    .where(
-                        and(
-                            eq(deploymentQueueJobs.deploymentId, deploymentId),
-                            inArray(deploymentQueueJobs.status, [
-                                ...LIVE_STATUSES,
-                            ])
-                        )
+    liveJobsForDeployment(
+        deploymentId: string
+    ): ReturnType<DeploymentQueueRepositoryShape['liveJobsForDeployment']> {
+        const { use } = this.database
+        return use(async (db) => {
+            const rows = await db
+                .select()
+                .from(deploymentQueueJobs)
+                .where(
+                    and(
+                        eq(deploymentQueueJobs.deploymentId, deploymentId),
+                        inArray(deploymentQueueJobs.status, [...LIVE_STATUSES])
                     )
-                return rows.map(toQueueJob)
-            })
+                )
+            return rows.map(toQueueJob)
+        })
+    }
 
-    const listDeadLetters: DeploymentQueueRepositoryShape['listDeadLetters'] = (
-        input
-    ) =>
-        use(async (db) => {
+    listDeadLetters(
+        input: DeploymentDeadLetterListInput
+    ): ReturnType<DeploymentQueueRepositoryShape['listDeadLetters']> {
+        const { use } = this.database
+        return use(async (db) => {
             const conditions: SQL[] = []
             if (input.type !== undefined)
                 conditions.push(eq(deploymentDeadLetterJobs.type, input.type))
@@ -613,11 +654,13 @@ export function makeDeploymentQueueRepository(
                 total: totals[0]?.value ?? 0,
             }
         })
+    }
 
-    const findDeadLetter: DeploymentQueueRepositoryShape['findDeadLetter'] = (
-        id
-    ) =>
-        use(async (db) => {
+    findDeadLetter(
+        id: string
+    ): ReturnType<DeploymentQueueRepositoryShape['findDeadLetter']> {
+        const { use } = this.database
+        return use(async (db) => {
             const [row] = await db
                 .select()
                 .from(deploymentDeadLetterJobs)
@@ -625,65 +668,63 @@ export function makeDeploymentQueueRepository(
                 .limit(1)
             return row === undefined ? null : toDeadLetter(row)
         })
-
-    const replayDeadLetter: DeploymentQueueRepositoryShape['replayDeadLetter'] =
-        (id, replay) =>
-            transaction(
-                use(async (db) => {
-                    const [dead] = await db
-                        .select()
-                        .from(deploymentDeadLetterJobs)
-                        .where(eq(deploymentDeadLetterJobs.id, id))
-                        .for('update')
-                    if (dead === undefined) return null
-                    const [created] = await db
-                        .insert(deploymentQueueJobs)
-                        .values({
-                            type: dead.type,
-                            idempotencyKey: `${dead.idempotencyKey}:replay:${String(dead.replayCount + 1)}`,
-                            payload: replay.payload,
-                            deploymentId: replay.payload.deploymentId ?? null,
-                            maxAttempts: dead.maxAttempts,
-                            ...(replay.availableAt === undefined
-                                ? {}
-                                : {
-                                      availableAt: new Date(replay.availableAt),
-                                  }),
-                            metadata: replay.metadata,
-                        })
-                        .returning()
-                    const [updated] = await db
-                        .update(deploymentDeadLetterJobs)
-                        .set({
-                            replayCount: dead.replayCount + 1,
-                            lastReplayAt: new Date(),
-                        })
-                        .where(eq(deploymentDeadLetterJobs.id, id))
-                        .returning()
-                    if (created === undefined || updated === undefined)
-                        throw new Error('dead-letter replay wrote no row')
-                    return {
-                        job: toQueueJob(created),
-                        deadLetter: toDeadLetter(updated),
-                    }
-                })
-            )
-
-    return {
-        enqueue,
-        claim,
-        claimByIdempotencyKey,
-        heartbeat,
-        complete,
-        fail,
-        cancel,
-        reapExpiredLeases,
-        findById,
-        list,
-        hasLiveJobForDeployment,
-        liveJobsForDeployment,
-        listDeadLetters,
-        findDeadLetter,
-        replayDeadLetter,
     }
+
+    replayDeadLetter(
+        id: string,
+        replay: {
+            payload: DeploymentQueueJob['payload']
+            availableAt?: string | undefined
+            metadata: Record<string, unknown>
+        }
+    ): ReturnType<DeploymentQueueRepositoryShape['replayDeadLetter']> {
+        const { use, transaction } = this.database
+        return transaction(
+            use(async (db) => {
+                const [dead] = await db
+                    .select()
+                    .from(deploymentDeadLetterJobs)
+                    .where(eq(deploymentDeadLetterJobs.id, id))
+                    .for('update')
+                if (dead === undefined) return null
+                const [created] = await db
+                    .insert(deploymentQueueJobs)
+                    .values({
+                        type: dead.type,
+                        idempotencyKey: `${dead.idempotencyKey}:replay:${String(dead.replayCount + 1)}`,
+                        payload: replay.payload,
+                        deploymentId: replay.payload.deploymentId ?? null,
+                        maxAttempts: dead.maxAttempts,
+                        ...(replay.availableAt === undefined
+                            ? {}
+                            : {
+                                  availableAt: new Date(replay.availableAt),
+                              }),
+                        metadata: replay.metadata,
+                    })
+                    .returning()
+                const [updated] = await db
+                    .update(deploymentDeadLetterJobs)
+                    .set({
+                        replayCount: dead.replayCount + 1,
+                        lastReplayAt: new Date(),
+                    })
+                    .where(eq(deploymentDeadLetterJobs.id, id))
+                    .returning()
+                if (created === undefined || updated === undefined)
+                    throw new Error('dead-letter replay wrote no row')
+                return {
+                    job: toQueueJob(created),
+                    deadLetter: toDeadLetter(updated),
+                }
+            })
+        )
+    }
+}
+
+export class DeploymentQueueRepository extends Context.Service<
+    DeploymentQueueRepository,
+    DeploymentQueueRepositoryShape
+>()('runtime/DeploymentQueueRepository') {
+    static readonly live = DeploymentQueueRepositoryImpl
 }

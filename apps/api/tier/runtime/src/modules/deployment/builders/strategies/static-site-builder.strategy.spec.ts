@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DockerEngineShape } from '@deployer/docker'
 
 import {
-    makeStaticSiteBuilderStrategy,
+    StaticSiteBuilderStrategy,
     renderStaticSiteDockerfile,
     renderStaticSiteNginxConfig,
     STATIC_SITE_DOCKERFILE,
@@ -31,7 +31,9 @@ describe('static site builder', () => {
         })
         expect(dockerfile).toContain('FROM nginx:1.27-alpine')
         expect(dockerfile).toContain('RUN bun install && bun run build')
-        expect(dockerfile).toContain('COPY --from=build /app/dist /usr/share/nginx/html')
+        expect(dockerfile).toContain(
+            'COPY --from=build /app/dist /usr/share/nginx/html'
+        )
         expect(dockerfile).toContain(STATIC_SITE_NGINX_CONF)
     })
 
@@ -57,7 +59,7 @@ describe('static site builder', () => {
         const engine = { build: { image } } as unknown as DockerEngineShape
 
         const result = await Effect.runPromise(
-            makeStaticSiteBuilderStrategy(engine).build({
+            new StaticSiteBuilderStrategy(engine).build({
                 buildContextPath: dir,
                 deploymentId: 'dep-1',
                 serviceId: 'svc-1',
@@ -86,7 +88,7 @@ describe('static site builder', () => {
         } as unknown as DockerEngineShape
         const failure = await Effect.runPromise(
             Effect.flip(
-                makeStaticSiteBuilderStrategy(engine).build({
+                new StaticSiteBuilderStrategy(engine).build({
                     buildContextPath: '/tmp/nope',
                     deploymentId: 'dep-1',
                     serviceId: 'svc-1',

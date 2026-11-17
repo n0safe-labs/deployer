@@ -50,26 +50,27 @@ export type BuilderRegistryShape = ServiceLifecycleShape & {
     readonly onModuleInit: () => Effect.Effect<void>
 }
 
-export class BuilderRegistry extends Context.Service<
-    BuilderRegistry,
-    BuilderRegistryShape
->()('runtime/BuilderRegistry') {}
+/**
+ * The registry over its strategies; a later strategy of the same type wins, and `onModuleInit` says so.
+ *
+ * The map is the registry's own state, so it is a `private` field built from the constructor's array:
+ * the module wires it with `new BuilderRegistry.live(strategies)` and a spec passes its own.
+ */
+export class BuilderRegistryImpl implements BuilderRegistryShape {
+    private readonly byType = new Map<string, BuilderStrategy>()
+    private readonly duplicates: string[] = []
 
-/** The registry over its strategies; a later strategy of the same type wins, and `onModuleInit` says so. */
-export function makeBuilderRegistry(
-    strategies: readonly BuilderStrategy[]
-): BuilderRegistryShape {
-    const byType = new Map<string, BuilderStrategy>()
-    const duplicates: string[] = []
-    for (const strategy of strategies) {
-        const key = strategy.builderType.toLowerCase()
-        if (byType.has(key)) duplicates.push(key)
-        byType.set(key, strategy)
+    constructor(strategies: readonly BuilderStrategy[] = []) {
+        for (const strategy of strategies) {
+            const key = strategy.builderType.toLowerCase()
+            if (this.byType.has(key)) this.duplicates.push(key)
+            this.byType.set(key, strategy)
+        }
     }
 
-    const supportedBuilders: BuilderRegistryShape['supportedBuilders'] = () =>
-        Effect.sync(() =>
-            [...byType.values()].map((strategy) => ({
+    supportedBuilders(): ReturnType<BuilderRegistryShape['supportedBuilders']> {
+        return Effect.sync(() =>
+            [...this.byType.values()].map((strategy) => ({
                 builderType: strategy.builderType,
                 available: strategy.isAvailable(),
                 reason: strategy.isAvailable()
@@ -77,44 +78,56 @@ export function makeBuilderRegistry(
                     : strategy.unavailableReason(),
             }))
         )
-
-    return {
-        supportedBuilders,
-        resolve: (builderType) =>
-            Effect.gen(function* () {
-                const strategy = byType.get(builderType.toLowerCase())
-                if (!strategy) {
-                    return yield* new RuntimeInvalid({
-                        reason: `Unsupported builder '${builderType}'. Supported: ${[...byType.keys()].join(', ')}`,
-                    })
-                }
-                if (!strategy.isAvailable()) {
-                    return yield* new RuntimeInvalid({
-                        reason: `Builder '${builderType}' is registered but unavailable: ${strategy.unavailableReason()}`,
-                    })
-                }
-                return strategy
-            }),
-        isSupported: (builderType) =>
-            Effect.sync(
-                () =>
-                    byType.get(builderType.toLowerCase())?.isAvailable() ===
-                    true
-            ),
-        onModuleInit: () =>
-            Effect.gen(function* () {
-                for (const key of duplicates) {
-                    yield* Effect.logWarning(
-                        `Builder '${key}' registered twice; the later one wins`
-                    )
-                }
-                const builders = yield* supportedBuilders()
-                const available = builders
-                    .filter((builder) => builder.available)
-                    .map((builder) => builder.builderType)
-                yield* Effect.logInfo(
-                    `Builder registry: ${available.length}/${String(byType.size)} available — ${available.join(', ')}`
-                )
-            }),
     }
+
+    resolve(builderType: string): ReturnType<BuilderRegistryShape['resolve']> {
+        return Effect.gen({ self: this }, function* () {
+            const strategy = this.byType.get(builderType.toLowerCase())
+            if (!strategy) {
+                return yield* new RuntimeInvalid({
+                    reason: `Unsupported builder '${builderType}'. Supported: ${[...this.byType.keys()].join(', ')}`,
+                })
+            }
+            if (!strategy.isAvailable()) {
+                return yield* new RuntimeInvalid({
+                    reason: `Builder '${builderType}' is registered but unavailable: ${strategy.unavailableReason()}`,
+                })
+            }
+            return strategy
+        })
+    }
+
+    isSupported(
+        builderType: string
+    ): ReturnType<BuilderRegistryShape['isSupported']> {
+        return Effect.sync(
+            () =>
+                this.byType.get(builderType.toLowerCase())?.isAvailable() ===
+                true
+        )
+    }
+
+    onModuleInit(): ReturnType<BuilderRegistryShape['onModuleInit']> {
+        return Effect.gen({ self: this }, function* () {
+            for (const key of this.duplicates) {
+                yield* Effect.logWarning(
+                    `Builder '${key}' registered twice; the later one wins`
+                )
+            }
+            const builders = yield* this.supportedBuilders()
+            const available = builders
+                .filter((builder) => builder.available)
+                .map((builder) => builder.builderType)
+            yield* Effect.logInfo(
+                `Builder registry: ${String(available.length)}/${String(this.byType.size)} available — ${available.join(', ')}`
+            )
+        })
+    }
+}
+
+export class BuilderRegistry extends Context.Service<
+    BuilderRegistry,
+    BuilderRegistryShape
+>()('runtime/BuilderRegistry') {
+    static readonly live = BuilderRegistryImpl
 }

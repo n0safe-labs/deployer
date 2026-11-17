@@ -52,16 +52,15 @@ import { RuntimeRunnerRegistry } from '../runners/runtime-runner-registry.servic
 import {
     BUILDER_STRATEGIES,
     BuilderRegistry,
-    makeBuilderRegistry,
 } from './builders/builder-registry.service'
 import {
     BuilderGitPort,
     BuilderStateMachinePort,
 } from './builders/builders.ports'
 import { DeploymentArtifactBuilder } from './builders/deployment-artifact-builder.service'
-import { makeBuildpackFamilyBuilderStrategy } from './builders/strategies/buildpack-family-builder.strategy'
-import { makeDockerComposeBuilderStrategy } from './builders/strategies/docker-compose-builder.strategy'
-import { makeDockerfileBuilderStrategy } from './builders/strategies/dockerfile-builder.strategy'
+import { BuildpackFamilyBuilderStrategy } from './builders/strategies/buildpack-family-builder.strategy'
+import { DockerComposeBuilderStrategy } from './builders/strategies/docker-compose-builder.strategy'
+import { DockerfileBuilderStrategy } from './builders/strategies/dockerfile-builder.strategy'
 import { DeploymentController } from './controllers/deployment.controller'
 import {
     DeploymentLogsPort,
@@ -72,26 +71,14 @@ import {
     QueueDeploymentsPort,
 } from './deployment.ports'
 import { DeploymentEventService } from './events/deployment-event.service'
-import {
-    DeploymentReadModelProjectorService,
-    makeDeploymentReadModelProjector,
-} from './events/deployment-read-model-projector.service'
+import { DeploymentReadModelProjectorService } from './events/deployment-read-model-projector.service'
 import { DeploymentStreamOrchestratorService } from './mesh/services/deployment-stream-orchestrator.service'
 import { PreviewEnvOverlayService } from './preview/preview-env-overlay.service'
 import { DeploymentQueueEventService } from './queue/deployment-queue-event.service'
-import {
-    DeploymentQueueLifecycle,
-    makeDeploymentQueueLifecycle,
-} from './queue/deployment-queue-lifecycle.service'
-import {
-    DeploymentQueueReconciliation,
-    makeDeploymentQueueReconciliation,
-} from './queue/deployment-queue-reconciliation.service'
-import {
-    DeploymentQueueWorker,
-    makeDeploymentQueueWorker,
-} from './queue/deployment-queue.worker.service'
-import { makeDeploymentQueueRepository } from './queue/repositories/deployment-queue.repository'
+import { DeploymentQueueLifecycle } from './queue/deployment-queue-lifecycle.service'
+import { DeploymentQueueReconciliation } from './queue/deployment-queue-reconciliation.service'
+import { DeploymentQueueWorker } from './queue/deployment-queue.worker.service'
+import { DeploymentQueueRepository } from './queue/repositories/deployment-queue.repository'
 import { DeploymentRepository } from './repositories/deployment.repository'
 import { DeploymentContainerLinkService } from './services/container-link.service'
 import {
@@ -118,10 +105,7 @@ import { StorageProviderRegistry } from './storage/storage-provider-registry.ser
 import { DeploymentStorageProvidersModule } from './storage/storage-providers.module'
 import { ApiTriggerSource } from './triggers/api-trigger.source'
 import { DeploymentEventTriggerService } from './triggers/deployment-event-trigger.service'
-import {
-    DeploymentTriggerRegistry,
-    makeDeploymentTriggerRegistry,
-} from './triggers/deployment-trigger-registry.service'
+import { DeploymentTriggerRegistry } from './triggers/deployment-trigger-registry.service'
 import {
     SystemDeploymentsPort,
     TriggerServiceLinkPort,
@@ -313,7 +297,7 @@ export class DeploymentDomainModule extends createModuleContext({
             useFactory: (
                 outbox: Context.Service.Shape<typeof ProjectorOutboxPort>,
                 logs: Context.Service.Shape<typeof DeploymentLogsPort>
-            ) => makeDeploymentReadModelProjector({ outbox, logs }),
+            ) => new DeploymentReadModelProjectorService.live(outbox, logs),
             inject: [ProjectorOutboxPort, DeploymentLogsPort],
         },
         // The queue: durable store + typed events (`DeploymentQueueLifecycle`), the worker that executes jobs, and the
@@ -324,12 +308,10 @@ export class DeploymentDomainModule extends createModuleContext({
                 database: GlobalDatabaseServiceShape,
                 events: DeploymentQueueEventService
             ) =>
-                makeDeploymentQueueLifecycle({
-                    repository: makeDeploymentQueueRepository(
-                        runtimeDbOver(database)
-                    ),
-                    events,
-                }),
+                new DeploymentQueueLifecycle.live(
+                    new DeploymentQueueRepository.live(runtimeDbOver(database)),
+                    events
+                ),
             inject: [GlobalDatabaseService, DeploymentQueueEventService],
         },
         serviceLifecycle(DeploymentQueueLifecycle),
@@ -341,13 +323,12 @@ export class DeploymentDomainModule extends createModuleContext({
                     typeof DeploymentQueueLifecycle
                 >,
                 host: EffectHostShape
-            ) =>
-                makeDeploymentQueueWorker({
-                    deployments,
-                    lifecycle,
-                    host,
-                }),
-            inject: [QueueDeploymentsPort, DeploymentQueueLifecycle, EffectHost],
+            ) => new DeploymentQueueWorker.live(deployments, lifecycle, host),
+            inject: [
+                QueueDeploymentsPort,
+                DeploymentQueueLifecycle,
+                EffectHost,
+            ],
         },
         serviceLifecycle(DeploymentQueueWorker),
         {
@@ -359,11 +340,11 @@ export class DeploymentDomainModule extends createModuleContext({
                 queue: Context.Service.Shape<typeof DeploymentQueueLifecycle>,
                 swarm?: Context.Service.Shape<typeof SwarmCluster>
             ) =>
-                makeDeploymentQueueReconciliation({
+                new DeploymentQueueReconciliation.live(
                     deployments,
                     queue,
-                    swarm,
-                }),
+                    swarm
+                ),
             inject: [
                 OrphanedDeploymentsPort,
                 DeploymentQueueLifecycle,
@@ -385,24 +366,25 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: DeploymentArtifactBuilder,
             useClass: DeploymentArtifactBuilder.live,
         },
-        // Builder strategies: one array under one token. A new builder is one factory function plus one entry
-        // in this array; the registry and its callers stay untouched.
+        // Builder strategies: one array under one token. A new builder is one class plus one entry in this
+        // array; the registry and its callers stay untouched.
         {
             provide: BUILDER_STRATEGIES,
             useFactory: (engine: DockerEngineShape): BuilderStrategy[] => [
-                makeDockerfileBuilderStrategy(engine),
-                makeDockerComposeBuilderStrategy(engine),
+                new DockerfileBuilderStrategy(engine),
+                new DockerComposeBuilderStrategy(engine),
                 // The buildpack family builds from the GENERATED Dockerfile; without custom
                 // commands it rejects with an actionable message instead of "Dockerfile not found".
-                makeBuildpackFamilyBuilderStrategy('nixpacks', engine),
-                makeBuildpackFamilyBuilderStrategy('buildpack', engine),
-                makeBuildpackFamilyBuilderStrategy('railpack', engine),
+                new BuildpackFamilyBuilderStrategy('nixpacks', engine),
+                new BuildpackFamilyBuilderStrategy('buildpack', engine),
+                new BuildpackFamilyBuilderStrategy('railpack', engine),
             ],
             inject: [DockerEngine],
         },
         {
             provide: BuilderRegistry,
-            useFactory: makeBuilderRegistry,
+            useFactory: (strategies: readonly BuilderStrategy[]) =>
+                new BuilderRegistry.live(strategies),
             inject: [BUILDER_STRATEGIES],
         },
         serviceLifecycle(BuilderRegistry),
@@ -412,7 +394,7 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: DeploymentTriggerRegistry,
             useFactory: () =>
-                makeDeploymentTriggerRegistry([
+                new DeploymentTriggerRegistry.live([
                     new ApiTriggerSource(),
                     new GithubPushTriggerSource(),
                 ]),

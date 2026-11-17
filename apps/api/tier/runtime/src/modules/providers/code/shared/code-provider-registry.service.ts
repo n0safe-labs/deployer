@@ -20,46 +20,66 @@ export type CodeProviderRegistryShape = ServiceLifecycleShape & {
     ) => Effect.Effect<DeploymentSourceCheckoutContext | null, RuntimeInvalid>
 }
 
-export class CodeProviderRegistry extends Context.Service<
-    CodeProviderRegistry,
-    CodeProviderRegistryShape
->()('runtime/CodeProviderRegistry') {}
+/**
+ * The registry over the collected providers; a later provider of the same type overwrites (and logs it).
+ *
+ * The collection is constructor state: the module builds it once from its provider tags and a spec passes its own.
+ */
+export class CodeProviderRegistryImpl implements CodeProviderRegistryShape {
+    private readonly providersByType = new Map<string, CodeProviderShape>()
+    private readonly overwritten: string[] = []
 
-/** The registry over the collected providers; a later provider of the same type overwrites (and logs it). */
-export function makeCodeProviderRegistry(
-    providers: readonly CodeProviderShape[]
-): CodeProviderRegistryShape {
-    const providersByType = new Map<string, CodeProviderShape>()
-    const overwritten: string[] = []
-    for (const provider of providers) {
-        const key = provider.sourceType.toLowerCase()
-        if (providersByType.has(key)) overwritten.push(key)
-        providersByType.set(key, provider)
+    constructor(providers: readonly CodeProviderShape[]) {
+        for (const provider of providers) {
+            const key = provider.sourceType.toLowerCase()
+            if (this.providersByType.has(key)) this.overwritten.push(key)
+            this.providersByType.set(key, provider)
+        }
     }
-    const getProvider: CodeProviderRegistryShape['getProvider'] = (
-        sourceType
-    ) =>
-        Effect.sync(() => providersByType.get(sourceType.toLowerCase()) ?? null)
 
-    return {
-        listProviderTypes: () => Effect.sync(() => [...providersByType.keys()]),
-        getProvider,
-        resolveSourceCheckout: (input) =>
-            Effect.flatMap(getProvider(input.source.sourceType), (provider) =>
+    listProviderTypes(): ReturnType<
+        CodeProviderRegistryShape['listProviderTypes']
+    > {
+        return Effect.sync(() => [...this.providersByType.keys()])
+    }
+
+    getProvider(
+        sourceType: string
+    ): ReturnType<CodeProviderRegistryShape['getProvider']> {
+        return Effect.sync(
+            () => this.providersByType.get(sourceType.toLowerCase()) ?? null
+        )
+    }
+
+    resolveSourceCheckout(
+        input: DeploymentTriggerInput
+    ): ReturnType<CodeProviderRegistryShape['resolveSourceCheckout']> {
+        return Effect.flatMap(
+            this.getProvider(input.source?.sourceType ?? ''),
+            (provider) =>
                 provider
                     ? provider.resolveSourceCheckout(input)
                     : Effect.succeed(null)
-            ),
-        onModuleInit: () =>
-            Effect.gen(function* () {
-                for (const key of overwritten) {
-                    yield* Effect.logWarning(
-                        `CodeProvider '${key}' registered twice, the last one wins`
-                    )
-                }
-                yield* Effect.logInfo(
-                    `Code provider registry initialized: ${[...providersByType.keys()].join(', ')}`
-                )
-            }),
+        )
     }
+
+    onModuleInit(): Effect.Effect<void, unknown> {
+        return Effect.gen({ self: this }, function* () {
+            for (const key of this.overwritten) {
+                yield* Effect.logWarning(
+                    `CodeProvider '${key}' registered twice, the last one wins`
+                )
+            }
+            yield* Effect.logInfo(
+                `Code provider registry initialized: ${[...this.providersByType.keys()].join(', ')}`
+            )
+        })
+    }
+}
+
+export class CodeProviderRegistry extends Context.Service<
+    CodeProviderRegistry,
+    CodeProviderRegistryShape
+>()('runtime/CodeProviderRegistry') {
+    static readonly live = CodeProviderRegistryImpl
 }

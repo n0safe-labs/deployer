@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
 import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
-import { makeConfigurationDefinitionService } from '@deployer/shared/core/modules/configuration/services/configuration-definition.service'
-import { makeConfigurationResolverService } from '@deployer/shared/core/modules/configuration/services/configuration-resolver.service'
-import { makeRuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
+
+import { ConfigurationDefinitionService } from '@deployer/shared/core/modules/configuration/services/configuration-definition.service'
+import { ConfigurationResolverService } from '@deployer/shared/core/modules/configuration/services/configuration-resolver.service'
+import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
 
 import { runtimeConfigurationStoragePolicyResolver } from './runtime-configuration-storage-policy-resolver.service'
 import { serviceCustomDataStoragePolicyResolver } from './service-custom-data-storage-policy-resolver.service'
 import { serviceTopLevelStoragePolicyResolver } from './service-top-level-storage-policy-resolver.service'
 import {
-    makeStoragePolicyResolverRegistry,
+    StoragePolicyResolverRegistry,
     type StoragePolicyResolverRegistryShape,
 } from './storage-policy-resolver-registry.service'
 
@@ -25,8 +26,10 @@ const synchronous = (registry: StoragePolicyResolverRegistryShape) => ({
 })
 
 describe('StoragePolicyResolverRegistry', () => {
-    const accessor = makeRuntimeConfigurationAccessorService(
-        makeConfigurationResolverService(makeConfigurationDefinitionService())
+    const accessor = new RuntimeConfigurationAccessorService.live(
+        new ConfigurationResolverService.live(
+            new ConfigurationDefinitionService.live()
+        )
     )
 
     const buildInput = (metadata: Record<string, unknown> | null) => ({
@@ -75,7 +78,7 @@ describe('StoragePolicyResolverRegistry', () => {
         }
 
         const registry = synchronous(
-            makeStoragePolicyResolverRegistry([
+            new StoragePolicyResolverRegistry.live([
                 fallbackResolver,
                 highestPriorityResolver,
             ])
@@ -93,7 +96,7 @@ describe('StoragePolicyResolverRegistry', () => {
 
     it('should resolve policy from metadata.customData.storage before top-level metadata.storage', () => {
         const registry = synchronous(
-            makeStoragePolicyResolverRegistry([
+            new StoragePolicyResolverRegistry.live([
                 runtimeConfigurationStoragePolicyResolver,
                 serviceTopLevelStoragePolicyResolver,
                 serviceCustomDataStoragePolicyResolver,
@@ -125,7 +128,7 @@ describe('StoragePolicyResolverRegistry', () => {
 
     it('should prioritize first-class runtime configuration storage over metadata conventions', () => {
         const registry = synchronous(
-            makeStoragePolicyResolverRegistry([
+            new StoragePolicyResolverRegistry.live([
                 runtimeConfigurationStoragePolicyResolver,
                 serviceTopLevelStoragePolicyResolver,
                 serviceCustomDataStoragePolicyResolver,

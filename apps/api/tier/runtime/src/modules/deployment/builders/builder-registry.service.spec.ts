@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
-import { makeBuilderRegistry } from './builder-registry.service'
-import { makeBuildpackFamilyBuilderStrategy } from './strategies/buildpack-family-builder.strategy'
-import { makeDockerComposeBuilderStrategy } from './strategies/docker-compose-builder.strategy'
-import { makeDockerfileBuilderStrategy } from './strategies/dockerfile-builder.strategy'
+import { BuilderRegistry } from './builder-registry.service'
+import { BuildpackFamilyBuilderStrategy } from './strategies/buildpack-family-builder.strategy'
+import { DockerComposeBuilderStrategy } from './strategies/docker-compose-builder.strategy'
+import { DockerfileBuilderStrategy } from './strategies/dockerfile-builder.strategy'
 
 import type { BuilderStrategy } from './base/builder-strategy.interface'
 
@@ -20,7 +20,7 @@ const strategy = (builderType: string, available = true): BuilderStrategy => ({
 
 describe('BuilderRegistry', () => {
     it('resolves a registered, available builder case-insensitively', async () => {
-        const registry = makeBuilderRegistry([strategy('dockerfile')])
+        const registry = new BuilderRegistry.live([strategy('dockerfile')])
         expect(
             (await Effect.runPromise(registry.resolve('Dockerfile')))
                 .builderType
@@ -31,7 +31,7 @@ describe('BuilderRegistry', () => {
     })
 
     it('rejects an unknown builder naming the supported ones', async () => {
-        const registry = makeBuilderRegistry([
+        const registry = new BuilderRegistry.live([
             strategy('dockerfile'),
             strategy('docker_compose'),
         ])
@@ -46,7 +46,7 @@ describe('BuilderRegistry', () => {
     })
 
     it("separates 'registered but unavailable' from 'unknown', with the reason", async () => {
-        const registry = makeBuilderRegistry([strategy('remote', false)])
+        const registry = new BuilderRegistry.live([strategy('remote', false)])
         const failure = await Effect.runPromise(
             Effect.flip(registry.resolve('remote'))
         )
@@ -71,7 +71,7 @@ describe('BuilderRegistry', () => {
         const second = strategy('dockerfile')
         expect(
             await Effect.runPromise(
-                makeBuilderRegistry([first, second]).resolve('dockerfile')
+                new BuilderRegistry.live([first, second]).resolve('dockerfile')
             )
         ).toBe(second)
     })
@@ -79,7 +79,7 @@ describe('BuilderRegistry', () => {
     it('starts cleanly, reporting a duplicate and the available builders', async () => {
         await expect(
             Effect.runPromise(
-                makeBuilderRegistry([
+                new BuilderRegistry.live([
                     strategy('dockerfile'),
                     strategy('dockerfile'),
                 ]).onModuleInit()
@@ -98,13 +98,19 @@ const withEngine = <T extends { buildImage: unknown; buildCompose?: unknown }>(
     Object.assign(mocks, {
         build: {
             image: (...args: unknown[]) =>
-                Effect.promise(async () =>
-                    (mocks.buildImage as (...a: unknown[]) => unknown)(...args)
+                Effect.promise(() =>
+                    Promise.resolve(
+                        (mocks.buildImage as (...a: unknown[]) => unknown)(
+                            ...args
+                        )
+                    )
                 ),
             compose: (...args: unknown[]) =>
-                Effect.promise(async () =>
-                    (mocks.buildCompose as (...a: unknown[]) => unknown)(
-                        ...args
+                Effect.promise(() =>
+                    Promise.resolve(
+                        (mocks.buildCompose as (...a: unknown[]) => unknown)(
+                            ...args
+                        )
                     )
                 ),
         },
@@ -126,7 +132,7 @@ describe('builder strategies', () => {
 
     it('dockerfile builds one image, passing the custom Dockerfile when there is one', async () => {
         const d = docker()
-        const s = makeDockerfileBuilderStrategy(d as never)
+        const s = new DockerfileBuilderStrategy(d as never)
         await expect(Effect.runPromise(s.build(context))).resolves.toEqual({
             image: 'deployer/s:d-x',
         })
@@ -148,7 +154,7 @@ describe('builder strategies', () => {
         "%s without custom commands fails with an actionable message, not 'Dockerfile not found'",
         async (kind) => {
             const d = docker()
-            const s = makeBuildpackFamilyBuilderStrategy(kind, d as never)
+            const s = new BuildpackFamilyBuilderStrategy(kind, d as never)
             const failure = await Effect.runPromise(
                 Effect.flip(s.build(context))
             )
@@ -165,7 +171,7 @@ describe('builder strategies', () => {
     it('a buildpack-family builder with custom commands builds the generated Dockerfile', async () => {
         const d = docker()
         await Effect.runPromise(
-            makeBuildpackFamilyBuilderStrategy('nixpacks', d as never).build({
+            new BuildpackFamilyBuilderStrategy('nixpacks', d as never).build({
                 ...context,
                 dockerfileName: 'Dockerfile.deployer.custom',
             })
@@ -177,7 +183,7 @@ describe('builder strategies', () => {
 
     it('docker_compose refuses custom commands and a missing compose file, and never returns an image', async () => {
         const d = docker()
-        const s = makeDockerComposeBuilderStrategy(d as never)
+        const s = new DockerComposeBuilderStrategy(d as never)
         const combined = await Effect.runPromise(
             Effect.flip(s.build({ ...context, dockerfileName: 'x' }))
         )

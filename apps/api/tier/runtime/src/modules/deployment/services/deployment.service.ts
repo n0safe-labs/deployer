@@ -74,7 +74,6 @@ import type {
 import type { ApprovalGuardShape } from '@deployer/shared/core/modules/approval/approval.guard'
 import type { ResolvedRuntimeConfiguration } from '@deployer/shared/core/modules/configuration/schemas/runtime-configuration.schema'
 import type { RuntimeConfigurationAccessorServiceShape } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
-import { deploymentRunnerKindSchema } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 import type { DeploymentStateMachineScopeConfigInput } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 import type { DeploymentStateMachineShape } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 import type { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
@@ -91,8 +90,14 @@ import {
 } from '../../../core/runtime.errors'
 
 import type { DeploymentExecutionWorkflowShape } from './deployment-execution-workflow.service'
+import {
+    buildReleaseManifest,
+    copyReleaseManifestForRetry,
+    resolveDeploymentRequest,
+} from './deployment-request-resolution'
 import type { CodeProviderRegistryShape } from '../../providers/code/shared/code-provider-registry.service'
 import type { UploadBundleRegistryShape } from '../../providers/code/upload/services/upload-bundle-registry.service'
+import { DEFAULT_UPLOADS_DIR } from '../../providers/code/upload/services/upload-bundle-registry.service'
 import type { DeploymentRepositoryPort } from '../deployment.ports'
 import type { DeploymentEventService } from '../events/deployment-event.service'
 import type { DeploymentQueueLifecycleShape } from '../queue/deployment-queue-lifecycle.service'
@@ -334,7 +339,23 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         )
     }
 
-    async function uploadBundle(input: { file: File; fileName?: string }) {
+    async function uploadBundle(
+        input: { file: File; fileName?: string; serviceId?: string },
+        requesterId?: string,
+        actorPlatformRole: PlatformRole | null = null
+    ) {
+        // DEPLOY-032: an upload that names its target service is authorised against that
+        // service's deploy role. Without a target there is no project to check, so the
+        // authenticated session from `requireAuth()` remains the whole gate.
+        if (input.serviceId !== undefined && requesterId !== undefined) {
+            await assertDeploymentServiceAccess(
+                input.serviceId,
+                requesterId,
+                ['owner', 'maintainer', 'deployer'],
+                actorPlatformRole
+            )
+        }
+
         const preferredFileName =
             typeof input.fileName === 'string' &&
             input.fileName.trim().length > 0
@@ -350,14 +371,23 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             })
         }
 
-        const uploadId = randomUUID()
-        // The durable uploads volume the compose/swarm spec mounts. A path under
-        // /tmp lost an in-flight bundle on restart.
-        const uploadsDir = '/app/uploads'
-        const targetPath = path.join(
-            uploadsDir,
-            `${uploadId}-${normalizedFileName}`
+        const maxBytes = Number(
+            // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime upload cap, not a build variable
+            process.env.DEPLOYER_MAX_UPLOAD_BYTES ?? 512 * 1024 * 1024
         )
+        if (input.file.size > maxBytes) {
+            throw new RuntimeInvalid({
+                reason: `Archive is too large (${String(input.file.size)} bytes). Maximum allowed is ${String(maxBytes)} bytes.`,
+            })
+        }
+
+        const uploadId = randomUUID()
+        // The durable uploads volume the compose/swarm spec mounts. The file name is
+        // server-generated: the client's name is metadata only, never a path component.
+        const uploadsDir =
+            // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime volume path, not a build variable
+            process.env.DEPLOYER_UPLOADS_DIR ?? DEFAULT_UPLOADS_DIR
+        const targetPath = path.join(uploadsDir, `${uploadId}${extension}`)
 
         await mkdir(uploadsDir, { recursive: true })
         const bytes = Buffer.from(await input.file.arrayBuffer())
@@ -798,12 +828,19 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             })
         }
 
+        // DEPLOY-002: resolve the whole request from the SAVED service. The client's
+        // `source` may only name a dynamic ref; `execution` is ignored from here on.
+        const settings = resolveDeploymentRequest({
+            service: runtimeConfigurationSeed.service,
+            source: input.source,
+        })
+
         const resolvedRuntimeConfiguration = await host.runUnwrapped(
             runtimeConfigurationAccessor.resolveForDeployment({
                 serviceId: input.serviceId,
                 projectId: runtimeConfigurationSeed.projectId,
                 environment: input.environment,
-                sourceType: input.source.sourceType,
+                sourceType: settings.source.sourceType,
                 projectSettings: runtimeConfigurationSeed.projectSettings,
                 serviceRecord: runtimeConfigurationSeed.service,
             })
@@ -860,46 +897,41 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         }
 
         const sourceCheckout = await host.runUnwrapped(
-            codeProviders.resolveSourceCheckout(input)
+            codeProviders.resolveSourceCheckout({
+                ...input,
+                source: settings.source,
+            })
         )
         const serviceStorageConfig = await host.runUnwrapped(
             storagePolicies.resolveServiceStorageConfig({
                 serviceId: input.serviceId,
                 serviceMetadata: resolvedRuntimeConfiguration.service.metadata,
-                source: input.source,
+                source: settings.source,
                 runtimeConfiguration: resolvedRuntimeConfiguration,
             })
         )
         const storageBinding = await host.runUnwrapped(
-            storageProviders.resolveStorageBinding(input, serviceStorageConfig)
+            storageProviders.resolveStorageBinding(
+                { ...input, source: settings.source },
+                serviceStorageConfig
+            )
         )
 
-        const requestedRuntimeRunnerFromSource =
-            sourceCheckout && 'runtimeRunner' in sourceCheckout
-                ? sourceCheckout.runtimeRunner
-                : null
-        const requestedRuntimeRunnerCandidate =
-            input.execution?.runner ?? requestedRuntimeRunnerFromSource ?? null
-        const requestedRuntimeRunner = requestedRuntimeRunnerCandidate
-            ? deploymentRunnerKindSchema.parse(requestedRuntimeRunnerCandidate)
-            : null
-        const requestedBuilder = input.execution?.builder ?? null
         const requestedContainerImage =
             sourceCheckout && 'containerImage' in sourceCheckout
                 ? sourceCheckout.containerImage
                 : null
+        const requestedRunnerForStateMachine =
+            settings.runner === 'static' ? null : settings.runner
         const stateMachine = deploymentStateMachineService.evaluate(
             {
-                provider: sourceCheckout?.provider ?? 'upload',
-                builder: requestedBuilder,
-                runner: requestedRuntimeRunner,
+                provider:
+                    sourceCheckout?.provider ?? settings.source.sourceType,
+                builder: settings.builder,
+                runner: requestedRunnerForStateMachine,
                 hasContainerImage: Boolean(requestedContainerImage?.trim()),
-                hasCustomBuildCommand: Boolean(
-                    input.execution?.customCommands?.buildCommand?.trim()
-                ),
-                hasCustomRunCommand: Boolean(
-                    input.execution?.customCommands?.runCommand?.trim()
-                ),
+                hasCustomBuildCommand: false,
+                hasCustomRunCommand: false,
             },
             stateMachineScopeConfig
         )
@@ -915,6 +947,12 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         const resolvedBuilder = stateMachine.normalizedBuilder
         const resolvedRuntimeRunner = stateMachine.normalizedRunner
 
+        if (settings.runner === 'static') {
+            throw new RuntimeInvalid({
+                reason: 'The static runtime runner is not implemented yet (DEPLOY-039)',
+            })
+        }
+
         if (
             resolvedRuntimeRunner === 'dockerfile' &&
             (!requestedContainerImage ||
@@ -922,37 +960,56 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             !resolvedBuilder
         ) {
             const sourceProvider =
-                sourceCheckout?.provider ?? input.source.sourceType
+                sourceCheckout?.provider ?? settings.source.sourceType
             throw new RuntimeInvalid({
-                reason: `${sourceProvider} source with runtimeRunner 'dockerfile' requires either an explicit containerImage or compatible execution.builder`,
+                reason: `${sourceProvider} source with runtimeRunner 'dockerfile' requires either an explicit containerImage or compatible builder in the saved service`,
             })
         }
 
         const correlationId = randomUUID()
+        const deploymentId = randomUUID()
+        const environmentId = await deploymentRepository.resolveEnvironmentId(
+            input.serviceId,
+            input.environment
+        )
+        // DEPLOY-003: the manifest is built and stored ON the row before the job is
+        // enqueued, so a restart between trigger and execution keeps the plan, the
+        // effective config and the env snapshot refs.
+        const releaseManifest = buildReleaseManifest({
+            deploymentId,
+            serviceId: input.serviceId,
+            environment: input.environment,
+            environmentId,
+            actorUserId: triggeredBy,
+            settings,
+            environmentVariables:
+                resolvedRuntimeConfiguration.effective.environment,
+        })
 
         const deployment = await deploymentRepository.create({
+            id: deploymentId,
             serviceId: input.serviceId,
             triggeredBy,
             environment: input.environment,
-            environmentId: await deploymentRepository.resolveEnvironmentId(
-                input.serviceId,
-                input.environment
-            ),
-            sourceType: input.source.sourceType,
-            sourceConfig: input.source,
+            environmentId,
+            sourceType: settings.source.sourceType,
+            sourceConfig: settings.source,
+            releaseManifest,
         })
 
         await deploymentRepository.insertLog(deployment.id, {
             level: 'info',
-            message: 'Source provider checkout resolved',
+            message: 'Deployment request resolved from saved service',
             phase: 'queued',
             step: 'checkout_resolved',
             stage: 'provider',
             correlationId,
             metadata: {
-                provider: sourceCheckout?.provider ?? input.source.sourceType,
+                provider:
+                    sourceCheckout?.provider ?? settings.source.sourceType,
                 resolvedBuilder,
                 resolvedRuntimeRunner,
+                planHash: releaseManifest.planHash,
                 hasStorageBinding: Boolean(storageBinding),
                 structured: true,
             },
@@ -979,10 +1036,9 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     executionPlan: {
                         builder: resolvedBuilder,
                         runner: resolvedRuntimeRunner,
-                        runtimeRunnerOptions:
-                            input.execution?.runtimeRunnerOptions ?? null,
-                        customCommands: input.execution?.customCommands ?? null,
-                        healthChecks: input.execution?.healthChecks ?? null,
+                        runtimeRunnerOptions: settings.runtimeRunnerOptions,
+                        customCommands: null,
+                        healthChecks: null,
                     },
                     ...(sourceCheckout ? { sourceCheckout } : {}),
                     storageBinding,
@@ -1036,6 +1092,9 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         }
         const cancelledAt = new Date()
         await deploymentRepository.updateStatus(id, 'cancelled', {
+            // `updateStatus` replaces `metadata`; merge so the build/artifact/container facts the deploy wrote
+            // survive a cancel (every other path merges for the same reason).
+            ...(deployment.metadata ?? {}),
             cancelReason: reason ?? 'user_requested',
             cancelledAt,
         })
@@ -1227,13 +1286,23 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 reason: `Cannot retry deployment with status '${deployment.status}'. Only failed or cancelled deployments can be retried.`,
             })
         }
+        const retryId = randomUUID()
+        const retryManifest = deployment.releaseManifest
+            ? copyReleaseManifestForRetry({
+                  manifest: deployment.releaseManifest,
+                  deploymentId: retryId,
+                  parentDeploymentId: id,
+              })
+            : undefined
         const retry = await deploymentRepository.create({
+            id: retryId,
             serviceId: deployment.serviceId,
             triggeredBy: userId,
             environment: deployment.environment,
             environmentId: deployment.environmentId,
             sourceType: deployment.sourceType,
             sourceConfig: deployment.sourceConfig ?? undefined,
+            releaseManifest: retryManifest,
         })
         await emitLifecycleQueued(retry, null, 'Retry deployment queued')
 

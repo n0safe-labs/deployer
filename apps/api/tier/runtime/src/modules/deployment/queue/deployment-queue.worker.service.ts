@@ -59,7 +59,7 @@ import {
     type DeploymentStorageBinding,
 } from '../storage/base/storage-provider.interface'
 
-import { makeJobRunner } from './worker/job-runner'
+import { JobRunner } from './worker/job-runner'
 
 import {
     DeploymentRepositoryPort,
@@ -175,342 +175,149 @@ export type DeploymentQueueWorkerShape = ServiceLifecycleShape & {
     readonly cancelRunningJob: (jobId: string) => Effect.Effect<boolean>
 }
 
-export class DeploymentQueueWorker extends Context.Service<
-    DeploymentQueueWorker,
-    DeploymentQueueWorkerShape
->()('runtime/DeploymentQueueWorker') {}
-
-export type DeploymentQueueWorkerPorts = {
-    readonly deployments: Context.Service.Shape<typeof QueueDeploymentsPort>
-    readonly lifecycle: Pick<
-        DeploymentQueueLifecycleShape,
-        'jobQueued' | 'jobCancelled'
-    >
-    /** The app-wide Effect context the jobs run in (it holds the artifact builder and what it reads). */
-    readonly host: Pick<EffectHostShape, 'context'>
-}
-
-export function makeDeploymentQueueWorker(
-    ports: DeploymentQueueWorkerPorts,
-    options: { readonly heartbeatEveryMs?: number } = {}
-): DeploymentQueueWorkerShape {
-    const { deployments, lifecycle, host } = ports
-    const workerId = `typed:${randomUUID()}`
-    const failures = new Map<string, unknown>()
+/**
+ * The worker over its queue, its lifecycle streams and the app-wide host.
+ *
+ * The three collaborators are constructor arguments rather than yields: `run` and `cancelRunningJob` are
+ * lifecycle members with an empty requirement channel, and the job runner they build is state that must exist
+ * for the worker's lifetime. `processQueueJob` still yields the artifact builder it executes.
+ */
+export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
+    private readonly workerId = `typed:${randomUUID()}`
+    private readonly failures = new Map<string, unknown>()
     /**
      * How many jobs execute at once. One: a deployment is the heaviest thing
      * this service does, and two concurrent builds exhaust the host before the
      * queue depth justifies it.
      */
-    const DEPLOYMENT_WORKER_CONCURRENCY = 1
-    const slots = Semaphore.makeUnsafe(DEPLOYMENT_WORKER_CONCURRENCY)
-
-    /** What this worker needs from the queue, as the Effect runner's ports. */
-    const runner = makeJobRunner<
+    private readonly slots = Semaphore.makeUnsafe(DEPLOYMENT_WORKER_CONCURRENCY)
+    private readonly runner: JobRunner<
         DeploymentQueueJob,
         ClaimedJob,
         Record<string, unknown>,
         unknown
-    >(
-        {
-            claim: (job) =>
-                deployments
-                    .claimQueueJobByIdempotencyKey(job.idempotencyKey, {
-                        workerId,
-                        limit: 1,
-                        leaseDurationSec: LEASE_SEC,
-                        types: [job.type],
-                    })
-                    .pipe(
-                        Effect.flatMap((claimed) => {
-                            if (!claimed) {
-                                return Effect.as(
-                                    Effect.logWarning(
-                                        `No queued lifecycle job matched '${job.id}' (${job.idempotencyKey}); skipping duplicate or stale delivery.`
-                                    ),
-                                    null
-                                )
-                            }
-                            if (!claimed.lockToken) {
-                                return Effect.fail(
-                                    new RuntimeInvalid({
-                                        reason: `Claimed queue job '${claimed.id}' is missing a lock token`,
-                                    })
-                                )
-                            }
-                            return Effect.succeed({
-                                id: claimed.id,
-                                lockToken: claimed.lockToken,
-                                deliveredJobId: job.id,
-                            })
-                        })
-                    ),
-            heartbeat: (claimed) =>
-                deployments
-                    .heartbeatQueueJob(claimed.id, {
-                        workerId,
-                        lockToken: claimed.lockToken,
-                        extendLeaseSec: LEASE_SEC,
-                    })
-                    .pipe(
-                        Effect.map((heartbeat) => heartbeat.acknowledged),
-                        Effect.tap((acknowledged) =>
-                            acknowledged
-                                ? Effect.void
-                                : Effect.logWarning(
-                                      `Heartbeat was not acknowledged for lifecycle job '${claimed.id}'`
-                                  )
-                        )
-                    ),
-            complete: (claimed, result) =>
-                deployments
-                    .completeQueueJob(claimed.id, {
-                        workerId,
-                        lockToken: claimed.lockToken,
-                        result,
-                    })
-                    .pipe(
-                        Effect.as(true),
-                        Effect.catch((error) =>
-                            isLostLease(error)
-                                ? Effect.succeed(false)
-                                : Effect.fail(error)
-                        )
-                    ),
-            fail: (claimed, error) =>
-                Effect.suspend(() => {
-                    // Kept so `processQueueJob` can fail with the original error, as callers expect.
-                    failures.set(claimed.deliveredJobId, error)
-                    return deployments.failQueueJob(claimed.id, {
-                        workerId,
-                        lockToken: claimed.lockToken,
-                        error:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
-                        retryable: isTransientQueueFailure(error),
-                    })
-                }).pipe(
-                    Effect.as(true),
-                    Effect.catch((cause) =>
-                        isLostLease(cause)
-                            ? Effect.succeed(false)
-                            : Effect.fail(cause)
-                    )
-                ),
-        },
-        {
-            heartbeatEvery: options.heartbeatEveryMs ?? HEARTBEAT_MS,
-            // The runner reports from inside its fibers; a log line is all a warning needs.
-            warn: (message) => {
-                Effect.runFork(Effect.logWarning(message))
-            },
-        }
-    )
+    >
 
-    /** Resolves the container image under the build retry policy, retrying with `retryIntervalMs` between attempts. */
-    const resolveContainerImageWithPolicy = (
-        builder: DeploymentArtifactBuilderShape,
-        input: {
-            deploymentId: string
-            serviceId: string
-            sourceCheckout: z.infer<
-                typeof deploymentSourceCheckoutContextSchema
-            > | null
-            executionPlan: DeploymentExecutionPlan | null
-            fallbackContainerImage: string | null
-            onProgressLine?: ((line: string) => void) | undefined
-        },
-        policy: PhaseRetryPolicy
-    ): Effect.Effect<
-        string | null,
-        unknown,
-        DeploymentArtifactBuilderRequirements
-    > => {
-        const build = Effect.suspend(() =>
-            // The signal comes from the fiber: cancelling or losing the lease interrupts it and aborts the build.
-            builder.buildContainerizedArtifact({
-                deploymentId: input.deploymentId,
-                serviceId: input.serviceId,
-                builder: input.executionPlan?.builder ?? null,
-                sourceCheckout: input.sourceCheckout,
-                fallbackContainerImage: input.fallbackContainerImage,
-                customCommands: input.executionPlan?.customCommands ?? null,
-                onProgressLine: input.onProgressLine,
-            })
-        )
-        const attemptBuild = (
-            n: number
-        ): Effect.Effect<
-            string | null,
-            unknown,
-            DeploymentArtifactBuilderRequirements
-        > =>
-            build.pipe(
-                Effect.catch((error: unknown) =>
-                    n >= policy.maxRetries
-                        ? Effect.fail(
-                              error instanceof Error
-                                  ? error
-                                  : new Error(
-                                        'Build phase failed after retry policy exhausted'
+    constructor(
+        deployments: Context.Service.Shape<typeof QueueDeploymentsPort>,
+        private readonly lifecycle: Pick<
+            DeploymentQueueLifecycleShape,
+            'jobQueued' | 'jobCancelled'
+        >,
+        /** The app-wide Effect context the jobs run in (it holds the artifact builder and what it reads). */
+        private readonly host: Pick<EffectHostShape, 'context'>,
+        options: { readonly heartbeatEveryMs?: number } = {}
+    ) {
+        const workerId = this.workerId
+        const failures = this.failures
+        this.runner = new JobRunner<
+            DeploymentQueueJob,
+            ClaimedJob,
+            Record<string, unknown>,
+            unknown
+        >(
+            {
+                claim: (job) =>
+                    deployments
+                        .claimQueueJobByIdempotencyKey(job.idempotencyKey, {
+                            workerId,
+                            limit: 1,
+                            leaseDurationSec: LEASE_SEC,
+                            types: [job.type],
+                        })
+                        .pipe(
+                            Effect.flatMap((claimed) => {
+                                if (!claimed) {
+                                    return Effect.as(
+                                        Effect.logWarning(
+                                            `No queued lifecycle job matched '${job.id}' (${job.idempotencyKey}); skipping duplicate or stale delivery.`
+                                        ),
+                                        null
                                     )
-                          )
-                        : Effect.logWarning(
-                              `Build phase attempt ${String(n)}/${String(policy.maxRetries)} failed for deployment '${input.deploymentId}', retrying in ${String(policy.retryIntervalMs)}ms`
-                          ).pipe(
-                              Effect.andThen(
-                                  Effect.sleep(policy.retryIntervalMs)
-                              ),
-                              Effect.andThen(attemptBuild(n + 1))
-                          )
-                )
-            )
-        return attemptBuild(1)
+                                }
+                                if (!claimed.lockToken) {
+                                    return Effect.fail(
+                                        new RuntimeInvalid({
+                                            reason: `Claimed queue job '${claimed.id}' is missing a lock token`,
+                                        })
+                                    )
+                                }
+                                return Effect.succeed({
+                                    id: claimed.id,
+                                    lockToken: claimed.lockToken,
+                                    deliveredJobId: job.id,
+                                })
+                            })
+                        ),
+                heartbeat: (claimed) =>
+                    deployments
+                        .heartbeatQueueJob(claimed.id, {
+                            workerId,
+                            lockToken: claimed.lockToken,
+                            extendLeaseSec: LEASE_SEC,
+                        })
+                        .pipe(
+                            Effect.map((heartbeat) => heartbeat.acknowledged),
+                            Effect.tap((acknowledged) =>
+                                acknowledged
+                                    ? Effect.void
+                                    : Effect.logWarning(
+                                          `Heartbeat was not acknowledged for lifecycle job '${claimed.id}'`
+                                      )
+                            )
+                        ),
+                complete: (claimed, result) =>
+                    deployments
+                        .completeQueueJob(claimed.id, {
+                            workerId,
+                            lockToken: claimed.lockToken,
+                            result,
+                        })
+                        .pipe(
+                            Effect.as(true),
+                            Effect.catch((error) =>
+                                isLostLease(error)
+                                    ? Effect.succeed(false)
+                                    : Effect.fail(error)
+                            )
+                        ),
+                fail: (claimed, error) =>
+                    Effect.suspend(() => {
+                        // Kept so `processQueueJob` can fail with the original error, as callers expect.
+                        failures.set(claimed.deliveredJobId, error)
+                        return deployments.failQueueJob(claimed.id, {
+                            workerId,
+                            lockToken: claimed.lockToken,
+                            error:
+                                error instanceof Error
+                                    ? error.message
+                                    : String(error),
+                            retryable: isTransientQueueFailure(error),
+                        })
+                    }).pipe(
+                        Effect.as(true),
+                        Effect.catch((cause) =>
+                            isLostLease(cause)
+                                ? Effect.succeed(false)
+                                : Effect.fail(cause)
+                        )
+                    ),
+            },
+            {
+                heartbeatEvery: options.heartbeatEveryMs ?? HEARTBEAT_MS,
+                // The runner reports from inside its fibers; a log line is all a warning needs.
+                warn: (message) => {
+                    Effect.runFork(Effect.logWarning(message))
+                },
+            }
+        )
     }
 
-    /** The job's work: resolve the container image under the build retry policy and describe what was built. */
-    const executeJob = (
-        builder: DeploymentArtifactBuilderShape,
-        job: DeploymentQueueJob,
-        insertBuildLog: (message: string, lineCount: number) => Promise<unknown>
-    ): Effect.Effect<
-        Record<string, unknown>,
-        unknown,
-        DeploymentArtifactBuilderRequirements
-    > =>
-        Effect.gen(function* () {
-            const deploymentId = job.payload.deploymentId ?? ''
-            // DEPLOY-075: there is no rollback executor in this tier. Refuse the job
-            // loudly instead of letting the deploy path run and stamp the row `success`
-            // with nothing reverted. `BadRequestError` is permanent: no retry burn.
-            if (job.type === 'rollback') {
-                return yield* Effect.fail(
-                    new BadRequestError(
-                        'Rollback is not supported yet: this runtime cannot redeploy a previous artifact. Use "Redeploy latest" (retry) until rollback lands.'
-                    )
-                )
-            }
-            const storageBinding = extractStorageBindingFromPayload(job.payload)
-            const executionPlan = extractExecutionPlanFromPayload(job.payload)
-            const buildHealthPolicy = resolvePhaseRetryPolicy(
-                executionPlan?.healthChecks?.build
-            )
-            const parsedSourceCheckout = extractSourceCheckoutFromPayload(
-                job.payload
-            )
-            const runtimeRunner =
-                (typeof executionPlan?.runner === 'string' &&
-                executionPlan.runner.trim().length > 0
-                    ? executionPlan.runner
-                    : null) ?? extractRuntimeRunnerFromPayload(job.payload)
-            const runtimeRunnerOptionsFromPayload =
-                executionPlan?.runtimeRunnerOptions ??
-                extractRuntimeRunnerOptionsFromPayload(job.payload)
-            const runtimeRunnerOptionsFromRuntimeConfiguration =
-                extractRuntimeRunnerOptionsFromRuntimeConfiguration(
-                    job.payload,
-                    runtimeRunner
-                )
-            const runtimeRunnerOptions = mergeRuntimeRunnerOptions(
-                runtimeRunnerOptionsFromPayload,
-                runtimeRunnerOptionsFromRuntimeConfiguration
-            )
-            const runtimeEnvironmentVariables =
-                extractRuntimeEnvironmentVariablesFromRuntimeConfiguration(
-                    job.payload
-                )
-            const buildStartedAt = new Date()
-            // DEPLOY-044: the engine's progress lines land in the deployment's logs as
-            // they arrive (batched, secrets redacted) instead of only "build failed".
-            const buildLogs = createBuildOutputLogSink({
-                write: insertBuildLog,
-                secrets: Object.values(runtimeEnvironmentVariables ?? {}),
-            })
-            const containerImage = yield* resolveContainerImageWithPolicy(
-                builder,
-                {
-                    deploymentId,
-                    serviceId: job.payload.serviceId ?? '',
-                    sourceCheckout: parsedSourceCheckout,
-                    executionPlan,
-                    fallbackContainerImage: extractContainerImageFromPayload(
-                        job.payload
-                    ),
-                    onProgressLine: buildLogs.push,
-                },
-                buildHealthPolicy
-            ).pipe(Effect.ensuring(Effect.promise(() => buildLogs.flush())))
-            const containerName = extractContainerNameFromPayload(job.payload)
-            const buildCompletedAt = new Date()
-
-            return {
-                queueSource: QUEUE_SOURCE,
-                jobType: job.type,
-                runtimeRunner: runtimeRunner ?? 'docker',
-                ...(executionPlan?.builder
-                    ? { buildRunner: executionPlan.builder }
-                    : {}),
-                ...(executionPlan?.customCommands?.runCommand
-                    ? {
-                          customRunCommand:
-                              executionPlan.customCommands.runCommand,
-                      }
-                    : {}),
-                buildStartedAt: buildStartedAt.toISOString(),
-                buildCompletedAt: buildCompletedAt.toISOString(),
-                ...(runtimeRunnerOptions ? { runtimeRunnerOptions } : {}),
-                ...(runtimeEnvironmentVariables
-                    ? { runtimeEnvironmentVariables }
-                    : {}),
-                ...(executionPlan?.healthChecks?.runtime?.maxRetries
-                    ? {
-                          healthCheckMaxRetries:
-                              executionPlan.healthChecks.runtime.maxRetries,
-                      }
-                    : {}),
-                ...(executionPlan?.healthChecks?.runtime?.retryIntervalMs
-                    ? {
-                          healthCheckRetryIntervalMs:
-                              executionPlan.healthChecks.runtime
-                                  .retryIntervalMs,
-                      }
-                    : {}),
-                ...(executionPlan?.healthChecks?.build?.maxRetries
-                    ? {
-                          buildHealthCheckMaxRetries:
-                              executionPlan.healthChecks.build.maxRetries,
-                      }
-                    : {}),
-                ...(executionPlan?.healthChecks?.build?.retryIntervalMs
-                    ? {
-                          buildHealthCheckRetryIntervalMs:
-                              executionPlan.healthChecks.build.retryIntervalMs,
-                      }
-                    : {}),
-                ...(executionPlan?.healthChecks?.deploy?.maxRetries
-                    ? {
-                          deployHealthCheckMaxRetries:
-                              executionPlan.healthChecks.deploy.maxRetries,
-                      }
-                    : {}),
-                ...(executionPlan?.healthChecks?.deploy?.retryIntervalMs
-                    ? {
-                          deployHealthCheckRetryIntervalMs:
-                              executionPlan.healthChecks.deploy.retryIntervalMs,
-                      }
-                    : {}),
-                ...(containerImage ? { containerImage } : {}),
-                ...(containerName ? { containerName } : {}),
-                ...(storageBinding ? { storageBinding } : {}),
-            }
-        })
-
     /** The body of `processQueueJob`, without the heavy-work accounting. */
-    const runQueueJob = (
+    private runQueueJob(
         job: DeploymentQueueJob
-    ): Effect.Effect<void, unknown, DeploymentArtifactBuilder> =>
-        Effect.gen(function* () {
+    ): Effect.Effect<void, unknown, DeploymentArtifactBuilder> {
+        return Effect.gen({ self: this }, function* () {
             if (!job.payload.deploymentId) {
                 yield* Effect.logWarning(
                     `Queue job '${job.id}' has no deploymentId — skipping`
@@ -523,7 +330,7 @@ export function makeDeploymentQueueWorker(
             // app-wide context the module provides, so a job reads them there instead of widening this worker's
             // own requirement channel to the builder's collaborators. The repository is here for the build-log
             // sink only (DEPLOY-044).
-            const appContext = yield* Effect.promise(() => host.context())
+            const appContext = yield* Effect.promise(() => this.host.context())
             const buildContext = Context.pick(
                 BuilderGitPort,
                 BuilderStateMachinePort,
@@ -551,86 +358,292 @@ export function makeDeploymentQueueWorker(
                         structured: true,
                     },
                 })
-            const outcome = yield* runner.run(job, () =>
+            const outcome = yield* this.runner.run(job, () =>
                 executeJob(builder, job, insertBuildLog).pipe(
                     Effect.provideContext(buildContext)
                 )
             )
 
-            const failure = failures.get(job.id)
-            failures.delete(job.id)
+            const failure = this.failures.get(job.id)
+            this.failures.delete(job.id)
             if (outcome === 'failed' && failure !== undefined)
                 return yield* Effect.fail(failure)
         })
+    }
 
-    const processQueueJob: DeploymentQueueWorkerShape['processQueueJob'] = (
-        job
-    ) =>
-        Effect.acquireUseRelease(
+    processQueueJob(
+        job: DeploymentQueueJob
+    ): ReturnType<DeploymentQueueWorkerShape['processQueueJob']> {
+        return Effect.acquireUseRelease(
             Effect.sync(() => beginHeavyWork('deploy')),
-            () => runQueueJob(job),
+            () => this.runQueueJob(job),
             (releaseDeploySlot) => Effect.sync(releaseDeploySlot)
         )
+    }
 
-    const cancelRunningJob: DeploymentQueueWorkerShape['cancelRunningJob'] = (
-        jobId
-    ) => runner.cancel(jobId)
+    /** Cancels the job's fiber when this worker is executing it; false when it is not. */
+    cancelRunningJob(
+        jobId: string
+    ): ReturnType<DeploymentQueueWorkerShape['cancelRunningJob']> {
+        return this.runner.cancel(jobId)
+    }
 
-    return {
-        processQueueJob,
-        cancelRunningJob,
+    /**
+     * The queue's two readers, forked by `serviceLifecycle` and interrupted on shutdown.
+     *
+     * ── WHY `flatMap`, NOT `runForEach` ─────────────────────────────────
+     * Each delivery gets its own fiber while the semaphore bounds how many actually execute, which is what the
+     * per-delivery `runFork` did. A `runForEach` body would read the next delivery only after this job finished,
+     * collapsing the worker back to one.
+     *
+     * Interruption of this fiber reaches the job fibers it owns, so a shutdown interrupts builds and child
+     * processes; the lease expiry returns whatever was executing to the pool. No `onModuleDestroy` is needed.
+     */
+    run(): Effect.Effect<void, unknown> {
+        return Effect.gen({ self: this }, function* () {
+            const context = (yield* Effect.promise(() =>
+                this.host.context()
+            )) as Context.Context<DeploymentArtifactBuilder>
 
-        /**
-         * The queue's two readers, forked by `serviceLifecycle` and interrupted on shutdown.
-         *
-         * ── WHY `flatMap`, NOT `runForEach` ─────────────────────────────────
-         * Each delivery gets its own fiber while the semaphore bounds how many actually execute, which is what the
-         * per-delivery `runFork` did. A `runForEach` body would read the next delivery only after this job finished,
-         * collapsing the worker back to one.
-         *
-         * Interruption of this fiber reaches the job fibers it owns, so a shutdown interrupts builds and child
-         * processes; the lease expiry returns whatever was executing to the pool. No `onModuleDestroy` is needed.
-         */
-        run: () =>
-            Effect.gen(function* () {
-                const context = (yield* Effect.promise(() =>
-                    host.context()
-                )) as Context.Context<DeploymentArtifactBuilder>
-
-                yield* Effect.all(
-                    [
-                        // A cancelled job stops the fiber executing it (its build and child processes with it).
-                        lifecycle.jobCancelled.pipe(
-                            Stream.runForEach((job) =>
-                                Effect.asVoid(cancelRunningJob(job.id))
-                            )
-                        ),
-                        lifecycle.jobQueued.pipe(
-                            Stream.flatMap(
-                                (job) =>
-                                    Stream.fromEffect(
-                                        slots
-                                            .withPermits(1)(
-                                                processQueueJob(job)
-                                            )
-                                            .pipe(
-                                                Effect.provide(context),
-                                                Effect.catchCause((cause) =>
-                                                    Effect.logError(
-                                                        `Queue job ${job.id} (${job.type}) processing failed: ${Cause.pretty(cause)}`
-                                                    )
+            yield* Effect.all(
+                [
+                    // A cancelled job stops the fiber executing it (its build and child processes with it).
+                    this.lifecycle.jobCancelled.pipe(
+                        Stream.runForEach((job) =>
+                            Effect.asVoid(this.cancelRunningJob(job.id))
+                        )
+                    ),
+                    this.lifecycle.jobQueued.pipe(
+                        Stream.flatMap(
+                            (job) =>
+                                Stream.fromEffect(
+                                    this.slots
+                                        .withPermits(1)(
+                                            this.processQueueJob(job)
+                                        )
+                                        .pipe(
+                                            Effect.provide(context),
+                                            Effect.catchCause((cause) =>
+                                                Effect.logError(
+                                                    `Queue job ${job.id} (${job.type}) processing failed: ${Cause.pretty(cause)}`
                                                 )
                                             )
-                                    ),
-                                { concurrency: 'unbounded' }
-                            ),
-                            Stream.runDrain
+                                        )
+                                ),
+                            { concurrency: 'unbounded' }
                         ),
-                    ],
-                    { concurrency: 'unbounded', discard: true }
-                )
-            }),
+                        Stream.runDrain
+                    ),
+                ],
+                { concurrency: 'unbounded', discard: true }
+            )
+        })
     }
+}
+
+export class DeploymentQueueWorker extends Context.Service<
+    DeploymentQueueWorker,
+    DeploymentQueueWorkerShape
+>()('runtime/DeploymentQueueWorker') {
+    static readonly live = DeploymentQueueWorkerImpl
+}
+
+/** How many jobs this worker executes at once. One: two concurrent builds exhaust the host before the queue depth justifies it. */
+const DEPLOYMENT_WORKER_CONCURRENCY = 1
+
+/** Resolves the container image under the build retry policy, retrying with `retryIntervalMs` between attempts. */
+function resolveContainerImageWithPolicy(
+    builder: DeploymentArtifactBuilderShape,
+    input: {
+        deploymentId: string
+        serviceId: string
+        sourceCheckout: z.infer<
+            typeof deploymentSourceCheckoutContextSchema
+        > | null
+        executionPlan: DeploymentExecutionPlan | null
+        fallbackContainerImage: string | null
+        onProgressLine?: ((line: string) => void) | undefined
+    },
+    policy: PhaseRetryPolicy
+): Effect.Effect<
+    string | null,
+    unknown,
+    DeploymentArtifactBuilderRequirements
+> {
+    const build = Effect.suspend(() =>
+        // The signal comes from the fiber: cancelling or losing the lease interrupts it and aborts the build.
+        builder.buildContainerizedArtifact({
+            deploymentId: input.deploymentId,
+            serviceId: input.serviceId,
+            builder: input.executionPlan?.builder ?? null,
+            sourceCheckout: input.sourceCheckout,
+            fallbackContainerImage: input.fallbackContainerImage,
+            customCommands: input.executionPlan?.customCommands ?? null,
+            onProgressLine: input.onProgressLine,
+        })
+    )
+    const attemptBuild = (
+        n: number
+    ): Effect.Effect<
+        string | null,
+        unknown,
+        DeploymentArtifactBuilderRequirements
+    > =>
+        build.pipe(
+            Effect.catch((error: unknown) =>
+                n >= policy.maxRetries
+                    ? Effect.fail(
+                          error instanceof Error
+                              ? error
+                              : new Error(
+                                    'Build phase failed after retry policy exhausted'
+                                )
+                      )
+                    : Effect.logWarning(
+                          `Build phase attempt ${String(n)}/${String(policy.maxRetries)} failed for deployment '${input.deploymentId}', retrying in ${String(policy.retryIntervalMs)}ms`
+                      ).pipe(
+                          Effect.andThen(Effect.sleep(policy.retryIntervalMs)),
+                          Effect.andThen(attemptBuild(n + 1))
+                      )
+            )
+        )
+    return attemptBuild(1)
+}
+
+/** The job's work: resolve the container image under the build retry policy and describe what was built. */
+function executeJob(
+    builder: DeploymentArtifactBuilderShape,
+    job: DeploymentQueueJob,
+    insertBuildLog: (message: string, lineCount: number) => Promise<unknown>
+): Effect.Effect<
+    Record<string, unknown>,
+    unknown,
+    DeploymentArtifactBuilderRequirements
+> {
+    return Effect.gen(function* () {
+        const deploymentId = job.payload.deploymentId ?? ''
+        // DEPLOY-075: there is no rollback executor in this tier. Refuse the job
+        // loudly instead of letting the deploy path run and stamp the row `success`
+        // with nothing reverted. `BadRequestError` is permanent: no retry burn.
+        if (job.type === 'rollback') {
+            return yield* Effect.fail(
+                new BadRequestError(
+                    'Rollback is not supported yet: this runtime cannot redeploy a previous artifact. Use "Redeploy latest" (retry) until rollback lands.'
+                )
+            )
+        }
+        const storageBinding = extractStorageBindingFromPayload(job.payload)
+        const executionPlan = extractExecutionPlanFromPayload(job.payload)
+        const buildHealthPolicy = resolvePhaseRetryPolicy(
+            executionPlan?.healthChecks?.build
+        )
+        const parsedSourceCheckout = extractSourceCheckoutFromPayload(
+            job.payload
+        )
+        const runtimeRunner =
+            (typeof executionPlan?.runner === 'string' &&
+            executionPlan.runner.trim().length > 0
+                ? executionPlan.runner
+                : null) ?? extractRuntimeRunnerFromPayload(job.payload)
+        const runtimeRunnerOptionsFromPayload =
+            executionPlan?.runtimeRunnerOptions ??
+            extractRuntimeRunnerOptionsFromPayload(job.payload)
+        const runtimeRunnerOptionsFromRuntimeConfiguration =
+            extractRuntimeRunnerOptionsFromRuntimeConfiguration(
+                job.payload,
+                runtimeRunner
+            )
+        const runtimeRunnerOptions = mergeRuntimeRunnerOptions(
+            runtimeRunnerOptionsFromPayload,
+            runtimeRunnerOptionsFromRuntimeConfiguration
+        )
+        const runtimeEnvironmentVariables =
+            extractRuntimeEnvironmentVariablesFromRuntimeConfiguration(
+                job.payload
+            )
+        const buildStartedAt = new Date()
+        // DEPLOY-044: the engine's progress lines land in the deployment's logs as
+        // they arrive (batched, secrets redacted) instead of only "build failed".
+        const buildLogs = createBuildOutputLogSink({
+            write: insertBuildLog,
+            secrets: Object.values(runtimeEnvironmentVariables ?? {}),
+        })
+        const containerImage = yield* resolveContainerImageWithPolicy(
+            builder,
+            {
+                deploymentId,
+                serviceId: job.payload.serviceId ?? '',
+                sourceCheckout: parsedSourceCheckout,
+                executionPlan,
+                fallbackContainerImage: extractContainerImageFromPayload(
+                    job.payload
+                ),
+                onProgressLine: buildLogs.push,
+            },
+            buildHealthPolicy
+        ).pipe(Effect.ensuring(Effect.promise(() => buildLogs.flush())))
+        const containerName = extractContainerNameFromPayload(job.payload)
+        const buildCompletedAt = new Date()
+
+        return {
+            queueSource: QUEUE_SOURCE,
+            jobType: job.type,
+            runtimeRunner: runtimeRunner ?? 'docker',
+            ...(executionPlan?.builder
+                ? { buildRunner: executionPlan.builder }
+                : {}),
+            ...(executionPlan?.customCommands?.runCommand
+                ? {
+                      customRunCommand: executionPlan.customCommands.runCommand,
+                  }
+                : {}),
+            buildStartedAt: buildStartedAt.toISOString(),
+            buildCompletedAt: buildCompletedAt.toISOString(),
+            ...(runtimeRunnerOptions ? { runtimeRunnerOptions } : {}),
+            ...(runtimeEnvironmentVariables
+                ? { runtimeEnvironmentVariables }
+                : {}),
+            ...(executionPlan?.healthChecks?.runtime?.maxRetries
+                ? {
+                      healthCheckMaxRetries:
+                          executionPlan.healthChecks.runtime.maxRetries,
+                  }
+                : {}),
+            ...(executionPlan?.healthChecks?.runtime?.retryIntervalMs
+                ? {
+                      healthCheckRetryIntervalMs:
+                          executionPlan.healthChecks.runtime.retryIntervalMs,
+                  }
+                : {}),
+            ...(executionPlan?.healthChecks?.build?.maxRetries
+                ? {
+                      buildHealthCheckMaxRetries:
+                          executionPlan.healthChecks.build.maxRetries,
+                  }
+                : {}),
+            ...(executionPlan?.healthChecks?.build?.retryIntervalMs
+                ? {
+                      buildHealthCheckRetryIntervalMs:
+                          executionPlan.healthChecks.build.retryIntervalMs,
+                  }
+                : {}),
+            ...(executionPlan?.healthChecks?.deploy?.maxRetries
+                ? {
+                      deployHealthCheckMaxRetries:
+                          executionPlan.healthChecks.deploy.maxRetries,
+                  }
+                : {}),
+            ...(executionPlan?.healthChecks?.deploy?.retryIntervalMs
+                ? {
+                      deployHealthCheckRetryIntervalMs:
+                          executionPlan.healthChecks.deploy.retryIntervalMs,
+                  }
+                : {}),
+            ...(containerImage ? { containerImage } : {}),
+            ...(containerName ? { containerName } : {}),
+            ...(storageBinding ? { storageBinding } : {}),
+        }
+    })
 }
 
 /** The queue refused a write because this worker no longer holds the job. */

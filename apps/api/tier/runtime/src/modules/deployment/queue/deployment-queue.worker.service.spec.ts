@@ -4,14 +4,15 @@ import path from 'node:path'
 import { Cause, Context, Effect, Exit, Fiber, Queue, Stream } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { DeploymentQueueJob } from '@deployer/contracts-entities'
 import { BadRequestError } from '@n0safe-labs/errors'
+
+import type { DeploymentQueueJob } from '@deployer/contracts-entities'
 
 import { DeploymentArtifactBuilder } from '../builders/deployment-artifact-builder.service'
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
 import {
-    makeDeploymentQueueWorker,
+    DeploymentQueueWorker,
     type DeploymentQueueWorkerShape,
 } from './deployment-queue.worker.service'
 
@@ -70,26 +71,26 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     }
 
     const makeWorker = (extra: { heartbeatEveryMs?: number } = {}) =>
-        makeDeploymentQueueWorker(
-            {
-                // The deployment service answers Effects; this suite fakes it with Promise spies and lifts them here.
-                deployments: Object.fromEntries(
-                    Object.entries(deploymentService).map(([name, fn]) => [
-                        name,
-                        (...args: unknown[]) =>
-                            Effect.tryPromise({
-                                try: async () =>
+        new DeploymentQueueWorker.live(
+            // The deployment service answers Effects; this suite fakes it with Promise spies and lifts them here.
+            Object.fromEntries(
+                Object.entries(deploymentService).map(([name, fn]) => [
+                    name,
+                    (...args: unknown[]) =>
+                        Effect.tryPromise({
+                            try: () =>
+                                Promise.resolve(
                                     (fn as (...a: unknown[]) => unknown)(
                                         ...args
-                                    ),
-                                catch: (cause) => cause,
-                            }),
-                    ])
-                ) as never,
-                lifecycle: queueLifecycle,
-                host: {
-                    context: () => Promise.resolve(builderContext() as never),
-                },
+                                    )
+                                ),
+                            catch: (cause) => cause,
+                        }),
+                ])
+            ) as never,
+            queueLifecycle,
+            {
+                context: () => Promise.resolve(builderContext() as never),
             },
             extra.heartbeatEveryMs === undefined
                 ? {}
@@ -725,7 +726,9 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
             claimedJob
         )
+        // The builder is a Promise boundary; `vi.fn()` types the mock's return loosely, so the async body is intended.
         deploymentArtifactBuilderService.buildContainerizedArtifact.mockImplementation(
+            // eslint-disable-next-line @typescript-eslint/no-misused-promises
             (input: { onProgressLine?: (line: string) => void }) => {
                 input.onProgressLine?.(
                     '#1 [internal] load build definition from Dockerfile'
@@ -810,6 +813,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         )
         let aborted = false
         deploymentArtifactBuilderService.buildContainerizedArtifact.mockImplementation(
+            // eslint-disable-next-line @typescript-eslint/no-misused-promises
             (input: { signal?: AbortSignal }) =>
                 new Promise((_resolve, reject) => {
                     input.signal?.addEventListener('abort', () => {
@@ -851,6 +855,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             let running = 0
             let peak = 0
             deploymentService.claimQueueJobByIdempotencyKey.mockImplementation(
+                // eslint-disable-next-line @typescript-eslint/no-misused-promises
                 (key: string) =>
                     Promise.resolve({
                         ...claimedJob,
@@ -859,6 +864,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                     })
             )
             deploymentArtifactBuilderService.buildContainerizedArtifact.mockImplementation(
+                // eslint-disable-next-line @typescript-eslint/no-misused-promises
                 async () => {
                     running += 1
                     peak = Math.max(peak, running)
@@ -867,7 +873,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                     return null
                 }
             )
-            const worker = Effect.runFork(instance.run?.() ?? Effect.void)
+            const worker = Effect.runFork(instance.run())
             // The reader attaches on its first pull; offering before that would publish into nothing.
             await Effect.runPromise(Effect.yieldNow)
             for (const id of ['a', 'b', 'c'])

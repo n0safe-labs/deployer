@@ -10,18 +10,15 @@ import { DeploymentProviderBuilderRunnerStateMachineService } from '@deployer/sh
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { provideTo, run } from '../../runners/testing'
 
-import {
-    BuilderRegistry,
-    makeBuilderRegistry,
-} from './builder-registry.service'
+import { BuilderRegistry } from './builder-registry.service'
 import { BuilderGitPort, BuilderStateMachinePort } from './builders.ports'
 import {
     DeploymentArtifactBuilder,
     type BuildArtifactInput,
 } from './deployment-artifact-builder.service'
-import { makeBuildpackFamilyBuilderStrategy } from './strategies/buildpack-family-builder.strategy'
-import { makeDockerComposeBuilderStrategy } from './strategies/docker-compose-builder.strategy'
-import { makeDockerfileBuilderStrategy } from './strategies/dockerfile-builder.strategy'
+import { BuildpackFamilyBuilderStrategy } from './strategies/buildpack-family-builder.strategy'
+import { DockerComposeBuilderStrategy } from './strategies/docker-compose-builder.strategy'
+import { DockerfileBuilderStrategy } from './strategies/dockerfile-builder.strategy'
 
 /**
  * The builder registry the real module wires, assembled here with the same shape.
@@ -69,15 +66,15 @@ const createRegistry = (dockerService: {
     buildImage: ReturnType<typeof vi.fn>
     buildCompose?: ReturnType<typeof vi.fn>
 }) =>
-    makeBuilderRegistry([
+    new BuilderRegistry.live([
         // `as never` at the boundary only: the strategies take the real `DockerService`,
         // and this spec supplies the two methods it actually calls. A narrower
         // constructor type would weaken the production contract to suit a test.
-        makeDockerfileBuilderStrategy(dockerService as never),
-        makeDockerComposeBuilderStrategy(dockerService as never),
-        makeBuildpackFamilyBuilderStrategy('nixpacks', dockerService as never),
-        makeBuildpackFamilyBuilderStrategy('buildpack', dockerService as never),
-        makeBuildpackFamilyBuilderStrategy('railpack', dockerService as never),
+        new DockerfileBuilderStrategy(dockerService as never),
+        new DockerComposeBuilderStrategy(dockerService as never),
+        new BuildpackFamilyBuilderStrategy('nixpacks', dockerService as never),
+        new BuildpackFamilyBuilderStrategy('buildpack', dockerService as never),
+        new BuildpackFamilyBuilderStrategy('railpack', dockerService as never),
     ])
 
 const createService = (

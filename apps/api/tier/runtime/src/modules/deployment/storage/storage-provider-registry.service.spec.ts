@@ -5,20 +5,23 @@ import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
-import { StorageProviderRegistry } from './storage-provider-registry.service'
+import {
+    StorageProviderRegistry,
+    type StorageProviderRegistryShape,
+} from './storage-provider-registry.service'
 
 describe('StorageProviderRegistry', () => {
     // The registry answers Effects; the cases below read better awaiting them.
-    const createRegistry = () => ({
-        resolveStorageBinding: (
-            ...args: Parameters<
-                typeof StorageProviderRegistry.live.resolveStorageBinding
-            >
-        ) =>
-            runPromiseUnwrapped(
-                StorageProviderRegistry.live.resolveStorageBinding(...args)
-            ),
-    })
+    const createRegistry = () => {
+        const live = new StorageProviderRegistry.live()
+        return {
+            resolveStorageBinding: (
+                ...args: Parameters<
+                    StorageProviderRegistryShape['resolveStorageBinding']
+                >
+            ) => runPromiseUnwrapped(live.resolveStorageBinding(...args)),
+        }
+    }
 
     it('should default to local storage provider when no storage config is provided', async () => {
         const registry = createRegistry()

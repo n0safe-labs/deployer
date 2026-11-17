@@ -7,7 +7,10 @@ import type { DockerEngineShape } from '@deployer/docker'
 
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
-import type { BuilderStrategy } from '../base/builder-strategy.interface'
+import type {
+    BuilderStrategy,
+    BuilderStrategyContext,
+} from '../base/builder-strategy.interface'
 
 /** Compose files Docker itself accepts, in Docker's own precedence order. */
 const COMPOSE_CANDIDATES = [
@@ -31,36 +34,44 @@ const COMPOSE_CANDIDATES = [
  * pipeline — is implemented and called by nothing. So a compose service currently
  * builds correctly and then runs the wrong artifact.
  */
-export function makeDockerComposeBuilderStrategy(
-    engine: DockerEngineShape
-): BuilderStrategy {
-    return {
-        builderType: 'docker_compose',
-        isAvailable: () => true,
-        unavailableReason: () => '',
-        build: (context) =>
-            Effect.gen(function* () {
-                if (context.dockerfileName !== null) {
-                    return yield* new RuntimeInvalid({
-                        reason: "Custom build/run commands cannot be combined with builder 'docker_compose' — the compose file already declares how each service is built",
-                    })
-                }
+export class DockerComposeBuilderStrategy implements BuilderStrategy {
+    readonly builderType = 'docker_compose'
 
-                const composeFile = COMPOSE_CANDIDATES.find((candidate) =>
-                    existsSync(path.join(context.buildContextPath, candidate))
-                )
-                if (composeFile === undefined) {
-                    return yield* new RuntimeInvalid({
-                        reason: "Builder 'docker_compose' requires a compose file in the source context",
-                    })
-                }
+    constructor(private readonly engine: DockerEngineShape) {}
 
-                yield* engine.build.compose(context.buildContextPath, {
-                    composeFileName: composeFile,
-                    projectName: `deployer-${context.deploymentId.slice(0, 12)}`,
+    isAvailable(): boolean {
+        return true
+    }
+
+    unavailableReason(): string {
+        return ''
+    }
+
+    build(
+        context: BuilderStrategyContext
+    ): ReturnType<BuilderStrategy['build']> {
+        return Effect.gen({ self: this }, function* () {
+            if (context.dockerfileName !== null) {
+                return yield* new RuntimeInvalid({
+                    reason: "Custom build/run commands cannot be combined with builder 'docker_compose' — the compose file already declares how each service is built",
                 })
+            }
 
-                return { image: null }
-            }),
+            const composeFile = COMPOSE_CANDIDATES.find((candidate) =>
+                existsSync(path.join(context.buildContextPath, candidate))
+            )
+            if (composeFile === undefined) {
+                return yield* new RuntimeInvalid({
+                    reason: "Builder 'docker_compose' requires a compose file in the source context",
+                })
+            }
+
+            yield* this.engine.build.compose(context.buildContextPath, {
+                composeFileName: composeFile,
+                projectName: `deployer-${context.deploymentId.slice(0, 12)}`,
+            })
+
+            return { image: null }
+        })
     }
 }

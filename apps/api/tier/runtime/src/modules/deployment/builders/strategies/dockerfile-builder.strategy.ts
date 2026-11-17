@@ -2,7 +2,10 @@ import { Effect } from 'effect'
 
 import type { DockerEngineShape } from '@deployer/docker'
 
-import type { BuilderStrategy } from '../base/builder-strategy.interface'
+import type {
+    BuilderStrategy,
+    BuilderStrategyContext,
+} from '../base/builder-strategy.interface'
 
 /**
  * `dockerfile` — build one image from the context's Dockerfile.
@@ -11,24 +14,35 @@ import type { BuilderStrategy } from '../base/builder-strategy.interface'
  * the behaviour is moved here verbatim so the refactor changes no defaults.
  *
  * Always available: it needs only the Docker engine, which the API requires.
+ *
+ * The engine is a constructor argument, not a tag to yield: the module assembles the strategy array once at
+ * boot and no Effect context owns the engine.
  */
-export function makeDockerfileBuilderStrategy(
-    engine: DockerEngineShape
-): BuilderStrategy {
-    return {
-        builderType: 'dockerfile',
-        isAvailable: () => true,
-        unavailableReason: () => '',
-        build: (context) =>
-            engine.build
-                .image(context.buildContextPath, context.imageTag, {
-                    ...(context.dockerfileName !== null
-                        ? { dockerfileName: context.dockerfileName }
-                        : {}),
-                    ...(context.onProgressLine
-                        ? { onProgressLine: context.onProgressLine }
-                        : {}),
-                })
-                .pipe(Effect.as({ image: context.imageTag })),
+export class DockerfileBuilderStrategy implements BuilderStrategy {
+    readonly builderType = 'dockerfile'
+
+    constructor(private readonly engine: DockerEngineShape) {}
+
+    isAvailable(): boolean {
+        return true
+    }
+
+    unavailableReason(): string {
+        return ''
+    }
+
+    build(
+        context: BuilderStrategyContext
+    ): ReturnType<BuilderStrategy['build']> {
+        return this.engine.build
+            .image(context.buildContextPath, context.imageTag, {
+                ...(context.dockerfileName !== null
+                    ? { dockerfileName: context.dockerfileName }
+                    : {}),
+                ...(context.onProgressLine
+                    ? { onProgressLine: context.onProgressLine }
+                    : {}),
+            })
+            .pipe(Effect.as({ image: context.imageTag }))
     }
 }

@@ -1,13 +1,19 @@
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { makeCustomSourceProvider } from '../custom/services/custom-source-provider.service'
-import { makeUploadBundleRegistry } from '../upload/services/upload-bundle-registry.service'
+import { CustomSourceProvider } from '../custom/services/custom-source-provider.service'
+import { UploadBundleRegistry } from '../upload/services/upload-bundle-registry.service'
 
-import { makeCodeProviderRegistry } from './code-provider-registry.service'
+import { CodeProviderRegistry } from './code-provider-registry.service'
 
-describe('makeCodeProviderRegistry', () => {
-    const registry = makeCodeProviderRegistry([makeCustomSourceProvider()])
+describe('CodeProviderRegistry', () => {
+    const registry = new CodeProviderRegistry.live([
+        new CustomSourceProvider.live(),
+    ])
 
     it('lists the registered types and finds a provider case-insensitively', async () => {
         expect(await Effect.runPromise(registry.listProviderTypes())).toEqual([
@@ -44,9 +50,11 @@ describe('makeCodeProviderRegistry', () => {
     })
 })
 
-describe('makeUploadBundleRegistry', () => {
+describe('UploadBundleRegistry', () => {
     it('registers a record and finds it by id', async () => {
-        const bundles = makeUploadBundleRegistry()
+        const bundles = new UploadBundleRegistry.live(
+            mkdtempSync(path.join(tmpdir(), 'deployer-registry-'))
+        )
         const record = await Effect.runPromise(
             bundles.register({
                 uploadId: 'u1',

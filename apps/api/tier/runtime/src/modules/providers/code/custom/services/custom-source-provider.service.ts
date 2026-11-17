@@ -7,6 +7,7 @@ import {
     runtimeRunnerOptionsSchema,
     type RuntimeRunnerOptions,
 } from '@deployer/contracts-entities'
+import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 import {
@@ -72,24 +73,23 @@ export class CustomSourceProvider extends Context.Service<
     CustomSourceProvider,
     CodeProviderShape
 >()('runtime/CustomSourceProvider') {
-    /** No ports: a constant a module provides with `useValue`. */
-    static readonly live: CodeProviderShape = makeCustomSourceProvider()
-}
+    /** No collaborators: a constant a module provides with `useClass`. */
+    static readonly live = class CustomSourceProviderImpl implements CodeProviderShape {
+        readonly sourceType = 'custom'
 
-export function makeCustomSourceProvider(): CodeProviderShape {
-    const sourceType = 'custom'
-    return {
-        sourceType,
-        resolveSourceCheckout: (input) =>
-            Effect.gen(function* () {
-                if (
-                    !matchesSourceType(sourceType, input) ||
-                    input.source.sourceType !== 'custom'
-                ) {
+        resolveSourceCheckout(
+            input: DeploymentTriggerInput
+        ): ReturnType<CodeProviderShape['resolveSourceCheckout']> {
+            return Effect.gen({ self: this }, function* () {
+                if (!matchesSourceType(this.sourceType, input)) {
+                    return null
+                }
+                const source = input.source
+                if (source?.sourceType !== 'custom') {
                     return null
                 }
 
-                const parsed = customSourceContextSchema.safeParse(input.source)
+                const parsed = customSourceContextSchema.safeParse(source)
                 if (!parsed.success) {
                     return yield* new RuntimeInvalid({
                         reason: 'Custom/manual source requires source.customData.containerImage',
@@ -141,6 +141,7 @@ export function makeCustomSourceProvider(): CodeProviderShape {
                         : {}),
                     ...(runtimeRunnerOptions ? { runtimeRunnerOptions } : {}),
                 })
-            }),
+            })
+        }
     }
 }

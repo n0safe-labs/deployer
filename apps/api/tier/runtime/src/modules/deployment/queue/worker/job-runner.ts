@@ -6,7 +6,7 @@ export class LeaseLost extends Data.TaggedError('LeaseLost')<{
 }> {}
 
 /** What a job runner needs from the queue. Every write is guarded by the lock token, so a stale holder gets `false`. */
-export type JobRunnerPorts<
+export type JobRunnerQueue<
     Job,
     Claimed extends { readonly id: string },
     Result,
@@ -52,25 +52,30 @@ export type JobRunnerOptions = {
  *    which is how a scoped child process (`CommandRunner`) or an abortable request is killed.
  *  - Success and failure are written once, with the lock token. A cancel clears the token first, so a
  *    completion racing a cancel loses the write instead of overwriting `cancelled`.
+ *
+ * The queue side and the cadence are constructor arguments: the worker builds one runner beside the
+ * job's state, and a spec builds its own.
  */
-export function makeJobRunner<
+export class JobRunner<
     Job extends { readonly id: string },
     Claimed extends { readonly id: string },
     Result,
     Failure,
->(
-    ports: JobRunnerPorts<Job, Claimed, Result, Failure>,
-    options: JobRunnerOptions
-) {
-    const running = new Map<string, Fiber.Fiber<unknown, unknown>>()
-    const cancelRequested = new Set<string>()
+> {
+    private readonly running = new Map<string, Fiber.Fiber<unknown, unknown>>()
+    private readonly cancelRequested = new Set<string>()
 
-    const heartbeatLoop = (claimed: Claimed): Effect.Effect<never, LeaseLost> =>
-        Effect.gen(function* () {
-            const held = yield* ports.heartbeat(claimed).pipe(
+    constructor(
+        private readonly queue: JobRunnerQueue<Job, Claimed, Result, Failure>,
+        private readonly options: JobRunnerOptions
+    ) {}
+
+    private heartbeatLoop(claimed: Claimed): Effect.Effect<never, LeaseLost> {
+        return Effect.gen({ self: this }, function* () {
+            const held = yield* this.queue.heartbeat(claimed).pipe(
                 Effect.catch((error: unknown) =>
                     Effect.sync(() => {
-                        options.warn(
+                        this.options.warn(
                             `Heartbeat failed for job '${claimed.id}': ${error instanceof Error ? error.message : String(error)}`
                         )
                         return true
@@ -79,35 +84,40 @@ export function makeJobRunner<
             )
             if (!held) return yield* new LeaseLost({ jobId: claimed.id })
         }).pipe(
-            Effect.repeat(Schedule.spaced(options.heartbeatEvery)),
+            Effect.repeat(Schedule.spaced(this.options.heartbeatEvery)),
             Effect.andThen(Effect.never)
         )
+    }
 
-    const write = (
+    private write(
         label: string,
         claimed: Claimed,
         attempt: Effect.Effect<boolean, unknown>
-    ) =>
-        attempt.pipe(
+    ): Effect.Effect<boolean> {
+        return attempt.pipe(
             Effect.catch((error: unknown) =>
                 Effect.sync(() => {
-                    options.warn(
+                    this.options.warn(
                         `Writing ${label} for job '${claimed.id}' failed: ${error instanceof Error ? error.message : String(error)}`
                     )
                     return false
                 })
             )
         )
+    }
 
-    const run = <E extends Failure>(
+    run<E extends Failure>(
         job: Job,
         execute: (claimed: Claimed) => Effect.Effect<Result, E>
-    ): Effect.Effect<JobOutcome> =>
-        Effect.gen(function* () {
-            const claimed = yield* ports.claim(job).pipe(
+    ): Effect.Effect<JobOutcome> {
+        return Effect.gen({ self: this }, function* () {
+            // A cancel that arrived between the announcement and the claim marks the job;
+            // it must never start the work at all.
+            if (this.cancelRequested.delete(job.id)) return 'cancelled' as const
+            const claimed = yield* this.queue.claim(job).pipe(
                 Effect.catch((error: unknown) =>
                     Effect.sync(() => {
-                        options.warn(
+                        this.options.warn(
                             `Claiming job '${job.id}' failed: ${error instanceof Error ? error.message : String(error)}`
                         )
                         return null
@@ -117,26 +127,30 @@ export function makeJobRunner<
             if (claimed === null) return 'skipped' as const
 
             const fiber = yield* Effect.forkChild(
-                Effect.raceFirst(execute(claimed), heartbeatLoop(claimed))
+                Effect.raceFirst(execute(claimed), this.heartbeatLoop(claimed))
             )
-            running.set(claimed.id, fiber)
+            this.running.set(claimed.id, fiber)
+            // The cancel may have landed between the claim and this registration; now that
+            // the fiber is addressable, honour it instead of letting the work run on.
+            if (this.cancelRequested.delete(claimed.id))
+                yield* Fiber.interrupt(fiber)
             const exit = yield* Effect.exit(Fiber.join(fiber)).pipe(
                 // Also on shutdown: interrupting this run must not leave the job listed as running.
                 Effect.ensuring(
                     Effect.sync(() => {
-                        running.delete(claimed.id)
+                        this.running.delete(claimed.id)
                     })
                 )
             )
-            const cancelled = cancelRequested.delete(claimed.id)
+            const cancelled = this.cancelRequested.delete(claimed.id)
 
             if (Exit.isSuccess(exit)) {
                 const recorded = yield* Effect.exit(
-                    ports.complete(claimed, exit.value)
+                    this.queue.complete(claimed, exit.value)
                 )
                 if (Exit.isSuccess(recorded)) {
                     if (!recorded.value)
-                        options.warn(
+                        this.options.warn(
                             `Job '${claimed.id}' finished but its lease was gone; the result was not recorded`
                         )
                     return recorded.value
@@ -145,10 +159,10 @@ export function makeJobRunner<
                 }
                 // Recording the result failed: the deployment did not finish cleanly, so the job fails with that error.
                 const completionFailure = Cause.findErrorOption(recorded.cause)
-                yield* write(
+                yield* this.write(
                     'failure',
                     claimed,
-                    ports.fail(
+                    this.queue.fail(
                         claimed,
                         (completionFailure._tag === 'Some'
                             ? completionFailure.value
@@ -164,38 +178,39 @@ export function makeJobRunner<
             if (failure._tag === 'Some') {
                 if (failure.value instanceof LeaseLost)
                     return 'abandoned' as const
-                yield* write(
+                yield* this.write(
                     'failure',
                     claimed,
-                    ports.fail(claimed, failure.value)
+                    this.queue.fail(claimed, failure.value)
                 )
                 return 'failed' as const
             }
             if (Cause.hasInterruptsOnly(exit.cause)) return 'abandoned' as const
 
             // A defect (a bug, not a failed deployment): record it as a failure so the job does not hang.
-            yield* write(
+            yield* this.write(
                 'failure',
                 claimed,
-                ports.fail(claimed, Cause.squash(exit.cause) as Failure)
+                this.queue.fail(claimed, Cause.squash(exit.cause) as Failure)
             )
             return 'failed' as const
         })
+    }
 
     /** Interrupts the job's fiber. Resolves to whether a job by that id was running here. */
-    const cancel = (jobId: string): Effect.Effect<boolean> =>
-        Effect.gen(function* () {
-            const fiber = running.get(jobId)
+    cancel(jobId: string): Effect.Effect<boolean> {
+        return Effect.gen({ self: this }, function* () {
+            // Mark first: a job announced but not yet claimed must not start either.
+            this.cancelRequested.add(jobId)
+            const fiber = this.running.get(jobId)
             if (fiber === undefined) return false
-            cancelRequested.add(jobId)
             yield* Fiber.interrupt(fiber)
             return true
         })
+    }
 
-    return {
-        run,
-        cancel,
-        /** Ids of the jobs executing right now. */
-        runningJobIds: (): string[] => [...running.keys()],
+    /** Ids of the jobs executing right now. */
+    runningJobIds(): string[] {
+        return [...this.running.keys()]
     }
 }

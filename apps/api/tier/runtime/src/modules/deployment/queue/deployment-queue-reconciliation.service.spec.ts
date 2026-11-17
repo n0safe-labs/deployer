@@ -5,7 +5,7 @@ import type { Deployment } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 
 import {
-    makeDeploymentQueueReconciliation,
+    DeploymentQueueReconciliation,
     type DeploymentQueueReconciliationShape,
 } from './deployment-queue-reconciliation.service'
 
@@ -120,10 +120,10 @@ describe('DeploymentQueueReconciliationService', () => {
         queueLifecycle = {
             hasLiveJobForDeployment: vi.fn(() => Effect.succeed(false)),
         }
-        service = makeDeploymentQueueReconciliation({
-            deployments: repository as never,
-            queue: queueLifecycle as never,
-        })
+        service = new DeploymentQueueReconciliation.live(
+            repository as never,
+            queueLifecycle as never
+        )
         vi.clearAllMocks()
     })
 
@@ -150,12 +150,7 @@ describe('DeploymentQueueReconciliationService', () => {
             'deployment-deploying',
         ])
         expect(repository.findMany).toHaveBeenCalledTimes(4)
-        for (const status of [
-            'pending',
-            'queued',
-            'building',
-            'deploying',
-        ]) {
+        for (const status of ['pending', 'queued', 'building', 'deploying']) {
             expect(repository.findMany).toHaveBeenCalledWith(
                 expect.objectContaining({
                     filter: { status: { operator: 'eq', value: status } },
@@ -188,7 +183,7 @@ describe('DeploymentQueueReconciliationService', () => {
         })
     })
 
-    it("does NOT fail a row that still has a live queue job", async () => {
+    it('does NOT fail a row that still has a live queue job', async () => {
         repository.findMany.mockImplementation(
             rowsByStatus([deploymentRow('deployment-live', 'building')])
         )
@@ -208,14 +203,14 @@ describe('DeploymentQueueReconciliationService', () => {
             Promise.resolve(new Response(null, { status: 204 }))
         )
         vi.stubGlobal('fetch', fetchMock)
-        service = makeDeploymentQueueReconciliation({
-            deployments: repository as never,
-            queue: queueLifecycle as never,
-            swarm: {
+        service = new DeploymentQueueReconciliation.live(
+            repository as never,
+            queueLifecycle as never,
+            {
                 assertClusterReady: () => Effect.succeed(undefined),
                 listSwarmServicesForDeployment: liveSwarmService,
-            },
-        })
+            }
+        )
         repository.findMany.mockImplementation(
             rowsByStatus([
                 deploymentRow('deployment-alive', 'deploying', {
@@ -243,14 +238,14 @@ describe('DeploymentQueueReconciliationService', () => {
             'fetch',
             vi.fn(() => Promise.resolve(new Response(null, { status: 503 })))
         )
-        service = makeDeploymentQueueReconciliation({
-            deployments: repository as never,
-            queue: queueLifecycle as never,
-            swarm: {
+        service = new DeploymentQueueReconciliation.live(
+            repository as never,
+            queueLifecycle as never,
+            {
                 assertClusterReady: () => Effect.succeed(undefined),
                 listSwarmServicesForDeployment: liveSwarmService,
-            },
-        })
+            }
+        )
         repository.findMany.mockImplementation(
             rowsByStatus([
                 deploymentRow('deployment-unhealthy', 'deploying', {

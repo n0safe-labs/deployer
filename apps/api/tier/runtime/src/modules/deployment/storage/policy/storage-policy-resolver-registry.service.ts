@@ -15,34 +15,45 @@ export type StoragePolicyResolverRegistryShape = {
     ) => Effect.Effect<DeploymentStoragePolicy | undefined>
 }
 
-export function makeStoragePolicyResolverRegistry(
-    resolvers: readonly DeploymentStoragePolicyResolver[]
-): StoragePolicyResolverRegistryShape {
-    const ordered = [...resolvers].sort(
-        (left, right) => (right.priority ?? 0) - (left.priority ?? 0)
-    )
-    return {
-        resolveServiceStorageConfig: (input) =>
-            Effect.sync(() => {
-                for (const resolver of ordered) {
-                    const resolved = resolver.resolve(input)
-                    if (resolved) {
-                        return resolved
-                    }
+/** The resolver set is fixed; a spec may pass its own. */
+const DEFAULT_STORAGE_POLICY_RESOLVERS: readonly DeploymentStoragePolicyResolver[] =
+    [
+        runtimeConfigurationStoragePolicyResolver,
+        serviceCustomDataStoragePolicyResolver,
+        serviceTopLevelStoragePolicyResolver,
+    ]
+
+export class StoragePolicyResolverRegistryImpl implements StoragePolicyResolverRegistryShape {
+    private readonly ordered: readonly DeploymentStoragePolicyResolver[]
+
+    constructor(
+        resolvers: readonly DeploymentStoragePolicyResolver[] = DEFAULT_STORAGE_POLICY_RESOLVERS
+    ) {
+        this.ordered = [...resolvers].sort(
+            (left, right) => (right.priority ?? 0) - (left.priority ?? 0)
+        )
+    }
+
+    resolveServiceStorageConfig(
+        input: ResolveDeploymentStoragePolicyInput
+    ): ReturnType<
+        StoragePolicyResolverRegistryShape['resolveServiceStorageConfig']
+    > {
+        return Effect.sync(() => {
+            for (const resolver of this.ordered) {
+                const resolved = resolver.resolve(input)
+                if (resolved) {
+                    return resolved
                 }
-                return undefined
-            }),
+            }
+            return undefined
+        })
     }
 }
 
-/** The resolver set is fixed, so `live` is a constant the module provides with `useValue`. */
 export class StoragePolicyResolverRegistry extends Context.Service<
     StoragePolicyResolverRegistry,
     StoragePolicyResolverRegistryShape
 >()('runtime/StoragePolicyResolverRegistry') {
-    static readonly live = makeStoragePolicyResolverRegistry([
-        runtimeConfigurationStoragePolicyResolver,
-        serviceCustomDataStoragePolicyResolver,
-        serviceTopLevelStoragePolicyResolver,
-    ])
+    static readonly live = StoragePolicyResolverRegistryImpl
 }

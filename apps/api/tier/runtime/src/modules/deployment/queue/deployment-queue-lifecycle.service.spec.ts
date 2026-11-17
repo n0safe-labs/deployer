@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RuntimeNotFound } from '../../../core/runtime.errors'
 
 import {
-    makeDeploymentQueueLifecycle,
+    DeploymentQueueLifecycle,
     type DeploymentQueueLifecycleShape,
 } from './deployment-queue-lifecycle.service'
-import { makeInMemoryDeploymentQueueRepository } from './repositories/in-memory-deployment-queue.repository'
+import { InMemoryDeploymentQueueRepository } from './repositories/in-memory-deployment-queue.repository'
 
 /**
  * What the lifecycle service itself owns: the typed events, the RxJS
@@ -26,7 +26,7 @@ describe('DeploymentQueueLifecycleService', () => {
 
     let eventService: { emit: ReturnType<typeof vi.fn> }
     let service: DeploymentQueueLifecycleShape
-    let repository: ReturnType<typeof makeInMemoryDeploymentQueueRepository>
+    let repository: InMemoryDeploymentQueueRepository
     const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect)
 
     /** Readers started by a test, interrupted when it ends. */
@@ -69,11 +69,11 @@ describe('DeploymentQueueLifecycleService', () => {
 
     beforeEach(() => {
         eventService = { emit: vi.fn() }
-        repository = makeInMemoryDeploymentQueueRepository()
-        service = makeDeploymentQueueLifecycle({
+        repository = new InMemoryDeploymentQueueRepository()
+        service = new DeploymentQueueLifecycle.live(
             repository,
-            events: eventService as never,
-        })
+            eventService as never
+        )
     })
 
     afterEach(async () => {
@@ -238,16 +238,18 @@ describe('DeploymentQueueLifecycleService', () => {
         await vi.advanceTimersByTimeAsync(121_000)
         expect(seen.map((item) => item.id)).toEqual([job.id, job.id])
         expect(
-            await run(service.claimQueueJobByIdempotencyKey('k-reap', claimInput))
+            await run(
+                service.claimQueueJobByIdempotencyKey('k-reap', claimInput)
+            )
         ).not.toBeNull()
     })
 
     it('the sweep re-announces jobs that were enqueued before a restart', async () => {
         const { job } = await enqueue('k-sweep')
-        const restarted = makeDeploymentQueueLifecycle({
+        const restarted = new DeploymentQueueLifecycle.live(
             repository,
-            events: eventService as never,
-        })
+            eventService as never
+        )
         const queue = collect(restarted.jobQueued)
         await queue.ready()
         const seen = queue.seen

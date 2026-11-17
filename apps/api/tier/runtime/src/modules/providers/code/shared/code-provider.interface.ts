@@ -31,5 +31,5 @@ export function matchesSourceType(
     sourceType: string,
     input: DeploymentTriggerInput
 ): boolean {
-    return input.source.sourceType.toLowerCase() === sourceType.toLowerCase()
+    return input.source?.sourceType.toLowerCase() === sourceType.toLowerCase()
 }

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
 import { ApiTriggerSource } from './api-trigger.source'
-import { makeDeploymentTriggerRegistry } from './deployment-trigger-registry.service'
+import { DeploymentTriggerRegistry } from './deployment-trigger-registry.service'
 import { TriggerServiceLinkPort } from './deployment-trigger.ports'
 import { GithubPushTriggerSource } from './github-push-trigger.source'
 
@@ -19,7 +19,7 @@ import type { DeploymentTriggerSource } from './base/deployment-trigger-source.i
  */
 const makeRegistry = (
     sources: DeploymentTriggerSource<TriggerServiceLinkPort>[]
-) => makeDeploymentTriggerRegistry(sources)
+) => new DeploymentTriggerRegistry.live(sources)
 
 type Links = {
     findServiceBySourceUrl: (

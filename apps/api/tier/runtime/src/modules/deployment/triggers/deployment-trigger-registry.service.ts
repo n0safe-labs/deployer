@@ -58,43 +58,76 @@ export type DeploymentTriggerRegistryShape = ServiceLifecycleShape & {
     ) => Effect.Effect<TriggerInput, unknown, TriggerSourceServices>
 }
 
-export class DeploymentTriggerRegistry extends Context.Service<
-    DeploymentTriggerRegistry,
-    DeploymentTriggerRegistryShape
->()('runtime/DeploymentTriggerRegistry') {}
-
 /**
  * Builds the registry over its sources. A source registered twice under one id is replaced in place (the later
  * one wins) so dispatch order stays deterministic; the replacement is reported when the registry starts.
+ *
+ * The source list is constructor state: the module builds the array once at boot, and a spec passes its own.
  */
-export function makeDeploymentTriggerRegistry(
-    sources: readonly DeploymentTriggerSource<TriggerSourceServices>[]
-): DeploymentTriggerRegistryShape {
+export class DeploymentTriggerRegistryImpl implements DeploymentTriggerRegistryShape {
     /** Registration order, preserved so dispatch is deterministic. */
-    const ordered: DeploymentTriggerSource<TriggerSourceServices>[] = []
-    const byId = new Map<
-        string,
-        DeploymentTriggerSource<TriggerSourceServices>
-    >()
-    const duplicates: string[] = []
-    for (const source of sources) {
-        const key = source.sourceId.toLowerCase()
-        const existing = byId.get(key)
-        if (existing) {
-            duplicates.push(
-                `Trigger source '${key}' registered twice (${existing.constructor.name} → ${source.constructor.name}); the later one wins`
-            )
-            // Replace in place so `ordered` cannot hold two instances with one key.
-            const index = ordered.indexOf(existing)
-            if (index >= 0) ordered[index] = source
-        } else {
-            ordered.push(source)
+    private readonly ordered: DeploymentTriggerSource<TriggerSourceServices>[] =
+        []
+    private readonly duplicates: string[] = []
+
+    constructor(
+        sources: readonly DeploymentTriggerSource<TriggerSourceServices>[]
+    ) {
+        const byId = new Map<
+            string,
+            DeploymentTriggerSource<TriggerSourceServices>
+        >()
+        for (const source of sources) {
+            const key = source.sourceId.toLowerCase()
+            const existing = byId.get(key)
+            if (existing) {
+                this.duplicates.push(
+                    `Trigger source '${key}' registered twice (${existing.constructor.name} → ${source.constructor.name}); the later one wins`
+                )
+                // Replace in place so `ordered` cannot hold two instances with one key.
+                const index = this.ordered.indexOf(existing)
+                if (index >= 0) this.ordered[index] = source
+            } else {
+                this.ordered.push(source)
+            }
+            byId.set(key, source)
         }
-        byId.set(key, source)
     }
 
-    const resolve: DeploymentTriggerRegistryShape['resolve'] = (event) => {
-        for (const source of ordered) {
+    onModuleInit(): Effect.Effect<void, unknown> {
+        return Effect.gen({ self: this }, function* () {
+            for (const message of this.duplicates)
+                yield* Effect.logWarning(message)
+            const enabled = this.ordered
+                .filter((source) => source.isEnabled())
+                .map((s) => s.sourceId)
+            yield* Effect.logInfo(
+                `Trigger sources: ${String(enabled.length)}/${String(this.ordered.length)} enabled — ${enabled.join(', ')}`
+            )
+            for (const source of this.ordered) {
+                if (!source.isEnabled()) {
+                    yield* Effect.logWarning(
+                        `Trigger source '${source.sourceId}' is registered but disabled: ${source.disabledReason()}`
+                    )
+                }
+            }
+        })
+    }
+
+    supportedSources(): ReturnType<
+        DeploymentTriggerRegistryShape['supportedSources']
+    > {
+        return this.ordered.map((source) => ({
+            sourceId: source.sourceId,
+            enabled: source.isEnabled(),
+            reason: source.isEnabled() ? null : source.disabledReason(),
+        }))
+    }
+
+    resolve(
+        event: DeploymentTriggerEvent
+    ): ReturnType<DeploymentTriggerRegistryShape['resolve']> {
+        for (const source of this.ordered) {
             // A disabled source must not claim an event: it would report "matched" and
             // then fail in `toTriggerInput`, which is a worse error than "no source".
             if (!source.isEnabled()) continue
@@ -103,59 +136,42 @@ export function makeDeploymentTriggerRegistry(
         return null
     }
 
-    const toTriggerInput: DeploymentTriggerRegistryShape['toTriggerInput'] = (
-        event
-    ) =>
-        Effect.gen(function* () {
-            const source = resolve(event)
+    toTriggerInput(
+        event: DeploymentTriggerEvent
+    ): ReturnType<DeploymentTriggerRegistryShape['toTriggerInput']> {
+        return Effect.gen({ self: this }, function* () {
+            const source = this.resolve(event)
             if (!source) return null
             const input = yield* source.toTriggerInput(event)
             return { sourceId: source.sourceId, input }
         })
-
-    return {
-        onModuleInit: () =>
-            Effect.gen(function* () {
-                for (const message of duplicates)
-                    yield* Effect.logWarning(message)
-                const enabled = ordered
-                    .filter((source) => source.isEnabled())
-                    .map((s) => s.sourceId)
-                yield* Effect.logInfo(
-                    `Trigger sources: ${String(enabled.length)}/${String(ordered.length)} enabled — ${enabled.join(', ')}`
-                )
-                for (const source of ordered) {
-                    if (!source.isEnabled()) {
-                        yield* Effect.logWarning(
-                            `Trigger source '${source.sourceId}' is registered but disabled: ${source.disabledReason()}`
-                        )
-                    }
-                }
-            }),
-        supportedSources: () =>
-            ordered.map((source) => ({
-                sourceId: source.sourceId,
-                enabled: source.isEnabled(),
-                reason: source.isEnabled() ? null : source.disabledReason(),
-            })),
-        resolve,
-        toTriggerInput,
-        requireInput: (event) =>
-            Effect.gen(function* () {
-                const result = yield* toTriggerInput(event)
-                if (!result?.input) {
-                    return yield* Effect.fail(
-                        new RuntimeInvalid({
-                            reason:
-                                `No deployment trigger source matched event '${event.provider}/${event.eventName}'. ` +
-                                `Enabled sources: ${ordered
-                                    .filter((s) => s.isEnabled())
-                                    .map((s) => s.sourceId)
-                                    .join(', ')}`,
-                        })
-                    )
-                }
-                return result.input
-            }),
     }
+
+    requireInput(
+        event: DeploymentTriggerEvent
+    ): ReturnType<DeploymentTriggerRegistryShape['requireInput']> {
+        return Effect.gen({ self: this }, function* () {
+            const result = yield* this.toTriggerInput(event)
+            if (!result?.input) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({
+                        reason:
+                            `No deployment trigger source matched event '${event.provider}/${event.eventName}'. ` +
+                            `Enabled sources: ${this.ordered
+                                .filter((s) => s.isEnabled())
+                                .map((s) => s.sourceId)
+                                .join(', ')}`,
+                    })
+                )
+            }
+            return result.input
+        })
+    }
+}
+
+export class DeploymentTriggerRegistry extends Context.Service<
+    DeploymentTriggerRegistry,
+    DeploymentTriggerRegistryShape
+>()('runtime/DeploymentTriggerRegistry') {
+    static readonly live = DeploymentTriggerRegistryImpl
 }

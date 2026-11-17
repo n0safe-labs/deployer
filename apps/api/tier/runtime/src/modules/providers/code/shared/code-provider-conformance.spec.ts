@@ -1,9 +1,9 @@
 import { Effect } from 'effect'
 import { describe, it, expect, vi } from 'vitest'
 
-import { makeCustomSourceProvider } from '../custom/services/custom-source-provider.service'
-import { makeGithubSourceProvider } from '../github/services/github-source-provider.service'
-import { makeUploadSourceProvider } from '../upload/services/upload-source-provider.service'
+import { CustomSourceProvider } from '../custom/services/custom-source-provider.service'
+import { GithubSourceProvider } from '../github/services/github-source-provider.service'
+import { UploadSourceProvider } from '../upload/services/upload-source-provider.service'
 
 describe('Source provider conformance', () => {
     it('upload provider emits dockerfile runtime context with image when provided', async () => {
@@ -20,7 +20,7 @@ describe('Source provider conformance', () => {
                 })
             ),
         }
-        const upload = makeUploadSourceProvider({ bundles: bundles })
+        const upload = new UploadSourceProvider.live(bundles)
 
         const result = await Effect.runPromise(
             upload.resolveSourceCheckout({
@@ -42,14 +42,14 @@ describe('Source provider conformance', () => {
         expect(result).toMatchObject({
             provider: 'upload',
             uploadPath: '/tmp/uploads/upload-1-bundle.zip',
-            runtimeRunner: 'dockerfile',
+            // DEPLOY-002: the runner is resolved from the saved service, not the payload.
             containerImage: 'registry.local/upload:latest',
             containerName: 'upload-ctr-1',
         })
     })
 
     it('custom provider emits dockerfile runtime context with required image', async () => {
-        const custom = makeCustomSourceProvider()
+        const custom = new CustomSourceProvider.live()
 
         const result = await Effect.runPromise(
             custom.resolveSourceCheckout({
@@ -76,7 +76,7 @@ describe('Source provider conformance', () => {
         const gitService = {
             validateRepository: vi.fn(() => Effect.succeed(true)),
         }
-        const github = makeGithubSourceProvider({ git: gitService as never })
+        const github = new GithubSourceProvider.live(gitService as never)
 
         const result = await Effect.runPromise(
             github.resolveSourceCheckout({

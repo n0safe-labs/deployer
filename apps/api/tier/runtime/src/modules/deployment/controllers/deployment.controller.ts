@@ -131,9 +131,7 @@ export class DeploymentController {
     reconcileOrphans() {
         return procedure(deploymentContract.reconcileOrphans)
             .use(requireAuth())
-            .use(
-                requirePlatformRole(['superAdmin', 'admin', 'operator'])
-            )
+            .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* ({ input }) {
                 const reconciler = yield* OrphanReconciliationService
                 return yield* reconciler.reconcile({
@@ -182,12 +180,19 @@ export class DeploymentController {
     uploadBundle() {
         return procedure(deploymentContract.uploadBundle)
             .use(requireAuth())
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
-                return yield* deployments.uploadBundle({
-                    file: input.file,
-                    fileName: input.fileName,
-                })
+                return yield* deployments.uploadBundle(
+                    {
+                        file: input.file,
+                        fileName: input.fileName,
+                        ...(input.serviceId
+                            ? { serviceId: input.serviceId }
+                            : {}),
+                    },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
             })
     }
 

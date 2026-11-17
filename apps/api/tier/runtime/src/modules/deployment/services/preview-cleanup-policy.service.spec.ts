@@ -15,7 +15,7 @@ describe('PreviewCleanupPolicyService', () => {
     let service: PreviewCleanupPolicyShape
 
     beforeEach(() => {
-        service = PreviewCleanupPolicyService.live
+        service = new PreviewCleanupPolicyService.live()
     })
 
     describe('shouldCleanup: merge trigger', () => {

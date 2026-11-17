@@ -35,7 +35,7 @@ import {
 } from '@deployer/nest-schema/global/runtime/deployment'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 import { deploymentTriggerSourceSchema } from '@deployer/runtime-contracts/modules/deployment/crud'
-import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
+import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type { DeploymentListInput } from '@deployer/runtime-contracts/modules/deployment/list'
 import type { DeploymentStreamListInput } from '@deployer/runtime-contracts/modules/deployment/stream'
 import {
@@ -75,13 +75,17 @@ export function deploymentNotTerminal(): SQL {
 }
 
 type DeploymentCreateInput = {
+    /** Pre-generated so the release manifest can carry the id before the insert. */
+    id?: string
     serviceId: string
     triggeredBy: string | null
     environment: DeploymentRow['environment']
     /** The environment primitive this deployment is created FROM (resolved by name). */
     environmentId?: string | null
     sourceType: DeploymentRow['sourceType']
-    sourceConfig?: DeploymentTriggerInput['source']
+    sourceConfig?: DeploymentTriggerSource
+    /** DEPLOY-003: persisted before the job is enqueued. */
+    releaseManifest?: DeploymentRow['releaseManifest']
     metadata?: DeploymentRow['metadata']
 }
 
@@ -139,7 +143,7 @@ function toDto(row: DeploymentRow) {
  */
 function coerceSourceConfig(
     raw: DeploymentRow['sourceConfig']
-): DeploymentTriggerInput['source'] | null {
+): DeploymentTriggerSource | null {
     if (!raw) {
         return null
     }
@@ -451,7 +455,14 @@ export class DeploymentRepository {
         projectSettings: Record<string, unknown> | null
         service: {
             providerId: string | null
+            providerConfig: Record<string, unknown> | null
             builderId: string | null
+            builderConfig: Record<string, unknown> | null
+            port: number | null
+            healthCheckPath: string | null
+            healthCheckInterval: number | null
+            healthCheckTimeout: number | null
+            healthCheckRetries: number | null
             customDomains: string[] | null
             environmentVariables: Record<string, string> | null
             resourceLimits: {
@@ -467,7 +478,14 @@ export class DeploymentRepository {
                 projectId: services.projectId,
                 projectSettings: projects.settings,
                 providerId: services.providerId,
+                providerConfig: services.providerConfig,
                 builderId: services.builderId,
+                builderConfig: services.builderConfig,
+                port: services.port,
+                healthCheckPath: services.healthCheckPath,
+                healthCheckInterval: services.healthCheckInterval,
+                healthCheckTimeout: services.healthCheckTimeout,
+                healthCheckRetries: services.healthCheckRetries,
                 customDomains: services.customDomains,
                 environmentVariables: services.environmentVariables,
                 resourceLimits: services.resourceLimits,
@@ -492,6 +510,17 @@ export class DeploymentRepository {
                 environmentVariables: row.environmentVariables ?? null,
                 resourceLimits: row.resourceLimits ?? null,
                 metadata: row.metadata ?? null,
+                providerConfig: isRecord(row.providerConfig)
+                    ? row.providerConfig
+                    : null,
+                builderConfig: isRecord(row.builderConfig)
+                    ? row.builderConfig
+                    : null,
+                port: row.port ?? null,
+                healthCheckPath: row.healthCheckPath ?? null,
+                healthCheckInterval: row.healthCheckInterval ?? null,
+                healthCheckTimeout: row.healthCheckTimeout ?? null,
+                healthCheckRetries: row.healthCheckRetries ?? null,
             },
         }
     }
@@ -549,6 +578,7 @@ export class DeploymentRepository {
             const [created] = await tx
                 .insert(deployments)
                 .values({
+                    ...(data.id ? { id: data.id } : {}),
                     serviceId: data.serviceId,
                     triggeredBy: data.triggeredBy,
                     status: 'queued',
@@ -556,6 +586,7 @@ export class DeploymentRepository {
                     environmentId: data.environmentId ?? null,
                     sourceType: data.sourceType,
                     sourceConfig: data.sourceConfig ?? null,
+                    releaseManifest: data.releaseManifest ?? null,
                     metadata: data.metadata ?? null,
                     createdAt: new Date(),
                     updatedAt: new Date(),
@@ -1128,8 +1159,7 @@ export class DeploymentRepository {
         {
             id: string
             deploymentRetention:
-                | (typeof services.$inferSelect)['deploymentRetention']
-                | null
+                (typeof services.$inferSelect)['deploymentRetention'] | null
         }[]
     > {
         const rows = await this.databaseService.db

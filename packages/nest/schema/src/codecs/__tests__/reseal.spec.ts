@@ -402,7 +402,7 @@ describe('resealEncryptedColumns', () => {
     })
 })
 
-describe('makePgResealStore: counting by key (SEC-101)', () => {
+describe('PgResealStore: counting by key (SEC-101)', () => {
     const calls: { text: string; params: readonly unknown[] | undefined }[] = []
     const respond = (rows: Record<string, unknown>[]) => ({
         query: (text: string, params?: readonly unknown[]) => {
@@ -413,7 +413,7 @@ describe('makePgResealStore: counting by key (SEC-101)', () => {
 
     it('groups by key id in SQL and reads counts, never values', async () => {
         const { reseal } = await fresh()
-        const store = reseal.makePgResealStore(
+        const store = new reseal.PgResealStore(
             respond([
                 { key: 'column:1', n: 3 },
                 { key: 'legacy', n: 1 },
@@ -430,7 +430,7 @@ describe('makePgResealStore: counting by key (SEC-101)', () => {
 
     it('passes the key id as a parameter, not into the SQL text', async () => {
         const { reseal } = await fresh()
-        const store = reseal.makePgResealStore(respond([]))
+        const store = new reseal.PgResealStore(respond([]))
 
         await store.readNotUnderKey(target, 'column:2', null, 10)
 
@@ -439,7 +439,7 @@ describe('makePgResealStore: counting by key (SEC-101)', () => {
     })
 })
 
-describe('makePgResealStore', () => {
+describe('PgResealStore', () => {
     const calls: { text: string; params: readonly unknown[] | undefined }[] = []
     const respond = (rows: Record<string, unknown>[]) => ({
         query: (text: string, params?: readonly unknown[]) => {
@@ -454,7 +454,7 @@ describe('makePgResealStore', () => {
 
     it('reads unsealed rows with keyset pagination on the text form of the primary key', async () => {
         const { reseal } = await fresh()
-        const store = reseal.makePgResealStore(
+        const store = new reseal.PgResealStore(
             respond([{ id: 'a', value: 'x:y:z:w' }])
         )
 
@@ -471,8 +471,8 @@ describe('makePgResealStore', () => {
 
     it('replaces with a compare-and-set on the value that was read', async () => {
         const { reseal } = await fresh()
-        const won = reseal.makePgResealStore(respond([{ ok: 1 }]))
-        const lost = reseal.makePgResealStore(respond([]))
+        const won = new reseal.PgResealStore(respond([{ ok: 1 }]))
+        const lost = new reseal.PgResealStore(respond([]))
 
         expect(await won.replace(target, '7', 'old', 'new')).toBe(true)
         expect(await lost.replace(target, '7', 'old', 'new')).toBe(false)
@@ -484,7 +484,7 @@ describe('makePgResealStore', () => {
 
     it('counts unsealed rows and qualifies the table with its SQL schema, quoting identifiers', async () => {
         const { reseal } = await fresh()
-        const store = reseal.makePgResealStore(respond([{ n: 3 }]))
+        const store = new reseal.PgResealStore(respond([{ n: 3 }]))
 
         const n = await store.countUnsealed({
             schema: 'app',

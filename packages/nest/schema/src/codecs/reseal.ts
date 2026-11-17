@@ -36,7 +36,7 @@ export type SkippedColumn = {
 
 export type UnsealedRow = { readonly id: string; readonly value: string }
 
-/** The three database operations the sweep needs. `makePgResealStore` implements them over a pg pool. */
+/** The three database operations the sweep needs. `PgResealStore` implements them over a pg pool. */
 export type ResealStore = {
     /** Rows whose value is non-empty and not sealed, with `id` greater than `afterId`, ordered by id. */
     readUnsealed(
@@ -389,62 +389,82 @@ export type PgQueryable = {
  * `ResealStore` over Postgres. Primary keys are compared as text, so uuid, text and integer
  * keys all work with one query shape; ordering by that text gives the keyset pagination.
  */
-export function makePgResealStore(pg: PgQueryable): ResealStore {
-    return {
-        async readUnsealed(target, afterId, limit) {
-            const pk = ident(target.primaryKey)
-            const { rows } = await pg.query(
-                `SELECT ${pk}::text AS id, ${ident(target.column)} AS value FROM ${qualified(target)} ` +
-                    `WHERE ${UNSEALED(target.column)} AND ($1::text IS NULL OR ${pk}::text > $1::text) ` +
-                    `ORDER BY ${pk}::text LIMIT $2`,
-                [afterId, limit]
-            )
-            return rows.map((row) => ({
-                id: String(row.id),
-                value: String(row.value),
-            }))
-        },
-        async replace(target, id, expected, next) {
-            const { rows } = await pg.query(
-                `UPDATE ${qualified(target)} SET ${ident(target.column)} = $1 ` +
-                    `WHERE ${ident(target.primaryKey)}::text = $2 AND ${ident(target.column)} = $3 RETURNING 1 AS ok`,
-                [next, id, expected]
-            )
-            return rows.length > 0
-        },
-        async countByKey(target) {
-            const col = ident(target.column)
-            const { rows } = await pg.query(
-                `SELECT CASE ` +
-                    `WHEN ${col} LIKE '${SEALED_VALUE_PREFIX}%' THEN coalesce(substring(${col} from '"kid":"([^"]+)"'), 'sealed-unknown') ` +
-                    `WHEN ${col} ~ '^[^:]*:[^:]*:[^:]*:[^:]*$' THEN 'legacy' ` +
-                    `ELSE 'plaintext' END AS key, count(*)::int AS n ` +
-                    `FROM ${qualified(target)} WHERE ${col} IS NOT NULL AND ${col} <> '' GROUP BY 1`
-            )
-            return Object.fromEntries(
-                rows.map((row) => [String(row.key), Number(row.n)])
-            )
-        },
-        async readNotUnderKey(target, kid, afterId, limit) {
-            const pk = ident(target.primaryKey)
-            const col = ident(target.column)
-            const { rows } = await pg.query(
-                `SELECT ${pk}::text AS id, ${col} AS value FROM ${qualified(target)} ` +
-                    `WHERE ${col} IS NOT NULL AND ${col} <> '' ` +
-                    `AND ${col} NOT LIKE '${SEALED_VALUE_PREFIX}%"kid":"' || $3::text || '"%' ` +
-                    `AND ($1::text IS NULL OR ${pk}::text > $1::text) ORDER BY ${pk}::text LIMIT $2`,
-                [afterId, limit, kid]
-            )
-            return rows.map((row) => ({
-                id: String(row.id),
-                value: String(row.value),
-            }))
-        },
-        async countUnsealed(target) {
-            const { rows } = await pg.query(
-                `SELECT count(*)::int AS n FROM ${qualified(target)} WHERE ${UNSEALED(target.column)}`
-            )
-            return Number(rows[0]?.n ?? 0)
-        },
+export class PgResealStore implements ResealStore {
+    constructor(private readonly pg: PgQueryable) {}
+
+    async readUnsealed(
+        target: EncryptedColumnTarget,
+        afterId: string | null,
+        limit: number
+    ): Promise<readonly { readonly id: string; readonly value: string }[]> {
+        const pk = ident(target.primaryKey)
+        const { rows } = await this.pg.query(
+            `SELECT ${pk}::text AS id, ${ident(target.column)} AS value FROM ${qualified(target)} ` +
+                `WHERE ${UNSEALED(target.column)} AND ($1::text IS NULL OR ${pk}::text > $1::text) ` +
+                `ORDER BY ${pk}::text LIMIT $2`,
+            [afterId, limit]
+        )
+        return rows.map((row) => ({
+            id: String(row.id),
+            value: String(row.value),
+        }))
+    }
+
+    async replace(
+        target: EncryptedColumnTarget,
+        id: string,
+        expected: string,
+        next: string
+    ): Promise<boolean> {
+        const { rows } = await this.pg.query(
+            `UPDATE ${qualified(target)} SET ${ident(target.column)} = $1 ` +
+                `WHERE ${ident(target.primaryKey)}::text = $2 AND ${ident(target.column)} = $3 RETURNING 1 AS ok`,
+            [next, id, expected]
+        )
+        return rows.length > 0
+    }
+
+    async countByKey(
+        target: EncryptedColumnTarget
+    ): Promise<Record<string, number>> {
+        const col = ident(target.column)
+        const { rows } = await this.pg.query(
+            `SELECT CASE ` +
+                `WHEN ${col} LIKE '${SEALED_VALUE_PREFIX}%' THEN coalesce(substring(${col} from '"kid":"([^"]+)"'), 'sealed-unknown') ` +
+                `WHEN ${col} ~ '^[^:]*:[^:]*:[^:]*:[^:]*$' THEN 'legacy' ` +
+                `ELSE 'plaintext' END AS key, count(*)::int AS n ` +
+                `FROM ${qualified(target)} WHERE ${col} IS NOT NULL AND ${col} <> '' GROUP BY 1`
+        )
+        return Object.fromEntries(
+            rows.map((row) => [String(row.key), Number(row.n)])
+        )
+    }
+
+    async readNotUnderKey(
+        target: EncryptedColumnTarget,
+        kid: string,
+        afterId: string | null,
+        limit: number
+    ): Promise<readonly { readonly id: string; readonly value: string }[]> {
+        const pk = ident(target.primaryKey)
+        const col = ident(target.column)
+        const { rows } = await this.pg.query(
+            `SELECT ${pk}::text AS id, ${col} AS value FROM ${qualified(target)} ` +
+                `WHERE ${col} IS NOT NULL AND ${col} <> '' ` +
+                `AND ${col} NOT LIKE '${SEALED_VALUE_PREFIX}%"kid":"' || $3::text || '"%' ` +
+                `AND ($1::text IS NULL OR ${pk}::text > $1::text) ORDER BY ${pk}::text LIMIT $2`,
+            [afterId, limit, kid]
+        )
+        return rows.map((row) => ({
+            id: String(row.id),
+            value: String(row.value),
+        }))
+    }
+
+    async countUnsealed(target: EncryptedColumnTarget): Promise<number> {
+        const { rows } = await this.pg.query(
+            `SELECT count(*)::int AS n FROM ${qualified(target)} WHERE ${UNSEALED(target.column)}`
+        )
+        return Number(rows[0]?.n ?? 0)
     }
 }

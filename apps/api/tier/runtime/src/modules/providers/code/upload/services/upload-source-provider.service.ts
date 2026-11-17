@@ -1,12 +1,9 @@
 import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
-import {
-    resolveRuntimeRunnerKind,
-    runtimeRunnerOptionsSchema,
-    type RuntimeRunnerOptions,
-} from '@deployer/contracts-entities'
 import { uploadSourceCheckoutContextSchema } from '@deployer/contracts-entities'
+
+import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 import {
@@ -34,165 +31,87 @@ const uploadSourceContextSchema = z.object({
             memoryLimitBytes: z.number().positive().optional(),
             healthCheckMaxRetries: z.number().int().positive().optional(),
             healthCheckRetryIntervalMs: z.number().int().positive().optional(),
-            runtimeRunnerOptions: runtimeRunnerOptionsSchema.optional(),
         })
         .loose(),
 })
 
-function buildRuntimeRunnerOptionsFallback(input: {
-    runtimeRunnerOptions?: RuntimeRunnerOptions
-    runtimeRunner?: string
-    containerName?: string
-    networkMode?: string
-    cpuShares?: number
-    memoryLimitBytes?: number
-    healthCheckMaxRetries?: number
-    healthCheckRetryIntervalMs?: number
-}): RuntimeRunnerOptions | null {
-    if (input.runtimeRunnerOptions) {
-        return input.runtimeRunnerOptions
-    }
+/** The upload provider over the bundle registry. */
+export class UploadSourceProviderImpl implements CodeProviderShape {
+    readonly sourceType = 'upload'
 
-    const runner = resolveRuntimeRunnerKind(input.runtimeRunner)
-    const options: Record<string, unknown> = {
-        runner,
-        ...(input.containerName ? { containerName: input.containerName } : {}),
-        ...(input.networkMode ? { networkMode: input.networkMode } : {}),
-        ...(typeof input.cpuShares === 'number'
-            ? { cpuShares: input.cpuShares }
-            : {}),
-        ...(typeof input.memoryLimitBytes === 'number'
-            ? { memoryLimitBytes: input.memoryLimitBytes }
-            : {}),
-        ...(typeof input.healthCheckMaxRetries === 'number'
-            ? { healthCheckMaxRetries: input.healthCheckMaxRetries }
-            : {}),
-        ...(typeof input.healthCheckRetryIntervalMs === 'number'
-            ? { healthCheckRetryIntervalMs: input.healthCheckRetryIntervalMs }
-            : {}),
-    }
+    constructor(private readonly bundles: UploadBundleRegistryShape) {}
 
-    const parsed = runtimeRunnerOptionsSchema.safeParse(options)
-    return parsed.success ? parsed.data : null
+    resolveSourceCheckout(
+        input: DeploymentTriggerInput
+    ): ReturnType<CodeProviderShape['resolveSourceCheckout']> {
+        return Effect.gen({ self: this }, function* () {
+            if (!matchesSourceType(this.sourceType, input)) {
+                return null
+            }
+            const source = input.source
+            if (source?.sourceType !== 'upload') {
+                return null
+            }
+
+            const parsed = uploadSourceContextSchema.safeParse(source)
+            if (!parsed.success) {
+                return yield* new RuntimeInvalid({
+                    reason: 'Upload source requires valid source with customData.uploadId',
+                })
+            }
+
+            // DEPLOY-031: the archive path is SERVER-OWNED. `uploadPath` is still
+            // accepted by the schema for old callers but never read: the bundle is
+            // resolved by id from the durable registry, so a client cannot point the
+            // build context at an arbitrary server directory.
+            const { customData, fileName, fileSize } = parsed.data
+            const uploadId = customData.uploadId
+            const registryRecord = yield* this.bundles.findByUploadId(uploadId)
+
+            if (!registryRecord) {
+                return yield* new RuntimeInvalid({
+                    reason: `Upload bundle with id '${uploadId}' was not found. Upload the archive first via /deployments/upload-bundle.`,
+                })
+            }
+
+            const resolvedUploadPath = registryRecord.uploadPath
+            const resolvedFileName = fileName ?? registryRecord.fileName
+            const resolvedFileSize =
+                typeof fileSize === 'number'
+                    ? fileSize
+                    : registryRecord.fileSize
+
+            if (!resolvedUploadPath) {
+                return yield* new RuntimeInvalid({
+                    reason: `Upload source with id '${uploadId}' is missing a resolved upload path`,
+                })
+            }
+
+            return uploadSourceCheckoutContextSchema.parse({
+                provider: 'upload',
+                uploadId,
+                uploadPath: resolvedUploadPath,
+                ...(resolvedFileName ? { fileName: resolvedFileName } : {}),
+                ...(typeof resolvedFileSize === 'number'
+                    ? { fileSize: resolvedFileSize }
+                    : {}),
+                // DEPLOY-002: runtime/build concerns are resolved from the saved
+                // service, not from `customData`. Only the prebuilt image hint
+                // survives (an upload may deploy a prebuilt artifact).
+                ...(customData.containerImage
+                    ? { containerImage: customData.containerImage }
+                    : {}),
+                ...(customData.containerName
+                    ? { containerName: customData.containerName }
+                    : {}),
+            })
+        })
+    }
 }
 
 export class UploadSourceProvider extends Context.Service<
     UploadSourceProvider,
     CodeProviderShape
->()('runtime/UploadSourceProvider') {}
-
-/** The upload provider over the bundle registry. */
-export function makeUploadSourceProvider(ports: {
-    readonly bundles: UploadBundleRegistryShape
-}): CodeProviderShape {
-    const sourceType = 'upload'
-    return {
-        sourceType,
-        resolveSourceCheckout: (input) =>
-            Effect.gen(function* () {
-                if (
-                    !matchesSourceType(sourceType, input) ||
-                    input.source.sourceType !== 'upload'
-                ) {
-                    return null
-                }
-
-                const parsed = uploadSourceContextSchema.safeParse(input.source)
-                if (!parsed.success) {
-                    return yield* new RuntimeInvalid({
-                        reason: 'Upload source requires valid source with customData.uploadId',
-                    })
-                }
-
-                // `uploadId`/`uploadPath` are declared BOTH at the root of the source and
-                // inside `customData`, and the provider used to read only the nested copies.
-                // A caller that followed the root-level schema — which is the documented
-                // shape this source type validates — was then told its bundle
-                // "was not found", naming a field it had in fact supplied. Prefer the
-                // nested value (the more specific one) and fall back to the root.
-                const { customData, fileName, fileSize } = parsed.data
-                const uploadId = customData.uploadId
-                const declaredUploadPath =
-                    customData.uploadPath ?? parsed.data.uploadPath
-                const registryRecord = declaredUploadPath
-                    ? null
-                    : yield* ports.bundles.findByUploadId(uploadId)
-
-                if (!declaredUploadPath && !registryRecord) {
-                    return yield* new RuntimeInvalid({
-                        reason: `Upload bundle with id '${uploadId}' was not found. Upload the archive first via /deployments/upload-bundle.`,
-                    })
-                }
-
-                const resolvedUploadPath =
-                    declaredUploadPath ?? registryRecord?.uploadPath
-                const resolvedFileName = fileName ?? registryRecord?.fileName
-                const resolvedFileSize =
-                    typeof fileSize === 'number'
-                        ? fileSize
-                        : registryRecord?.fileSize
-
-                if (!resolvedUploadPath) {
-                    return yield* new RuntimeInvalid({
-                        reason: `Upload source with id '${uploadId}' is missing a resolved upload path`,
-                    })
-                }
-
-                const runtimeRunnerOptions = buildRuntimeRunnerOptionsFallback({
-                    runtimeRunnerOptions: customData.runtimeRunnerOptions,
-                    runtimeRunner: customData.runtimeRunner,
-                    containerName: customData.containerName,
-                    networkMode: customData.networkMode,
-                    cpuShares: customData.cpuShares,
-                    memoryLimitBytes: customData.memoryLimitBytes,
-                    healthCheckMaxRetries: customData.healthCheckMaxRetries,
-                    healthCheckRetryIntervalMs:
-                        customData.healthCheckRetryIntervalMs,
-                })
-
-                return uploadSourceCheckoutContextSchema.parse({
-                    provider: 'upload',
-                    uploadId,
-                    uploadPath: resolvedUploadPath,
-                    ...(resolvedFileName ? { fileName: resolvedFileName } : {}),
-                    ...(typeof resolvedFileSize === 'number'
-                        ? { fileSize: resolvedFileSize }
-                        : {}),
-                    // Backward compatibility only: runtime/build concerns should be sent via
-                    // trigger input execution config (execution.builder / execution.runner / execution.healthChecks).
-                    ...(customData.containerImage
-                        ? { containerImage: customData.containerImage }
-                        : {}),
-                    ...(customData.containerName
-                        ? { containerName: customData.containerName }
-                        : {}),
-                    ...(customData.runtimeRunner
-                        ? { runtimeRunner: customData.runtimeRunner }
-                        : {}),
-                    ...(customData.networkMode
-                        ? { networkMode: customData.networkMode }
-                        : {}),
-                    ...(typeof customData.cpuShares === 'number'
-                        ? { cpuShares: customData.cpuShares }
-                        : {}),
-                    ...(typeof customData.memoryLimitBytes === 'number'
-                        ? { memoryLimitBytes: customData.memoryLimitBytes }
-                        : {}),
-                    ...(typeof customData.healthCheckMaxRetries === 'number'
-                        ? {
-                              healthCheckMaxRetries:
-                                  customData.healthCheckMaxRetries,
-                          }
-                        : {}),
-                    ...(typeof customData.healthCheckRetryIntervalMs ===
-                    'number'
-                        ? {
-                              healthCheckRetryIntervalMs:
-                                  customData.healthCheckRetryIntervalMs,
-                          }
-                        : {}),
-                    ...(runtimeRunnerOptions ? { runtimeRunnerOptions } : {}),
-                })
-            }),
-    }
+>()('runtime/UploadSourceProvider') {
+    static readonly live = UploadSourceProviderImpl
 }

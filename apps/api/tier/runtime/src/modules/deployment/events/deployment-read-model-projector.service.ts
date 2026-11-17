@@ -1,7 +1,8 @@
 import { Context, Effect } from 'effect'
 
-import { coreDomainEventEnvelopeSchema } from '@deployer/contracts-entities'
 import { isRecord } from '@n0safe-labs/type-guards'
+
+import { coreDomainEventEnvelopeSchema } from '@deployer/contracts-entities'
 
 import { attempt } from '../../../core/effects'
 
@@ -51,30 +52,37 @@ export type DeploymentReadModelProjectorServiceShape = {
     ) => Effect.Effect<DeploymentProjectionDriftReport, unknown>
 }
 
-export type DeploymentReadModelProjectorPorts = {
-    readonly outbox: Context.Service.Shape<typeof ProjectorOutboxPort>
-    readonly logs: Context.Service.Shape<typeof DeploymentLogsPort>
-}
+/**
+ * The projector over its outbox and log store; the projections and the outbox cursor live in this class.
+ *
+ * Both collaborators are constructor arguments because every member's requirement channel is empty: the
+ * service reads them, it does not yield them per call.
+ */
+export class DeploymentReadModelProjectorServiceImpl implements DeploymentReadModelProjectorServiceShape {
+    private readonly projections = new Map<
+        string,
+        DeploymentReadModelProjection
+    >()
+    private lastProcessedCreatedAt: Date | null = null
 
-export class DeploymentReadModelProjectorService extends Context.Service<
-    DeploymentReadModelProjectorService,
-    DeploymentReadModelProjectorServiceShape
->()('runtime/DeploymentReadModelProjectorService') {}
+    constructor(
+        private readonly outbox: Context.Service.Shape<
+            typeof ProjectorOutboxPort
+        >,
+        private readonly logs: Context.Service.Shape<typeof DeploymentLogsPort>
+    ) {}
 
-/** Builds the projector over its ports; the projections and the outbox cursor live in this closure. */
-export function makeDeploymentReadModelProjector(
-    ports: DeploymentReadModelProjectorPorts
-): DeploymentReadModelProjectorServiceShape {
-    const projections = new Map<string, DeploymentReadModelProjection>()
-    let lastProcessedCreatedAt: Date | null = null
-
-    const processOutboxBatch = (limit = 200): Effect.Effect<number, unknown> =>
-        Effect.gen(function* () {
-            const rows = yield* ports.outbox.findByTopic(
+    processOutboxBatch(
+        limit = 200
+    ): ReturnType<
+        DeploymentReadModelProjectorServiceShape['processOutboxBatch']
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const rows = yield* this.outbox.findByTopic(
                 'deployment.lifecycle',
                 {
                     states: ['pending', 'sent'],
-                    afterCreatedAt: lastProcessedCreatedAt,
+                    afterCreatedAt: this.lastProcessedCreatedAt,
                     limit,
                 }
             )
@@ -97,7 +105,7 @@ export function makeDeploymentReadModelProjector(
                     ? parsed.data.payload
                     : {}
 
-                projections.set(parsed.data.aggregateId, {
+                this.projections.set(parsed.data.aggregateId, {
                     deploymentId: parsed.data.aggregateId,
                     lastEventId: parsed.data.eventId,
                     lastEventType: parsed.data.eventType,
@@ -119,21 +127,24 @@ export function makeDeploymentReadModelProjector(
                     updatedAt: new Date().toISOString(),
                 })
 
-                lastProcessedCreatedAt = row.createdAt
+                this.lastProcessedCreatedAt = row.createdAt
                 processed += 1
             }
 
             return processed
         })
+    }
 
-    const rebuildAll = (): Effect.Effect<number, unknown> =>
-        Effect.gen(function* () {
-            projections.clear()
-            lastProcessedCreatedAt = null
+    rebuildAll(): ReturnType<
+        DeploymentReadModelProjectorServiceShape['rebuildAll']
+    > {
+        return Effect.gen({ self: this }, function* () {
+            this.projections.clear()
+            this.lastProcessedCreatedAt = null
 
             let total = 0
-            while (true) {
-                const count = yield* processOutboxBatch(500)
+            for (;;) {
+                const count = yield* this.processOutboxBatch(500)
                 total += count
                 if (count === 0) {
                     break
@@ -142,12 +153,25 @@ export function makeDeploymentReadModelProjector(
 
             return total
         })
+    }
 
-    const detectDrift = (
+    getProjection(
         deploymentId: string
-    ): Effect.Effect<DeploymentProjectionDriftReport, unknown> =>
-        Effect.gen(function* () {
-            const projection = projections.get(deploymentId) ?? null
+    ): ReturnType<DeploymentReadModelProjectorServiceShape['getProjection']> {
+        return Effect.sync(() => this.projections.get(deploymentId) ?? null)
+    }
+
+    getAllProjections(): ReturnType<
+        DeploymentReadModelProjectorServiceShape['getAllProjections']
+    > {
+        return Effect.sync(() => [...this.projections.values()])
+    }
+
+    detectDrift(
+        deploymentId: string
+    ): ReturnType<DeploymentReadModelProjectorServiceShape['detectDrift']> {
+        return Effect.gen({ self: this }, function* () {
+            const projection = this.projections.get(deploymentId) ?? null
 
             if (!projection) {
                 return {
@@ -160,7 +184,7 @@ export function makeDeploymentReadModelProjector(
             }
 
             const logs = yield* attempt(() =>
-                ports.logs.findLogs(deploymentId, 1, 0)
+                this.logs.findLogs(deploymentId, 1, 0)
             )
             const latestLog = logs[0] ?? null
 
@@ -192,13 +216,12 @@ export function makeDeploymentReadModelProjector(
                 sourceLogId: latestLog.id,
             }
         })
-
-    return {
-        processOutboxBatch,
-        rebuildAll,
-        getProjection: (deploymentId) =>
-            Effect.sync(() => projections.get(deploymentId) ?? null),
-        getAllProjections: () => Effect.sync(() => [...projections.values()]),
-        detectDrift,
     }
+}
+
+export class DeploymentReadModelProjectorService extends Context.Service<
+    DeploymentReadModelProjectorService,
+    DeploymentReadModelProjectorServiceShape
+>()('runtime/DeploymentReadModelProjectorService') {
+    static readonly live = DeploymentReadModelProjectorServiceImpl
 }

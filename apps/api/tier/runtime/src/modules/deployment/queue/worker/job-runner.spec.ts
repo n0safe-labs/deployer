@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { CommandRunner } from '@deployer/effect-infra'
 
-import { makeJobRunner, type JobRunnerPorts } from './job-runner'
+import { JobRunner, type JobRunnerQueue } from './job-runner'
 
 type Job = { id: string }
 type Claimed = { id: string; lockToken: string }
@@ -12,7 +12,7 @@ type Claimed = { id: string; lockToken: string }
 function makeQueue(options: { claimable?: boolean } = {}) {
     const writes: string[] = []
     const state = { held: true, heartbeats: 0 }
-    const ports: JobRunnerPorts<Job, Claimed, string, unknown> = {
+    const ports: JobRunnerQueue<Job, Claimed, string, unknown> = {
         claim: (job) =>
             Effect.succeed(
                 options.claimable === false
@@ -43,17 +43,31 @@ function makeQueue(options: { claimable?: boolean } = {}) {
 }
 
 const runner = (
-    ports: JobRunnerPorts<Job, Claimed, string, unknown>,
+    ports: JobRunnerQueue<Job, Claimed, string, unknown>,
     warn = vi.fn()
-) => makeJobRunner(ports, { heartbeatEvery: '20 millis', warn })
+) => new JobRunner(ports, { heartbeatEvery: '20 millis', warn })
 
-describe('makeJobRunner', () => {
+describe('JobRunner', () => {
     it('skips a job that cannot be claimed', async () => {
         const { ports, writes } = makeQueue({ claimable: false })
         const outcome = await Effect.runPromise(
             runner(ports).run({ id: 'j1' }, () => Effect.succeed('never'))
         )
         expect(outcome).toBe('skipped')
+        expect(writes).toEqual([])
+    })
+
+    it('does not start a job cancelled before the claim', async () => {
+        const { ports, writes } = makeQueue()
+        const jobs = runner(ports)
+        const execute = vi.fn(() => Effect.succeed('never'))
+
+        // The cancel lands after the announcement but before the worker claims.
+        expect(await Effect.runPromise(jobs.cancel('j1'))).toBe(false)
+        const outcome = await Effect.runPromise(jobs.run({ id: 'j1' }, execute))
+
+        expect(outcome).toBe('cancelled')
+        expect(execute).not.toHaveBeenCalled()
         expect(writes).toEqual([])
     })
 

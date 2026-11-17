@@ -1,3 +1,7 @@
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
 import { Effect, Option, Stream } from 'effect'
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -17,9 +21,9 @@ import { TraefikService } from '@deployer/shared/core/modules/traefik/services/t
 import { SwarmCluster } from '@deployer/swarm'
 
 import { CustomSourceProvider } from '@/modules/providers/code/custom/services/custom-source-provider.service'
-import { makeGithubSourceProvider } from '@/modules/providers/code/github/services/github-source-provider.service'
-import { makeCodeProviderRegistry } from '@/modules/providers/code/shared/code-provider-registry.service'
-import { makeUploadSourceProvider } from '@/modules/providers/code/upload/services/upload-source-provider.service'
+import { GithubSourceProvider } from '@/modules/providers/code/github/services/github-source-provider.service'
+import { CodeProviderRegistry } from '@/modules/providers/code/shared/code-provider-registry.service'
+import { UploadSourceProvider } from '@/modules/providers/code/upload/services/upload-source-provider.service'
 import { DockerRuntimeRunner } from '@/modules/runners/docker/docker-runtime-runner.service'
 import { RunnerEnvPort } from '@/modules/runners/runners.ports'
 import { RuntimeRunnerRegistry } from '@/modules/runners/runtime-runner-registry.service'
@@ -31,8 +35,8 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../core/runtime.errors'
-import { makeDeploymentQueueLifecycle } from '../queue/deployment-queue-lifecycle.service'
-import { makeInMemoryDeploymentQueueRepository } from '../queue/repositories/in-memory-deployment-queue.repository'
+import { DeploymentQueueLifecycle } from '../queue/deployment-queue-lifecycle.service'
+import { InMemoryDeploymentQueueRepository } from '../queue/repositories/in-memory-deployment-queue.repository'
 import { StoragePolicyResolverRegistry } from '../storage/policy/storage-policy-resolver-registry.service'
 import { StorageProviderRegistry } from '../storage/storage-provider-registry.service'
 
@@ -71,12 +75,7 @@ function awaitable<T extends object>(shape: T): Awaitable<T> {
     ) as Awaitable<T>
 }
 
-async function* fromArray<T>(items: T[]): AsyncGenerator<T> {
-    for (const item of items) {
-        await Promise.resolve()
-        yield item
-    }
-}
+/* eslint-disable turbo/no-undeclared-env-vars -- specs exercise runtime env inputs */
 
 describe('DeploymentService', () => {
     let service: Awaitable<DeploymentServiceShape>
@@ -385,18 +384,18 @@ describe('DeploymentService', () => {
             deploymentRepository: mockRepository,
             deploymentEventService: mockDeploymentEventService,
             coreEventSyncService: mockCoreEventSyncService,
-            codeProviders: makeCodeProviderRegistry([
-                makeGithubSourceProvider({ git: mockGitService }),
-                makeUploadSourceProvider({ bundles: uploadBundles }),
-                CustomSourceProvider.live,
+            codeProviders: new CodeProviderRegistry.live([
+                new GithubSourceProvider.live(mockGitService),
+                new UploadSourceProvider.live(uploadBundles),
+                new CustomSourceProvider.live(),
             ]),
-            storageProviders: StorageProviderRegistry.live,
-            storagePolicies: StoragePolicyResolverRegistry.live,
+            storageProviders: new StorageProviderRegistry.live(),
+            storagePolicies: new StoragePolicyResolverRegistry.live(),
             workflow,
-            queue: makeDeploymentQueueLifecycle({
-                repository: makeInMemoryDeploymentQueueRepository(),
-                events: mockDeploymentQueueEventService,
-            }),
+            queue: new DeploymentQueueLifecycle.live(
+                new InMemoryDeploymentQueueRepository(),
+                mockDeploymentQueueEventService
+            ),
             deploymentStateMachineService:
                 DeploymentProviderBuilderRunnerStateMachineService.live,
             uploadBundles,
@@ -420,7 +419,33 @@ describe('DeploymentService', () => {
             projectSettings: null,
             service: {
                 providerId: 'github',
+                providerConfig: {
+                    sourceUrl: 'https://github.com/acme/repo',
+                    branch: 'main',
+                    rootPath: '/',
+                    buildContext: '.',
+                    dockerfilePath: 'Dockerfile',
+                    image: '',
+                    autoSyncEnabled: true,
+                    webhookEnabled: true,
+                    authSecretRef: 'default',
+                },
                 builderId: 'dockerfile',
+                builderConfig: {
+                    strategy: 'rolling',
+                    networkMode: 'bridge',
+                    gracefulShutdownSeconds: 30,
+                    startCommand: '',
+                    args: [],
+                    ports: [3000],
+                    volumeMounts: [],
+                    secretRefs: [],
+                },
+                port: 3000,
+                healthCheckPath: '/health',
+                healthCheckInterval: 30,
+                healthCheckTimeout: 10,
+                healthCheckRetries: 3,
                 customDomains: null,
                 environmentVariables: null,
                 resourceLimits: null,
@@ -544,30 +569,76 @@ describe('DeploymentService', () => {
 
     describe('uploadBundle', () => {
         it('should register uploaded bundle metadata in registry', async () => {
-            const file = new File(
-                [new Uint8Array([1, 2, 3, 4])],
-                'bundle.zip',
-                {
-                    type: 'application/zip',
+            const previous = process.env.DEPLOYER_UPLOADS_DIR
+            process.env.DEPLOYER_UPLOADS_DIR = mkdtempSync(
+                path.join(tmpdir(), 'deployer-upload-')
+            )
+            try {
+                const file = new File(
+                    [new Uint8Array([1, 2, 3, 4])],
+                    'bundle.zip',
+                    {
+                        type: 'application/zip',
+                    }
+                )
+
+                const result = await service.uploadBundle({ file })
+
+                expect(result.uploadId).toBeTruthy()
+                expect(result.fileName).toBe('bundle.zip')
+                expect(result.fileSize).toBe(4)
+                // DEPLOY-031: the stored path is derived from the server id, not the client name.
+                expect(result.uploadPath).toBe(
+                    `${path.dirname(result.uploadPath)}/${result.uploadId}.zip`
+                )
+                expect(
+                    mockUploadBundleRegistryService.register
+                ).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        uploadId: result.uploadId,
+                        uploadPath: result.uploadPath,
+                        fileName: 'bundle.zip',
+                        fileSize: 4,
+                        mimeType: 'application/zip',
+                    })
+                )
+            } finally {
+                if (previous === undefined) {
+                    delete process.env.DEPLOYER_UPLOADS_DIR
+                } else {
+                    process.env.DEPLOYER_UPLOADS_DIR = previous
                 }
-            )
+            }
+        })
 
-            const result = await service.uploadBundle({ file })
+        it('refuses an upload over the configured size cap', async () => {
+            const previous = process.env.DEPLOYER_MAX_UPLOAD_BYTES
+            process.env.DEPLOYER_MAX_UPLOAD_BYTES = '2'
+            try {
+                const file = new File(
+                    [new Uint8Array([1, 2, 3, 4])],
+                    'bundle.zip'
+                )
+                await expect(service.uploadBundle({ file })).rejects.toThrow(
+                    RuntimeInvalid
+                )
+            } finally {
+                if (previous === undefined) {
+                    delete process.env.DEPLOYER_MAX_UPLOAD_BYTES
+                } else {
+                    process.env.DEPLOYER_MAX_UPLOAD_BYTES = previous
+                }
+            }
+        })
 
-            expect(result.uploadId).toBeTruthy()
-            expect(result.fileName).toBe('bundle.zip')
-            expect(result.fileSize).toBe(4)
-            expect(
-                mockUploadBundleRegistryService.register
-            ).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    uploadId: result.uploadId,
-                    uploadPath: result.uploadPath,
-                    fileName: 'bundle.zip',
-                    fileSize: 4,
-                    mimeType: 'application/zip',
-                })
-            )
+        it('refuses a target service the caller may not deploy to', async () => {
+            const file = new File([new Uint8Array([1])], 'bundle.zip')
+            await expect(
+                service.uploadBundle(
+                    { file, serviceId: 'service-1' },
+                    'other-user'
+                )
+            ).rejects.toThrow(RuntimeForbidden)
         })
     })
 
@@ -729,7 +800,25 @@ describe('DeploymentService', () => {
             })
         })
 
-        it('should reject github trigger without repository url', async () => {
+        it('should reject github trigger when the saved service has no repository url', async () => {
+            mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
+                projectId: 'proj-1',
+                projectSettings: null,
+                service: {
+                    providerId: 'github',
+                    providerConfig: null,
+                    builderId: 'dockerfile',
+                    builderConfig: null,
+                    port: null,
+                    healthCheckPath: null,
+                    healthCheckInterval: null,
+                    healthCheckTimeout: null,
+                    healthCheckRetries: null,
+                    customDomains: null,
+                    environmentVariables: null,
+                    resourceLimits: null,
+                },
+            })
             const input = {
                 serviceId: 'service-1',
                 environment: 'production',
@@ -845,6 +934,14 @@ describe('DeploymentService', () => {
         })
 
         it('should enqueue an upload deployment with upload source context', async () => {
+            mockUploadBundleRegistryService.findByUploadId.mockReturnValue({
+                uploadId: 'upload-123',
+                uploadPath: '/tmp/uploads/upload-123',
+                fileName: 'bundle.zip',
+                fileSize: 12345,
+                mimeType: 'application/zip',
+                uploadedAt: now,
+            })
             mockRepository.create.mockResolvedValue({
                 ...mockDeployment,
                 id: 'deploy-upload-1',
@@ -890,7 +987,6 @@ describe('DeploymentService', () => {
                 uploadPath: '/tmp/uploads/upload-123',
                 fileName: 'bundle.zip',
                 fileSize: 12345,
-                runtimeRunnerOptions: { runner: 'docker' },
             })
             expect(
                 (
@@ -959,7 +1055,6 @@ describe('DeploymentService', () => {
                 uploadPath: '/tmp/uploads/upload-registry-1-bundle.zip',
                 fileName: 'bundle.zip',
                 fileSize: 45678,
-                runtimeRunnerOptions: { runner: 'docker' },
             })
         })
 
@@ -993,7 +1088,24 @@ describe('DeploymentService', () => {
                 projectSettings: null,
                 service: {
                     providerId: 'github',
+                    providerConfig: {
+                        sourceUrl: 'https://github.com/acme/repo',
+                        branch: 'main',
+                        rootPath: '/',
+                        buildContext: '.',
+                        dockerfilePath: 'Dockerfile',
+                        image: '',
+                        autoSyncEnabled: true,
+                        webhookEnabled: true,
+                        authSecretRef: 'default',
+                    },
                     builderId: 'dockerfile',
+                    builderConfig: null,
+                    port: null,
+                    healthCheckPath: null,
+                    healthCheckInterval: null,
+                    healthCheckTimeout: null,
+                    healthCheckRetries: null,
                     customDomains: null,
                     environmentVariables: null,
                     resourceLimits: null,
@@ -1100,7 +1212,15 @@ describe('DeploymentService', () => {
             expect(mockRepository.create).not.toHaveBeenCalled()
         })
 
-        it('should allow dockerfile runtime without containerImage when execution.builder is provided', async () => {
+        it('should ignore execution.builder and use the saved dockerfile plan', async () => {
+            mockUploadBundleRegistryService.findByUploadId.mockReturnValue({
+                uploadId: 'upload-123',
+                uploadPath: '/tmp/uploads/upload-123',
+                fileName: 'bundle.zip',
+                fileSize: 12345,
+                mimeType: 'application/zip',
+                uploadedAt: now,
+            })
             mockRepository.create.mockResolvedValue({
                 ...mockDeployment,
                 id: 'deploy-upload-builder-1',
@@ -1155,19 +1275,52 @@ describe('DeploymentService', () => {
             expect(jobs).toHaveLength(1)
             expect(jobs[0]?.payload?.context?.executionPlan).toEqual(
                 expect.objectContaining({
-                    builder: 'nixpacks',
+                    // DEPLOY-002: the saved service wins; execution.nixpacks is ignored.
+                    builder: 'dockerfile',
                     runner: 'dockerfile',
-                    healthChecks: {
-                        runtime: {
-                            maxRetries: 7,
-                            retryIntervalMs: 600,
-                        },
-                    },
+                    customCommands: null,
+                    healthChecks: null,
                 })
             )
         })
 
-        it('should enqueue custom source dockerfile deployment when containerImage is provided', async () => {
+        it('should enqueue a saved prebuilt-image deployment with the external builder', async () => {
+            mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
+                projectId: 'proj-1',
+                projectSettings: null,
+                service: {
+                    providerId: 'container-registry',
+                    providerConfig: {
+                        sourceUrl: '',
+                        branch: 'main',
+                        rootPath: '/',
+                        buildContext: '.',
+                        image: 'registry.local/custom:latest',
+                        autoSyncEnabled: false,
+                        webhookEnabled: false,
+                        authSecretRef: 'default',
+                    },
+                    builderId: 'manual',
+                    builderConfig: {
+                        strategy: 'rolling',
+                        networkMode: 'bridge',
+                        gracefulShutdownSeconds: 30,
+                        startCommand: '',
+                        args: [],
+                        ports: [],
+                        volumeMounts: [],
+                        secretRefs: [],
+                    },
+                    port: null,
+                    healthCheckPath: null,
+                    healthCheckInterval: null,
+                    healthCheckTimeout: null,
+                    healthCheckRetries: null,
+                    customDomains: null,
+                    environmentVariables: null,
+                    resourceLimits: null,
+                },
+            })
             mockRepository.create.mockResolvedValue({
                 ...mockDeployment,
                 id: 'deploy-custom-1',
@@ -1175,7 +1328,6 @@ describe('DeploymentService', () => {
                 sourceConfig: {
                     customData: {
                         containerImage: 'registry.local/custom:latest',
-                        runtimeRunner: 'dockerfile',
                     },
                 },
             })
@@ -1183,14 +1335,6 @@ describe('DeploymentService', () => {
             const input = {
                 serviceId: 'service-1',
                 environment: 'preview',
-                source: {
-                    sourceType: 'custom',
-                    customData: {
-                        containerImage: 'registry.local/custom:latest',
-                        containerName: 'svc-custom-1',
-                        runtimeRunner: 'dockerfile',
-                    },
-                },
             } as any
 
             const result = await service.triggerDeployment(input, 'user-1')
@@ -1208,7 +1352,6 @@ describe('DeploymentService', () => {
                 expect.objectContaining({
                     provider: 'custom',
                     containerImage: 'registry.local/custom:latest',
-                    runtimeRunner: 'dockerfile',
                 })
             )
             expect(
@@ -1787,6 +1930,34 @@ describe('DeploymentService', () => {
                 'deploy-1',
                 'cancelled',
                 expect.objectContaining({ cancelReason: 'user_requested' })
+            )
+        })
+
+        it('keeps the metadata the deploy wrote when it cancels', async () => {
+            // `updateStatus` replaces `metadata` wholesale: a cancel must merge, or the build/artifact/container
+            // facts disappear from the row.
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                metadata: { buildExecution: { logPath: 'logs/deploy-1.log' } },
+            })
+            mockRepository.updateStatus.mockResolvedValue({
+                ...mockDeployment,
+                status: 'cancelled',
+            })
+
+            await service.cancelDeployment(
+                'deploy-1',
+                'user-1',
+                'user_requested'
+            )
+
+            expect(mockRepository.updateStatus).toHaveBeenCalledWith(
+                'deploy-1',
+                'cancelled',
+                expect.objectContaining({
+                    buildExecution: { logPath: 'logs/deploy-1.log' },
+                    cancelReason: 'user_requested',
+                })
             )
         })
 

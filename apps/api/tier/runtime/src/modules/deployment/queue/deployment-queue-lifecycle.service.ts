@@ -128,20 +128,8 @@ export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
     readonly reapExpiredLeases: (now?: Date) => Effect.Effect<number, DbError>
 }
 
-export class DeploymentQueueLifecycle extends Context.Service<
-    DeploymentQueueLifecycle,
-    DeploymentQueueLifecycleShape
->()('runtime/DeploymentQueueLifecycle') {}
-
-export type DeploymentQueueLifecyclePorts = {
-    /** The durable store; specs hand in the in-memory one. */
-    readonly repository: DeploymentQueueRepositoryShape
-    /** The typed event bus the transitions are announced on. */
-    readonly events: Pick<DeploymentQueueEventService, 'emit'>
-}
-
 /**
- * Builds the lifecycle over its ports; the channels and the retry fibers live in this closure.
+ * The lifecycle over its store and event bus; the channels and the retry fibers live in this class.
  *
  * ── WHY A `PubSub` AND NOT A `Subject` ──────────────────────────────────────
  * The worker reads a `Stream` now, and `Stream.fromPubSub` is what a Stream can be built from; a
@@ -149,104 +137,119 @@ export type DeploymentQueueLifecyclePorts = {
  * synchronous, so the two unbounded channels are allocated here — same shape the runtime's event
  * relay uses, and a `PubSub` is a plain value with no scope of its own.
  */
-export function makeDeploymentQueueLifecycle({
-    repository: queue,
-    events,
-}: DeploymentQueueLifecyclePorts): DeploymentQueueLifecycleShape {
-    const jobQueued = Effect.runSync(PubSub.unbounded<DeploymentQueueJob>())
-    const jobCancelled = Effect.runSync(PubSub.unbounded<DeploymentQueueJob>())
+export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleShape {
+    private readonly queuedChannel = Effect.runSync(
+        PubSub.unbounded<DeploymentQueueJob>()
+    )
+    private readonly cancelledChannel = Effect.runSync(
+        PubSub.unbounded<DeploymentQueueJob>()
+    )
     /** One fiber per re-queued job, waiting for the moment it becomes claimable again. */
-    const retryFibers = new Map<string, Fiber.Fiber<void>>()
+    private readonly retryFibers = new Map<string, Fiber.Fiber<void>>()
 
-    const eventFields = (job: DeploymentQueueJob) => ({
-        jobId: job.id,
-        workerId: job.workerId,
-        jobType: job.type,
-        status: job.status,
-        deploymentId: job.payload.deploymentId,
-        serviceId: job.payload.serviceId,
-        projectId: job.payload.projectId,
-    })
+    constructor(
+        private readonly queue: DeploymentQueueRepositoryShape,
+        private readonly events: Pick<DeploymentQueueEventService, 'emit'>
+    ) {}
 
-    const announceClaim = (job: DeploymentQueueJob) =>
-        Effect.sync(() => {
-            events.emit(
+    readonly jobQueued = Stream.fromPubSub(this.queuedChannel)
+    readonly jobCancelled = Stream.fromPubSub(this.cancelledChannel)
+
+    private eventFields(job: DeploymentQueueJob) {
+        return {
+            jobId: job.id,
+            workerId: job.workerId,
+            jobType: job.type,
+            status: job.status,
+            deploymentId: job.payload.deploymentId,
+            serviceId: job.payload.serviceId,
+            projectId: job.payload.projectId,
+        }
+    }
+
+    private announceClaim(job: DeploymentQueueJob): Effect.Effect<void> {
+        return Effect.sync(() => {
+            this.events.emit(
                 'jobClaimed',
                 { queue: 'deployment' },
                 {
-                    ...eventFields(job),
+                    ...this.eventFields(job),
                     claimedCount: 1,
                     job,
                     timestamp: job.updatedAt,
                 }
             )
         })
+    }
 
-    const clearRetry = (jobId: string) =>
-        Effect.suspend(() => {
-            const existing = retryFibers.get(jobId)
-            retryFibers.delete(jobId)
+    private clearRetry(jobId: string): Effect.Effect<void> {
+        return Effect.suspend(() => {
+            const existing = this.retryFibers.get(jobId)
+            this.retryFibers.delete(jobId)
             return existing ? Fiber.interrupt(existing) : Effect.void
         })
-
-    const findQueueJobById: DeploymentQueueLifecycleShape['findQueueJobById'] =
-        (jobId) => queue.findById(jobId)
+    }
 
     /** Re-announces a re-queued job at the moment it becomes claimable (the sweep covers a restart). */
-    const scheduleRetryReEmit = (retryJob: DeploymentQueueJob) =>
-        Effect.gen(function* () {
-            yield* clearRetry(retryJob.id)
+    private scheduleRetryReEmit(
+        retryJob: DeploymentQueueJob
+    ): Effect.Effect<void> {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.clearRetry(retryJob.id)
             const delayMs = Math.max(
                 0,
                 new Date(retryJob.availableAt).getTime() - Date.now()
             )
             const fiber = yield* Effect.sleep(delayMs).pipe(
-                Effect.andThen(findQueueJobById(retryJob.id)),
+                Effect.andThen(this.findQueueJobById(retryJob.id)),
                 Effect.tap((current) =>
                     Effect.sync(() => {
                         if (
                             current?.status === 'queued' &&
                             current.attempts === retryJob.attempts
                         )
-                            PubSub.publishUnsafe(current)(jobQueued)
+                            PubSub.publishUnsafe(current)(this.queuedChannel)
                     })
                 ),
                 Effect.ignore,
                 Effect.forkDetach
             )
-            retryFibers.set(retryJob.id, fiber)
+            this.retryFibers.set(retryJob.id, fiber)
             fiber.addObserver(() => {
-                if (retryFibers.get(retryJob.id) === fiber)
-                    retryFibers.delete(retryJob.id)
+                if (this.retryFibers.get(retryJob.id) === fiber)
+                    this.retryFibers.delete(retryJob.id)
             })
         })
+    }
 
-    const reapExpiredLeases: DeploymentQueueLifecycleShape['reapExpiredLeases'] =
-        (now = new Date()) =>
-            Effect.gen(function* () {
-                const released = yield* queue.reapExpiredLeases(now)
-                for (const job of released) {
-                    events.emit(
-                        'jobFailed',
-                        { queue: 'deployment' },
-                        {
-                            ...eventFields(job),
-                            error: 'Execution lease expired — worker lost; job released for re-execution',
-                            movedToDeadLetter: false,
-                            job,
-                            deadLetterJob: null,
-                            timestamp: job.updatedAt,
-                        }
-                    )
-                    yield* scheduleRetryReEmit(job)
-                }
-                return released.length
-            })
+    reapExpiredLeases(
+        now: Date = new Date()
+    ): ReturnType<DeploymentQueueLifecycleShape['reapExpiredLeases']> {
+        return Effect.gen({ self: this }, function* () {
+            const released = yield* this.queue.reapExpiredLeases(now)
+            for (const job of released) {
+                this.events.emit(
+                    'jobFailed',
+                    { queue: 'deployment' },
+                    {
+                        ...this.eventFields(job),
+                        error: 'Execution lease expired — worker lost; job released for re-execution',
+                        movedToDeadLetter: false,
+                        job,
+                        deadLetterJob: null,
+                        timestamp: job.updatedAt,
+                    }
+                )
+                yield* this.scheduleRetryReEmit(job)
+            }
+            return released.length
+        })
+    }
 
-    const sweep: DeploymentQueueLifecycleShape['sweep'] = () =>
-        Effect.gen(function* () {
-            yield* reapExpiredLeases()
-            const claimable = yield* queue.list({
+    sweep(): ReturnType<DeploymentQueueLifecycleShape['sweep']> {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.reapExpiredLeases()
+            const claimable = yield* this.queue.list({
                 status: 'queued',
                 limit: SWEEP_BATCH,
                 offset: 0,
@@ -254,239 +257,289 @@ export function makeDeploymentQueueLifecycle({
             const now = Date.now()
             for (const job of claimable.items) {
                 if (new Date(job.availableAt).getTime() <= now)
-                    PubSub.publishUnsafe(job)(jobQueued)
+                    PubSub.publishUnsafe(job)(this.queuedChannel)
             }
         }).pipe(
             Effect.catchCause((cause) =>
                 Effect.logWarning(`Queue sweep failed: ${Cause.pretty(cause)}`)
             )
         )
+    }
 
-    const cancelQueueJob: DeploymentQueueLifecycleShape['cancelQueueJob'] = (
-        jobId,
-        reason
-    ) =>
-        Effect.gen(function* () {
-            const job = yield* queue.cancel(jobId, reason)
+    cancelQueueJob(
+        jobId: string,
+        reason: string
+    ): ReturnType<DeploymentQueueLifecycleShape['cancelQueueJob']> {
+        return Effect.gen({ self: this }, function* () {
+            const job = yield* this.queue.cancel(jobId, reason)
             if (job === null) return null
-            yield* clearRetry(job.id)
-            PubSub.publishUnsafe(job)(jobCancelled)
+            yield* this.clearRetry(job.id)
+            PubSub.publishUnsafe(job)(this.cancelledChannel)
             return job
         })
+    }
 
-    return {
-        jobQueued: Stream.fromPubSub(jobQueued),
-        jobCancelled: Stream.fromPubSub(jobCancelled),
+    // Boot reconcile and the steady-state sweep are the same pass: release abandoned leases, then announce
+    // what is claimable (including jobs enqueued before a restart).
+    run(): Effect.Effect<void, unknown> {
+        return this.sweep().pipe(
+            Effect.repeat(Schedule.spaced(SWEEP_INTERVAL)),
+            Effect.asVoid
+        )
+    }
 
-        // Boot reconcile and the steady-state sweep are the same pass: release abandoned leases, then announce
-        // what is claimable (including jobs enqueued before a restart).
-        run: () =>
-            sweep().pipe(
-                Effect.repeat(Schedule.spaced(SWEEP_INTERVAL)),
-                Effect.asVoid
-            ),
-        onModuleDestroy: () =>
-            Effect.suspend(() => {
-                const pending = [...retryFibers.values()]
-                retryFibers.clear()
-                return Fiber.interruptAll(pending)
-            }),
+    onModuleDestroy(): Effect.Effect<void, unknown> {
+        return Effect.suspend(() => {
+            const pending = [...this.retryFibers.values()]
+            this.retryFibers.clear()
+            return Fiber.interruptAll(pending)
+        })
+    }
 
-        sweep,
-        hasLiveJobForDeployment: (deploymentId) =>
-            queue.hasLiveJobForDeployment(deploymentId),
+    hasLiveJobForDeployment(
+        deploymentId: string
+    ): ReturnType<DeploymentQueueLifecycleShape['hasLiveJobForDeployment']> {
+        return this.queue.hasLiveJobForDeployment(deploymentId)
+    }
 
-        enqueueQueueJob: (input) =>
-            Effect.gen(function* () {
-                const { job, deduplicated } = yield* queue.enqueue(input)
-                if (deduplicated)
-                    return { enqueued: true, deduplicated: true, job }
+    enqueueQueueJob(
+        input: DeploymentQueueEnqueueInput
+    ): ReturnType<DeploymentQueueLifecycleShape['enqueueQueueJob']> {
+        return Effect.gen({ self: this }, function* () {
+            const { job, deduplicated } = yield* this.queue.enqueue(input)
+            if (deduplicated) return { enqueued: true, deduplicated: true, job }
 
-                PubSub.publishUnsafe(job)(jobQueued)
-                events.emit(
-                    'jobEnqueued',
-                    { queue: 'deployment' },
-                    {
-                        ...eventFields(job),
-                        deduplicated: false,
-                        job,
-                        timestamp: job.updatedAt,
-                    }
-                )
-                return { enqueued: true, deduplicated: false, job }
-            }),
+            PubSub.publishUnsafe(job)(this.queuedChannel)
+            this.events.emit(
+                'jobEnqueued',
+                { queue: 'deployment' },
+                {
+                    ...this.eventFields(job),
+                    deduplicated: false,
+                    job,
+                    timestamp: job.updatedAt,
+                }
+            )
+            return { enqueued: true, deduplicated: false, job }
+        })
+    }
 
-        claimQueueJobs: (input) =>
-            Effect.gen(function* () {
-                const claimed = yield* queue.claim(input)
-                for (const job of claimed) yield* announceClaim(job)
-                return { claimed }
-            }),
+    claimQueueJobs(
+        input: DeploymentQueueClaimInput
+    ): ReturnType<DeploymentQueueLifecycleShape['claimQueueJobs']> {
+        return Effect.gen({ self: this }, function* () {
+            const claimed = yield* this.queue.claim(input)
+            for (const job of claimed) yield* this.announceClaim(job)
+            return { claimed }
+        })
+    }
 
-        claimQueueJobByIdempotencyKey: (idempotencyKey, input) =>
-            Effect.gen(function* () {
-                const job = yield* queue.claimByIdempotencyKey(
-                    idempotencyKey,
-                    input
-                )
-                if (job !== null) yield* announceClaim(job)
-                return job
-            }),
+    claimQueueJobByIdempotencyKey(
+        idempotencyKey: string,
+        input: DeploymentQueueClaimInput
+    ): ReturnType<
+        DeploymentQueueLifecycleShape['claimQueueJobByIdempotencyKey']
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const job = yield* this.queue.claimByIdempotencyKey(
+                idempotencyKey,
+                input
+            )
+            if (job !== null) yield* this.announceClaim(job)
+            return job
+        })
+    }
 
-        heartbeatQueueJob: (jobId, input) =>
-            Effect.gen(function* () {
-                const job = yield* queue.heartbeat(jobId, input)
-                if (job === null) return null
+    heartbeatQueueJob(
+        jobId: string,
+        input: DeploymentQueueHeartbeatInput
+    ): ReturnType<DeploymentQueueLifecycleShape['heartbeatQueueJob']> {
+        return Effect.gen({ self: this }, function* () {
+            const job = yield* this.queue.heartbeat(jobId, input)
+            if (job === null) return null
 
-                events.emit(
-                    'jobHeartbeat',
-                    { queue: 'deployment' },
-                    {
-                        ...eventFields(job),
-                        leaseExpiresAt: job.leaseExpiresAt,
-                        timestamp: job.updatedAt,
-                    }
-                )
-
-                return {
-                    acknowledged: true as const,
+            this.events.emit(
+                'jobHeartbeat',
+                { queue: 'deployment' },
+                {
+                    ...this.eventFields(job),
                     leaseExpiresAt: job.leaseExpiresAt,
-                    lastHeartbeatAt: job.lastHeartbeatAt,
-                    observedConnectivityStatus: job.connectivityStatus,
-                    observedAt: new Date().toISOString(),
+                    timestamp: job.updatedAt,
                 }
-            }),
+            )
 
-        completeQueueJob: (jobId, workerId, lockToken, result) =>
-            Effect.gen(function* () {
-                const job = yield* queue.complete(
-                    jobId,
-                    workerId,
-                    lockToken,
-                    result
-                )
-                if (job === null) return null
+            return {
+                acknowledged: true as const,
+                leaseExpiresAt: job.leaseExpiresAt,
+                lastHeartbeatAt: job.lastHeartbeatAt,
+                observedConnectivityStatus: job.connectivityStatus,
+                observedAt: new Date().toISOString(),
+            }
+        })
+    }
 
-                events.emit(
-                    'jobCompleted',
-                    { queue: 'deployment' },
-                    { ...eventFields(job), job, timestamp: job.updatedAt }
-                )
-                return { updated: true as const, job }
-            }),
+    completeQueueJob(
+        jobId: string,
+        workerId: string,
+        lockToken: string,
+        result: Record<string, unknown> | undefined
+    ): ReturnType<DeploymentQueueLifecycleShape['completeQueueJob']> {
+        return Effect.gen({ self: this }, function* () {
+            const job = yield* this.queue.complete(
+                jobId,
+                workerId,
+                lockToken,
+                result
+            )
+            if (job === null) return null
 
-        failQueueJob: (jobId, input) =>
-            Effect.gen(function* () {
-                const outcome = yield* queue.fail(jobId, input)
-                if (outcome === null) return null
-                const { job, movedToDeadLetter, deadLetterJob } = outcome
+            this.events.emit(
+                'jobCompleted',
+                { queue: 'deployment' },
+                { ...this.eventFields(job), job, timestamp: job.updatedAt }
+            )
+            return { updated: true as const, job }
+        })
+    }
 
-                events.emit(
-                    'jobFailed',
-                    { queue: 'deployment' },
-                    {
-                        ...eventFields(job),
-                        error: input.error,
-                        movedToDeadLetter,
-                        job,
-                        deadLetterJob,
-                        timestamp: job.updatedAt,
-                    }
-                )
-                if (!movedToDeadLetter) yield* scheduleRetryReEmit(job)
+    failQueueJob(
+        jobId: string,
+        input: DeploymentQueueFailInput
+    ): ReturnType<DeploymentQueueLifecycleShape['failQueueJob']> {
+        return Effect.gen({ self: this }, function* () {
+            const outcome = yield* this.queue.fail(jobId, input)
+            if (outcome === null) return null
+            const { job, movedToDeadLetter, deadLetterJob } = outcome
 
-                return {
-                    transition: { updated: true as const, job },
-                    failedJob: job,
+            this.events.emit(
+                'jobFailed',
+                { queue: 'deployment' },
+                {
+                    ...this.eventFields(job),
+                    error: input.error,
                     movedToDeadLetter,
+                    job,
+                    deadLetterJob,
+                    timestamp: job.updatedAt,
                 }
-            }),
+            )
+            if (!movedToDeadLetter) yield* this.scheduleRetryReEmit(job)
 
-        cancelQueueJob,
+            return {
+                transition: { updated: true as const, job },
+                failedJob: job,
+                movedToDeadLetter,
+            }
+        })
+    }
 
-        cancelJobsForDeployment: (deploymentId, reason) =>
-            Effect.gen(function* () {
-                const live = yield* queue.liveJobsForDeployment(deploymentId)
-                const cancelled: DeploymentQueueJob[] = []
-                for (const job of live) {
-                    const result = yield* cancelQueueJob(job.id, reason)
-                    if (result !== null) cancelled.push(result)
-                }
-                return cancelled
-            }),
+    cancelJobsForDeployment(
+        deploymentId: string,
+        reason: string
+    ): ReturnType<DeploymentQueueLifecycleShape['cancelJobsForDeployment']> {
+        return Effect.gen({ self: this }, function* () {
+            const live = yield* this.queue.liveJobsForDeployment(deploymentId)
+            const cancelled: DeploymentQueueJob[] = []
+            for (const job of live) {
+                const result = yield* this.cancelQueueJob(job.id, reason)
+                if (result !== null) cancelled.push(result)
+            }
+            return cancelled
+        })
+    }
 
-        findQueueJobById,
+    findQueueJobById(
+        jobId: string
+    ): ReturnType<DeploymentQueueLifecycleShape['findQueueJobById']> {
+        return this.queue.findById(jobId)
+    }
 
-        listQueueJobs: (input) =>
-            Effect.map(queue.list(input), (page) => ({
-                items: page.items,
-                total: page.total,
-                hasMore: input.offset + page.items.length < page.total,
-            })),
+    listQueueJobs(
+        input: QueueListFilters
+    ): ReturnType<DeploymentQueueLifecycleShape['listQueueJobs']> {
+        return Effect.map(this.queue.list(input), (page) => ({
+            items: page.items,
+            total: page.total,
+            hasMore: input.offset + page.items.length < page.total,
+        }))
+    }
 
-        listDeadLetterJobs: (input) =>
-            Effect.map(queue.listDeadLetters(input), (page) => ({
-                items: page.items,
-                total: page.total,
-                hasMore: input.offset + page.items.length < page.total,
-            })),
+    listDeadLetterJobs(
+        input: DeploymentDeadLetterListInput
+    ): ReturnType<DeploymentQueueLifecycleShape['listDeadLetterJobs']> {
+        return Effect.map(this.queue.listDeadLetters(input), (page) => ({
+            items: page.items,
+            total: page.total,
+            hasMore: input.offset + page.items.length < page.total,
+        }))
+    }
 
-        findDeadLetterJobById: (deadLetterJobId) =>
-            queue.findDeadLetter(deadLetterJobId),
+    findDeadLetterJobById(
+        deadLetterJobId: string
+    ): ReturnType<DeploymentQueueLifecycleShape['findDeadLetterJobById']> {
+        return this.queue.findDeadLetter(deadLetterJobId)
+    }
 
-        replayDeadLetterJob: (input) =>
-            Effect.gen(function* () {
-                const item = yield* queue.findDeadLetter(input.deadLetterJobId)
-                if (item === null) {
-                    return yield* new RuntimeNotFound({
-                        reason: `Dead-letter job '${input.deadLetterJobId}' not found`,
-                    })
-                }
-
-                const payload =
-                    input.replayMode === 'patched_payload'
-                        ? { ...item.payload, ...(input.payloadPatch ?? {}) }
-                        : item.payload
-                const replayed = yield* queue.replayDeadLetter(item.id, {
-                    payload,
-                    availableAt: input.scheduledAt,
-                    metadata: {
-                        deadLetterJobId: item.id,
-                        replayMode: input.replayMode,
-                        reason: input.reason,
-                        requestedBy: input.requestedBy,
-                    },
+    replayDeadLetterJob(
+        input: DeploymentDeadLetterReplayInput
+    ): ReturnType<DeploymentQueueLifecycleShape['replayDeadLetterJob']> {
+        return Effect.gen({ self: this }, function* () {
+            const item = yield* this.queue.findDeadLetter(input.deadLetterJobId)
+            if (item === null) {
+                return yield* new RuntimeNotFound({
+                    reason: `Dead-letter job '${input.deadLetterJobId}' not found`,
                 })
-                if (replayed === null) {
-                    return yield* new RuntimeNotFound({
-                        reason: `Dead-letter job '${input.deadLetterJobId}' not found`,
-                    })
-                }
+            }
 
-                PubSub.publishUnsafe(replayed.job)(jobQueued)
-                events.emit(
-                    'deadLetterReplayed',
-                    { queue: 'deployment' },
-                    {
-                        queue: 'deployment',
-                        deadLetterJobId: item.id,
-                        replayJobId: replayed.job.id,
-                        replayCount: replayed.deadLetter.replayCount,
-                        timestamp:
-                            replayed.deadLetter.lastReplayAt ??
-                            new Date().toISOString(),
-                    }
-                )
+            const payload =
+                input.replayMode === 'patched_payload'
+                    ? { ...item.payload, ...(input.payloadPatch ?? {}) }
+                    : item.payload
+            const replayed = yield* this.queue.replayDeadLetter(item.id, {
+                payload,
+                availableAt: input.scheduledAt,
+                metadata: {
+                    deadLetterJobId: item.id,
+                    replayMode: input.replayMode,
+                    reason: input.reason,
+                    requestedBy: input.requestedBy,
+                },
+            })
+            if (replayed === null) {
+                return yield* new RuntimeNotFound({
+                    reason: `Dead-letter job '${input.deadLetterJobId}' not found`,
+                })
+            }
 
-                return {
-                    replayed: true as const,
+            PubSub.publishUnsafe(replayed.job)(this.queuedChannel)
+            this.events.emit(
+                'deadLetterReplayed',
+                { queue: 'deployment' },
+                {
+                    queue: 'deployment',
                     deadLetterJobId: item.id,
                     replayJobId: replayed.job.id,
                     replayCount: replayed.deadLetter.replayCount,
-                    message: 'Dead-letter job replayed successfully',
+                    timestamp:
+                        replayed.deadLetter.lastReplayAt ??
+                        new Date().toISOString(),
                 }
-            }),
+            )
 
-        reapExpiredLeases,
+            return {
+                replayed: true as const,
+                deadLetterJobId: item.id,
+                replayJobId: replayed.job.id,
+                replayCount: replayed.deadLetter.replayCount,
+                message: 'Dead-letter job replayed successfully',
+            }
+        })
     }
+}
+
+export class DeploymentQueueLifecycle extends Context.Service<
+    DeploymentQueueLifecycle,
+    DeploymentQueueLifecycleShape
+>()('runtime/DeploymentQueueLifecycle') {
+    static readonly live = DeploymentQueueLifecycleImpl
 }

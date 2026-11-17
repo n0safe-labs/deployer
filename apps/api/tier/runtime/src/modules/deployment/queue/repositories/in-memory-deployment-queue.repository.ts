@@ -4,6 +4,11 @@ import { Effect } from 'effect'
 
 import type {
     DeploymentDeadLetterJob,
+    DeploymentDeadLetterListInput,
+    DeploymentQueueClaimInput,
+    DeploymentQueueEnqueueInput,
+    DeploymentQueueFailInput,
+    DeploymentQueueHeartbeatInput,
     DeploymentQueueJob,
 } from '@deployer/contracts-entities'
 
@@ -11,29 +16,67 @@ import {
     DEFAULT_RETRY_DELAY_MS,
     REAPED_AVAILABLE_DELAY_MS,
     type DeploymentQueueRepositoryShape,
+    type QueueListFilters,
 } from './deployment-queue.repository'
+
+const held = (
+    job: DeploymentQueueJob | undefined,
+    workerId: string,
+    lockToken: string
+): job is DeploymentQueueJob =>
+    job?.workerId === workerId &&
+    job.lockToken === lockToken &&
+    (job.status === 'claimed' || job.status === 'running')
+
+const claimable = (
+    job: DeploymentQueueJob,
+    types: readonly string[] | undefined,
+    now: number
+) =>
+    job.status === 'queued' &&
+    new Date(job.availableAt).getTime() <= now &&
+    (types === undefined || types.includes(job.type))
 
 /**
  * The queue repository over plain maps, for unit specs that exercise the lifecycle and the services built on
  * it without a database. It follows the same rules as the Postgres one (idempotent enqueue, claim only what is
  * queued and due, every write guarded by worker id and lock token); the real thing is proven against Postgres in
  * `deployment-queue.e2e-spec.ts`.
+ *
+ * The two maps are the repository's state: a spec constructs `new InMemoryDeploymentQueueRepository()`.
  */
-export function makeInMemoryDeploymentQueueRepository(): DeploymentQueueRepositoryShape {
-    const jobs = new Map<string, DeploymentQueueJob>()
-    const deadLetters = new Map<string, DeploymentDeadLetterJob>()
-    const held = (
-        job: DeploymentQueueJob | undefined,
-        workerId: string,
-        lockToken: string
-    ): job is DeploymentQueueJob =>
-        job?.workerId === workerId &&
-        job.lockToken === lockToken &&
-        (job.status === 'claimed' || job.status === 'running')
+export class InMemoryDeploymentQueueRepository implements DeploymentQueueRepositoryShape {
+    private readonly jobs = new Map<string, DeploymentQueueJob>()
+    private readonly deadLetters = new Map<string, DeploymentDeadLetterJob>()
 
-    const enqueue: DeploymentQueueRepositoryShape['enqueue'] = (input) =>
-        Effect.sync(() => {
-            const existing = [...jobs.values()].find(
+    private claimOne(
+        job: DeploymentQueueJob,
+        input: DeploymentQueueClaimInput,
+        now: number
+    ): DeploymentQueueJob {
+        const iso = new Date(now).toISOString()
+        const claimed: DeploymentQueueJob = {
+            ...job,
+            status: 'claimed',
+            workerId: input.workerId,
+            lockToken: randomUUID(),
+            connectivityStatus:
+                input.workerConnectivityStatus ?? job.connectivityStatus,
+            startedAt: job.startedAt ?? iso,
+            leaseExpiresAt: new Date(
+                now + input.leaseDurationSec * 1000
+            ).toISOString(),
+            updatedAt: iso,
+        }
+        this.jobs.set(claimed.id, claimed)
+        return claimed
+    }
+
+    enqueue(
+        input: DeploymentQueueEnqueueInput
+    ): ReturnType<DeploymentQueueRepositoryShape['enqueue']> {
+        return Effect.sync(() => {
+            const existing = [...this.jobs.values()].find(
                 (job) => job.idempotencyKey === input.idempotencyKey
             )
             if (existing) return { job: existing, deduplicated: true }
@@ -59,68 +102,44 @@ export function makeInMemoryDeploymentQueueRepository(): DeploymentQueueReposito
                 createdAt: now,
                 updatedAt: now,
             }
-            jobs.set(job.id, job)
+            this.jobs.set(job.id, job)
             return { job, deduplicated: false }
         })
-
-    const claimOne = (
-        job: DeploymentQueueJob,
-        input: Parameters<DeploymentQueueRepositoryShape['claim']>[0],
-        now: number
-    ) => {
-        const iso = new Date(now).toISOString()
-        const claimed: DeploymentQueueJob = {
-            ...job,
-            status: 'claimed',
-            workerId: input.workerId,
-            lockToken: randomUUID(),
-            connectivityStatus:
-                input.workerConnectivityStatus ?? job.connectivityStatus,
-            startedAt: job.startedAt ?? iso,
-            leaseExpiresAt: new Date(
-                now + input.leaseDurationSec * 1000
-            ).toISOString(),
-            updatedAt: iso,
-        }
-        jobs.set(claimed.id, claimed)
-        return claimed
     }
-    const claimable = (
-        job: DeploymentQueueJob,
-        types: readonly string[] | undefined,
-        now: number
-    ) =>
-        job.status === 'queued' &&
-        new Date(job.availableAt).getTime() <= now &&
-        (types === undefined || types.includes(job.type))
 
-    const claim: DeploymentQueueRepositoryShape['claim'] = (input) =>
-        Effect.sync(() => {
+    claim(
+        input: DeploymentQueueClaimInput
+    ): ReturnType<DeploymentQueueRepositoryShape['claim']> {
+        return Effect.sync(() => {
             const now = Date.now()
-            return [...jobs.values()]
+            return [...this.jobs.values()]
                 .filter((job) => claimable(job, input.types, now))
                 .slice(0, input.limit)
-                .map((job) => claimOne(job, input, now))
+                .map((job) => this.claimOne(job, input, now))
         })
+    }
 
-    const claimByIdempotencyKey: DeploymentQueueRepositoryShape['claimByIdempotencyKey'] =
-        (key, input) =>
-            Effect.sync(() => {
-                const now = Date.now()
-                const job = [...jobs.values()].find(
-                    (candidate) =>
-                        candidate.idempotencyKey === key &&
-                        claimable(candidate, input.types, now)
-                )
-                return job === undefined ? null : claimOne(job, input, now)
-            })
+    claimByIdempotencyKey(
+        key: string,
+        input: DeploymentQueueClaimInput
+    ): ReturnType<DeploymentQueueRepositoryShape['claimByIdempotencyKey']> {
+        return Effect.sync(() => {
+            const now = Date.now()
+            const job = [...this.jobs.values()].find(
+                (candidate) =>
+                    candidate.idempotencyKey === key &&
+                    claimable(candidate, input.types, now)
+            )
+            return job === undefined ? null : this.claimOne(job, input, now)
+        })
+    }
 
-    const heartbeat: DeploymentQueueRepositoryShape['heartbeat'] = (
-        jobId,
-        input
-    ) =>
-        Effect.sync(() => {
-            const job = jobs.get(jobId)
+    heartbeat(
+        jobId: string,
+        input: DeploymentQueueHeartbeatInput
+    ): ReturnType<DeploymentQueueRepositoryShape['heartbeat']> {
+        return Effect.sync(() => {
+            const job = this.jobs.get(jobId)
             if (!held(job, input.workerId, input.lockToken)) return null
             const now = new Date()
             const updated: DeploymentQueueJob = {
@@ -134,18 +153,19 @@ export function makeInMemoryDeploymentQueueRepository(): DeploymentQueueReposito
                     input.connectivityStatus ?? job.connectivityStatus,
                 updatedAt: now.toISOString(),
             }
-            jobs.set(jobId, updated)
+            this.jobs.set(jobId, updated)
             return updated
         })
+    }
 
-    const complete: DeploymentQueueRepositoryShape['complete'] = (
-        jobId,
-        workerId,
-        lockToken,
-        result
-    ) =>
-        Effect.sync(() => {
-            const job = jobs.get(jobId)
+    complete(
+        jobId: string,
+        workerId: string,
+        lockToken: string,
+        result: Record<string, unknown> | undefined
+    ): ReturnType<DeploymentQueueRepositoryShape['complete']> {
+        return Effect.sync(() => {
+            const job = this.jobs.get(jobId)
             if (!held(job, workerId, lockToken)) return null
             const now = new Date().toISOString()
             const updated: DeploymentQueueJob = {
@@ -159,13 +179,17 @@ export function makeInMemoryDeploymentQueueRepository(): DeploymentQueueReposito
                     : job.metadata,
                 updatedAt: now,
             }
-            jobs.set(jobId, updated)
+            this.jobs.set(jobId, updated)
             return updated
         })
+    }
 
-    const fail: DeploymentQueueRepositoryShape['fail'] = (jobId, input) =>
-        Effect.sync(() => {
-            const job = jobs.get(jobId)
+    fail(
+        jobId: string,
+        input: DeploymentQueueFailInput
+    ): ReturnType<DeploymentQueueRepositoryShape['fail']> {
+        return Effect.sync(() => {
+            const job = this.jobs.get(jobId)
             if (!held(job, input.workerId, input.lockToken)) return null
             const now = new Date()
             const attempts = job.attempts + 1
@@ -186,7 +210,7 @@ export function makeInMemoryDeploymentQueueRepository(): DeploymentQueueReposito
                     lastHeartbeatAt: null,
                     updatedAt: now.toISOString(),
                 }
-                jobs.set(jobId, retry)
+                this.jobs.set(jobId, retry)
                 return {
                     job: retry,
                     movedToDeadLetter: false,
@@ -203,7 +227,7 @@ export function makeInMemoryDeploymentQueueRepository(): DeploymentQueueReposito
                 leaseExpiresAt: null,
                 updatedAt: now.toISOString(),
             }
-            jobs.set(jobId, failed)
+            this.jobs.set(jobId, failed)
             const dead: DeploymentDeadLetterJob = {
                 id: randomUUID(),
                 originalJobId: failed.id,
@@ -222,13 +246,17 @@ export function makeInMemoryDeploymentQueueRepository(): DeploymentQueueReposito
                 lastReplayAt: null,
                 metadata: failed.metadata,
             }
-            deadLetters.set(dead.id, dead)
+            this.deadLetters.set(dead.id, dead)
             return { job: failed, movedToDeadLetter: true, deadLetterJob: dead }
         })
+    }
 
-    const cancel: DeploymentQueueRepositoryShape['cancel'] = (jobId, reason) =>
-        Effect.sync(() => {
-            const job = jobs.get(jobId)
+    cancel(
+        jobId: string,
+        reason: string
+    ): ReturnType<DeploymentQueueRepositoryShape['cancel']> {
+        return Effect.sync(() => {
+            const job = this.jobs.get(jobId)
             if (
                 job === undefined ||
                 !['queued', 'claimed', 'running'].includes(job.status)
@@ -244,47 +272,54 @@ export function makeInMemoryDeploymentQueueRepository(): DeploymentQueueReposito
                 leaseExpiresAt: null,
                 updatedAt: now,
             }
-            jobs.set(jobId, cancelled)
+            this.jobs.set(jobId, cancelled)
             return cancelled
         })
+    }
 
-    const reapExpiredLeases: DeploymentQueueRepositoryShape['reapExpiredLeases'] =
-        (now = new Date()) =>
-            Effect.sync(() => {
-                const released: DeploymentQueueJob[] = []
-                for (const job of jobs.values()) {
-                    if (
-                        (job.status !== 'claimed' &&
-                            job.status !== 'running') ||
-                        job.leaseExpiresAt === null
-                    )
-                        continue
-                    if (new Date(job.leaseExpiresAt).getTime() > now.getTime())
-                        continue
-                    const requeued: DeploymentQueueJob = {
-                        ...job,
-                        status: 'queued',
-                        workerId: null,
-                        lockToken: null,
-                        leaseExpiresAt: null,
-                        lastHeartbeatAt: null,
-                        availableAt: new Date(
-                            now.getTime() + REAPED_AVAILABLE_DELAY_MS
-                        ).toISOString(),
-                        updatedAt: now.toISOString(),
-                    }
-                    jobs.set(job.id, requeued)
-                    released.push(requeued)
+    reapExpiredLeases(
+        now: Date = new Date()
+    ): ReturnType<DeploymentQueueRepositoryShape['reapExpiredLeases']> {
+        return Effect.sync(() => {
+            const released: DeploymentQueueJob[] = []
+            for (const job of this.jobs.values()) {
+                if (
+                    (job.status !== 'claimed' && job.status !== 'running') ||
+                    job.leaseExpiresAt === null
+                )
+                    continue
+                if (new Date(job.leaseExpiresAt).getTime() > now.getTime())
+                    continue
+                const requeued: DeploymentQueueJob = {
+                    ...job,
+                    status: 'queued',
+                    workerId: null,
+                    lockToken: null,
+                    leaseExpiresAt: null,
+                    lastHeartbeatAt: null,
+                    availableAt: new Date(
+                        now.getTime() + REAPED_AVAILABLE_DELAY_MS
+                    ).toISOString(),
+                    updatedAt: now.toISOString(),
                 }
-                return released
-            })
+                this.jobs.set(job.id, requeued)
+                released.push(requeued)
+            }
+            return released
+        })
+    }
 
-    const findById: DeploymentQueueRepositoryShape['findById'] = (jobId) =>
-        Effect.sync(() => jobs.get(jobId) ?? null)
+    findById(
+        jobId: string
+    ): ReturnType<DeploymentQueueRepositoryShape['findById']> {
+        return Effect.sync(() => this.jobs.get(jobId) ?? null)
+    }
 
-    const list: DeploymentQueueRepositoryShape['list'] = (filters) =>
-        Effect.sync(() => {
-            const matching = [...jobs.values()]
+    list(
+        filters: QueueListFilters
+    ): ReturnType<DeploymentQueueRepositoryShape['list']> {
+        return Effect.sync(() => {
+            const matching = [...this.jobs.values()]
                 .filter(
                     (job) =>
                         (filters.type === undefined ||
@@ -310,32 +345,37 @@ export function makeInMemoryDeploymentQueueRepository(): DeploymentQueueReposito
                 total: matching.length,
             }
         })
+    }
 
-    const hasLiveJobForDeployment: DeploymentQueueRepositoryShape['hasLiveJobForDeployment'] =
-        (deploymentId) =>
-            Effect.sync(() =>
-                [...jobs.values()].some(
-                    (job) =>
-                        job.payload.deploymentId === deploymentId &&
-                        ['queued', 'claimed', 'running'].includes(job.status)
-                )
+    hasLiveJobForDeployment(
+        deploymentId: string
+    ): ReturnType<DeploymentQueueRepositoryShape['hasLiveJobForDeployment']> {
+        return Effect.sync(() =>
+            [...this.jobs.values()].some(
+                (job) =>
+                    job.payload.deploymentId === deploymentId &&
+                    ['queued', 'claimed', 'running'].includes(job.status)
             )
+        )
+    }
 
-    const liveJobsForDeployment: DeploymentQueueRepositoryShape['liveJobsForDeployment'] =
-        (deploymentId) =>
-            Effect.sync(() =>
-                [...jobs.values()].filter(
-                    (job) =>
-                        job.payload.deploymentId === deploymentId &&
-                        ['queued', 'claimed', 'running'].includes(job.status)
-                )
+    liveJobsForDeployment(
+        deploymentId: string
+    ): ReturnType<DeploymentQueueRepositoryShape['liveJobsForDeployment']> {
+        return Effect.sync(() =>
+            [...this.jobs.values()].filter(
+                (job) =>
+                    job.payload.deploymentId === deploymentId &&
+                    ['queued', 'claimed', 'running'].includes(job.status)
             )
+        )
+    }
 
-    const listDeadLetters: DeploymentQueueRepositoryShape['listDeadLetters'] = (
-        input
-    ) =>
-        Effect.sync(() => {
-            const matching = [...deadLetters.values()].filter(
+    listDeadLetters(
+        input: DeploymentDeadLetterListInput
+    ): ReturnType<DeploymentQueueRepositoryShape['listDeadLetters']> {
+        return Effect.sync(() => {
+            const matching = [...this.deadLetters.values()].filter(
                 (item) =>
                     (input.type === undefined || item.type === input.type) &&
                     (input.reason === undefined ||
@@ -348,50 +388,42 @@ export function makeInMemoryDeploymentQueueRepository(): DeploymentQueueReposito
                 total: matching.length,
             }
         })
+    }
 
-    const findDeadLetter: DeploymentQueueRepositoryShape['findDeadLetter'] = (
-        id
-    ) => Effect.sync(() => deadLetters.get(id) ?? null)
+    findDeadLetter(
+        id: string
+    ): ReturnType<DeploymentQueueRepositoryShape['findDeadLetter']> {
+        return Effect.sync(() => this.deadLetters.get(id) ?? null)
+    }
 
-    const replayDeadLetter: DeploymentQueueRepositoryShape['replayDeadLetter'] =
-        (id, replay) =>
-            Effect.gen(function* () {
-                const dead = deadLetters.get(id)
-                if (dead === undefined) return null
-                const { job } = yield* enqueue({
-                    type: dead.type,
-                    idempotencyKey: `${dead.idempotencyKey}:replay:${String(dead.replayCount + 1)}`,
-                    payload: replay.payload,
-                    maxAttempts: dead.maxAttempts,
-                    ...(replay.availableAt === undefined
-                        ? {}
-                        : { availableAt: replay.availableAt }),
-                    metadata: replay.metadata,
-                })
-                const updated: DeploymentDeadLetterJob = {
-                    ...dead,
-                    replayCount: dead.replayCount + 1,
-                    lastReplayAt: new Date().toISOString(),
-                }
-                deadLetters.set(id, updated)
-                return { job, deadLetter: updated }
+    replayDeadLetter(
+        id: string,
+        replay: {
+            payload: DeploymentQueueJob['payload']
+            availableAt?: string | undefined
+            metadata: Record<string, unknown>
+        }
+    ): ReturnType<DeploymentQueueRepositoryShape['replayDeadLetter']> {
+        return Effect.gen({ self: this }, function* () {
+            const dead = this.deadLetters.get(id)
+            if (dead === undefined) return null
+            const { job } = yield* this.enqueue({
+                type: dead.type,
+                idempotencyKey: `${dead.idempotencyKey}:replay:${String(dead.replayCount + 1)}`,
+                payload: replay.payload,
+                maxAttempts: dead.maxAttempts,
+                ...(replay.availableAt === undefined
+                    ? {}
+                    : { availableAt: replay.availableAt }),
+                metadata: replay.metadata,
             })
-
-    return {
-        enqueue,
-        claim,
-        claimByIdempotencyKey,
-        heartbeat,
-        complete,
-        fail,
-        cancel,
-        reapExpiredLeases,
-        findById,
-        list,
-        hasLiveJobForDeployment,
-        liveJobsForDeployment,
-        listDeadLetters,
-        findDeadLetter,
-        replayDeadLetter,
+            const updated: DeploymentDeadLetterJob = {
+                ...dead,
+                replayCount: dead.replayCount + 1,
+                lastReplayAt: new Date().toISOString(),
+            }
+            this.deadLetters.set(id, updated)
+            return { job, deadLetter: updated }
+        })
     }
 }

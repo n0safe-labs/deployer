@@ -67,6 +67,13 @@ export const deployments = pgTable('deployments', {
         (): AnyPgColumn => environments.id,
         { onDelete: 'set null' }
     ),
+    /**
+     * DEPLOY-003: the immutable release manifest this attempt was queued with — the
+     * resolved plan, effective config and env snapshot REFS (never secret values).
+     * Persisted before the job is enqueued so a restart can re-run or audit the
+     * attempt from the row alone.
+     */
+    releaseManifest: jsonb('release_manifest').$type<Record<string, unknown>>(),
     sourceType: sourceTypeEnum('source_type').notNull(),
     sourceConfig: jsonb('source_config').$type<{
         // Discriminated union shape — see DeploymentTriggerSourceSchema.

@@ -7,31 +7,18 @@ import type { GitServiceShape } from '@deployer/shared/core/modules/git/git/serv
 import { GitModule, GitService } from '@deployer/shared/core/modules/git/index'
 
 import { CustomSourceProvider } from './code/custom/services/custom-source-provider.service'
-import {
-    GithubSourceProvider,
-    makeGithubSourceProvider,
-} from './code/github/services/github-source-provider.service'
-import {
-    GitlabSourceProvider,
-    makeGitlabSourceProvider,
-} from './code/gitlab/services/gitlab-source-provider.service'
-import {
-    CodeProviderRegistry,
-    makeCodeProviderRegistry,
-} from './code/shared/code-provider-registry.service'
+import { GithubSourceProvider } from './code/github/services/github-source-provider.service'
+import { GitlabSourceProvider } from './code/gitlab/services/gitlab-source-provider.service'
+import { CodeProviderRegistry } from './code/shared/code-provider-registry.service'
 import {
     CODE_PROVIDERS,
     type CodeProviderShape,
 } from './code/shared/code-provider.interface'
 import {
-    makeUploadBundleRegistry,
     UploadBundleRegistry,
     type UploadBundleRegistryShape,
 } from './code/upload/services/upload-bundle-registry.service'
-import {
-    makeUploadSourceProvider,
-    UploadSourceProvider,
-} from './code/upload/services/upload-source-provider.service'
+import { UploadSourceProvider } from './code/upload/services/upload-source-provider.service'
 import { SourceGitPort } from './providers.ports'
 
 /**
@@ -62,26 +49,26 @@ export class ProviderDomainsModule extends createModuleContext({
         {
             provide: GithubSourceProvider,
             useFactory: (git: GitServiceShape) =>
-                makeGithubSourceProvider({ git }),
+                new GithubSourceProvider.live(git),
             inject: [SourceGitPort],
         },
         {
             provide: GitlabSourceProvider,
             useFactory: (git: GitServiceShape) =>
-                makeGitlabSourceProvider({ git }),
+                new GitlabSourceProvider.live(git),
             inject: [SourceGitPort],
         },
         {
             provide: UploadBundleRegistry,
-            useFactory: () => makeUploadBundleRegistry(),
+            useClass: UploadBundleRegistry.live,
         },
         {
             provide: UploadSourceProvider,
             useFactory: (bundles: UploadBundleRegistryShape) =>
-                makeUploadSourceProvider({ bundles }),
+                new UploadSourceProvider.live(bundles),
             inject: [UploadBundleRegistry],
         },
-        { provide: CustomSourceProvider, useValue: CustomSourceProvider.live },
+        { provide: CustomSourceProvider, useClass: CustomSourceProvider.live },
         {
             provide: CODE_PROVIDERS,
             useFactory: (
@@ -100,7 +87,7 @@ export class ProviderDomainsModule extends createModuleContext({
         {
             provide: CodeProviderRegistry,
             useFactory: (providers: readonly CodeProviderShape[]) =>
-                makeCodeProviderRegistry(providers),
+                new CodeProviderRegistry.live(providers),
             inject: [CODE_PROVIDERS],
         },
         // The registry declares its start (it logs what it registered); one generic runner binds it.

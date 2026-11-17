@@ -10,11 +10,11 @@ export class DeploymentStorageProvidersModule extends createModuleContext({
     providers: [
         {
             provide: StorageProviderRegistry,
-            useValue: StorageProviderRegistry.live,
+            useClass: StorageProviderRegistry.live,
         },
         {
             provide: StoragePolicyResolverRegistry,
-            useValue: StoragePolicyResolverRegistry.live,
+            useClass: StoragePolicyResolverRegistry.live,
         },
     ],
     exports: [StorageProviderRegistry, StoragePolicyResolverRegistry],

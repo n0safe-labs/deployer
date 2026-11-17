@@ -22,59 +22,67 @@ export type StorageProviderRegistryShape = {
     ) => Effect.Effect<DeploymentStorageBinding, RuntimeInvalid>
 }
 
-export function makeStorageProviderRegistry(
-    providers: readonly DeploymentStorageProvider[]
-): StorageProviderRegistryShape {
-    const providersByType = new Map(
-        providers.map((provider) => [
-            provider.storageType.toLowerCase(),
-            provider,
-        ])
-    )
+/** The provider set is fixed; a spec may pass its own. */
+const DEFAULT_STORAGE_PROVIDERS: readonly DeploymentStorageProvider[] = [
+    localStorageProvider,
+    s3StorageProvider,
+    nfsStorageProvider,
+    volumeStorageProvider,
+]
 
-    return {
-        resolveStorageBinding: (input, serviceStorageConfig) =>
-            Effect.gen(function* () {
-                const storageType = resolveRequestedStorageType(
-                    input,
-                    serviceStorageConfig
+export class StorageProviderRegistryImpl implements StorageProviderRegistryShape {
+    private readonly providersByType: Map<string, DeploymentStorageProvider>
+
+    constructor(
+        providers: readonly DeploymentStorageProvider[] = DEFAULT_STORAGE_PROVIDERS
+    ) {
+        this.providersByType = new Map(
+            providers.map((provider) => [
+                provider.storageType.toLowerCase(),
+                provider,
+            ])
+        )
+    }
+
+    resolveStorageBinding(
+        input: DeploymentTriggerInput,
+        serviceStorageConfig?: DeploymentStoragePolicy
+    ): ReturnType<StorageProviderRegistryShape['resolveStorageBinding']> {
+        return Effect.gen({ self: this }, function* () {
+            const storageType = resolveRequestedStorageType(
+                input,
+                serviceStorageConfig
+            )
+            const provider = this.providersByType.get(storageType)
+
+            if (!provider) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({
+                        reason: `Unsupported storage provider '${storageType}'. Supported types: ${Array.from(this.providersByType.keys()).join(', ')}`,
+                    })
                 )
-                const provider = providersByType.get(storageType)
+            }
 
-                if (!provider) {
-                    return yield* Effect.fail(
-                        new RuntimeInvalid({
-                            reason: `Unsupported storage provider '${storageType}'. Supported types: ${Array.from(providersByType.keys()).join(', ')}`,
-                        })
-                    )
-                }
-
-                const binding = yield* provider.resolveStorageBinding(
-                    input,
-                    serviceStorageConfig
+            const binding = yield* provider.resolveStorageBinding(
+                input,
+                serviceStorageConfig
+            )
+            if (!binding) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({
+                        reason: `Unable to resolve storage binding for provider '${storageType}'`,
+                    })
                 )
-                if (!binding) {
-                    return yield* Effect.fail(
-                        new RuntimeInvalid({
-                            reason: `Unable to resolve storage binding for provider '${storageType}'`,
-                        })
-                    )
-                }
+            }
 
-                return binding
-            }),
+            return binding
+        })
     }
 }
 
-/** The provider set is fixed, so `live` is a constant the module provides with `useValue`. */
 export class StorageProviderRegistry extends Context.Service<
     StorageProviderRegistry,
     StorageProviderRegistryShape
 >()('runtime/StorageProviderRegistry') {
-    static readonly live = makeStorageProviderRegistry([
-        localStorageProvider,
-        s3StorageProvider,
-        nfsStorageProvider,
-        volumeStorageProvider,
-    ])
+    static readonly live = StorageProviderRegistryImpl
 }

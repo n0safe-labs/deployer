@@ -4,7 +4,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import type { LocalEventOutboxRepositoryShape } from '@deployer/shared/core/modules/events/outbox/local-event-outbox.repository'
 
 import {
-    makeDeploymentReadModelProjector,
+    DeploymentReadModelProjectorService,
     type DeploymentReadModelProjectorServiceShape,
 } from './deployment-read-model-projector.service'
 
@@ -57,13 +57,13 @@ describe('DeploymentReadModelProjectorService', () => {
         } as unknown as LocalEventOutboxRepositoryShape
 
         mockRepository = {
-            findLogs: vi.fn(async () => []),
+            findLogs: vi.fn(() => Promise.resolve([])),
         } as unknown as DeploymentRepository
 
-        service = makeDeploymentReadModelProjector({
-            outbox: mockOutboxRepository,
-            logs: mockRepository,
-        })
+        service = new DeploymentReadModelProjectorService.live(
+            mockOutboxRepository,
+            mockRepository
+        )
     })
 
     it('processes canonical outbox envelopes into deployment projections', async () => {

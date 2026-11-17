@@ -97,7 +97,17 @@ export const deploymentTriggerInputSchema = z.object({
     // representable. The server still resolves the matching environment row
     // via `resolveEnvironmentId`.
     environment: deploymentEnvironmentSchema.default('production'),
-    source: deploymentTriggerSourceSchema,
+    /**
+     * DEPLOY-002: the deployment is resolved from the SAVED service. `source` is now
+     * optional and, when present, only names a dynamic ref (branch, commit, PR, upload
+     * id) — repository URL, builder, runner, port, health check, start command,
+     * resources and volumes come from the service row.
+     */
+    source: deploymentTriggerSourceSchema.optional(),
+    /**
+     * @deprecated Ignored since DEPLOY-002: execution is resolved server-side from
+     * `services.builder_id`/`builder_config`. Kept accepted for existing callers.
+     */
     execution: z
         .object({
             builder: z
@@ -263,6 +273,11 @@ export const deploymentUploadBundleContract = deploymentUploadBundleOps
             z.object({
                 file: z.file(),
                 fileName: z.string().min(1).optional(),
+                /**
+                 * DEPLOY-032: when supplied, the upload is authorised against the
+                 * target service's deploy role. The path is always server-owned.
+                 */
+                serviceId: z.uuid().optional(),
             })
         )
     )

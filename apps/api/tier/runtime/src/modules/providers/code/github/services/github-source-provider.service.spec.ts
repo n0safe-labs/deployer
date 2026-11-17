@@ -3,24 +3,27 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 
-import { makeGithubSourceProvider } from './github-source-provider.service'
+import {
+    GithubSourceProvider,
+    type GithubSourceProviderImpl,
+} from './github-source-provider.service'
 
-type Provider = ReturnType<typeof makeGithubSourceProvider>
+type Provider = GithubSourceProviderImpl
 const run = (p: Provider, input: never) =>
     Effect.runPromise(p.resolveSourceCheckout(input))
 const runFail = (p: Provider, input: never) =>
     Effect.runPromise(Effect.flip(p.resolveSourceCheckout(input)))
 
-describe('makeGithubSourceProvider', () => {
+describe('GithubSourceProvider', () => {
     const gitService = {
         validateRepository: vi.fn(),
     }
 
-    let service: ReturnType<typeof makeGithubSourceProvider>
+    let service: GithubSourceProviderImpl
 
     beforeEach(() => {
         vi.clearAllMocks()
-        service = makeGithubSourceProvider({ git: gitService as never })
+        service = new GithubSourceProvider.live(gitService as never)
     })
 
     it('returns null for non-github source type', async () => {
