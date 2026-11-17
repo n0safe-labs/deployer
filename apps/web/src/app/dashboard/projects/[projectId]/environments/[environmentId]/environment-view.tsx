@@ -1,6 +1,7 @@
 'use client'
 
 import { ArrowLeft } from 'lucide-react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
@@ -17,6 +18,7 @@ import { PageSkeleton, StatusBadge } from '@/components/dashboard'
 import {
     useProject,
     useProjectEnvironment,
+    useProjectEnvironments,
     useUpdateProjectEnvironment,
 } from '@/domains/project/hooks'
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
@@ -26,6 +28,8 @@ import {
 } from '@/routes'
 import { useParams } from '@/routes/hooks'
 
+import { PromoteEnvironmentDialog } from '../../../_components/environments/PromoteEnvironmentDialog'
+import type { ProjectEnvironment } from '../../../_components/environments/types'
 import { IdChip } from '../../../_components/workload/CopyButton'
 import { RelativeTime } from '../../../_components/workload/RelativeTime'
 import { InlineError } from '../../../_components/workload/WorkloadStates'
@@ -53,8 +57,14 @@ export function DashboardProjectEnvironmentView() {
 
     const projectQuery = useProject(projectId)
     const envQuery = useProjectEnvironment(projectId, environmentId)
+    const envsQuery = useProjectEnvironments(projectId)
     const env = envQuery.data
     const updateEnvironment = useUpdateProjectEnvironment()
+    const [promoteOpen, setPromoteOpen] = useState(false)
+
+    const promoteTargets = (envsQuery.data?.environments ?? []).filter(
+        (candidate) => candidate.id !== env?.id
+    )
 
     const toggleActive = async (isActive: boolean) => {
         if (!env) return
@@ -82,6 +92,26 @@ export function DashboardProjectEnvironmentView() {
                         : 'Unknown error',
                 }
             )
+        }
+    }
+
+    const promoteTo = async (target: ProjectEnvironment) => {
+        if (!env) return
+        try {
+            await updateEnvironment.mutateAsync({
+                params: { id: projectId, environmentId: target.id },
+                body: { rules: env.rules },
+            })
+            toast.success(`Rules promoted to ${target.name}`, {
+                description: `Copied from ${env.name}. Nothing was deployed.`,
+            })
+            setPromoteOpen(false)
+        } catch (err) {
+            toast.error('Failed to promote rules', {
+                description: isDefinedORPCError(err)
+                    ? getErrorMessage(err)
+                    : 'Unknown error',
+            })
         }
     }
 
@@ -174,6 +204,25 @@ export function DashboardProjectEnvironmentView() {
                         >
                             {env.isActive ? 'Pause deployments' : 'Resume'}
                         </Button>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={
+                                envsQuery.isLoading ||
+                                promoteTargets.length === 0 ||
+                                updateEnvironment.isPending
+                            }
+                            title={
+                                promoteTargets.length === 0
+                                    ? 'Add another environment to promote these rules into'
+                                    : 'Copy these rules onto another environment, with a dry-run diff first'
+                            }
+                            onClick={() => {
+                                setPromoteOpen(true)
+                            }}
+                        >
+                            Promote to…
+                        </Button>
                     </div>
                     <p className="text-muted-foreground text-sm">
                         {env.isActive
@@ -246,6 +295,18 @@ export function DashboardProjectEnvironmentView() {
                     </dl>
                 </CardContent>
             </Card>
+
+            {promoteOpen ? (
+                <PromoteEnvironmentDialog
+                    source={env}
+                    targets={promoteTargets}
+                    pending={updateEnvironment.isPending}
+                    onSubmit={promoteTo}
+                    onClose={() => {
+                        setPromoteOpen(false)
+                    }}
+                />
+            ) : null}
         </div>
     )
 }

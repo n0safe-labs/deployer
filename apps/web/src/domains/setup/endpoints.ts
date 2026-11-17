@@ -21,6 +21,7 @@ export const setupEndpoints = {
     listPostSetupHints: orpc.setup.listPostSetupHints,
     dismissPostSetupHint: orpc.setup.dismissPostSetupHint,
     getPostSetupVerification: orpc.setup.getPostSetupVerification,
+    getPostSetupDestination: orpc.setup.getPostSetupDestination,
     getPostSetupVerificationStream: orpc.setup.getPostSetupVerificationStream,
 } as const
 

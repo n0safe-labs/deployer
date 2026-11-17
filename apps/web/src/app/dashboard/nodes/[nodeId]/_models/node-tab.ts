@@ -9,6 +9,7 @@ import z from 'zod/v4'
  */
 export const NODE_TABS = [
     'overview',
+    'capacity',
     'deployments',
     'fleet',
     'configuration',

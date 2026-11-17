@@ -57,11 +57,44 @@ describe('buildWhere', () => {
         ).toBeUndefined()
     })
 
-    it('filters emailVerified only on a boolean', () => {
-        expect(render({ emailVerified: true })).toMatchObject({
-            params: [true],
+    it('filters emailVerified only on a boolean value', () => {
+        expect(
+            render({ emailVerified: { operator: 'eq', value: true } })
+        ).toMatchObject({ params: [true] })
+        expect(
+            buildWhere({ emailVerified: { operator: 'eq', value: 'yes' } })
+        ).toBeUndefined()
+    })
+
+    it('filters the stored role slug exactly', () => {
+        expect(
+            render({ role: { operator: 'eq', value: 'auditor' } })
+        ).toMatchObject({ params: ['auditor'] })
+        // A custom role is a row, not a member of the built-in enum.
+        expect(
+            render({ role: { operator: 'eq', value: 'auditor' } })?.sql
+        ).toContain('"role" =')
+    })
+
+    it('filters suspension, counting null as not suspended', () => {
+        expect(
+            render({ banned: { operator: 'eq', value: true } })?.params
+        ).toEqual([true])
+        const active = render({ banned: { operator: 'eq', value: false } })
+        expect(active?.params).toEqual([false])
+        expect(active?.sql).toContain(' is null')
+    })
+
+    it('applies _or as alternatives instead of widening the result', () => {
+        const query = render({
+            or: [
+                { name: { operator: 'ilike', value: '%ad%' } },
+                { email: { operator: 'ilike', value: '%ad%' } },
+            ],
         })
-        expect(buildWhere({ emailVerified: 'yes' })).toBeUndefined()
+        expect(query?.sql).toContain(' or ')
+        expect(query?.params).toEqual(['%ad%', '%ad%'])
+        expect(buildWhere({ or: [] })).toBeUndefined()
     })
 
     it.each(['gt', 'gte', 'lt', 'lte'])(
@@ -106,7 +139,7 @@ describe('buildWhere', () => {
         const query = render({
             id: { operator: 'eq', value: 'u-1' },
             name: { operator: 'like', value: 'ad' },
-            emailVerified: true,
+            emailVerified: { operator: 'eq', value: true },
         })
 
         expect(query?.params).toEqual(['u-1', '%ad%', true])

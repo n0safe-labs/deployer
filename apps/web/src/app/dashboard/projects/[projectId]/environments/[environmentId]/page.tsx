@@ -30,6 +30,11 @@ export default AuthDashboardProjectsProjectIdEnvironmentsEnvironmentId.Route(
                             params: { id: projectId, environmentId },
                         },
                     }),
+                    // The Promote dialog lists every other environment; prefetch
+                    // the same list its hooks read.
+                    projectEndpoints.listEnvironments.queryOptions({
+                        input: { params: { id: projectId }, query: {} },
+                    }),
                 ])
             },
         },

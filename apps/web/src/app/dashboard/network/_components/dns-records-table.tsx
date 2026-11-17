@@ -13,7 +13,7 @@ import {
 
 import { StatusBadge } from '@/components/dashboard'
 
-import { Mono } from './network-copy'
+import { LANE_COPY, Mono } from './network-copy'
 
 const STATUS: Record<IngressState['dns'][number]['status'], string> = {
     synced: 'healthy',
@@ -24,7 +24,7 @@ const STATUS: Record<IngressState['dns'][number]['status'], string> = {
 const STATUS_LABEL: Record<IngressState['dns'][number]['status'], string> = {
     synced: 'in sync',
     manual: 'create it yourself',
-    error: 'error',
+    error: 'failed',
 }
 
 /** The record sets the lanes need, and whether each one is converged on its DNS provider. */
@@ -43,7 +43,9 @@ export function DnsRecordsTable({ records }: { records: IngressState['dns'] }) {
                 {records.map((record) => (
                     <TableRow key={`${record.lane}:${record.name}`}>
                         <TableCell>
-                            <Badge variant="outline">{record.lane}</Badge>
+                            <Badge variant="outline">
+                                {LANE_COPY[record.lane].label}
+                            </Badge>
                         </TableCell>
                         <TableCell>
                             <span className="text-muted-foreground mr-2 text-xs">

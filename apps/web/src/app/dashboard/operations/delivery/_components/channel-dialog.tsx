@@ -67,10 +67,14 @@ export function ChannelDialog({
     const [enabled, setEnabled] = useState(channel?.enabled ?? true)
 
     const needsUrl = URL_KINDS.includes(kind)
+    // On edit only a change of kind needs a fresh target: omitting `url` keeps
+    // the stored one, but a new kind would keep a target it cannot use.
+    const kindChanged = editing && channel.kind !== kind
+    const needsNewTarget = !editing || kindChanged
     const canSubmit =
         name.trim().length > 0 &&
-        (editing || !needsUrl || url.trim().length > 0) &&
-        (kind !== 'push' || editing || userIds.trim().length > 0)
+        (!needsUrl || !needsNewTarget || url.trim().length > 0) &&
+        (kind !== 'push' || !needsNewTarget || userIds.trim().length > 0)
 
     const submit = async () => {
         const body = {
@@ -121,7 +125,14 @@ export function ChannelDialog({
                         encrypted and never read back; the list shows a mask only.
                     </DialogDescription>
                 </DialogHeader>
-                <div className="space-y-4">
+                <form
+                    id="channel-form"
+                    className="space-y-4"
+                    onSubmit={(event) => {
+                        event.preventDefault()
+                        void submit()
+                    }}
+                >
                     <div className="space-y-2">
                         <Label htmlFor="channel-name">Name</Label>
                         <Input
@@ -174,7 +185,9 @@ export function ChannelDialog({
                             />
                             {editing ? (
                                 <p className="text-muted-foreground text-xs">
-                                    Leave empty to keep the stored target.
+                                    {kindChanged
+                                        ? 'Changing the kind requires the new target.'
+                                        : 'Leave empty to keep the stored target.'}
                                 </p>
                             ) : null}
                         </div>
@@ -208,6 +221,11 @@ export function ChannelDialog({
                                 }}
                                 placeholder="user-1, user-2"
                             />
+                            {editing && !kindChanged ? (
+                                <p className="text-muted-foreground text-xs">
+                                    Leave empty to keep the stored recipients.
+                                </p>
+                            ) : null}
                         </div>
                     ) : null}
                     <div className="flex items-center justify-between">
@@ -218,18 +236,23 @@ export function ChannelDialog({
                             onCheckedChange={setEnabled}
                         />
                     </div>
-                </div>
+                </form>
                 <DialogFooter>
                     <Button variant="outline" onClick={onClose}>
                         Cancel
                     </Button>
                     <Button
+                        type="submit"
+                        form="channel-form"
                         disabled={
                             !canSubmit || create.isPending || update.isPending
                         }
-                        onClick={() => void submit()}
                     >
-                        {editing ? 'Save' : 'Create'}
+                        {create.isPending || update.isPending
+                            ? 'Saving…'
+                            : editing
+                              ? 'Save'
+                              : 'Create'}
                     </Button>
                 </DialogFooter>
             </DialogContent>

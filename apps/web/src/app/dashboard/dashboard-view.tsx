@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from 'react'
 
 import { PageHeader } from '@/components/dashboard'
-import { MeshPulse } from '@/components/dashboard/MeshPulse'
 import { useRealTimeMetrics } from '@/domains/analytics/hooks'
 import { useClusterNodes, useClusterSnapshot } from '@/domains/cluster/hooks'
 import { useDeploymentList } from '@/domains/deployment/hooks'
@@ -11,45 +10,39 @@ import { useFleetAdmissionRequests } from '@/domains/fleet/hooks'
 import { useIngress } from '@/domains/reachability/hooks'
 import { useServiceList } from '@/domains/service/hooks'
 
+import { AttentionQueue } from './_components/attention-queue'
 import {
-    ActivityFeed,
+    ChangedFeed,
     type RecentDeployment,
-} from './_components/activity-feed'
-import { NeedsYou } from './_components/needs-you'
+} from './_components/changed-feed'
 import { OnboardingChecklist } from './_components/onboarding-checklist'
-import {
-    PlatformStatus,
-    type RailNode,
-    type StatusFact,
-} from './_components/platform-status'
+import { PlatformStatus } from './_components/platform-status'
 import { QuickActions } from './_components/quick-actions'
 import { VitalsPanel, type Vitals } from './_components/vitals-panel'
 import {
     derivePlatformVerdict,
     latestPerService,
-    nodeEvidence,
     type VerdictInput,
 } from './_utils/platform-verdict'
 
 const toIso = (value: string | Date): string => new Date(value).toISOString()
-
-const isFailed = (status: string): boolean =>
-    status === 'failed' || status === 'error'
 
 /**
  * Command center — the operator's landing surface.
  *
  * Read top to bottom, it answers four questions in order:
  *
- *  1. Is the platform okay? — one status band, with the evidence behind the
- *     sentence (nodes, failed rollouts, join requests) and a signal rail per
- *     node, so "healthy" is never a bare claim.
- *  2. What needs me? — the concrete rows, each linking to the page that fixes it.
- *  3. What changed? — recent deployments.
- *  4. What is it made of? — fleet presence and the platform figures.
+ *  1. Is the platform okay? — one status band: the sentence and the one fleet
+ *     figure it rests on. A source that was not read is named, never assumed.
+ *  2. What needs me? — the server's attention queue, five rows, each linking to
+ *     the page that owns the action.
+ *  3. What changed? — the newest deployments, one stream.
+ *  4. What is it made of? — reachability and this machine's figures beside the
+ *     stream; the fleet itself lives on Nodes.
  *
- * The four questions are four sections of one instrument panel, not four
- * stacked cards.
+ * The four questions are four blocks of one instrument panel. Each fact is
+ * rendered once: the band does not restate a queue row, and no second copy of a
+ * fleet count sits beside it.
  */
 export function DashboardOverviewView() {
     // A ticking clock so node staleness is re-evaluated without a refetch.
@@ -148,13 +141,6 @@ export function DashboardOverviewView() {
     const verdict = derivePlatformVerdict(verdictInput)
 
     const vitals: Vitals = {
-        nodes: nodeRows
-            ? {
-                  live: verdict.nodeSummary.live,
-                  total: verdict.nodeSummary.total,
-              }
-            : undefined,
-        managers: snapshot.data?.managerCount,
         exposure: ingress.data
             ? {
                   label: ingress.data.exposure.reachableFromInternet
@@ -178,46 +164,15 @@ export function DashboardOverviewView() {
         system: realSystem,
     }
 
-    // One tick per registered node: the band's signature, and real evidence.
-    const railNodes = useMemo<RailNode[]>(
-        () =>
-            (nodeRows ?? []).map((node) => ({
-                id: node.nodeId,
-                hostname: node.hostname,
-                evidence: nodeEvidence(
-                    {
-                        state: node.state,
-                        lastSeenAt: node.lastSeenAt ?? node.lastHeartbeatAt,
-                    },
-                    now
-                ),
-                leader: node.isMaster,
-            })),
-        [nodeRows, now]
-    )
-
-    const failedRollouts = useMemo(
-        () => latestPerService(allDeployments).filter((d) => isFailed(d.status)),
-        [allDeployments]
-    )
-
-    const facts: StatusFact[] = []
-    if (deployments.data) {
-        facts.push({
-            key: 'failed',
-            label: 'Failed rollouts',
-            value: failedRollouts.length,
-            tone: failedRollouts.length === 0 ? 'live' : 'danger',
-        })
-    }
-    if (admissions.data) {
-        facts.push({
-            key: 'admissions',
-            label: 'Join requests',
-            value: admissions.data.items.length,
-            tone: admissions.data.items.length === 0 ? undefined : 'pending',
-        })
-    }
+    // The band carries the only fleet figure on the page.
+    const managers = snapshot.data?.managerCount
+    const evidence =
+        nodeRows === undefined
+            ? undefined
+            : `${String(verdict.nodeSummary.live)}/${String(verdict.nodeSummary.total)} live` +
+              (managers === undefined
+                  ? ''
+                  : ` · ${String(managers)} ${managers === 1 ? 'manager' : 'managers'}`)
 
     return (
         <div className="space-y-5">
@@ -232,21 +187,18 @@ export function DashboardOverviewView() {
 
             <PlatformStatus
                 verdict={verdict}
-                nodes={railNodes}
-                facts={facts}
+                evidence={evidence}
                 onRetry={() => {
                     void nodes.refetch()
                 }}
             />
 
-            {verdict.items.length > 0 ? (
-                <NeedsYou items={verdict.items} />
-            ) : null}
+            <AttentionQueue />
 
             <div className="grid gap-4 lg:grid-cols-12">
                 <div className="lg:col-span-7">
-                    <ActivityFeed
-                        deployments={allDeployments.slice(0, 6)}
+                    <ChangedFeed
+                        deployments={allDeployments}
                         loading={deployments.isPending}
                         error={deployments.isError}
                         onRetry={() => {
@@ -254,8 +206,7 @@ export function DashboardOverviewView() {
                         }}
                     />
                 </div>
-                <div className="space-y-4 lg:col-span-5">
-                    <MeshPulse />
+                <div className="lg:col-span-5">
                     <VitalsPanel vitals={vitals} />
                 </div>
             </div>

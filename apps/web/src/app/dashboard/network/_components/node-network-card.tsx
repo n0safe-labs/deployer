@@ -10,12 +10,13 @@ import {
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 
+import { RelativeTime } from '@/components/dashboard/relative-time'
 import {
     useIngress,
     useListNodeNetworkConfigs,
 } from '@/domains/reachability/hooks'
 
-import { Age, LinkPathBadge, Mono } from './network-copy'
+import { LinkPathBadge, Mono } from './network-copy'
 
 /** Label a node member carries with its platform node id (mirrors `MEMBER_LABEL_NODE_ID`). */
 const NODE_ID_LABEL = 'deployer.node-id'
@@ -72,7 +73,9 @@ export function NodeNetworkCard({ nodeId }: { nodeId: string }) {
                                 <span className="text-muted-foreground">
                                     Last handshake
                                 </span>
-                                <Age at={member.link.latestHandshakeAt} />
+                                <RelativeTime
+                                    value={member.link.latestHandshakeAt}
+                                />
                             </div>
                         )}
                     </>
@@ -82,7 +85,7 @@ export function NodeNetworkCard({ nodeId }: { nodeId: string }) {
                         Declared public address
                     </span>
                     {publicAddress === null ? (
-                        <span className="text-muted-foreground">none</span>
+                        <span className="text-muted-foreground">—</span>
                     ) : (
                         <Mono>{publicAddress}</Mono>
                     )}

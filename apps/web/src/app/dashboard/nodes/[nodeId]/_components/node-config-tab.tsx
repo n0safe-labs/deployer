@@ -116,9 +116,11 @@ function Row({
 function NodeLabelsCard({
     swarmNodeId,
     labels,
+    canManage,
 }: {
     swarmNodeId: string | null
     labels: Record<string, string>
+    canManage: boolean
 }) {
     const current = useMemo(() => editableLabels(labels), [labels])
     const initial = useMemo(() => formatLabelLines(current), [current])
@@ -185,7 +187,7 @@ function NodeLabelsCard({
                             className="font-mono text-xs"
                             rows={4}
                             value={draft}
-                            disabled={update.isPending}
+                            disabled={!canManage || update.isPending}
                             placeholder={'zone=eu\ngpu=true'}
                             onChange={(event) => {
                                 setDraft(event.target.value)
@@ -196,11 +198,18 @@ function NodeLabelsCard({
                                 {parsed.error}
                             </p>
                         )}
+                        {!canManage ? (
+                            <p className="text-muted-foreground text-xs">
+                                Read-only: editing node labels is a platform
+                                administrator action.
+                            </p>
+                        ) : null}
                         <div className="flex flex-wrap items-center gap-3">
                             <Button
                                 type="button"
                                 size="sm"
                                 disabled={
+                                    !canManage ||
                                     parsed.error !== null ||
                                     changes === 0 ||
                                     update.isPending
@@ -210,9 +219,11 @@ function NodeLabelsCard({
                                 {update.isPending ? 'Saving…' : 'Save labels'}
                             </Button>
                             <span className="text-muted-foreground text-xs">
-                                {changes === 0
-                                    ? 'No changes'
-                                    : `${String(changes)} label${changes === 1 ? '' : 's'} to change`}
+                                {!canManage
+                                    ? 'Disabled: requires a platform administrator.'
+                                    : changes === 0
+                                      ? 'No changes'
+                                      : `${String(changes)} label${changes === 1 ? '' : 's'} to change`}
                             </span>
                         </div>
                     </>
@@ -227,16 +238,23 @@ export function NodeConfigTab({
     config,
     swarmNodeId,
     labels,
+    canManage,
 }: {
     isLocal: boolean
     config: LocalNodeConfigView | null | undefined
     /** The Swarm node id label writes take; null until the first inventory sweep. */
     swarmNodeId: string | null
     labels: Record<string, string>
+    /** Labels are a platform-admin write; the API enforces it too. */
+    canManage: boolean
 }) {
     return (
         <div className="space-y-5">
-            <NodeLabelsCard swarmNodeId={swarmNodeId} labels={labels} />
+            <NodeLabelsCard
+                swarmNodeId={swarmNodeId}
+                labels={labels}
+                canManage={canManage}
+            />
 
             {isLocal && config ? (
                 <Card>
@@ -309,8 +327,8 @@ export function NodeConfigTab({
                         that node’s dashboard.
                     </p>
                     <p>
-                        Allocations and capacity are set under Nodes → Capacity
-                        &amp; admissions.
+                        Allocations and capacity are set on this node&apos;s
+                        Capacity tab.
                     </p>
                 </CardContent>
             </Card>

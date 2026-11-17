@@ -5,6 +5,7 @@ import {
     type ComputeInputSchema,
     standardDomainErrorContracts,
 } from '@deployer/orpc-utils'
+import z from 'zod/v4'
 
 // Create standard operations builder for users
 const userOps = standard.zod(userSchema, 'user')
@@ -30,7 +31,26 @@ const userListConfig = createFilterConfig(userOps)
             schema: userSchema.shape.name,
             operators: ['eq', 'like', 'ilike'] as const,
         },
-        emailVerified: userSchema.shape.emailVerified,
+        emailVerified: {
+            schema: z.boolean(),
+            operators: ['eq'] as const,
+        },
+        /**
+         * The stored `user.role` slug, filtered exactly.
+         *
+         * A plain string, not `userSchema.shape.role`: custom roles are rows the
+         * enum does not know, and "who holds `auditor`" is exactly the read a role
+         * delete guard needs.
+         */
+        role: {
+            schema: z.string().min(2).max(32),
+            operators: ['eq'] as const,
+        },
+        /** Account suspension, so the access review can count it server-side. */
+        banned: {
+            schema: z.boolean(),
+            operators: ['eq'] as const,
+        },
         createdAt: {
             schema: userSchema.shape.createdAt,
             operators: ['gt', 'gte', 'lt', 'lte', 'between'] as const,

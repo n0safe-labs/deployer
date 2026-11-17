@@ -1,6 +1,6 @@
 'use client'
 
-import { RefreshCw, Search } from 'lucide-react'
+import { RefreshCw, Search, Trash2 } from 'lucide-react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
@@ -42,6 +42,8 @@ export function ImagesToolbar({
     isRefreshing,
     chips,
     exportRows,
+    onPrune,
+    pruneCount,
 }: {
     filters: ImagesFilterState
     onChange: (patch: Partial<ImagesFilterState>) => void
@@ -49,6 +51,8 @@ export function ImagesToolbar({
     isRefreshing: boolean
     chips: FilterChip[]
     exportRows: Record<string, unknown>[]
+    onPrune: () => void
+    pruneCount: number
 }) {
     return (
         <div className="border-border/60 space-y-2 border-b px-4 py-3">
@@ -118,6 +122,20 @@ export function ImagesToolbar({
                         </option>
                     ))}
                 </select>
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="lg"
+                    onClick={onPrune}
+                >
+                    <Trash2 aria-hidden />
+                    Prune
+                    {pruneCount > 0 ? (
+                        <span className="text-muted-foreground">
+                            ({pruneCount})
+                        </span>
+                    ) : null}
+                </Button>
                 <Button
                     type="button"
                     variant="outline"

@@ -351,7 +351,9 @@ export function derivePlatformVerdict(input: VerdictInput): PlatformVerdict {
     return {
         level: 'healthy',
         headline: `${plural(summary.live, 'node', 'nodes')} reporting, nothing flagged`,
-        detail: 'Checked: node heartbeats, cluster control plane and the data that loaded on this page.',
+        // Reaching this branch means every source was read: each unread one
+        // pushes an item above, which keeps the level at `attention`.
+        detail: 'Checked: node heartbeats, cluster control plane, join requests, deployments and reachability.',
         items,
         nodeSummary: summary,
     }

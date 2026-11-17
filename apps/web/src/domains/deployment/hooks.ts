@@ -14,6 +14,7 @@ import { useStreamedInvalidation } from '../shared/use-streamed-invalidation'
 import { deploymentEndpoints } from './endpoints'
 import { deploymentInvalidations } from './invalidations'
 
+import type { DeploymentEnvironment } from '@deployer/contracts-entities'
 import type { QueryKey } from '@tanstack/react-query'
 
 const enhancedDeployment = wrapWithInvalidations(
@@ -29,7 +30,7 @@ const UUID_RE =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 /** Only fetch when the id is a real UUID — never a `:id` route-template placeholder. */
-function isIdUsable(id: string | undefined | null): id is string {
+export function isDeploymentId(id: string | undefined | null): id is string {
     return typeof id === 'string' && UUID_RE.test(id)
 }
 
@@ -52,7 +53,7 @@ export function useServicePreviews(serviceId: string) {
         ...deploymentEndpoints.listServicePreviews.queryOptions({
             input: { params: { serviceId } },
         }),
-        enabled: isIdUsable(serviceId),
+        enabled: isDeploymentId(serviceId),
     })
 }
 
@@ -64,7 +65,7 @@ export function useDeployment(
         ...deploymentEndpoints.findById.queryOptions({
             input: { params: { id: deploymentId } },
         }),
-        enabled: isIdUsable(deploymentId) && (options?.enabled ?? true),
+        enabled: isDeploymentId(deploymentId) && (options?.enabled ?? true),
     })
 }
 
@@ -81,7 +82,7 @@ export function useDeploymentLogs(
         ...deploymentEndpoints.getLogs.queryOptions({
             input: { params: { id: deploymentId }, query: query ?? {} },
         }),
-        enabled: isIdUsable(deploymentId),
+        enabled: isDeploymentId(deploymentId),
     })
 }
 
@@ -102,7 +103,7 @@ export function useDeploymentStream(
                 params: { id: deploymentId },
                 query: { replay: true, replayLimit: 500 },
             },
-            enabled: isIdUsable(deploymentId) && (options?.enabled ?? true),
+            enabled: isDeploymentId(deploymentId) && (options?.enabled ?? true),
             refetchInterval: false,
         })
     )
@@ -120,7 +121,7 @@ export function useServiceDeploymentStream(
                     params: { serviceId },
                     query: { replay: false, replayLimit: 100 },
                 },
-                enabled: isIdUsable(serviceId) && (options?.enabled ?? true),
+                enabled: isDeploymentId(serviceId) && (options?.enabled ?? true),
                 refetchInterval: false,
             }
         )
@@ -139,7 +140,7 @@ const DEPLOYMENT_LIST_KEYS: readonly QueryKey[] = [
  * the CLI, a webhook) refetches exactly what the page shows.
  */
 export function useProjectDeploymentStream(projectId: string) {
-    const enabled = isIdUsable(projectId)
+    const enabled = isDeploymentId(projectId)
     const options =
         deploymentEndpoints.streamQuery.experimental_streamedObservableOptions({
             input: { query: { projectId, replay: false } },
@@ -154,7 +155,44 @@ export function useDeploymentRollbackHistory(deploymentId: string) {
         ...deploymentEndpoints.getRollbackHistory.queryOptions({
             input: { params: { id: deploymentId } },
         }),
-        enabled: isIdUsable(deploymentId),
+        enabled: isDeploymentId(deploymentId),
+    })
+}
+
+/**
+ * The successful runs of ONE service in ONE environment, newest first.
+ *
+ * The run detail needs the previous success for both compare and rollback, and
+ * the run may sit outside the list window. There is no `createdAt <` filter, so
+ * this is the newest 100 successes of that pair; the caller picks the newest
+ * one older than the open run. ponytail: paginate (or a keyset filter) when a
+ * pair routinely holds more than 100 successes.
+ */
+export function useServiceEnvironmentSuccesses(
+    serviceId: string | null | undefined,
+    environment: DeploymentEnvironment | null | undefined
+) {
+    return useQuery({
+        ...deploymentEndpoints.list.queryOptions({
+            input: {
+                query: {
+                    filter: {
+                        serviceId: {
+                            operator: 'eq' as const,
+                            value: serviceId ?? '',
+                        },
+                        environment: {
+                            operator: 'eq' as const,
+                            value: environment ?? 'production',
+                        },
+                        status: { operator: 'eq' as const, value: 'success' },
+                    },
+                    limit: 100,
+                    offset: 0,
+                },
+            },
+        }),
+        enabled: isDeploymentId(serviceId) && environment != null,
     })
 }
 

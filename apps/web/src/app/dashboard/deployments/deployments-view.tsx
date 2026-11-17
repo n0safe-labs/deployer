@@ -59,8 +59,8 @@ import { useNodeScope } from '@/domains/node/node-context'
 import { useServiceList } from '@/domains/service/hooks'
 import { useSession } from '@/lib/auth'
 import { formatDateTime } from '@/lib/format/date'
-import { AuthDashboardProjects } from '@/routes'
-import { usePush } from '@/routes/hooks'
+import { AuthDashboardDeployments, AuthDashboardProjects } from '@/routes'
+import { usePush, useSearchParams } from '@/routes/hooks'
 
 import {
     errorReason,
@@ -85,6 +85,7 @@ import {
     DeploymentsTable,
     type ServiceRef,
 } from './_components/deployments-table'
+import { DeploymentRunPanel } from './_components/deployment-run-panel'
 import {
     DEPLOYMENT_COLUMNS,
     DEPLOYMENT_COLUMN_LABELS,
@@ -109,6 +110,8 @@ export function DeploymentsSkeleton() {
 
 export function DeploymentsView() {
     const pushProjects = usePush(AuthDashboardProjects)
+    const pushDeployments = usePush(AuthDashboardDeployments)
+    const routeSearch = useSearchParams(AuthDashboardDeployments)
     const { nodeId, isNodeSelected } = useNodeScope()
     const now = useNow(30_000)
     const { data: session } = useSession()
@@ -119,10 +122,13 @@ export function DeploymentsView() {
         userId: session?.user.id,
         defaults: DEPLOYMENT_VIEW_DEFAULTS,
     })
-    const { search, status, environment, sort, favouritesOnly } = useMemo(
-        () => deploymentViewFilters(view),
-        [view]
-    )
+    const {
+        search: searchText,
+        status,
+        environment,
+        sort,
+        favouritesOnly,
+    } = useMemo(() => deploymentViewFilters(view), [view])
     const visibleColumns = useMemo(() => visibleDeploymentColumns(view), [view])
     const favourites = useMemo(
         () => new Set(view.favourites),
@@ -179,6 +185,10 @@ export function DeploymentsView() {
     const [cancelId, setCancelId] = useState<string | null>(null)
     const [rollbackId, setRollbackId] = useState<string | null>(null)
 
+    // The URL names the open run; a run outside the loaded window is fetched by
+    // id, never replaced by the newest row.
+    const selectedId = routeSearch.deploymentId ?? null
+
     const deployments = useMemo(
         () => deploymentsQuery.data.data,
         [deploymentsQuery.data]
@@ -198,11 +208,11 @@ export function DeploymentsView() {
         [services]
     )
 
-    const filters = { search, status, environment }
+    const filters = { search: searchText, status, environment }
     const rows = useMemo(() => {
         const matched = filterDeployments(
             deployments,
-            { search, status, environment },
+            { search: searchText, status, environment },
             serviceName
         )
         const starred = favouritesOnly
@@ -211,7 +221,7 @@ export function DeploymentsView() {
         return sortDeployments(starred, sort, serviceName)
     }, [
         deployments,
-        search,
+        searchText,
         status,
         environment,
         sort,
@@ -248,6 +258,16 @@ export function DeploymentsView() {
         retryDeployment.isPending ||
         cancelDeployment.isPending ||
         rollbackDeployment.isPending
+
+    const openRun = (deploymentId: string | undefined) => {
+        pushDeployments(
+            {},
+            {
+                ...routeSearch,
+                deploymentId,
+            }
+        )
+    }
 
     const handleRetry = (id: string) => {
         retryDeployment.mutate(
@@ -365,6 +385,18 @@ export function DeploymentsView() {
                 />
             ) : null}
 
+            {selectedId === null ? null : (
+                <DeploymentRunPanel
+                    deploymentId={selectedId}
+                    services={services}
+                    now={now}
+                    onClose={() => {
+                        openRun(undefined)
+                    }}
+                    onOpenRun={openRun}
+                />
+            )}
+
             {deployments.length === 0 ? (
                 <EmptyState
                     icon={Rocket}
@@ -441,15 +473,15 @@ export function DeploymentsView() {
                                 <div className="relative min-w-52 flex-1 md:max-w-sm">
                                     <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
                                     <Input
-                                        value={search}
+                                        value={searchText}
                                         onChange={(event) => {
                                             setFilter({
                                                 search: event.target.value,
                                             })
                                         }}
-                                        placeholder="Search service, initiator or id"
+                                        placeholder="Search loaded runs…"
                                         className="pl-9"
-                                        aria-label="Search deployments"
+                                        aria-label="Search loaded runs"
                                     />
                                 </div>
                                 <Select
@@ -638,80 +670,80 @@ export function DeploymentsView() {
                             )}
                         </CardContent>
                     </Card>
-
-                    <Dialog
-                        open={cancelId !== null}
-                        onOpenChange={(open) => {
-                            if (!open) setCancelId(null)
-                        }}
-                    >
-                        <DialogContent>
-                            <DialogHeader>
-                                <DialogTitle>Cancel this deployment?</DialogTitle>
-                                <DialogDescription>
-                                    {cancelRow === null
-                                        ? 'This run is no longer in the loaded window.'
-                                        : `Run ${shortId(cancelRow.id)} of ${serviceName(cancelRow.serviceId) || shortId(cancelRow.serviceId)} in ${cancelRow.environment}. ${cancelDialogCopy({ id: cancelRow.id, status: cancelRow.status }).description}`}
-                                </DialogDescription>
-                            </DialogHeader>
-                            <DialogFooter>
-                                <Button
-                                    variant="outline"
-                                    onClick={() => {
-                                        setCancelId(null)
-                                    }}
-                                >
-                                    Keep it running
-                                </Button>
-                                <Button
-                                    variant="destructive"
-                                    disabled={cancelDeployment.isPending}
-                                    onClick={handleCancel}
-                                >
-                                    Cancel deployment
-                                </Button>
-                            </DialogFooter>
-                        </DialogContent>
-                    </Dialog>
-
-                    <Dialog
-                        open={rollbackId !== null}
-                        onOpenChange={(open) => {
-                            if (!open) setRollbackId(null)
-                        }}
-                    >
-                        <DialogContent>
-                            <DialogHeader>
-                                <DialogTitle>Roll back this deployment?</DialogTitle>
-                                <DialogDescription>
-                                    {rollbackTarget === null
-                                        ? ROLLBACK_NO_TARGET
-                                        : `This replaces run ${shortId(rollbackId ?? '')} in ${rollbackTarget.environment} with run ${shortId(rollbackTarget.id)}, last started ${formatDateTime(rollbackTarget.createdAt)}.`}
-                                </DialogDescription>
-                            </DialogHeader>
-                            <DialogFooter>
-                                <Button
-                                    variant="outline"
-                                    onClick={() => {
-                                        setRollbackId(null)
-                                    }}
-                                >
-                                    Keep current
-                                </Button>
-                                <Button
-                                    disabled={
-                                        rollbackDeployment.isPending ||
-                                        rollbackTarget === null
-                                    }
-                                    onClick={handleRollback}
-                                >
-                                    Roll back
-                                </Button>
-                            </DialogFooter>
-                        </DialogContent>
-                    </Dialog>
                 </>
             )}
+
+            <Dialog
+                open={cancelId !== null}
+                onOpenChange={(open) => {
+                    if (!open) setCancelId(null)
+                }}
+            >
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Cancel this deployment?</DialogTitle>
+                        <DialogDescription>
+                            {cancelRow === null
+                                ? 'This run is no longer available.'
+                                : `Run ${shortId(cancelRow.id)} of ${serviceName(cancelRow.serviceId) || shortId(cancelRow.serviceId)} in ${cancelRow.environment}. ${cancelDialogCopy({ id: cancelRow.id, status: cancelRow.status }).description}`}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button
+                            variant="outline"
+                            onClick={() => {
+                                setCancelId(null)
+                            }}
+                        >
+                            Keep it running
+                        </Button>
+                        <Button
+                            variant="destructive"
+                            disabled={cancelDeployment.isPending}
+                            onClick={handleCancel}
+                        >
+                            Cancel deployment
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog
+                open={rollbackId !== null}
+                onOpenChange={(open) => {
+                    if (!open) setRollbackId(null)
+                }}
+            >
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Roll back this deployment?</DialogTitle>
+                        <DialogDescription>
+                            {rollbackTarget === null
+                                ? ROLLBACK_NO_TARGET
+                                : `This replaces run ${shortId(rollbackId ?? '')} in ${rollbackTarget.environment} with run ${shortId(rollbackTarget.id)}, last started ${formatDateTime(rollbackTarget.createdAt)}.`}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button
+                            variant="outline"
+                            onClick={() => {
+                                setRollbackId(null)
+                            }}
+                        >
+                            Keep current
+                        </Button>
+                        <Button
+                            disabled={
+                                rollbackDeployment.isPending ||
+                                rollbackTarget === null
+                            }
+                            onClick={handleRollback}
+                        >
+                            Roll back
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     )
 }

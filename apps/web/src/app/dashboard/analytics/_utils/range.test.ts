@@ -3,25 +3,49 @@ import { describe, expect, it } from 'vitest'
 import {
     allowedGranularities,
     bucketLabel,
-    coerceGranularity,
+    bucketUnit,
+    coerceCompare,
     coerceTimeRange,
+    finestGranularity,
+    windowStart,
 } from './range'
 
 describe('analytics range helpers', () => {
     it('only offers granularities that give a readable series', () => {
         expect(allowedGranularities('1h')).toEqual(['minute'])
         expect(allowedGranularities('1d')).toEqual(['hour'])
+        expect(allowedGranularities('7d')).toEqual(['hour', 'day'])
         expect(allowedGranularities('30d')).toEqual(['day'])
-        expect(allowedGranularities('1y')).toEqual(['day'])
+        // 90 d is the widest range: no `1y`, so the 200-bucket cap never bites.
+        expect(allowedGranularities('90d')).toEqual(['day'])
     })
-    it('coerces an invalid granularity', () => {
-        expect(coerceGranularity('30d', 'minute')).toBe('day')
-        expect(coerceGranularity('3d', 'hour')).toBe('hour')
+    it('derives the FINEST valid granularity, not the coarsest', () => {
+        expect(finestGranularity('1h')).toBe('minute')
+        expect(finestGranularity('3d')).toBe('hour')
+        expect(finestGranularity('7d')).toBe('hour')
+        expect(finestGranularity('30d')).toBe('day')
     })
-    it('reads the range from the URL, falling back to 24 hours', () => {
+    it('states the bucket size in words', () => {
+        expect(bucketUnit('minute')).toBe('one minute')
+        expect(bucketUnit('hour')).toBe('one hour')
+        expect(bucketUnit('day')).toBe('one day')
+    })
+    it('reads the range from the URL, falling back to seven days', () => {
         expect(coerceTimeRange('7d')).toBe('7d')
-        expect(coerceTimeRange(null)).toBe('1d')
-        expect(coerceTimeRange('nonsense')).toBe('1d')
+        expect(coerceTimeRange('1y')).toBe('7d')
+        expect(coerceTimeRange(null)).toBe('7d')
+        expect(coerceTimeRange('nonsense')).toBe('7d')
+    })
+    it('reads the compare mode from the URL, defaulting to none', () => {
+        expect(coerceCompare('previous')).toBe('previous')
+        expect(coerceCompare('none')).toBe('none')
+        expect(coerceCompare(null)).toBe('none')
+        expect(coerceCompare('sideways')).toBe('none')
+    })
+    it('places the window start one range before now', () => {
+        const now = 10 * 24 * 3_600_000
+        expect(windowStart('1d', now)).toBe(now - 24 * 3_600_000)
+        expect(windowStart('7d', now)).toBe(now - 168 * 3_600_000)
     })
     it('labels buckets in UTC', () => {
         expect(bucketLabel('2026-10-09T14:05:00Z', 'hour', '1d')).toBe('14:05')

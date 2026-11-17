@@ -1,26 +1,24 @@
 import { PageFrame } from '@/components/dashboard'
-import { approvalEndpoints } from '@/domains/approvals/endpoints'
+import { attentionEndpoints } from '@/domains/attention/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
 import { AuthDashboardOperations } from '@/routes'
 
-import { OperationsInboxView } from './approvals-view'
+import { OperationsInboxView } from './inbox-view'
 
 /**
- * Operations → Inbox (v1).
+ * Operations → Inbox.
  *
- * One queue of decisions. Approvals are the only source with an API today, so
- * the inbox renders them; admissions and alerts join when their read procedures
- * exist. `?type=approval` (the redirect target of the deleted settings route) is
- * accepted and renders the same list.
+ * The queue is the BFF's derivation (`bff.attention.list`), not a client union:
+ * approvals, admissions, the newest failed deployment per service, the edge and
+ * the mesh come back as one ordered list. The loader prefetches the default
+ * `state=open` view with the exact options `useAttention('open')` builds, so the
+ * first paint is the real list; `?state=` and `?type=` are client-side filters of
+ * that same read.
  *
- * The pending queue is prefetched with the same input the view's
- * `usePendingApprovals` uses (`status=pending`, limit 50), so the list paints
- * instead of three skeletons.
- *
- * Session- and permission-scoped: `dashboard/layout.tsx` hydrates the session
- * per request for the whole subtree, and `useCan('approval:read')` reads it to
- * decide between the queue and the "not for this account" notice.
+ * Session-scoped: `dashboard/layout.tsx` hydrates the session per request for the
+ * whole subtree, and the procedure reads the caller for the per-user watermark,
+ * snooze and dismiss state.
  */
 export default AuthDashboardOperations.Route(
     page(
@@ -30,7 +28,7 @@ export default AuthDashboardOperations.Route(
                 <PageFrame
                     eyebrow="Operations"
                     title="Inbox"
-                    description="Actions somebody could not do alone, waiting for a second person. An approval is bound to the exact action shown; it is single-use and expires on its own."
+                    description="Everything waiting on a human: approvals, capacity requests, failed rollouts and edge or mesh faults. Severity first, then age."
                 />
             ),
             loader: async ({ queryClient }) => {
@@ -38,8 +36,8 @@ export default AuthDashboardOperations.Route(
                 // render — the page's own error state shows it.
                 await prefetch(
                     queryClient,
-                    approvalEndpoints.list.queryOptions({
-                        input: { query: { status: 'pending', limit: 50 } },
+                    attentionEndpoints.list.queryOptions({
+                        input: { query: { state: 'open' } },
                     })
                 )
             },

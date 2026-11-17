@@ -1,5 +1,7 @@
 import type { ClusterNodeInventoryRow } from '@deployer/fleet-contracts'
 
+import { formatRelative } from '@/lib/format/relative'
+
 /** A node silent for this long is stale, not live. One threshold for every surface. */
 export const NODE_STALE_MS = 5 * 60 * 1000
 
@@ -13,17 +15,6 @@ export type NodeEvidence = 'live' | 'stale' | 'down' | 'unknown'
  * still there (live) while accepting no new workloads.
  */
 export type NodeScheduling = 'schedulable' | 'drained' | 'paused'
-
-/** Compact "3 min ago" — the absolute time belongs in a `title`. */
-export function formatAgo(ms: number): string {
-    const seconds = Math.max(0, Math.round(ms / 1000))
-    if (seconds < 45) return 'just now'
-    const minutes = Math.round(seconds / 60)
-    if (minutes < 60) return `${String(minutes)} min ago`
-    const hours = Math.round(minutes / 60)
-    if (hours < 48) return `${String(hours)} h ago`
-    return `${String(Math.round(hours / 24))} d ago`
-}
 
 export interface NodeHealth {
     evidence: NodeEvidence
@@ -86,14 +77,14 @@ export function deriveNodeHealth(
             evidence: 'stale',
             scheduling,
             lastSeenMs,
-            reason: `Last heard from ${formatAgo(age)}. Its state may be out of date.${schedulingNote}`,
+            reason: `Last heard from ${formatRelative(lastSeenMs, now)}. Its state may be out of date.${schedulingNote}`,
         }
     }
     return {
         evidence: 'live',
         scheduling,
         lastSeenMs,
-        reason: `Heard from ${formatAgo(age)}.${schedulingNote}`,
+        reason: `Heard from ${formatRelative(lastSeenMs, now)}.${schedulingNote}`,
     }
 }
 

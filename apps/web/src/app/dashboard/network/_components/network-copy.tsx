@@ -1,6 +1,7 @@
 'use client'
 
-import { formatDistanceToNowStrict } from 'date-fns'
+import { RelativeTime } from '@/components/dashboard/relative-time'
+
 import { Globe, Lock, Waypoints, type LucideIcon } from 'lucide-react'
 
 import type {
@@ -10,7 +11,6 @@ import type {
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import { StatusBadge } from '@/components/dashboard'
-import { formatDateTime } from '@/lib/format/date'
 
 /**
  * Words and small badges every Network page shares, so the same thing is never
@@ -27,13 +27,13 @@ export const LANE_COPY: Record<
     local: {
         label: 'Local',
         icon: Lock,
-        blurb: 'A door on loopback on every node. Always on — the one lane that cannot expose the machine.',
+        blurb: 'A listener on loopback on every node. Always on — the one lane that cannot expose the machine.',
         cost: 'Nothing leaves the machine.',
     },
     private: {
         label: 'Private',
         icon: Waypoints,
-        blurb: 'A door on each node’s mesh address, so members reach the stack over WireGuard.',
+        blurb: 'A listener on each node’s mesh address, so members reach the stack over WireGuard.',
         cost: 'No public address, no inbound port. Only mesh members can connect.',
     },
     public: {
@@ -53,7 +53,14 @@ export function enabledLaneKeys(lanes: IngressState['lanes']): LaneKey[] {
     )
 }
 
-/** The edge's health as a status chip. */
+/** The edge's health as a status chip. The chip never prints the provider's slug. */
+const EDGE_HEALTH_LABEL: Record<EdgeHealth, string> = {
+    healthy: 'Healthy',
+    degraded: 'Degraded',
+    down: 'Down',
+    unknown: 'Unknown',
+}
+
 export function EdgeHealthBadge({ health }: { health: EdgeHealth }) {
     const status =
         health === 'healthy'
@@ -63,7 +70,9 @@ export function EdgeHealthBadge({ health }: { health: EdgeHealth }) {
               : health === 'down'
                 ? 'failed'
                 : 'unknown'
-    return <StatusBadge status={status}>{health}</StatusBadge>
+    return (
+        <StatusBadge status={status}>{EDGE_HEALTH_LABEL[health]}</StatusBadge>
+    )
 }
 
 type LinkPath = IngressState['mesh']['members'][number]['link']['path']
@@ -126,19 +135,6 @@ export function LinkPathLegend() {
     )
 }
 
-/** "12s ago" style age, or an em dash. */
-export function Age({ at }: { at: string | null }) {
-    if (at === null) return <span className="text-muted-foreground">—</span>
-    const date = new Date(at)
-    if (Number.isNaN(date.getTime()))
-        return <span className="text-muted-foreground">—</span>
-    return (
-        <time dateTime={at} title={formatDateTime(date)}>
-            {formatDistanceToNowStrict(date, { addSuffix: true })}
-        </time>
-    )
-}
-
 /** A monospace value chip for addresses, ids and hostnames. */
 export function Mono({ children }: { children: string }) {
     return (
@@ -154,4 +150,16 @@ export function KindBadge({ kind }: { kind: 'tunnel' | 'inbound' }) {
             {kind === 'tunnel' ? 'outbound tunnel' : 'inbound ports'}
         </Badge>
     )
+}
+
+
+/** One relative-time renderer for this area, kept as a thin alias. */
+export function Age({
+    at,
+    className,
+}: {
+    at?: string | null
+    className?: string
+}) {
+    return <RelativeTime value={at} className={className} />
 }

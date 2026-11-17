@@ -98,146 +98,259 @@ export function MembersTable({
         )
     }
     return (
-        <div className="overflow-x-auto">
-            <Table>
-                <TableHeader>
-                    <TableRow>
-                        <TableHead scope="col">Member</TableHead>
-                        <TableHead scope="col">Role</TableHead>
-                        <TableHead scope="col">Status</TableHead>
-                        <TableHead scope="col" className="w-20 text-right">
-                            Actions
-                        </TableHead>
-                    </TableRow>
-                </TableHeader>
-                <TableBody>
-                    {members.map((m) => {
-                        const sole = isSoleOwner(m, ownerCount)
-                        const identity = memberIdentity(m.userId, profiles)
-                        return (
-                            <TableRow key={m.id}>
-                                <TableCell>
-                                    <div className="flex items-center gap-3">
-                                        <Avatar className="size-8">
-                                            {identity.image ? (
-                                                <AvatarImage
-                                                    src={identity.image}
-                                                    alt=""
-                                                />
-                                            ) : null}
-                                            <AvatarFallback>
-                                                {memberInitials(identity.name)}
-                                            </AvatarFallback>
-                                        </Avatar>
-                                        <div className="min-w-0">
-                                            <p
-                                                className="max-w-48 truncate text-sm font-medium"
-                                                title={identity.name}
-                                            >
-                                                {identity.name}
-                                            </p>
-                                            {identity.email &&
-                                            identity.email !== identity.name ? (
-                                                <p
-                                                    className="text-muted-foreground max-w-48 truncate text-xs"
-                                                    title={identity.email}
-                                                >
-                                                    {identity.email}
-                                                </p>
-                                            ) : null}
-                                        </div>
-                                    </div>
-                                </TableCell>
-                                <TableCell>
-                                    <Select
-                                        value={m.role}
-                                        onValueChange={(v) => {
-                                            onChangeRole(
-                                                m,
-                                                projectAssignableRoleSchema.parse(
-                                                    v
-                                                )
-                                            )
-                                        }}
-                                        disabled={
-                                            sole ||
-                                            m.role === 'owner' ||
-                                            updatingUserId === m.userId ||
-                                            !canChangeRole
-                                        }
+        <>
+            {/* Below md a 4-column table becomes cards; the role stays a Select, not text. */}
+            <ul className="divide-border/60 divide-y md:hidden">
+                {members.map((m) => {
+                    const sole = isSoleOwner(m, ownerCount)
+                    const identity = memberIdentity(m.userId, profiles)
+                    return (
+                        <li key={m.id} className="space-y-2 px-1 py-3">
+                            <div className="flex items-start gap-3">
+                                <Avatar className="size-8">
+                                    {identity.image ? (
+                                        <AvatarImage
+                                            src={identity.image}
+                                            alt=""
+                                        />
+                                    ) : null}
+                                    <AvatarFallback>
+                                        {memberInitials(identity.name)}
+                                    </AvatarFallback>
+                                </Avatar>
+                                <div className="min-w-0 flex-1">
+                                    <p
+                                        className="truncate text-sm font-medium"
+                                        title={identity.name}
                                     >
-                                        <SelectTrigger
-                                            className="h-8 w-32"
-                                            aria-label={`Role of ${identity.name}`}
-                                            title={
-                                                !canChangeRole
-                                                    ? 'Changing roles requires a project admin role'
-                                                    : m.role === 'owner'
-                                                      ? 'Ownership is transferred, never reassigned as a role'
-                                                      : sole
-                                                        ? 'The last owner cannot be demoted'
-                                                        : undefined
-                                            }
+                                        {identity.name}
+                                    </p>
+                                    {identity.email &&
+                                    identity.email !== identity.name ? (
+                                        <p
+                                            className="text-muted-foreground truncate text-xs"
+                                            title={identity.email}
                                         >
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {projectAssignableRoleSchema.options.map(
-                                                (r) => (
-                                                    <SelectItem
-                                                        key={r}
-                                                        value={r}
-                                                    >
-                                                        {r}
-                                                    </SelectItem>
-                                                )
-                                            )}
-                                        </SelectContent>
-                                    </Select>
-                                    {sole ? (
-                                        <p className="text-muted-foreground mt-1 text-sm">
-                                            Last owner — cannot be demoted
+                                            {identity.email}
                                         </p>
                                     ) : null}
-                                </TableCell>
-                                <TableCell>
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        <Badge>Has access</Badge>
-                                        <span className="text-muted-foreground text-sm">
-                                            added{' '}
-                                            <RelativeTime value={m.invitedAt} />
-                                        </span>
-                                    </div>
-                                </TableCell>
-                                <TableCell>
-                                    <div className="flex justify-end">
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="size-8"
-                                            onClick={() => {
-                                                onRemove(m)
-                                            }}
-                                            title={
-                                                !canRemove
-                                                    ? 'Removing members requires a project admin role'
-                                                    : sole
-                                                      ? 'The last owner cannot be removed'
-                                                      : 'Remove from project'
-                                            }
-                                            aria-label={`Remove ${identity.name} from project`}
-                                            disabled={sole || !canRemove}
-                                        >
-                                            <Trash2 className="size-4" />
-                                        </Button>
-                                    </div>
-                                </TableCell>
-                            </TableRow>
-                        )
-                    })}
-                </TableBody>
-            </Table>
-        </div>
+                                </div>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="size-9"
+                                    onClick={() => {
+                                        onRemove(m)
+                                    }}
+                                    title={
+                                        !canRemove
+                                            ? 'Removing members requires a project admin role'
+                                            : sole
+                                              ? 'The last owner cannot be removed'
+                                              : 'Remove from project'
+                                    }
+                                    aria-label={`Remove ${identity.name} from project`}
+                                    disabled={sole || !canRemove}
+                                >
+                                    <Trash2 className="size-4" />
+                                </Button>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <RoleSelect
+                                    m={m}
+                                    identity={identity}
+                                    sole={sole}
+                                    canChangeRole={canChangeRole}
+                                    updatingUserId={updatingUserId}
+                                    onChangeRole={onChangeRole}
+                                />
+                                <Badge>Has access</Badge>
+                                <span className="text-muted-foreground text-[13px]">
+                                    added <RelativeTime value={m.invitedAt} />
+                                </span>
+                            </div>
+                            {sole ? (
+                                <p className="text-muted-foreground text-[13px]">
+                                    Last owner — cannot be demoted
+                                </p>
+                            ) : null}
+                        </li>
+                    )
+                })}
+            </ul>
+
+            <div
+                role="region"
+                tabIndex={0}
+                aria-label="Project members (scrolls horizontally)"
+                className="focus-visible:ring-ring/60 hidden overflow-x-auto focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset md:block"
+            >
+                <Table
+                    containerClassName="contents"
+                    aria-label="Project members"
+                >
+                    <TableHeader>
+                        <TableRow>
+                            <TableHead scope="col">Member</TableHead>
+                            <TableHead scope="col">Role</TableHead>
+                            <TableHead scope="col">Status</TableHead>
+                            <TableHead scope="col" className="w-20 text-right">
+                                Actions
+                            </TableHead>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        {members.map((m) => {
+                            const sole = isSoleOwner(m, ownerCount)
+                            const identity = memberIdentity(m.userId, profiles)
+                            return (
+                                <TableRow key={m.id}>
+                                    <TableCell>
+                                        <div className="flex items-center gap-3">
+                                            <Avatar className="size-8">
+                                                {identity.image ? (
+                                                    <AvatarImage
+                                                        src={identity.image}
+                                                        alt=""
+                                                    />
+                                                ) : null}
+                                                <AvatarFallback>
+                                                    {memberInitials(
+                                                        identity.name
+                                                    )}
+                                                </AvatarFallback>
+                                            </Avatar>
+                                            <div className="min-w-0">
+                                                <p
+                                                    className="max-w-48 truncate text-sm font-medium"
+                                                    title={identity.name}
+                                                >
+                                                    {identity.name}
+                                                </p>
+                                                {identity.email &&
+                                                identity.email !==
+                                                    identity.name ? (
+                                                    <p
+                                                        className="text-muted-foreground max-w-48 truncate text-xs"
+                                                        title={identity.email}
+                                                    >
+                                                        {identity.email}
+                                                    </p>
+                                                ) : null}
+                                            </div>
+                                        </div>
+                                    </TableCell>
+                                    <TableCell>
+                                        <RoleSelect
+                                            m={m}
+                                            identity={identity}
+                                            sole={sole}
+                                            canChangeRole={canChangeRole}
+                                            updatingUserId={updatingUserId}
+                                            onChangeRole={onChangeRole}
+                                        />
+                                        {sole ? (
+                                            <p className="text-muted-foreground mt-1 text-sm">
+                                                Last owner — cannot be demoted
+                                            </p>
+                                        ) : null}
+                                    </TableCell>
+                                    <TableCell>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <Badge>Has access</Badge>
+                                            <span className="text-muted-foreground text-sm">
+                                                added{' '}
+                                                <RelativeTime
+                                                    value={m.invitedAt}
+                                                />
+                                            </span>
+                                        </div>
+                                    </TableCell>
+                                    <TableCell>
+                                        <div className="flex justify-end">
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="size-8"
+                                                onClick={() => {
+                                                    onRemove(m)
+                                                }}
+                                                title={
+                                                    !canRemove
+                                                        ? 'Removing members requires a project admin role'
+                                                        : sole
+                                                          ? 'The last owner cannot be removed'
+                                                          : 'Remove from project'
+                                                }
+                                                aria-label={`Remove ${identity.name} from project`}
+                                                disabled={sole || !canRemove}
+                                            >
+                                                <Trash2 className="size-4" />
+                                            </Button>
+                                        </div>
+                                    </TableCell>
+                                </TableRow>
+                            )
+                        })}
+                    </TableBody>
+                </Table>
+            </div>
+        </>
+    )
+}
+
+/** The role control, shared by the desktop row and the mobile card. */
+function RoleSelect({
+    m,
+    identity,
+    sole,
+    canChangeRole,
+    updatingUserId,
+    onChangeRole,
+}: {
+    m: Member
+    identity: MemberIdentity
+    sole: boolean
+    canChangeRole: boolean
+    updatingUserId: string | null
+    onChangeRole: (member: Member, role: ProjectRole) => void
+}) {
+    return (
+        <Select
+            value={m.role}
+            onValueChange={(v) => {
+                onChangeRole(m, projectAssignableRoleSchema.parse(v))
+            }}
+            disabled={
+                sole ||
+                m.role === 'owner' ||
+                updatingUserId === m.userId ||
+                !canChangeRole
+            }
+        >
+            <SelectTrigger
+                className="h-8 w-32"
+                aria-label={`Role of ${identity.name}`}
+                title={
+                    !canChangeRole
+                        ? 'Changing roles requires a project admin role'
+                        : m.role === 'owner'
+                          ? 'Ownership is transferred, never reassigned as a role'
+                          : sole
+                            ? 'The last owner cannot be demoted'
+                            : undefined
+                }
+            >
+                <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+                {projectAssignableRoleSchema.options.map((r) => (
+                    <SelectItem key={r} value={r}>
+                        {r}
+                    </SelectItem>
+                ))}
+            </SelectContent>
+        </Select>
     )
 }
 

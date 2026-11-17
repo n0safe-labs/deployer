@@ -1,12 +1,9 @@
 'use client'
 
-import { useForm } from '@tanstack/react-form'
-import { Save } from 'lucide-react'
+import { useForm, useSelector } from '@tanstack/react-form'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
@@ -35,8 +32,8 @@ import {
     type GitHubRepo,
 } from '@/app/dashboard/projects/_components/provider-config/GitHubRepoPicker'
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
-import { ProjectViewerNote } from '@/components/auth/RequireProjectPermission'
 import { PageSkeleton } from '@/components/dashboard'
+import { FormSaveBar, useDirtyGuard } from '@/components/forms'
 import { useGitHubRepos } from '@/domains/github-apps/hooks'
 import {
     useAllProviders,
@@ -56,23 +53,29 @@ import { AuthDashboardProjectsProjectIdServicesServiceIdConfigurationProvider } 
 import { useParams } from '@/routes/hooks'
 
 import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
+import { ConfigurationReadOnlyNote } from '../_components/configuration-read-only-note'
 
 type UpdateInput = Parameters<
     ReturnType<typeof useUpdateService>['mutateAsync']
 >[0]
+type ServiceData = NonNullable<ReturnType<typeof useService>['data']>
+type Provider = NonNullable<
+    ReturnType<typeof useAllProviders>['data']
+>['providers'][number]
+type Builder = NonNullable<
+    ReturnType<typeof useAllBuilders>['data']
+>['builders'][number]
 
 export function DashboardServiceConfigurationProviderView() {
     const { projectId, serviceId } = useParams(
         AuthDashboardProjectsProjectIdServicesServiceIdConfigurationProvider
     )
 
-    const serviceQuery = useService(serviceId)
-    const updateService = useUpdateService()
     const canUpdate = useProjectCan(projectId, 'service:update')
+    const serviceQuery = useService(serviceId)
     const providersQuery = useAllProviders()
     const buildersQuery = useAllBuilders()
 
-    const service = serviceQuery.data
     const providers = useMemo(
         () => providersQuery.data?.providers ?? [],
         [providersQuery.data]
@@ -82,9 +85,78 @@ export function DashboardServiceConfigurationProviderView() {
         [buildersQuery.data]
     )
 
-    const [editing, setEditing] = useState(false)
-    const [selectedProviderId, setSelectedProviderId] = useState('')
-    const [selectedBuilderId, setSelectedBuilderId] = useState('')
+    const isLoading =
+        serviceQuery.isLoading ||
+        providersQuery.isLoading ||
+        buildersQuery.isLoading
+    if (isLoading)
+        return (
+            <PageSkeleton
+                blocks={2}
+                withStrip={false}
+                label="Loading provider configuration"
+            />
+        )
+    const loadError =
+        serviceQuery.error ?? providersQuery.error ?? buildersQuery.error
+    if (loadError) {
+        return (
+            <InlineError
+                title="Could not load the provider configuration"
+                error={loadError}
+                onRetry={() => {
+                    void serviceQuery.refetch()
+                    void providersQuery.refetch()
+                    void buildersQuery.refetch()
+                }}
+            />
+        )
+    }
+    if (!serviceQuery.data)
+        return (
+            <InlineError
+                title="Service not found"
+                error={new Error('This service does not exist or was deleted.')}
+            />
+        )
+
+    // Keyed so the form seeds once per service; a refetch never overwrites edits.
+    return (
+        <ProviderForm
+            key={serviceQuery.data.id}
+            projectId={projectId}
+            serviceId={serviceId}
+            service={serviceQuery.data}
+            providers={providers}
+            builders={builders}
+            canUpdate={canUpdate}
+        />
+    )
+}
+
+function ProviderForm({
+    projectId,
+    serviceId,
+    service,
+    providers,
+    builders,
+    canUpdate,
+}: {
+    projectId: string
+    serviceId: string
+    service: ServiceData
+    providers: Provider[]
+    builders: Builder[]
+    canUpdate: boolean
+}) {
+    const updateService = useUpdateService()
+    const [selectedProviderId, setSelectedProviderId] = useState(
+        service.providerId ?? ''
+    )
+    const [selectedBuilderId, setSelectedBuilderId] = useState(
+        service.builderId ?? ''
+    )
+    const [submitError, setSubmitError] = useState<string | null>(null)
 
     const providerSchemaQuery = useProviderSchema(selectedProviderId)
     const builderSchemaQuery = useBuilderSchema(selectedBuilderId)
@@ -123,11 +195,11 @@ export function DashboardServiceConfigurationProviderView() {
     )
 
     const saveConfig = async () => {
+        setSubmitError(null)
         if (providerSchemaError || builderSchemaError) {
-            toast.error('Provider configuration not saved', {
-                description:
-                    'The provider or builder schema failed to load. Retry it before saving; the stored configuration was left untouched.',
-            })
+            setSubmitError(
+                'The provider or builder schema failed to load. Retry it before saving; the stored configuration was left untouched.'
+            )
             return
         }
         const providerConfig = providerSchema
@@ -169,13 +241,12 @@ export function DashboardServiceConfigurationProviderView() {
                     : undefined) as UpdateInput['builderConfig'],
             })
             toast.success('Provider configuration saved')
-            setEditing(false)
         } catch (err) {
-            toast.error('Failed to save', {
-                description: isDefinedORPCError(err)
+            setSubmitError(
+                isDefinedORPCError(err)
                     ? getErrorMessage(err, 'Unknown error')
-                    : UNKNOWN_ORPC_ERROR_MESSAGE,
-            })
+                    : UNKNOWN_ORPC_ERROR_MESSAGE
+            )
         }
     }
 
@@ -183,8 +254,8 @@ export function DashboardServiceConfigurationProviderView() {
     const builderForm = useForm({ defaultValues: {}, onSubmit: saveConfig })
 
     // Seed each form when its schema arrives: schema defaults overlaid with what is already persisted.
-    const persistedProviderConfig = service?.providerConfig
-    const persistedBuilderConfig = service?.builderConfig
+    const persistedProviderConfig = service.providerConfig
+    const persistedBuilderConfig = service.builderConfig
     useEffect(() => {
         if (providerSchema)
             providerForm.reset(
@@ -202,64 +273,44 @@ export function DashboardServiceConfigurationProviderView() {
             )
     }, [builderSchema, persistedBuilderConfig, builderForm])
 
-    const startEditing = () => {
-        setSelectedProviderId(service?.providerId ?? '')
-        setSelectedBuilderId(service?.builderId ?? '')
-        setEditing(true)
-    }
+    // TanStack tracks each sub-form's own dirty flag; a schema-shaped config has
+    // no single field count worth showing, so one edited config counts as one.
+    const providerDirty = useSelector(providerForm.store, (s) => s.isDirty)
+    const builderDirty = useSelector(builderForm.store, (s) => s.isDirty)
+    const { dirtyCount } = useDirtyGuard(
+        {
+            providerId: service.providerId ?? '',
+            builderId: service.builderId ?? '',
+            config: false,
+        },
+        {
+            providerId: selectedProviderId,
+            builderId: selectedBuilderId,
+            config: providerDirty || builderDirty,
+        }
+    )
 
-    const cancelEditing = () => {
-        setEditing(false)
-        setSelectedProviderId('')
-        setSelectedBuilderId('')
-        providerForm.reset({})
-        builderForm.reset({})
-    }
-
-    // Changing the provider invalidates the chosen builder (it may not be compatible).
     const changeProvider = (id: string) => {
-        setSelectedProviderId(id)
-        setSelectedBuilderId('')
+        // Changing the provider invalidates the chosen builder (it may not be compatible).
+        setSelectedProviderId(id as typeof selectedProviderId)
+        setSelectedBuilderId('' as typeof selectedBuilderId)
         builderForm.reset({})
     }
 
-    const isLoading =
-        serviceQuery.isLoading ||
-        providersQuery.isLoading ||
-        buildersQuery.isLoading
-    if (isLoading)
-        return (
-            <PageSkeleton
-                blocks={2}
-                withStrip={false}
-                label="Loading provider configuration"
-            />
-        )
-    const loadError =
-        serviceQuery.error ?? providersQuery.error ?? buildersQuery.error
-    if (loadError) {
-        return (
-            <InlineError
-                title="Could not load the provider configuration"
-                error={loadError}
-                onRetry={() => {
-                    void serviceQuery.refetch()
-                    void providersQuery.refetch()
-                    void buildersQuery.refetch()
-                }}
-            />
-        )
+    const discard = () => {
+        setSelectedProviderId(service.providerId ?? '')
+        setSelectedBuilderId(service.builderId ?? '')
+        setSubmitError(null)
+        providerForm.reset()
+        builderForm.reset()
     }
-    if (!service)
-        return (
-            <InlineError
-                title="Service not found"
-                error={new Error('This service does not exist or was deleted.')}
-            />
-        )
 
-    const currentProvider = providers.find((p) => p.id === service.providerId)
-    const currentBuilder = builders.find((b) => b.id === service.builderId)
+    const disabledReason =
+        providerSchemaError || builderSchemaError
+            ? 'The provider or builder schema failed to load. Retry it above; the stored configuration was left untouched.'
+            : schemaLoading || builderSchemaLoading
+              ? 'Loading the provider or builder schema…'
+              : undefined
 
     return (
         <div className="space-y-6">
@@ -269,86 +320,29 @@ export function DashboardServiceConfigurationProviderView() {
                 active="provider"
             />
 
-            {canUpdate ? null : <ProjectViewerNote />}
+            {canUpdate ? null : <ConfigurationReadOnlyNote />}
 
-            <Card>
-                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-                    <div>
+            {/* A disabled fieldset is the native way to make every input read-only. */}
+            <fieldset disabled={!canUpdate} className="min-w-0 space-y-6">
+                <Card>
+                    <CardHeader>
                         <CardTitle>Provider &amp; runner</CardTitle>
                         <CardDescription>
                             Select a source provider and a build runner for{' '}
                             <strong>{service.name}</strong>.
                         </CardDescription>
-                    </div>
-                    {editing ? (
-                        <div className="flex gap-2">
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={cancelEditing}
-                                disabled={updateService.isPending}
-                            >
-                                Cancel
-                            </Button>
-                            <Button
-                                size="sm"
-                                onClick={() => {
-                                    void providerForm.handleSubmit()
-                                }}
-                                disabled={
-                                    updateService.isPending ||
-                                    schemaLoading ||
-                                    builderSchemaLoading ||
-                                    Boolean(providerSchemaError) ||
-                                    Boolean(builderSchemaError) ||
-                                    !canUpdate
-                                }
-                                title={
-                                    providerSchemaError || builderSchemaError
-                                        ? 'The provider or builder schema failed to load'
-                                        : canUpdate
-                                          ? undefined
-                                          : 'Requires the service:update permission'
-                                }
-                            >
-                                {updateService.isPending ? (
-                                    'Saving…'
-                                ) : (
-                                    <>
-                                        <Save className="mr-1 size-4" />
-                                        Save changes
-                                    </>
-                                )}
-                            </Button>
-                        </div>
-                    ) : (
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={startEditing}
-                            disabled={!canUpdate}
-                            title={
-                                canUpdate
-                                    ? undefined
-                                    : 'Requires the service:update permission'
-                            }
-                        >
-                            Edit
-                        </Button>
-                    )}
-                </CardHeader>
-                <CardContent className="space-y-6">
-                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-                        <div className="space-y-3">
-                            <Label className="text-base font-medium">
-                                Provider
-                            </Label>
-                            {editing ? (
+                    </CardHeader>
+                    <CardContent>
+                        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                            <div className="space-y-3">
+                                <Label htmlFor="provider-select">
+                                    Provider
+                                </Label>
                                 <Select
                                     value={selectedProviderId}
                                     onValueChange={changeProvider}
                                 >
-                                    <SelectTrigger aria-label="Provider">
+                                    <SelectTrigger id="provider-select">
                                         <SelectValue placeholder="Select a provider" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -364,35 +358,21 @@ export function DashboardServiceConfigurationProviderView() {
                                         ))}
                                     </SelectContent>
                                 </Select>
-                            ) : currentProvider ? (
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <Badge
-                                        variant="default"
-                                        className="px-3 py-1"
-                                    >
-                                        {currentProvider.name}
-                                    </Badge>
-                                    <span className="text-muted-foreground text-sm">
-                                        {currentProvider.description}
-                                    </span>
-                                </div>
-                            ) : (
-                                <Badge variant="outline">
-                                    {service.providerId}
-                                </Badge>
-                            )}
-                        </div>
-                        <div className="space-y-3">
-                            <Label className="text-base font-medium">
-                                Builder / runner
-                            </Label>
-                            {editing ? (
+                            </div>
+                            <div className="space-y-3">
+                                <Label htmlFor="builder-select">
+                                    Builder / runner
+                                </Label>
                                 <Select
                                     value={selectedBuilderId}
-                                    onValueChange={setSelectedBuilderId}
+                                    onValueChange={(value) =>
+                                        setSelectedBuilderId(
+                                            value as typeof selectedBuilderId
+                                        )
+                                    }
                                     disabled={!selectedProviderId}
                                 >
-                                    <SelectTrigger aria-label="Builder">
+                                    <SelectTrigger id="builder-select">
                                         <SelectValue
                                             placeholder={
                                                 selectedProviderId
@@ -414,90 +394,109 @@ export function DashboardServiceConfigurationProviderView() {
                                         ))}
                                     </SelectContent>
                                 </Select>
-                            ) : currentBuilder ? (
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <Badge
-                                        variant="secondary"
-                                        className="px-3 py-1"
-                                    >
-                                        {currentBuilder.name}
-                                    </Badge>
-                                    <span className="text-muted-foreground text-sm">
-                                        {currentBuilder.description}
-                                    </span>
-                                </div>
-                            ) : (
-                                <Badge variant="outline">
-                                    {service.builderId}
-                                </Badge>
-                            )}
+                            </div>
                         </div>
-                    </div>
-                </CardContent>
-            </Card>
 
-            {editing && providerSchemaError ? (
-                <InlineError
-                    title="Could not load the provider schema"
-                    error={providerSchemaError}
-                    onRetry={() => {
-                        void providerSchemaQuery.refetch()
-                    }}
-                />
-            ) : null}
-
-            {editing && builderSchemaError ? (
-                <InlineError
-                    title="Could not load the builder schema"
-                    error={builderSchemaError}
-                    onRetry={() => {
-                        void builderSchemaQuery.refetch()
-                    }}
-                />
-            ) : null}
-
-            {editing && selectedProviderId && providerSchema ? (
-                <Card>
-                    <CardHeader>
-                        <CardTitle>{providerSchema.title}</CardTitle>
-                        <CardDescription>
-                            {providerSchema.description}
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                        {selectedProviderId === 'github' ? (
-                            <providerForm.Field name="repositoryUrl">
-                                {(field) => (
-                                    <GitHubRepoPicker
-                                        repos={gitHubRepos}
-                                        isLoading={gitHubReposLoading}
-                                        selectedUrl={
-                                            typeof field.state.value ===
-                                            'string'
-                                                ? field.state.value
-                                                : ''
-                                        }
-                                        onSelect={(url, branch) => {
-                                            field.handleChange(url)
-                                            providerForm.setFieldValue(
-                                                'branch',
-                                                branch
-                                            )
-                                        }}
-                                    />
-                                )}
-                            </providerForm.Field>
+                        {!service.providerId && !selectedProviderId ? (
+                            <p className="text-muted-foreground mt-6 text-sm">
+                                No source provider is selected yet. Pick one to
+                                load its settings.
+                            </p>
                         ) : null}
-                        {providerSchema.fields
-                            .filter(
-                                (f) =>
-                                    !(
-                                        selectedProviderId === 'github' &&
-                                        f.key === 'repositoryUrl'
-                                    )
-                            )
-                            .map((fieldDef) => (
-                                <providerForm.Field
+                    </CardContent>
+                </Card>
+
+                {providerSchemaError ? (
+                    <InlineError
+                        title="Could not load the provider schema"
+                        error={providerSchemaError}
+                        onRetry={() => {
+                            void providerSchemaQuery.refetch()
+                        }}
+                    />
+                ) : null}
+
+                {builderSchemaError ? (
+                    <InlineError
+                        title="Could not load the builder schema"
+                        error={builderSchemaError}
+                        onRetry={() => {
+                            void builderSchemaQuery.refetch()
+                        }}
+                    />
+                ) : null}
+
+                {selectedProviderId && providerSchema ? (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>{providerSchema.title}</CardTitle>
+                            <CardDescription>
+                                {providerSchema.description}
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                            {selectedProviderId === 'github' ? (
+                                <providerForm.Field name="repositoryUrl">
+                                    {(field) => (
+                                        <GitHubRepoPicker
+                                            repos={gitHubRepos}
+                                            isLoading={gitHubReposLoading}
+                                            selectedUrl={
+                                                typeof field.state.value ===
+                                                'string'
+                                                    ? field.state.value
+                                                    : ''
+                                            }
+                                            onSelect={(url, branch) => {
+                                                field.handleChange(url)
+                                                providerForm.setFieldValue(
+                                                    'branch',
+                                                    branch
+                                                )
+                                            }}
+                                        />
+                                    )}
+                                </providerForm.Field>
+                            ) : null}
+                            {providerSchema.fields
+                                .filter(
+                                    (f) =>
+                                        !(
+                                            selectedProviderId === 'github' &&
+                                            f.key === 'repositoryUrl'
+                                        )
+                                )
+                                .map((fieldDef) => (
+                                    <providerForm.Field
+                                        key={fieldDef.key}
+                                        name={fieldDef.key}
+                                    >
+                                        {(field) => (
+                                            <DynamicField
+                                                field={fieldDef}
+                                                value={field.state.value}
+                                                onChange={(val) => {
+                                                    field.handleChange(val)
+                                                }}
+                                            />
+                                        )}
+                                    </providerForm.Field>
+                                ))}
+                        </CardContent>
+                    </Card>
+                ) : null}
+
+                {selectedBuilderId && builderSchema ? (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>{builderSchema.title}</CardTitle>
+                            <CardDescription>
+                                {builderSchema.description}
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                            {builderSchema.fields.map((fieldDef) => (
+                                <builderForm.Field
                                     key={fieldDef.key}
                                     name={fieldDef.key}
                                 >
@@ -510,77 +509,32 @@ export function DashboardServiceConfigurationProviderView() {
                                             }}
                                         />
                                     )}
-                                </providerForm.Field>
+                                </builderForm.Field>
                             ))}
-                    </CardContent>
-                </Card>
+                        </CardContent>
+                    </Card>
+                ) : null}
+            </fieldset>
+
+            {submitError ? (
+                <InlineError
+                    title="Could not save"
+                    error={new Error(submitError)}
+                />
             ) : null}
 
-            {editing && selectedBuilderId && builderSchema ? (
-                <Card>
-                    <CardHeader>
-                        <CardTitle>{builderSchema.title}</CardTitle>
-                        <CardDescription>
-                            {builderSchema.description}
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                        {builderSchema.fields.map((fieldDef) => (
-                            <builderForm.Field
-                                key={fieldDef.key}
-                                name={fieldDef.key}
-                            >
-                                {(field) => (
-                                    <DynamicField
-                                        field={fieldDef}
-                                        value={field.state.value}
-                                        onChange={(val) => {
-                                            field.handleChange(val)
-                                        }}
-                                    />
-                                )}
-                            </builderForm.Field>
-                        ))}
-                    </CardContent>
-                </Card>
+            {canUpdate ? (
+                <FormSaveBar
+                    dirtyCount={dirtyCount}
+                    onSave={() => {
+                        void providerForm.handleSubmit()
+                    }}
+                    onDiscard={discard}
+                    pending={updateService.isPending}
+                    disabledReason={disabledReason}
+                    saveLabel="Save source & build"
+                />
             ) : null}
-
-            {editing ? null : (
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Current configuration</CardTitle>
-                        <CardDescription>
-                            Provider and builder settings stored for this
-                            service.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="grid grid-cols-1 gap-4 text-sm md:grid-cols-2">
-                            <div>
-                                <Label>Provider config</Label>
-                                <pre className="bg-muted mt-1 max-h-32 overflow-auto rounded-md p-3 font-mono text-sm">
-                                    {JSON.stringify(
-                                        service.providerConfig,
-                                        null,
-                                        2
-                                    )}
-                                </pre>
-                            </div>
-                            <div>
-                                <Label>Builder config</Label>
-                                <pre className="bg-muted mt-1 max-h-32 overflow-auto rounded-md p-3 font-mono text-sm">
-                                    {JSON.stringify(
-                                        service.builderConfig,
-                                        null,
-                                        2
-                                    )}
-                                </pre>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-            )}
         </div>
     )
 }
-

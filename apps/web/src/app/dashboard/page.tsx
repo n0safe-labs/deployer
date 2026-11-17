@@ -1,4 +1,5 @@
 import { PageFrame } from '@/components/dashboard'
+import { attentionEndpoints } from '@/domains/attention/endpoints'
 import { clusterEndpoints } from '@/domains/cluster/endpoints'
 import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { fleetEndpoints } from '@/domains/fleet/endpoints'
@@ -19,10 +20,10 @@ import type { Metadata } from 'next'
  *
  * The command center reads the platform from several directions at once: the
  * cluster snapshot and its nodes, pending admissions, recent deployments, the
- * services the deployment rows name, the ingress/edge state, and — for the
- * onboarding checklist — whether a Git host is connected. Every one of those is
- * prefetched with the input its hook uses, so the verdict, vitals and lists
- * paint on the first frame.
+ * services the deployment rows name, the ingress/edge state, the server's
+ * attention queue, and — for the onboarding checklist — whether a Git host is
+ * connected. Every one of those is prefetched with the input its hook uses, so
+ * the verdict, queue and lists paint on the first frame.
  *
  * The live metrics stream and the cluster/node SSE streams are left to the
  * client: they are long-lived subscriptions, not first-paint reads.
@@ -44,6 +45,9 @@ export default AuthDashboard.Route(
                 // The client owns the error: a failed prefetch must not fail the
                 // render — each card shows its own error state.
                 await prefetchAll(queryClient, [
+                    attentionEndpoints.list.queryOptions({
+                        input: { query: { state: 'open' } },
+                    }),
                     clusterEndpoints.getSnapshot.queryOptions({
                         input: {},
                     }),

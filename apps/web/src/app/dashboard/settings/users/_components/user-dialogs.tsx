@@ -126,50 +126,6 @@ export function BanUserDialog({
     )
 }
 
-export function RemoveUserDialog({
-    user,
-    pending,
-    onClose,
-    onConfirm,
-}: {
-    user: UserRef
-    pending: boolean
-    onClose: () => void
-    onConfirm: () => void
-}) {
-    return (
-        <Dialog
-            open
-            onOpenChange={(open) => {
-                if (!open) onClose()
-            }}
-        >
-            <DialogContent>
-                <DialogHeader>
-                    <DialogTitle>Remove {user.name}?</DialogTitle>
-                    <DialogDescription>
-                        Their account is deleted permanently and they lose
-                        access immediately. This cannot be undone. To only
-                        suspend access, ban them instead.
-                    </DialogDescription>
-                </DialogHeader>
-                <DialogFooter>
-                    <Button variant="outline" onClick={onClose}>
-                        Keep user
-                    </Button>
-                    <Button
-                        variant="destructive"
-                        onClick={onConfirm}
-                        disabled={pending}
-                    >
-                        {pending ? 'Removing…' : `Remove ${user.name}`}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
-    )
-}
-
 /**
  * Start impersonating (`AUTH-067`).
  *

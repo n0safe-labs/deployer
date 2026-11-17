@@ -44,6 +44,10 @@ export function authModule() {
         signOut: () => Promise.resolve(),
         authClient: {
             signOut: () => Promise.resolve(),
+            invite: {
+                list: () =>
+                    Promise.resolve({ data: [], error: null, pending: [] }),
+            },
             listSessions: () => Promise.resolve({ data: [], error: null }),
             useSession: () => sessionFor(scenario.role),
         },

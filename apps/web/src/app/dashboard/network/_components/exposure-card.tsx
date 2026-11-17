@@ -20,6 +20,13 @@ import { cn } from '@n0safe-labs/ui/lib/utils'
 
 type ExposureState = 'public' | 'local' | 'none'
 
+/** The row already names the fact, so the cell answers yes or no — never `public`/`local`/`none`. */
+const STATE_LABEL: Record<ExposureState, string> = {
+    public: 'Yes',
+    local: 'Yes',
+    none: 'No',
+}
+
 const STATE_DISPLAY: Record<
     ExposureState,
     { icon: LucideIcon; className: string }
@@ -93,7 +100,7 @@ export function ExposureCard({
                                         className="size-4"
                                         aria-hidden="true"
                                     />
-                                    {row.state}
+                                    {STATE_LABEL[row.state]}
                                 </span>
                             </li>
                         )

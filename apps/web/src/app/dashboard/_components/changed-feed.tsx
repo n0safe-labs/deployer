@@ -3,12 +3,12 @@
 import { ArrowUpRight, Rocket } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import {
     EmptyState,
     EnvironmentBadge,
-    PageErrorState,
     StatusBadge,
     statusToneClasses,
     statusToneFrom,
@@ -21,6 +21,9 @@ import {
 
 import { Panel, PanelHeader } from './panel'
 import { RelativeTime } from './relative-time'
+
+/** The stream is five rows; "all" is the deployments page. */
+const CHANGE_LIMIT = 5
 
 export interface RecentDeployment {
     id: string
@@ -82,14 +85,14 @@ function DeploymentRow({ dep }: { dep: RecentDeployment }) {
 }
 
 /**
- * What changed lately, as a quiet divided list.
+ * What changed lately — one stream, not a second set of counts.
  *
- * The old card carried its own border, header and page link, which made three
- * stacked boxes out of the top of the dashboard. Here the panel language is
- * shared, the row is the link (one target instead of a name inside a card), and
- * status is carried by a dot AND a labelled badge.
+ * The band says what is true now and the queue says what needs a decision; this
+ * list says what moved (deployments today; the BFF's `recentActivity` is the
+ * join point once it lands). Rows keep their own status dot AND label, and a
+ * row without a project is quiet rather than a dead link.
  */
-export function ActivityFeed({
+export function ChangedFeed({
     deployments,
     loading,
     error,
@@ -101,15 +104,20 @@ export function ActivityFeed({
     onRetry: () => void
 }) {
     const router = useRouter()
+    const rows = deployments.slice(0, CHANGE_LIMIT)
 
     return (
         <Panel>
             <PanelHeader
-                title="Activity"
-                meta="latest deployments"
+                title="What changed"
+                meta={
+                    rows.length > 0
+                        ? `${String(rows.length)} newest`
+                        : undefined
+                }
                 action={
                     <AuthDashboardDeployments.Link className="text-muted-foreground hover:text-foreground inline-flex items-center gap-0.5 text-xs font-medium">
-                        View all
+                        All deployments
                         <ArrowUpRight className="size-3" aria-hidden />
                     </AuthDashboardDeployments.Link>
                 }
@@ -117,10 +125,10 @@ export function ActivityFeed({
 
             {loading ? (
                 <div aria-busy="true" className="divide-border/40 divide-y">
-                    {[0, 1, 2, 3].map((i) => (
+                    {[0, 1, 2, 3, 4].map((i) => (
                         <div
                             key={i}
-                            className="flex items-center gap-3 px-4 py-3"
+                            className="flex items-center gap-3 px-4 py-2.5"
                         >
                             <Skeleton className="size-2 rounded-full" />
                             <div className="flex-1 space-y-1.5">
@@ -132,11 +140,15 @@ export function ActivityFeed({
                     ))}
                 </div>
             ) : error ? (
-                <PageErrorState
-                    title="Could not load deployments"
-                    onRetry={onRetry}
-                />
-            ) : deployments.length === 0 ? (
+                <div className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+                    <p className="text-muted-foreground flex-1 text-sm">
+                        Recent deployments could not be read.
+                    </p>
+                    <Button size="sm" variant="outline" onClick={onRetry}>
+                        Try again
+                    </Button>
+                </div>
+            ) : rows.length === 0 ? (
                 <EmptyState
                     compact
                     className="rounded-none border-0 bg-transparent"
@@ -152,7 +164,7 @@ export function ActivityFeed({
                 />
             ) : (
                 <ul className="divide-border/40 divide-y">
-                    {deployments.map((dep) => (
+                    {rows.map((dep) => (
                         <li key={dep.id}>
                             <DeploymentRow dep={dep} />
                         </li>

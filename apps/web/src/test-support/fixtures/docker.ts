@@ -140,6 +140,19 @@ const emptyCatalog = {
 }
 
 export const dockerFixtures: FixtureMap = {
+    // A mutation hook: the page only calls `mutate`/`mutateAsync`.
+    useDockerPruneImages: {
+        empty: {
+            mutate: () => undefined,
+            mutateAsync: () => Promise.resolve({}),
+            isPending: false,
+        },
+        populated: {
+            mutate: () => undefined,
+            mutateAsync: () => Promise.resolve({}),
+            isPending: false,
+        },
+    },
     useDockerContainerList: {
         empty: dockerList([]),
         populated: dockerList([

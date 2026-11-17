@@ -25,6 +25,7 @@ import {
     type DockerRuntimeCatalog,
     type DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
+import type { ClusterImagePruneResult } from '@deployer/fleet-contracts'
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import { useDeploymentList } from '@/domains/deployment/hooks'
@@ -1440,6 +1441,22 @@ export function useDockerImageInspect(
     )
 
     return query
+}
+
+/**
+ * Prune dangling images on this node's engine.
+ *
+ * No `docker.images.prune` procedure exists yet; `cluster.pruneImages`
+ * (CLUSTER-057) is the same engine operation and returns what it actually
+ * freed, so callers report the server's bytes and never an estimate.
+ */
+export function useDockerPruneImages(options?: {
+    onSuccess?: (result: ClusterImagePruneResult) => void
+}) {
+    return useMutation({
+        ...dockerEndpoints.images.prune.mutationOptions(),
+        onSuccess: options?.onSuccess,
+    })
 }
 
 export function useDockerImageEventsStream<

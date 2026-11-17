@@ -1,10 +1,16 @@
 import { PageFrame } from '@/components/dashboard'
 import { secretsEndpoints } from '@/domains/secrets/endpoints'
+import { pageMetadata } from '@/lib/page-metadata'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
 import { AuthDashboardSettingsSecrets } from '@/routes'
 
 import { SettingsSecretsView } from './secrets-view'
+
+export const metadata = pageMetadata(
+    'Secrets',
+    'Where each fleet secret is held, by fingerprint'
+)
 
 /**
  * Settings → Secrets.

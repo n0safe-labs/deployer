@@ -16,6 +16,7 @@ import {
 } from '@/lib/orpc/typed-errors'
 
 import { readSetupClaim, setupClaimContext } from './claim'
+import { saveSetupDraft } from './draft'
 import { setupEndpoints } from './endpoints'
 
 // ─── Query keys ───────────────────────────────────────────────────────────────
@@ -134,10 +135,14 @@ export function useTriggerInitialize() {
     const queryClient = useQueryClient()
 
     return useMutation({
-        mutationFn: (input: SetupInitializeInput) =>
-            setupEndpoints.triggerInitialize.call(input, {
+        mutationFn: (input: SetupInitializeInput) => {
+            // Non-secret draft first: a refused trigger (403 claim, 409 already
+            // configured) must not cost the operator the form they just filled.
+            saveSetupDraft(input)
+            return setupEndpoints.triggerInitialize.call(input, {
                 context: setupClaimContext(readSetupClaim()),
-            }),
+            })
+        },
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: setupKeys.state() })
             void queryClient.invalidateQueries({

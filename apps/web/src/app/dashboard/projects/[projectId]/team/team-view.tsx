@@ -12,6 +12,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 
 import { PageSkeleton } from '@/components/dashboard'
+import { ConfirmDestructive } from '@/components/forms'
 import {
     useInviteProjectCollaborator,
     useProjectCollaborators,
@@ -30,7 +31,6 @@ import {
 import { AuthDashboardProjectsProjectIdTeam } from '@/routes'
 import { useParams } from '@/routes/hooks'
 
-import { ConfirmDialog } from '../../_components/ConfirmDialog'
 import { ChangeRoleDialog } from '../../_components/team/ChangeRoleDialog'
 import {
     InviteMemberDialog,
@@ -286,15 +286,17 @@ export function ProjectTeamView() {
                 />
             ) : null}
             {removing ? (
-                <ConfirmDialog
+                <ConfirmDestructive
+                    level="consequence"
+                    open
+                    onOpenChange={(open) => {
+                        if (!open) setRemoving(null)
+                    }}
                     title="Remove member"
                     objectName={memberIdentity(removing.userId, profiles).name}
                     consequence="loses access to this project immediately. You can add them again later."
                     confirmLabel="Remove member"
                     pending={remove.isPending}
-                    onClose={() => {
-                        setRemoving(null)
-                    }}
                     onConfirm={() => {
                         const member = removing
                         const identity = memberIdentity(member.userId, profiles)

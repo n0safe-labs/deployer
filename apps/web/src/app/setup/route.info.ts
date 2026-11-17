@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+// Auto-generated flags - DO NOT EDIT manually, these are synced by dr:build
 export const page = true
 export const layout = false
 export const Route = {
@@ -10,10 +11,7 @@ export const Route = {
         callbackUrl: z.string().optional(),
         meshSetupReturn: z.string().optional(),
         meshServer: z.string().optional(),
-        /** The installer's claim token;
-// Auto-generated flags - DO NOT EDIT manually, these are synced by dr:build
-export const page = true;
- adopted into `sessionStorage` on load. */
+        /** The installer's claim token, adopted into `sessionStorage` on load. */
         claim: z.string().optional(),
     }),
 }

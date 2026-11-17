@@ -15,7 +15,7 @@ import { AnalyticsView } from './analytics-view'
  */
 
 const DESCRIPTION =
-    'Deployment activity over the range you pick, and the current health of every service. The range and bucket size apply to the activity chart.'
+    'Deployment activity over the range you pick, with the runs that caused each spike, and the current health of every service. The range applies to the activity chart.'
 
 export default DashboardAnalytics.Route(
     page<typeof DashboardAnalytics.$Infer.Props>(

@@ -12,6 +12,7 @@ import { orpc } from '@/views/lib/orpc'
 export const setupEndpoints = {
     getState: orpc.setup.getState,
     getNodeStatus: orpc.setup.getNodeStatus,
+    getPreflight: orpc.setup.getPreflight,
     getMeshStatus: orpc.setup.getMeshStatus,
     joinMesh: orpc.setup.joinMesh,
     issueMeshToken: orpc.setup.issueMeshToken,

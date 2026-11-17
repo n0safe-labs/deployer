@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, Pencil, Send, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Check, Pencil, Send, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
@@ -26,13 +26,18 @@ import {
     TableRow,
 } from '@n0safe-labs/ui/components/shadcn/table'
 
-import { NOTIFICATION_EVENTS, toggleEvent } from '@/domains/notifications/events'
+import {
+    NOTIFICATION_EVENTS,
+    NOTIFIABLE_EVENT_TYPES,
+    toggleEvent,
+} from '@/domains/notifications/events'
 import {
     useDeleteNotificationChannel,
     useTestNotificationChannel,
     useUpdateNotificationChannel,
     type NotificationChannel,
 } from '@/domains/notifications/hooks'
+import { formatTime } from '@/lib/format/date'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 
 import { ChannelDialog } from './channel-dialog'
@@ -41,7 +46,11 @@ interface TestResult {
     delivered: boolean
     statusCode?: number
     error?: string
+    /** When this session sent the test; the API stores no "verified" flag. */
+    testedAt: string
 }
+
+const KNOWN_EVENTS = NOTIFIABLE_EVENT_TYPES
 
 /**
  * Channels × events, one grid (WEB-076).
@@ -80,7 +89,10 @@ export function ChannelGrid({ channels }: { channels: NotificationChannel[] }) {
                 params: { id: channel.id },
                 body: channel,
             })
-            setResults((current) => ({ ...current, [channel.id]: result }))
+            setResults((current) => ({
+                ...current,
+                [channel.id]: { ...result, testedAt: new Date().toISOString() },
+            }))
             if (result.delivered) {
                 toast.success(
                     `Test delivered to ${channel.name}${
@@ -95,7 +107,16 @@ export function ChannelGrid({ channels }: { channels: NotificationChannel[] }) {
                 )
             }
         } catch (error) {
-            toast.error(getErrorMessage(error))
+            const message = getErrorMessage(error)
+            setResults((current) => ({
+                ...current,
+                [channel.id]: {
+                    delivered: false,
+                    error: message,
+                    testedAt: new Date().toISOString(),
+                },
+            }))
+            toast.error(message)
         }
     }
 
@@ -122,6 +143,9 @@ export function ChannelGrid({ channels }: { channels: NotificationChannel[] }) {
                 <TableBody>
                     {channels.map((channel) => {
                         const result = results[channel.id]
+                        const unknownEvents = channel.eventTypes.filter(
+                            (type) => !KNOWN_EVENTS.includes(type)
+                        )
                         return (
                             <TableRow key={channel.id}>
                                 <TableCell>
@@ -135,6 +159,18 @@ export function ChannelGrid({ channels }: { channels: NotificationChannel[] }) {
                                                     ? 'devices of the named accounts'
                                                     : 'no target')}
                                         </p>
+                                        {unknownEvents.length === 0 ? null : (
+                                            <p className="text-xs text-amber-600">
+                                                Stored filter names{' '}
+                                                {unknownEvents.join(', ')}, which
+                                                the dispatcher never emits. Any
+                                                toggle here drops{' '}
+                                                {unknownEvents.length === 1
+                                                    ? 'it'
+                                                    : 'them'}
+                                                .
+                                            </p>
+                                        )}
                                     </div>
                                 </TableCell>
                                 <TableCell>
@@ -147,22 +183,11 @@ export function ChannelGrid({ channels }: { channels: NotificationChannel[] }) {
                                         <span className="text-muted-foreground">
                                             not tested
                                         </span>
-                                    ) : result.delivered ? (
-                                        <span className="flex items-center gap-1 text-emerald-600">
-                                            <Check className="size-3.5" />
-                                            delivered
-                                            {result.statusCode === undefined
-                                                ? ''
-                                                : ` (${String(result.statusCode)})`}
-                                        </span>
                                     ) : (
-                                        <span
-                                            className="flex items-center gap-1 text-red-600"
-                                            title={result.error}
-                                        >
-                                            <X className="size-3.5" />
-                                            {result.error ?? 'failed'}
-                                        </span>
+                                        <TestOutcome
+                                            channel={channel}
+                                            result={result}
+                                        />
                                     )}
                                 </TableCell>
                                 {NOTIFICATION_EVENTS.map((event) => {
@@ -252,6 +277,7 @@ export function ChannelGrid({ channels }: { channels: NotificationChannel[] }) {
                     <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
                         <AlertDialogAction
+                            disabled={remove.isPending}
                             onClick={() => {
                                 if (deleting === undefined) return
                                 remove.mutate(
@@ -274,5 +300,72 @@ export function ChannelGrid({ channels }: { channels: NotificationChannel[] }) {
                 </AlertDialogContent>
             </AlertDialog>
         </>
+    )
+}
+
+/**
+ * What the last test proved, and nothing more.
+ *
+ * A result older than the channel's `updatedAt` describes a target that has
+ * been edited since, so it is rendered as "retest" rather than as delivery.
+ * The API stores no "verified" flag: on reload the row is untested again.
+ */
+function TestOutcome({
+    channel,
+    result,
+}: {
+    channel: NotificationChannel
+    result: TestResult
+}) {
+    const testedAt = (
+        <span className="text-muted-foreground block">
+            tested {formatTime(result.testedAt)}
+        </span>
+    )
+
+    if (
+        new Date(channel.updatedAt).getTime() >
+        new Date(result.testedAt).getTime()
+    ) {
+        return (
+            <div className="space-y-0.5">
+                <span className="flex items-center gap-1 text-amber-600">
+                    <AlertTriangle className="size-3.5" />
+                    changed since the test — retest
+                </span>
+                {testedAt}
+            </div>
+        )
+    }
+
+    const status =
+        result.statusCode === undefined
+            ? ''
+            : ` · HTTP ${String(result.statusCode)}`
+    const detail =
+        result.statusCode === undefined
+            ? (result.error ?? 'failed')
+            : `HTTP ${String(result.statusCode)}${
+                  result.error === undefined ? '' : ` · ${result.error}`
+              }`
+
+    return (
+        <div className="space-y-0.5">
+            {result.delivered ? (
+                <span className="flex items-center gap-1 text-emerald-600">
+                    <Check className="size-3.5" />
+                    delivered{status}
+                </span>
+            ) : (
+                <span
+                    className="flex items-center gap-1 text-red-600"
+                    title={result.error}
+                >
+                    <X className="size-3.5" />
+                    <span className="max-w-64 truncate">{detail}</span>
+                </span>
+            )}
+            {testedAt}
+        </div>
     )
 }

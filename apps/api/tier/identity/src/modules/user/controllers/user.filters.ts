@@ -21,6 +21,13 @@ const USER_SORT_FIELDS: ReadonlySet<string> = new Set([
 export function readFilter(filter: unknown): UserFilter {
     if (typeof filter !== 'object' || filter === null) return {}
     const source = filter as Record<string, unknown>
+    // `_or` is the contract's logical composition (search name OR email). Each clause is read by this same function and
+    // an empty clause is dropped: it would match every row and widen the result set silently.
+    const alternatives = Array.isArray(source._or)
+        ? source._or
+              .map(readFilter)
+              .filter((clause) => Object.keys(clause).length > 0)
+        : []
     return {
         ...(toOperatorFilter(source.id) === undefined
             ? {}
@@ -31,12 +38,28 @@ export function readFilter(filter: unknown): UserFilter {
         ...(toOperatorFilter(source.name) === undefined
             ? {}
             : { name: toOperatorFilter(source.name) }),
-        ...(typeof source.emailVerified === 'boolean'
-            ? { emailVerified: source.emailVerified }
-            : {}),
+        // Every filter field reaches the controller as `{ operator, value }`; the raw-boolean form is kept because
+        // `count` accepts an untyped filter and a caller may send the plain value.
+        ...(toOperatorFilter(source.emailVerified) === undefined
+            ? typeof source.emailVerified === 'boolean'
+                ? {
+                      emailVerified: {
+                          operator: 'eq',
+                          value: source.emailVerified,
+                      },
+                  }
+                : {}
+            : { emailVerified: toOperatorFilter(source.emailVerified) }),
+        ...(toOperatorFilter(source.role) === undefined
+            ? {}
+            : { role: toOperatorFilter(source.role) }),
+        ...(toOperatorFilter(source.banned) === undefined
+            ? {}
+            : { banned: toOperatorFilter(source.banned) }),
         ...(toOperatorFilter(source.createdAt) === undefined
             ? {}
             : { createdAt: toOperatorFilter(source.createdAt) }),
+        ...(alternatives.length === 0 ? {} : { or: alternatives }),
     }
 }
 

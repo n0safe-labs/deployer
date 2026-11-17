@@ -1,7 +1,7 @@
 'use client'
 
-import { Ban, Eye, ShieldCheck, UserX, RefreshCw } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Ban, Eye, ShieldCheck, UserX, RefreshCw, Users } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
@@ -21,19 +21,16 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
-import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
-
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 import type { PlatformRole } from '@deployer/auth'
 
 import { PageHeader, PageErrorState } from '@/components/dashboard'
+import { ConfirmDestructive } from '@/components/forms'
+import { EmptyState } from '@/components/dashboard/EmptyState'
+import {
+    DataTableShell,
+    type DataTableColumn,
+} from '@/components/data-table/DataTableShell'
 import { useAdminActions } from '@/domains/admin/hooks'
 import { usePlatformRoles } from '@/domains/role/hooks'
 import { useUserList } from '@/domains/user/hooks'
@@ -42,6 +39,7 @@ import { isPlatformRole } from '@/lib/access/platform-role.rules'
 import { useSession } from '@/lib/auth'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 
+import { AccessReview } from './_components/access-review'
 import { ChangeRoleDialog } from './_components/change-role-dialog'
 import { InviteUserDialog } from './_components/invite-user-dialog'
 import { PendingInvitationsCard } from './_components/pending-invitations-card'
@@ -50,21 +48,30 @@ import { SessionsDialog } from './_components/sessions-dialog'
 import {
     BanUserDialog,
     ImpersonateUserDialog,
-    RemoveUserDialog,
     SetPasswordDialog,
 } from './_components/user-dialogs'
+import { usersQuerySchema } from './_models/users-query'
+import {
+    USERS_PAGE_SIZE,
+    usersListFilter,
+} from './_utils/users-filter'
 
 function SettingsUsersPage() {
     const { data: session } = useSession()
     const currentUserId = session?.user.id
-    const [page, setPage] = useState(0)
-    // `searchInput` is what the operator types; `search` is the value the server actually filters by (on submit), so a
-    // keystroke does not turn into a request per character.
-    const [searchInput, setSearchInput] = useState('')
-    const [search, setSearch] = useState('')
-    // Role and status are not fields the list contract filters on, so they stay page-local. The label under the controls
-    // says so instead of implying the whole deployment was searched.
-    const [roleFilter, setRoleFilter] = useState('all')
+    // Every filter lives in the URL, so a search survives reload and the access-review lens is linkable.
+    const [query, setQuery] = useSafeQueryParamStatesFromZod(usersQuerySchema)
+    const page = query.page - 1
+    const view = query.view
+    const search = query.q
+    // `searchInput` is what the operator types; `query.q` is what the server filters by (on submit), so a keystroke does
+    // not turn into a request per character.
+    const [searchInput, setSearchInput] = useState(query.q)
+    // Back/forward can change `q` without a keystroke; the input follows the URL, not its own history.
+    useEffect(() => {
+        setSearchInput(search)
+    }, [search])
+    const roleFilter = query.role
     // The role list comes from the server's catalogue (`GET /roles`), seeded from the same declaration the API checks.
     const { roles: platformRoles } = usePlatformRoles()
     // A stored role can outlive its catalogue row (a deleted custom role). Render the catalogue label when it exists and
@@ -81,13 +88,11 @@ function SettingsUsersPage() {
     const canSetPassword = useCan('user:set-password')
     const canImpersonate = useCan('user:impersonate')
     const canListSessions = useCan('session:list')
+    const canListUsers = useCan('user:list')
     // One page-level gate, the same capability the settings tab strip uses. The per-action `useCan` checks below narrow it;
     // no second `isAdmin` boolean is introduced.
     const canManageSettings = useCan('settings:manage')
     const [inviteOpen, setInviteOpen] = useState(false)
-    const [statusFilter, setStatusFilter] = useState<
-        'all' | 'active' | 'banned'
-    >('all')
     const [selectedUser, setSelectedUser] = useState<{
         id: string
         name: string
@@ -120,45 +125,24 @@ function SettingsUsersPage() {
         to: PlatformRole
     } | null>(null)
 
-    const pageSize = 20
-
     const listInput = useMemo(() => {
-        const filter =
-            search === ''
-                ? undefined
-                : {
-                      // The contract filters `name` and `email` but has no single "q" field; `_or` is the contract's
-                      // logical composition. Both fields are indexed free-text, so searching either is server-side.
-                      _or: [
-                          {
-                              name: {
-                                  operator: 'ilike' as const,
-                                  value: `%${search}%`,
-                              },
-                          },
-                          {
-                              email: {
-                                  operator: 'ilike' as const,
-                                  value: `%${search}%`,
-                              },
-                          },
-                      ],
-                  }
+        const filter = usersListFilter(query)
         return {
             query: {
-                limit: pageSize,
-                offset: page * pageSize,
-                ...(filter === undefined ? {} : { filter }),
+                limit: USERS_PAGE_SIZE,
+                offset: page * USERS_PAGE_SIZE,
+                ...(Object.keys(filter).length === 0 ? {} : { filter }),
             },
         }
-    }, [page, search])
+    }, [page, query])
 
     const {
         data: usersPage,
         isLoading,
+        isFetching,
         error: usersError,
         refetch,
-    } = useUserList(listInput)
+    } = useUserList(listInput, { enabled: view === 'people' })
 
     const {
         banUserAsync,
@@ -275,18 +259,93 @@ function SettingsUsersPage() {
 
     const users = usersPage?.data ?? []
     const total = usersPage?.meta.total ?? 0
-    const hasNextPage = page * pageSize + users.length < total
-
-    const filteredUsers = users.filter((user) => {
-        const matchesRole = roleFilter === 'all' || user.role === roleFilter
-        const matchesStatus =
-            statusFilter === 'all' ||
-            (statusFilter === 'active' ? !user.banned : user.banned)
-
-        return matchesRole && matchesStatus
-    })
+    const hasNextPage = page * USERS_PAGE_SIZE + users.length < total
 
     const surfaceCardClass = 'border-border/60 bg-card/40 backdrop-blur-xl'
+
+    type UserRow = NonNullable<typeof usersPage>['data'][number]
+
+    const columns: DataTableColumn<UserRow>[] = [
+        {
+            id: 'name',
+            header: 'Name',
+            className: 'font-medium',
+            cell: (user) => (
+                <>
+                    {user.name}
+                    {user.id === currentUserId && (
+                        <Badge variant="outline" className="ml-2">
+                            You
+                        </Badge>
+                    )}
+                </>
+            ),
+        },
+        {
+            id: 'email',
+            header: 'Email',
+            cell: (user) => user.email,
+        },
+        {
+            id: 'role',
+            header: 'Role',
+            cell: (user) => (
+                <Select
+                    value={user.role ?? 'user'}
+                    onValueChange={(role) => {
+                        handleRoleChange(user, role)
+                    }}
+                    disabled={
+                        actionLoading.setRole ||
+                        user.id === currentUserId ||
+                        !canSetRole
+                    }
+                >
+                    <SelectTrigger
+                        className="w-36"
+                        title={
+                            user.id === currentUserId
+                                ? 'You cannot change your own role.'
+                                : undefined
+                        }
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                        {platformRoles.map((role) => (
+                            <SelectItem key={role.name} value={role.name}>
+                                {role.label}
+                            </SelectItem>
+                        ))}
+                        {/* A stored role the catalogue no longer lists still needs an option, or the select renders
+                            blank and the operator cannot tell what the account holds. */}
+                        {user.role !== undefined &&
+                        !platformRoles.some((role) => role.name === user.role) ? (
+                            <SelectItem value={user.role}>
+                                {roleLabel(user.role)}
+                            </SelectItem>
+                        ) : null}
+                    </SelectContent>
+                </Select>
+            ),
+        },
+        {
+            id: 'status',
+            header: 'Status',
+            cell: (user) =>
+                user.banned ? (
+                    <Badge variant="destructive" className="gap-1">
+                        <Ban className="h-3 w-3" />
+                        Banned
+                    </Badge>
+                ) : (
+                    <Badge variant="default" className="gap-1 bg-green-600">
+                        <ShieldCheck className="h-3 w-3" />
+                        Active
+                    </Badge>
+                ),
+        },
+    ]
 
     if (!canManageSettings) {
         return (
@@ -297,41 +356,6 @@ function SettingsUsersPage() {
         )
     }
 
-    if (usersError) {
-        return (
-            <PageErrorState
-                title="Could not load users"
-                message={usersError.message}
-                onRetry={() => {
-                    void refetch()
-                }}
-            />
-        )
-    }
-
-    if (isLoading && users.length === 0) {
-        return (
-            <div className="container mx-auto max-w-350 space-y-6 py-8">
-                <div>
-                    <Skeleton className="mb-2 h-9 w-64" />
-                    <Skeleton className="h-5 w-96" />
-                </div>
-                <Card>
-                    <CardHeader>
-                        <Skeleton className="h-6 w-32" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="space-y-2">
-                            {Array.from({ length: 5 }).map((_, i) => (
-                                <Skeleton key={i} className="h-12 w-full" />
-                            ))}
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
-        )
-    }
-
     return (
         <div className="container mx-auto max-w-350 space-y-6 py-8">
             <PageHeader
@@ -339,16 +363,11 @@ function SettingsUsersPage() {
                 title="Users & access"
                 description="See who can sign in to this platform, what each person is allowed to do, and suspend or remove access when needed."
                 badge={
-                    <>
-                        <Badge variant="secondary">
-                            {search === ''
-                                ? `${String(total)} accounts`
-                                : `${String(total)} matching “${search}”`}
-                        </Badge>
-                        <Badge variant="outline">
-                            {filteredUsers.length} on this page
-                        </Badge>
-                    </>
+                    <Badge variant="secondary">
+                        {search === ''
+                            ? `${String(total)} accounts`
+                            : `${String(total)} matching “${search}”`}
+                    </Badge>
                 }
                 actions={
                     <>
@@ -394,6 +413,43 @@ function SettingsUsersPage() {
 
             <PendingInvitationsCard />
 
+            {/* Two lenses over one directory: the people table, and the read-only review that counts what needs a second
+                look. `?view=` keeps both linkable. */}
+            <div
+                role="group"
+                aria-label="People view"
+                className="flex gap-2"
+            >
+                <Button
+                    size="sm"
+                    variant={view === 'people' ? 'default' : 'outline'}
+                    aria-pressed={view === 'people'}
+                    onClick={() => {
+                        setQuery({ view: 'people', page: 1 })
+                    }}
+                >
+                    People
+                </Button>
+                <Button
+                    size="sm"
+                    variant={view === 'review' ? 'default' : 'outline'}
+                    aria-pressed={view === 'review'}
+                    onClick={() => {
+                        setQuery({ view: 'review' })
+                    }}
+                >
+                    Access review
+                </Button>
+            </div>
+
+            {view === 'review' ? (
+                <AccessReview
+                    enabled={canListUsers}
+                    onShow={(patch) => {
+                        setQuery({ view: 'people', page: 1, ...patch })
+                    }}
+                />
+            ) : (
             <Card className={surfaceCardClass}>
                 <CardHeader>
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -409,8 +465,10 @@ function SettingsUsersPage() {
                                 className="grid gap-2 sm:grid-cols-3"
                                 onSubmit={(event) => {
                                     event.preventDefault()
-                                    setSearch(searchInput.trim())
-                                    setPage(0)
+                                    setQuery({
+                                        q: searchInput.trim(),
+                                        page: 1,
+                                    })
                                 }}
                             >
                                 <Input
@@ -423,14 +481,20 @@ function SettingsUsersPage() {
                                         setSearchInput(value)
                                         // Clearing with the search input's own × must clear the server result too.
                                         if (value === '' && search !== '') {
-                                            setSearch('')
-                                            setPage(0)
+                                            setQuery({ q: '', page: 1 })
                                         }
                                     }}
                                 />
                                 <Select
-                                    value={roleFilter}
-                                    onValueChange={setRoleFilter}
+                                    value={
+                                        roleFilter === '' ? 'all' : roleFilter
+                                    }
+                                    onValueChange={(value) => {
+                                        setQuery({
+                                            role: value === 'all' ? '' : value,
+                                            page: 1,
+                                        })
+                                    }}
                                 >
                                     <SelectTrigger aria-label="Filter by role">
                                         <SelectValue placeholder="Role" />
@@ -450,14 +514,15 @@ function SettingsUsersPage() {
                                     </SelectContent>
                                 </Select>
                                 <Select
-                                    value={statusFilter}
+                                    value={query.status}
                                     onValueChange={(value) => {
-                                        setStatusFilter(
-                                            value as
+                                        setQuery({
+                                            status: value as
                                                 | 'all'
                                                 | 'active'
-                                                | 'banned'
-                                        )
+                                                | 'banned',
+                                            page: 1,
+                                        })
                                     }}
                                 >
                                     <SelectTrigger aria-label="Filter by status">
@@ -477,240 +542,160 @@ function SettingsUsersPage() {
                                 </Select>
                             </form>
                             <p className="text-muted-foreground text-xs">
-                                Search runs on the server. Role and status
-                                filter within the loaded page.
+                                Search, role and status all run on the server, so
+                                they cover the whole directory — not the 20 rows
+                                on screen.
                             </p>
                         </div>
                     </div>
                 </CardHeader>
                 <CardContent>
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Name</TableHead>
-                                <TableHead>Email</TableHead>
-                                <TableHead>Role</TableHead>
-                                <TableHead>Status</TableHead>
-                                <TableHead className="text-right">
-                                    Actions
-                                </TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {filteredUsers.length === 0 ? (
-                                <TableRow>
-                                    <TableCell
-                                        colSpan={5}
-                                        className="text-muted-foreground py-8 text-center"
+                    <DataTableShell
+                        label="Users"
+                        rows={users}
+                        columns={columns}
+                        rowKey={(user) => user.id}
+                        isLoading={isLoading}
+                        isFetching={isFetching}
+                        error={usersError}
+                        onRetry={() => {
+                            void refetch()
+                        }}
+                        stickyHeader
+                        filtered={{
+                            active:
+                                search !== '' ||
+                                roleFilter !== '' ||
+                                query.status !== 'all',
+                            onClear: () => {
+                                setQuery({
+                                    q: '',
+                                    role: '',
+                                    status: 'all',
+                                    page: 1,
+                                })
+                                setSearchInput('')
+                            },
+                            label:
+                                search === ''
+                                    ? 'No accounts match the role or status filter.'
+                                    : `No accounts match “${search}”.`,
+                        }}
+                        empty={
+                            <EmptyState
+                                icon={Users}
+                                title="No users yet"
+                                description="Invite the first account and it appears here with its role and access state."
+                                action={{
+                                    label: 'Invite user',
+                                    onClick: () => {
+                                        setInviteOpen(true)
+                                    },
+                                }}
+                            />
+                        }
+                        rowActions={(user) => (
+                            <>
+                                {user.banned ? (
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                            handleUnban(user.id)
+                                        }}
+                                        disabled={actionLoading.unban}
+                                        hidden={!canBan}
                                     >
-                                        {users.length === 0
-                                            ? search === ''
-                                                ? 'No users yet.'
-                                                : `No users match “${search}”.`
-                                            : 'No users on this page match the role or status filter.'}
-                                    </TableCell>
-                                </TableRow>
-                            ) : (
-                                filteredUsers.map((user) => (
-                                    <TableRow key={user.id}>
-                                        <TableCell className="font-medium">
-                                            {user.name}
-                                            {user.id === currentUserId && (
-                                                <Badge
-                                                    variant="outline"
-                                                    className="ml-2"
-                                                >
-                                                    You
-                                                </Badge>
-                                            )}
-                                        </TableCell>
-                                        <TableCell>{user.email}</TableCell>
-                                        <TableCell>
-                                            <Select
-                                                value={user.role ?? 'user'}
-                                                onValueChange={(role) => {
-                                                    handleRoleChange(user, role)
-                                                }}
-                                                disabled={
-                                                    actionLoading.setRole ||
-                                                    user.id === currentUserId ||
-                                                    !canSetRole
-                                                }
-                                            >
-                                                <SelectTrigger
-                                                    className="w-36"
-                                                    title={
-                                                        user.id === currentUserId
-                                                            ? 'You cannot change your own role.'
-                                                            : undefined
-                                                    }
-                                                >
-                                                    <SelectValue />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {platformRoles.map(
-                                                        (role) => (
-                                                            <SelectItem
-                                                                key={role.name}
-                                                                value={
-                                                                    role.name
-                                                                }
-                                                            >
-                                                                {role.label}
-                                                            </SelectItem>
-                                                        )
-                                                    )}
-                                                    {/* A stored role the catalogue no longer lists still needs an option, or the select renders
-                              blank and the operator cannot tell what the account holds. */}
-                                                    {user.role !== undefined &&
-                                                    !platformRoles.some(
-                                                        (role) =>
-                                                            role.name ===
-                                                            user.role
-                                                    ) ? (
-                                                        <SelectItem
-                                                            value={user.role}
-                                                        >
-                                                            {roleLabel(
-                                                                user.role
-                                                            )}
-                                                        </SelectItem>
-                                                    ) : null}
-                                                </SelectContent>
-                                            </Select>
-                                        </TableCell>
-                                        <TableCell>
-                                            {user.banned ? (
-                                                <Badge
-                                                    variant="destructive"
-                                                    className="gap-1"
-                                                >
-                                                    <Ban className="h-3 w-3" />
-                                                    Banned
-                                                </Badge>
-                                            ) : (
-                                                <Badge
-                                                    variant="default"
-                                                    className="gap-1 bg-green-600"
-                                                >
-                                                    <ShieldCheck className="h-3 w-3" />
-                                                    Active
-                                                </Badge>
-                                            )}
-                                        </TableCell>
-                                        <TableCell className="text-right">
-                                            <div className="flex justify-end gap-2">
-                                                {user.banned ? (
-                                                    <Button
-                                                        size="sm"
-                                                        variant="outline"
-                                                        onClick={() => {
-                                                            handleUnban(user.id)
-                                                        }}
-                                                        disabled={
-                                                            actionLoading.unban
-                                                        }
-                                                        hidden={!canBan}
-                                                    >
-                                                        <ShieldCheck className="mr-1 h-4 w-4" />
-                                                        Unban
-                                                    </Button>
-                                                ) : (
-                                                    <Button
-                                                        size="sm"
-                                                        variant="outline"
-                                                        onClick={() => {
-                                                            handleBanClick({
-                                                                id: user.id,
-                                                                name: user.name,
-                                                            })
-                                                        }}
-                                                        disabled={
-                                                            actionLoading.ban ||
-                                                            user.id ===
-                                                                currentUserId
-                                                        }
-                                                        hidden={!canBan}
-                                                    >
-                                                        <Ban className="mr-1 h-4 w-4" />
-                                                        Ban
-                                                    </Button>
-                                                )}
-                                                {canListSessions ? (
-                                                    <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        title="Where this account is signed in"
-                                                        onClick={() => {
-                                                            setSessionsTarget({
-                                                                id: user.id,
-                                                                name: user.name,
-                                                            })
-                                                        }}
-                                                    >
-                                                        Sessions
-                                                    </Button>
-                                                ) : null}
-                                                {canSetPassword ? (
-                                                    <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        title="Set a temporary password (needs a fresh passkey verification)"
-                                                        onClick={() => {
-                                                            setPasswordTarget({
-                                                                id: user.id,
-                                                                name: user.name,
-                                                            })
-                                                        }}
-                                                        disabled={
-                                                            actionLoading.setPassword
-                                                        }
-                                                    >
-                                                        Password
-                                                    </Button>
-                                                ) : null}
-                                                <Button
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    title="Act as this user (read-only, needs a fresh passkey verification)"
-                                                    onClick={() => {
-                                                        setImpersonateTarget({
-                                                            id: user.id,
-                                                            name: user.name,
-                                                        })
-                                                    }}
-                                                    disabled={
-                                                        actionLoading.impersonate ||
-                                                        user.id ===
-                                                            currentUserId
-                                                    }
-                                                    hidden={!canImpersonate}
-                                                >
-                                                    <Eye className="mr-1 h-4 w-4" />
-                                                    Impersonate
-                                                </Button>
-                                                <Button
-                                                    size="sm"
-                                                    variant="destructive"
-                                                    onClick={() => {
-                                                        handleRemove(user.id)
-                                                    }}
-                                                    disabled={
-                                                        actionLoading.remove ||
-                                                        user.id ===
-                                                            currentUserId
-                                                    }
-                                                >
-                                                    <UserX className="mr-1 h-4 w-4" />
-                                                    Remove
-                                                </Button>
-                                            </div>
-                                        </TableCell>
-                                    </TableRow>
-                                ))
-                            )}
-                        </TableBody>
-                    </Table>
+                                        <ShieldCheck className="mr-1 h-4 w-4" />
+                                        Unban
+                                    </Button>
+                                ) : (
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                            handleBanClick({
+                                                id: user.id,
+                                                name: user.name,
+                                            })
+                                        }}
+                                        disabled={
+                                            actionLoading.ban ||
+                                            user.id === currentUserId
+                                        }
+                                        hidden={!canBan}
+                                    >
+                                        <Ban className="mr-1 h-4 w-4" />
+                                        Ban
+                                    </Button>
+                                )}
+                                {canListSessions ? (
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        title="Where this account is signed in"
+                                        onClick={() => {
+                                            setSessionsTarget({
+                                                id: user.id,
+                                                name: user.name,
+                                            })
+                                        }}
+                                    >
+                                        Sessions
+                                    </Button>
+                                ) : null}
+                                {canSetPassword ? (
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        title="Set a temporary password (needs a fresh passkey verification)"
+                                        onClick={() => {
+                                            setPasswordTarget({
+                                                id: user.id,
+                                                name: user.name,
+                                            })
+                                        }}
+                                        disabled={actionLoading.setPassword}
+                                    >
+                                        Password
+                                    </Button>
+                                ) : null}
+                                <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    title="Act as this user (read-only, needs a fresh passkey verification)"
+                                    onClick={() => {
+                                        setImpersonateTarget({
+                                            id: user.id,
+                                            name: user.name,
+                                        })
+                                    }}
+                                    disabled={
+                                        actionLoading.impersonate ||
+                                        user.id === currentUserId
+                                    }
+                                    hidden={!canImpersonate}
+                                >
+                                    <Eye className="mr-1 h-4 w-4" />
+                                    Impersonate
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    variant="destructive"
+                                    onClick={() => {
+                                        handleRemove(user.id)
+                                    }}
+                                    disabled={
+                                        actionLoading.remove ||
+                                        user.id === currentUserId
+                                    }
+                                >
+                                    <UserX className="mr-1 h-4 w-4" />
+                                    Remove
+                                </Button>
+                            </>
+                        )}
+                    />
 
                     <div className="mt-4 flex items-center justify-between border-t pt-4">
                         <div className="text-muted-foreground text-sm">
@@ -724,9 +709,11 @@ function SettingsUsersPage() {
                                 variant="outline"
                                 size="sm"
                                 onClick={() => {
-                                    setPage((p) => Math.max(0, p - 1))
+                                    setQuery({
+                                        page: Math.max(1, query.page - 1),
+                                    })
                                 }}
-                                disabled={page === 0 || isLoading}
+                                disabled={query.page === 1 || isLoading}
                             >
                                 Previous
                             </Button>
@@ -734,7 +721,7 @@ function SettingsUsersPage() {
                                 variant="outline"
                                 size="sm"
                                 onClick={() => {
-                                    setPage((p) => p + 1)
+                                    setQuery({ page: query.page + 1 })
                                 }}
                                 disabled={!hasNextPage || isLoading}
                             >
@@ -744,6 +731,7 @@ function SettingsUsersPage() {
                     </div>
                 </CardContent>
             </Card>
+            )}
 
             {selectedUser ? (
                 <BanUserDialog
@@ -795,15 +783,20 @@ function SettingsUsersPage() {
                 />
             ) : null}
             {removeTarget ? (
-                <RemoveUserDialog
-                    user={removeTarget}
+                <ConfirmDestructive
+                    level="consequence"
+                    open
+                    onOpenChange={(open) => {
+                        if (!open) setRemoveTarget(null)
+                    }}
+                    title={`Remove ${removeTarget.name}?`}
+                    objectName={removeTarget.name}
+                    consequence="Their account is deleted permanently and they lose access immediately. This cannot be undone. To only suspend access, ban them instead."
+                    confirmLabel={`Remove ${removeTarget.name}`}
+                    cancelLabel="Keep user"
+                    pendingLabel="Removing…"
                     pending={actionLoading.remove}
-                    onClose={() => {
-                        setRemoveTarget(null)
-                    }}
-                    onConfirm={() => {
-                        void confirmRemove()
-                    }}
+                    onConfirm={() => void confirmRemove()}
                 />
             ) : null}
             {sessionsTarget ? (

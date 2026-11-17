@@ -13,14 +13,6 @@ import {
     CardHeader,
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@n0safe-labs/ui/components/shadcn/dialog'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 import {
     Table,
@@ -31,88 +23,29 @@ import {
     TableRow,
 } from '@n0safe-labs/ui/components/shadcn/table'
 
-import { PERMISSIONS } from '@deployer/auth/authz'
+import { PERMISSIONS, isPermission } from '@deployer/auth/authz'
 
 import { PageErrorState, PageHeader } from '@/components/dashboard'
+import { ConfirmDestructive } from '@/components/forms'
 import {
     useDeleteRole,
     useManagedRoles,
     type ManagedRole,
 } from '@/domains/roles/hooks'
+import { useRoleHolderCounts } from '@/domains/role/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 
 import { RoleDialog, type PermissionGroup } from './_components/role-dialog'
 
-/**
- * Destructive confirm for a custom role. The catalogue read carries no holder count (the user-list contract has no role
- * filter), so the dialog says what the server enforces instead of inventing a number: a role still held is refused.
- */
-function DeleteRoleDialog({
-    role,
-    onClose,
-    onConfirm,
-}: {
+/** The granted capabilities with the catalog's own description. A key the catalog does not define is dropped, never
+ * rendered as if it granted something. */
+function grantedCapabilities(
     role: ManagedRole
-    onClose: () => void
-    onConfirm: () => Promise<void>
-}) {
-    const [pending, setPending] = useState(false)
-    const [error, setError] = useState<string | null>(null)
-
-    const submit = async () => {
-        setPending(true)
-        setError(null)
-        try {
-            await onConfirm()
-        } catch (cause) {
-            setError(getErrorMessage(cause))
-        } finally {
-            setPending(false)
-        }
-    }
-
-    return (
-        <Dialog
-            open
-            onOpenChange={(open) => {
-                if (!open) onClose()
-            }}
-        >
-            <DialogContent>
-                <DialogHeader>
-                    <DialogTitle>Delete {role.label}?</DialogTitle>
-                    <DialogDescription>
-                        The role is removed permanently. Accounts that still
-                        hold it would lose every capability it grants, so the
-                        server refuses to delete a role that is still in use —
-                        reassign those accounts first.
-                    </DialogDescription>
-                </DialogHeader>
-                {error === null ? null : (
-                    <p role="alert" className="text-destructive text-sm">
-                        {error}
-                    </p>
-                )}
-                <DialogFooter>
-                    <Button
-                        variant="outline"
-                        onClick={onClose}
-                        disabled={pending}
-                    >
-                        Keep role
-                    </Button>
-                    <Button
-                        variant="destructive"
-                        onClick={() => void submit()}
-                        disabled={pending}
-                    >
-                        {pending ? 'Deleting…' : `Delete ${role.label}`}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
-    )
+): { key: string; description: string }[] {
+    return role.permissions
+        .filter(isPermission)
+        .map((key) => ({ key, description: PERMISSIONS[key].description }))
 }
 
 /**
@@ -131,8 +64,19 @@ export function SettingsRolesView() {
     const [creating, setCreating] = useState(false)
     const [editing, setEditing] = useState<ManagedRole | null>(null)
     const [deleting, setDeleting] = useState<ManagedRole | null>(null)
+    const [deleteError, setDeleteError] = useState<string | null>(null)
 
-    const roles = query.data?.data ?? []
+    // This page is the platform catalogue: project roles live on the project team page, and `user.role` (the column
+    // every count here reads) only ever holds a platform role.
+    const roles = (query.data?.data ?? []).filter(
+        (role) => role.scope === 'platform'
+    )
+    const canListUsers = useCan('user:list')
+    // One server count per role: the catalogue row carries no holder count, and a derived number would be a guess.
+    const { counts: holderCounts } = useRoleHolderCounts(
+        roles.map((role) => role.name),
+        { enabled: canListUsers }
+    )
 
     /** The catalog grouped by resource, with the action's own description as the hint. */
     const groups = useMemo<PermissionGroup[]>(() => {
@@ -154,10 +98,15 @@ export function SettingsRolesView() {
     /** Throws so the confirm dialog keeps itself open and shows the server's refusal (a held role is refused there). */
     const confirmDelete = async () => {
         if (deleting === null) return
-        await remove.mutateAsync({ params: { id: deleting.id } })
-        toast.success(`Deleted ${deleting.label}`)
-        setDeleting(null)
-        void query.refetch()
+        setDeleteError(null)
+        try {
+            await remove.mutateAsync({ params: { id: deleting.id } })
+            toast.success(`Deleted ${deleting.label}`)
+            setDeleting(null)
+            void query.refetch()
+        } catch (cause) {
+            setDeleteError(getErrorMessage(cause))
+        }
     }
 
     if (!canManageSettings) {
@@ -200,8 +149,10 @@ export function SettingsRolesView() {
                     <CardHeader>
                         <CardTitle>Catalogue</CardTitle>
                         <CardDescription>
-                            Ordered strongest first. `rank` is what answers
-                            &quot;may this actor act on that account&quot;.
+                            Ordered strongest first. Expand a role to read what
+                            it grants, with the catalog&apos;s own description.
+                            Accounts is the blast radius: how many people would
+                            gain or lose access if this role changed.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="p-0">
@@ -220,15 +171,19 @@ export function SettingsRolesView() {
                                     <TableRow>
                                         <TableHead>Role</TableHead>
                                         <TableHead>Slug</TableHead>
-                                        <TableHead>Rank</TableHead>
-                                        <TableHead>Permissions</TableHead>
+                                        <TableHead>Accounts</TableHead>
+                                        <TableHead>Capabilities</TableHead>
                                         <TableHead className="text-right">
                                             Actions
                                         </TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {roles.map((role) => (
+                                    {roles.map((role) => {
+                                        const capabilities =
+                                            grantedCapabilities(role)
+                                        const holders = holderCounts[role.name]
+                                        return (
                                         <TableRow key={role.id}>
                                             <TableCell>
                                                 <span className="font-medium">
@@ -252,11 +207,45 @@ export function SettingsRolesView() {
                                             <TableCell className="font-mono text-xs">
                                                 {role.name}
                                             </TableCell>
-                                            <TableCell>{role.rank}</TableCell>
-                                            <TableCell className="text-muted-foreground text-xs">
-                                                {role.permissions.length === 0
-                                                    ? 'none'
-                                                    : `${String(role.permissions.length)} granted`}
+                                            <TableCell
+                                                title={
+                                                    canListUsers
+                                                        ? undefined
+                                                        : 'Needs user:list to count the accounts holding a role.'
+                                                }
+                                            >
+                                                {holderCounts[role.name] ??
+                                                    '—'}
+                                            </TableCell>
+                                            <TableCell className="text-muted-foreground max-w-72 text-xs">
+                                                {capabilities.length === 0 ? (
+                                                    <span>none</span>
+                                                ) : (
+                                                    <details>
+                                                        <summary className="cursor-pointer">
+                                                            {capabilities.length}{' '}
+                                                            granted
+                                                        </summary>
+                                                        <ul className="mt-1 space-y-0.5">
+                                                            {capabilities.map(
+                                                                ({
+                                                                    key,
+                                                                    description,
+                                                                }) => (
+                                                                    <li key={key}>
+                                                                        <span className="font-mono">
+                                                                            {key}
+                                                                        </span>{' '}
+                                                                        —{' '}
+                                                                        {
+                                                                            description
+                                                                        }
+                                                                    </li>
+                                                                )
+                                                            )}
+                                                        </ul>
+                                                    </details>
+                                                )}
                                             </TableCell>
                                             <TableCell className="text-right">
                                                 {canWrite && !role.isSystem ? (
@@ -274,7 +263,16 @@ export function SettingsRolesView() {
                                                             size="sm"
                                                             variant="destructive"
                                                             disabled={
-                                                                remove.isPending
+                                                                remove.isPending ||
+                                                                (holders !==
+                                                                    undefined &&
+                                                                    holders > 0)
+                                                            }
+                                                            title={
+                                                                holders ===
+                                                                    undefined
+                                                                    ? undefined
+                                                                    : `${String(holders)} ${holders === 1 ? 'account holds' : 'accounts hold'} this role — reassign ${holders === 1 ? 'it' : 'them'} first.`
                                                             }
                                                             aria-label={`Delete ${role.label}`}
                                                             onClick={() => {
@@ -291,7 +289,8 @@ export function SettingsRolesView() {
                                                 )}
                                             </TableCell>
                                         </TableRow>
-                                    ))}
+                                        )
+                                    })}
                                 </TableBody>
                             </Table>
                         )}
@@ -302,6 +301,7 @@ export function SettingsRolesView() {
             {creating ? (
                 <RoleDialog
                     groups={groups}
+                    templates={roles}
                     onClose={() => {
                         setCreating(false)
                     }}
@@ -311,18 +311,56 @@ export function SettingsRolesView() {
                 <RoleDialog
                     role={editing}
                     groups={groups}
+                    holderCount={holderCounts[editing.name]}
                     onClose={() => {
                         setEditing(null)
                     }}
                 />
             )}
+            {/* The consequence is the server count for this role, read through the same `user.count` the API refuses on:
+                a held role cannot be deleted, and the dialog says so before the click. */}
             {deleting === null ? null : (
-                <DeleteRoleDialog
-                    role={deleting}
-                    onClose={() => {
+                <ConfirmDestructive
+                    level="consequence"
+                    open
+                    onOpenChange={(open) => {
+                        if (open) return
                         setDeleting(null)
+                        setDeleteError(null)
                     }}
-                    onConfirm={confirmDelete}
+                    title={`Delete ${deleting.label}?`}
+                    objectName={deleting.label}
+                    consequence={
+                        holderCounts[deleting.name] === undefined ? (
+                            'The role is removed permanently. Accounts that still hold it would lose every capability it grants, so the server refuses to delete a role that is still in use — reassign those accounts first.'
+                        ) : holderCounts[deleting.name] === 0 ? (
+                            'Nobody holds this role. It is removed permanently and cannot be restored; the code seed only recreates built-in roles.'
+                        ) : (
+                            <>
+                                Held by{' '}
+                                <strong className="text-foreground">
+                                    {holderCounts[deleting.name]}{' '}
+                                    {holderCounts[deleting.name] === 1
+                                        ? 'account'
+                                        : 'accounts'}
+                                </strong>{' '}
+                                — reassign them first. Deletion is refused while
+                                a role is in use, because those accounts would
+                                lose every capability it grants.
+                            </>
+                        )
+                    }
+                    blockedReason={
+                        (holderCounts[deleting.name] ?? 0) > 0
+                            ? `${String(holderCounts[deleting.name] ?? 0)} still hold this role`
+                            : null
+                    }
+                    confirmLabel={`Delete ${deleting.label}`}
+                    cancelLabel="Keep role"
+                    pendingLabel="Deleting…"
+                    pending={remove.isPending}
+                    error={deleteError}
+                    onConfirm={() => void confirmDelete()}
                 />
             )}
         </div>

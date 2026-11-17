@@ -133,6 +133,8 @@ vi.mock('@/routes', () => ({
 vi.mock('@/domains/setup/endpoints', () => ({
     setupEndpoints: {
         getState: { call: vi.fn() },
+        getNodeStatus: { call: vi.fn() },
+        getPostSetupDestination: { call: vi.fn() },
     },
 }))
 
@@ -176,6 +178,28 @@ vi.mock('./_component/ErrorScreen', () => ({
     ErrorScreen: ({ message }: { message: string }) => <div>{message}</div>,
 }))
 
+// The completion report runs the platform verification (server poll + browser
+// probes) and has its own coverage; the page test only pins the server-side
+// branch that decides between the wizard and that report.
+vi.mock('./_component/SetupComplete', () => ({
+    SetupComplete: ({
+        destination,
+        node,
+        couldNotCheck,
+    }: {
+        destination: { url: string } | null
+        node: { strategy: string | null } | null
+        couldNotCheck: string[]
+    }) => (
+        <div>
+            <p>Setup report</p>
+            <p>{destination?.url ?? 'no destination'}</p>
+            <p>{node?.strategy ?? 'no node'}</p>
+            <p>{couldNotCheck.join(' | ')}</p>
+        </div>
+    ),
+}))
+
 import SetupPage from './page'
 const SetupPageLoose = SetupPage as unknown as React.ComponentType<{
     params?: Record<string, never>
@@ -192,20 +216,42 @@ describe('Setup page', () => {
         vi.clearAllMocks()
     })
 
-    it('redirects to signin when setup is already completed', async () => {
-        mocks.safe.mockResolvedValue([
-            null, // error
-            {
-                needsSetup: false,
-                state: 'completed',
-                strategy: 'local',
-                currentStep: null,
-                progressPercent: 100,
-                steps: [],
-                completedAt: new Date(),
-            },
-            true, // isDefined
-        ])
+    it('renders the completion report when setup is already done', async () => {
+        // Three reads in order: state, node config, post-setup destination.
+        mocks.safe
+            .mockResolvedValueOnce([
+                null,
+                {
+                    needsSetup: false,
+                    state: 'completed',
+                    strategy: 'local',
+                    currentStep: null,
+                    progressPercent: 100,
+                    steps: [],
+                    completedAt: new Date(),
+                },
+                true,
+            ])
+            .mockResolvedValueOnce([
+                null,
+                {
+                    isConfigured: true,
+                    nodeId: '00000000-0000-4000-8000-000000000000',
+                    strategy: 'local',
+                    meshUrlsSnapshot: [],
+                    configuredAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+                true,
+            ])
+            .mockResolvedValueOnce([
+                null,
+                {
+                    kind: 'dashboard',
+                    url: 'https://web.example.com/',
+                    managedWebEnabled: true,
+                },
+                true,
+            ])
 
         render(
             <SetupPageLoose
@@ -215,8 +261,50 @@ describe('Setup page', () => {
         )
 
         await waitFor(() => {
-            expect(mocks.redirect).toHaveBeenCalled()
+            expect(screen.getByText('Setup report')).toBeInTheDocument()
         })
+        // The old blind redirect to sign-in is gone: a completed install gets
+        // the report, and its way out is gated on verification inside it.
+        expect(mocks.redirect).not.toHaveBeenCalled()
+        expect(screen.getByText('https://web.example.com/')).toBeInTheDocument()
+        expect(screen.getByText('local')).toBeInTheDocument()
+    })
+
+    it('states a failed read instead of inventing a destination', async () => {
+        mocks.safe
+            .mockResolvedValueOnce([
+                null,
+                {
+                    needsSetup: false,
+                    state: 'completed',
+                    strategy: 'local',
+                    currentStep: null,
+                    progressPercent: 100,
+                    steps: [],
+                    completedAt: new Date(),
+                },
+                true,
+            ])
+            .mockResolvedValueOnce([
+                { code: 'INTERNAL_SERVER_ERROR', message: 'node unreadable' },
+                undefined,
+                true,
+            ])
+            .mockResolvedValueOnce([
+                { code: 'INTERNAL_SERVER_ERROR', message: 'no destination' },
+                undefined,
+                true,
+            ])
+
+        render(<SetupPageLoose params={{}} searchParams={{}} />)
+
+        await waitFor(() => {
+            expect(screen.getByText('Setup report')).toBeInTheDocument()
+        })
+        expect(screen.getByText('no destination')).toBeInTheDocument()
+        expect(
+            screen.getByText(/Could not read the node config: node unreadable/)
+        ).toBeInTheDocument()
     })
 
     it('shows setup wizard when setup is needed', async () => {

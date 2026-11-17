@@ -334,7 +334,13 @@ function AddNodeDialogBody({
                 {canManage ? (
                     <div className="space-y-2 border-t pt-3">
                         <p className="text-sm font-medium">
-                            Join tokens from this node
+                            Join tokens issued by this process
+                        </p>
+                        <p className="text-muted-foreground text-xs">
+                            The list lives in the API process that issued the
+                            token. After a restart the token is still governed by
+                            the agent&apos;s expiry, but it can no longer be
+                            listed or revoked here.
                         </p>
                         <JoinTokensList />
                     </div>

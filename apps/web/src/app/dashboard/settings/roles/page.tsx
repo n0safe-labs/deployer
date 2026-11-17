@@ -1,10 +1,16 @@
 import { PageFrame } from '@/components/dashboard'
 import { roleEndpoints } from '@/domains/roles/endpoints'
+import { pageMetadata } from '@/lib/page-metadata'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
 import { AuthDashboardSettingsRoles } from '@/routes'
 
 import { SettingsRolesView } from './roles-view'
+
+export const metadata = pageMetadata(
+    'Roles',
+    'What each platform role can do, and the custom roles narrowed from them'
+)
 
 /**
  * Settings → Roles.

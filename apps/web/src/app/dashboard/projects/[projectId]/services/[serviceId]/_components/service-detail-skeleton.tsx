@@ -17,7 +17,19 @@ export function ServiceDetailSkeleton() {
                     <Skeleton className="h-4 w-40" />
                 </div>
             </div>
-            <Skeleton className="h-12 w-full rounded-xl" />
+            <ServiceDetailContentSkeleton />
+        </div>
+    )
+}
+
+/**
+ * Body-only shape: the content area, no header or section-nav bones. The route
+ * `loading.tsx` renders inside the layout's real header and section nav, so
+ * painting either again would double them.
+ */
+export function ServiceDetailContentSkeleton() {
+    return (
+        <div className="space-y-6">
             <Skeleton className="h-96 w-full rounded-xl" />
         </div>
     )

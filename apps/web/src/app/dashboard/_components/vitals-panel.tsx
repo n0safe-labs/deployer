@@ -6,7 +6,6 @@ import {
     Globe,
     HardDrive,
     Info,
-    ShieldCheck,
     Waypoints,
     type LucideIcon,
 } from 'lucide-react'
@@ -20,8 +19,6 @@ import { Panel, PanelHeader } from './panel'
 import type { ReactNode } from 'react'
 
 export interface Vitals {
-    nodes?: { live: number; total: number }
-    managers?: number
     exposure?: { label: string; hint: string }
     mesh?: { members: number; up: boolean }
     /** Only set when the metrics source is real (`dataSource !== 'unavailable'`). */
@@ -76,15 +73,6 @@ function Row({ row }: { row: VitalRow }) {
 export function VitalsPanel({ vitals }: { vitals: Vitals }) {
     const rows: VitalRow[] = []
 
-    if (vitals.managers !== undefined) {
-        rows.push({
-            key: 'managers',
-            icon: ShieldCheck,
-            label: 'Managers',
-            value: vitals.managers,
-            help: 'Swarm managers hold the cluster state. Keep an odd number (3 or 5) so a majority (quorum) survives a failure.',
-        })
-    }
     if (vitals.exposure) {
         rows.push({
             key: 'exposure',
@@ -138,7 +126,7 @@ export function VitalsPanel({ vitals }: { vitals: Vitals }) {
         <Panel>
             <PanelHeader
                 title="Platform"
-                meta="nodes · edge · this machine"
+                meta="edge · this machine"
                 action={
                     vitals.system ? (
                         <DashboardAnalytics.Link className="text-muted-foreground hover:text-foreground inline-flex items-center gap-0.5 text-xs font-medium">

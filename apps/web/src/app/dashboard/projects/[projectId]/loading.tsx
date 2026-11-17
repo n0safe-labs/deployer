@@ -1,22 +1,8 @@
-import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
-
 /**
  * Project detail loading state.
- * Shown while the project shell (URL params + project data) streams in.
- * Mirrors the project layout: back button + header, tab nav, content.
+ *
+ * One source with the layout's Suspense fallback (`ProjectDetailSkeleton`), but
+ * this boundary renders inside the layout's real header, so it only paints the
+ * body shape — header bones here would be a second header.
  */
-export default function ProjectDetailLoading() {
-    return (
-        <div className="space-y-6">
-            <div className="flex items-center gap-4">
-                <Skeleton className="h-10 w-10 rounded-lg" />
-                <div className="space-y-2">
-                    <Skeleton className="h-6 w-48" />
-                    <Skeleton className="h-4 w-72" />
-                </div>
-            </div>
-            <Skeleton className="h-12 w-full rounded-xl" />
-            <Skeleton className="h-96 w-full rounded-xl" />
-        </div>
-    )
-}
+export { ProjectDetailContentSkeleton as default } from './_components/project-detail-skeleton'

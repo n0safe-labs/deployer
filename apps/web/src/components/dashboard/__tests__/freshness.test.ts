@@ -17,7 +17,7 @@ describe('formatTimeAgo', () => {
     })
 
     it('counts seconds, minutes, hours and days', () => {
-        expect(formatTimeAgo(NOW - 12_000, NOW)).toBe('12 s ago')
+        expect(formatTimeAgo(NOW - 50_000, NOW)).toBe('50s ago')
         expect(formatTimeAgo(NOW - 3 * 60_000, NOW)).toBe('3 min ago')
         expect(formatTimeAgo(NOW - 2 * 3_600_000, NOW)).toBe('2 h ago')
         expect(formatTimeAgo(NOW - 4 * 86_400_000, NOW)).toBe('4 d ago')

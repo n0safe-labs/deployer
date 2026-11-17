@@ -18,11 +18,13 @@ import { AuthDashboardNodesNodeId } from '@/routes'
 
 import { CopyButton } from '../../network/_components/copy-button'
 import { Age } from '../../network/_components/network-copy'
+import { formatCpu, formatMemory } from '../_utils/capacity'
 
 import { EngineBadge } from './engine-badge'
 import { NodeActionsMenu } from './node-actions-menu'
 import { PresenceBadge } from './presence-badge'
 
+import type { CapacityAmount, CapacityCeiling } from '../_utils/capacity'
 import type {
     LifecycleNode,
     NodeLifecycleAction,
@@ -40,6 +42,10 @@ export interface NodeRow {
     engineState: NodeEngineState | null
     /** The Swarm node behind this registry row, when the engine knows one. */
     lifecycle: LifecycleNode | null
+    /** Fleet-recorded ceiling; null means none set, not zero. */
+    ceiling: CapacityCeiling
+    /** Reserved budget summed from this node's allocations. */
+    reserved: CapacityAmount
 }
 
 export function nodeLabel(row: {
@@ -105,6 +111,7 @@ export function NodesTable({
                     <TableHead>Node</TableHead>
                     <TableHead>Presence</TableHead>
                     <TableHead>Engine</TableHead>
+                    <TableHead>Capacity</TableHead>
                     <TableHead>Registry</TableHead>
                     <TableHead>Last seen</TableHead>
                     <TableHead className="text-right">Open</TableHead>
@@ -142,6 +149,37 @@ export function NodesTable({
                             </TableCell>
                             <TableCell>
                                 <EngineBadge state={row.engineState} />
+                            </TableCell>
+                            <TableCell className="text-sm tabular-nums">
+                                {row.ceiling.cpuMillicores === null &&
+                                row.ceiling.memoryMb === null ? (
+                                    <span
+                                        className="text-muted-foreground text-xs"
+                                        title="No capacity ceiling is recorded for this node."
+                                    >
+                                        no ceiling
+                                    </span>
+                                ) : (
+                                    <div className="flex flex-col gap-0.5">
+                                        <span>
+                                            {formatCpu(
+                                                row.reserved.cpuMillicores
+                                            )}{' '}
+                                            /{' '}
+                                            {formatCpu(
+                                                row.ceiling.cpuMillicores
+                                            )}
+                                        </span>
+                                        <span className="text-muted-foreground text-xs">
+                                            {formatMemory(row.reserved.memoryMb)}{' '}
+                                            /{' '}
+                                            {formatMemory(
+                                                row.ceiling.memoryMb
+                                            )}{' '}
+                                            reserved
+                                        </span>
+                                    </div>
+                                )}
                             </TableCell>
                             <TableCell>
                                 <RegistryStatus status={row.status} />

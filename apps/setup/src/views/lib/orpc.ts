@@ -21,6 +21,7 @@ import {
 import { fetchWithTimeout } from '@deployer/orpc-utils/client/fetch-with-timeout'
 
 import { appContract, type AppContract } from './app-contract'
+import { SetupClaimLinkPlugin } from './claim'
 
 import type { ContractRouterClient } from '@orpc/contract'
 
@@ -47,7 +48,12 @@ export const orpcClient = createORPCClient<ViewsORPCClient>(
         // ObservableLinkPlugin is what makes the SSE progress stream usable from
         // TanStack Query (`experimental_streamedObservableOptions`). Without it the
         // setup wizard could not subscribe to its own provisioning events.
-        plugins: [new ObservableLinkPlugin(appContract)],
+        // SetupClaimLinkPlugin carries the installer's `?claim=` token on every
+        // mutating setup call — see `./claim.ts`.
+        plugins: [
+            new SetupClaimLinkPlugin(),
+            new ObservableLinkPlugin(appContract),
+        ],
     })
 )
 

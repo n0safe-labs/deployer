@@ -2,6 +2,7 @@
 
 import { Boxes } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { DataTable } from '@n0safe-labs/ui/components/data-table/data-table'
@@ -17,6 +18,7 @@ import {
     useDockerDeploymentList,
     useDockerImageEventsStream,
     useDockerImageListSuspense,
+    useDockerPruneImages,
 } from '@/domains/docker/hooks'
 
 import { DockerEngineError } from '../_components/docker-engine-error'
@@ -24,6 +26,7 @@ import { DockerImageDetailModal } from '../_components/docker-image-detail-modal
 import { DockerPageSkeleton } from '../_components/docker-loading-states'
 
 import { ImagesToolbar } from './_components/images-toolbar'
+import { PruneImagesDialog } from './_components/prune-images-dialog'
 import {
     createImageColumns,
     createImageSubRowColumns,
@@ -34,7 +37,7 @@ import {
     buildImageActiveFilterChips,
     mapImageSortByToTableSort,
 } from './filter-config'
-import { buildImageGroupRows, type ImageGroupRow } from './models'
+import { buildImageGroupRows, formatBytes, type ImageGroupRow } from './models'
 
 import type { ColumnDef } from '@tanstack/react-table'
 
@@ -130,6 +133,39 @@ export function ImagesView() {
         void deploymentQuery.refetch()
     }
 
+    // Dangling = untagged. `image.tag === null` is how the engine mapping reports
+    // `<none>:<none>`; the engine only prunes those unless told otherwise.
+    const pruneCandidates = useMemo(
+        () => imageEntities.filter((image) => image.tag === null),
+        [imageEntities]
+    )
+    const pruneBytes = useMemo(
+        () =>
+            pruneCandidates.reduce(
+                (sum, image) => sum + (image.sizeBytes ?? 0),
+                0
+            ),
+        [pruneCandidates]
+    )
+    const [pruneOpen, setPruneOpen] = useState(false)
+    const pruneMutation = useDockerPruneImages({
+        onSuccess: (result) => {
+            toast.success(
+                result.reclaimedBytes > 0
+                    ? `Freed ${formatBytes(result.reclaimedBytes)}`
+                    : 'Nothing to reclaim',
+                {
+                    description:
+                        result.deleted.length === 0
+                            ? 'The engine removed no image entries.'
+                            : `${String(result.deleted.length)} image ${result.deleted.length === 1 ? 'entry' : 'entries'} removed by the engine.`,
+                }
+            )
+            setPruneOpen(false)
+            refresh()
+        },
+    })
+
     return (
         <div className="space-y-4">
             {loadError ? (
@@ -154,6 +190,11 @@ export function ImagesView() {
                     }}
                     onRefresh={refresh}
                     isRefreshing={isRefreshing}
+                    onPrune={() => {
+                        pruneMutation.reset()
+                        setPruneOpen(true)
+                    }}
+                    pruneCount={pruneCandidates.length}
                     chips={buildImageActiveFilterChips({
                         q: searchTerm,
                         view: savedView,
@@ -287,13 +328,30 @@ export function ImagesView() {
                                 0
                             )}
                         />
+                        <StatStripItem
+                            label="Prunable"
+                            value={pruneCandidates.length}
+                            hint={
+                                pruneCandidates.length > 0
+                                    ? `up to ${formatBytes(pruneBytes)}`
+                                    : undefined
+                            }
+                        />
                     </StatStrip>
-                    <p className="text-muted-foreground mt-2 text-xs">
-                        Removing and pruning images is not available from
-                        the dashboard yet; use the node&apos;s Docker CLI.
-                    </p>
                 </div>
             </section>
+
+            <PruneImagesDialog
+                open={pruneOpen}
+                onOpenChange={setPruneOpen}
+                count={pruneCandidates.length}
+                bytes={pruneBytes}
+                pending={pruneMutation.isPending}
+                error={pruneMutation.error}
+                onConfirm={() => {
+                    pruneMutation.mutate({ all: false })
+                }}
+            />
 
             {inspectImageId ? (
                 <DockerImageDetailModal

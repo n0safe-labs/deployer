@@ -16,7 +16,19 @@ export function ProjectDetailSkeleton() {
                     <Skeleton className="h-4 w-72" />
                 </div>
             </div>
-            <Skeleton className="h-12 w-full rounded-xl" />
+            <ProjectDetailContentSkeleton />
+        </div>
+    )
+}
+
+/**
+ * Body-only shape: the content area, no header or tab bones. The route
+ * `loading.tsx` renders inside the layout's real header and section nav, so
+ * painting either again would double them.
+ */
+export function ProjectDetailContentSkeleton() {
+    return (
+        <div className="space-y-6">
             <Skeleton className="h-96 w-full rounded-xl" />
         </div>
     )

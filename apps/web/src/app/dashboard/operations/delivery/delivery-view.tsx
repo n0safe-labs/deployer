@@ -20,7 +20,6 @@ import {
     PageErrorState,
     PageHeader,
 } from '@/components/dashboard'
-import { NOTIFICATION_EVENTS } from '@/domains/notifications/events'
 import { useNotificationChannels } from '@/domains/notifications/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
@@ -60,7 +59,13 @@ function OperationsDeliveryPage() {
                 eyebrow="Operations"
                 title="Delivery"
                 description="Where alerts are delivered and which events each channel receives. A target is write-only: the list shows a mask, never the URL or secret."
-                badge={<Badge variant="secondary">{channels.length} channels</Badge>}
+                badge={
+                    query.data === undefined ? null : (
+                        <Badge variant="secondary">
+                            {channels.length} channels
+                        </Badge>
+                    )
+                }
                 actions={
                     <UseChannelDialog />
                 }
@@ -72,15 +77,18 @@ function OperationsDeliveryPage() {
                 <AlertDescription className="space-y-1">
                     <p>
                         Channels, event filters, enable/disable and the test send
-                        are real. An empty event filter means “every event”, which
-                        is why a fully-enabled row writes an empty list.
+                        are real. An empty event filter means “every event”; the
+                        grid writes it only when a row really covers everything.
                     </p>
                     <p>
-                        There is no inbox read, no email/Telegram/ntfy transport, no
-                        per-channel mute with expiry and no stored last-delivery
-                        status — the API records delivery attempts but exposes no
-                        procedure for them. Those controls are absent rather than
-                        simulated.
+                        There is no email, Telegram or ntfy transport, no
+                        per-channel mute and no digest or escalation rule: no
+                        approval-expiry or admission event is emitted, so there
+                        is nothing for a schedule or an escalation step to
+                        subscribe to yet. Delivery history is recorded but
+                        exposed by no procedure, so a channel is never shown as
+                        “connected” — only as the API's answer to a test you
+                        sent.
                     </p>
                 </AlertDescription>
             </Alert>
@@ -96,9 +104,9 @@ function OperationsDeliveryPage() {
                     <CardHeader>
                         <CardTitle>Channel × event</CardTitle>
                         <CardDescription>
-                            {NOTIFICATION_EVENTS.length} event types are emitted
-                            today. A channel with every switch on receives all of
-                            them, including ones added later.
+                            An empty filter means every event, including ones
+                            added later. A row with explicit switches off
+                            receives only the events it names.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="p-0">
@@ -127,8 +135,9 @@ function OperationsDeliveryPage() {
             )}
 
             <p className="text-muted-foreground text-xs">
-                The alert bell is a shell surface, not this page: there is no
-                procedure yet to count unread alerts from.
+                Test results are from this browser session. The API stores no
+                “verified” flag, so after a reload every row reads “not tested”
+                until you send again.
             </p>
         </div>
     )

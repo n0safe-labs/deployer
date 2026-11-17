@@ -9,6 +9,7 @@ import type {
     Granularity,
     ResourceKind,
     AggregationKind,
+    CompareMode,
 } from './types'
 
 type DeploymentTimeRange = '1d' | '3d' | '7d' | '30d' | '90d'
@@ -69,12 +70,14 @@ export function useResourceUsage(
 export function useDeploymentMetrics(
     timeRange: TimeRange,
     granularity: Granularity,
-    services?: string[]
+    services?: string[],
+    /** `previous` asks the producer for the preceding window's totals. */
+    compare?: CompareMode
 ) {
     return useQuery({
         ...analyticsEndpoints.getDeploymentMetricsStream.experimental_liveObservableOptions(
             {
-                input: { query: { timeRange, granularity, services } },
+                input: { query: { timeRange, granularity, services, compare } },
             }
         ),
     })

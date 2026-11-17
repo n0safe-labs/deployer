@@ -9,7 +9,7 @@ import {
     RefreshCw,
     ShieldAlert,
 } from 'lucide-react'
-import { Fragment, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import {
@@ -34,19 +34,15 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
-import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
 
 import { AUTH_AUDIT_ACTIONS } from '@deployer/auth/audit'
 
-import { PageErrorState, PageHeader } from '@/components/dashboard'
+import { PageHeader } from '@/components/dashboard'
+import { EmptyState } from '@/components/dashboard/EmptyState'
+import {
+    DataTableShell,
+    type DataTableColumn,
+} from '@/components/data-table/DataTableShell'
 import { useAuditEvents, useAuditExport } from '@/domains/audit/hooks'
 import { redactDetail } from '@/domains/audit/redact'
 import { auditSentence } from '@/domains/audit/sentence'
@@ -135,6 +131,86 @@ function OperationsAuditPage() {
             else next.add(id)
             return next
         })
+    }
+
+    type AuditRow = (typeof rows)[number]
+
+    const columns: DataTableColumn<AuditRow>[] = [
+        {
+            id: 'when',
+            header: 'When',
+            nowrap: true,
+            className: 'text-sm',
+            cell: (row) => formatDateTime(row.createdAt),
+        },
+        {
+            id: 'what',
+            header: 'What happened',
+            className: 'text-sm',
+            cell: (row) => (
+                <>
+                    <p>
+                        {auditSentence({
+                            action: row.action,
+                            targetId: row.targetId,
+                            actor: row.actorId ?? 'an unauthenticated caller',
+                        })}
+                    </p>
+                    <p className="text-muted-foreground font-mono text-xs">
+                        {row.action}
+                    </p>
+                </>
+            ),
+        },
+        {
+            id: 'actor',
+            header: 'Actor',
+            cell: (row) => <AuditActorCell actor={auditActor(row)} />,
+        },
+        {
+            id: 'target',
+            header: 'Target',
+            className: 'font-mono text-xs',
+            cell: (row) => row.targetId ?? '—',
+        },
+        {
+            id: 'source',
+            header: 'Source',
+            className: 'text-muted-foreground text-xs',
+            cell: (row) => row.ip ?? '—',
+        },
+    ]
+
+    /** The expanded detail: redacted key/value pairs, or a note that there are none. */
+    const detailRow = (row: AuditRow) => {
+        const entries = redactDetail(row.detail)
+        if (entries.length === 0) {
+            return (
+                <p className="text-muted-foreground text-xs">
+                    This event recorded no detail.
+                </p>
+            )
+        }
+        return (
+            <dl className="grid gap-1 text-xs">
+                {entries.map((entry) => (
+                    <div key={entry.key} className="flex gap-2">
+                        <dt className="text-muted-foreground w-40 shrink-0 font-mono">
+                            {entry.key}
+                        </dt>
+                        <dd className="font-mono">
+                            {entry.redacted ? (
+                                <span className="text-destructive">
+                                    (redacted — value never shown)
+                                </span>
+                            ) : (
+                                entry.value
+                            )}
+                        </dd>
+                    </div>
+                ))}
+            </dl>
+        )
     }
 
     return (
@@ -293,198 +369,87 @@ function OperationsAuditPage() {
                 </p>
             ) : null}
 
-            {query.isError ? (
-                <PageErrorState
-                    title="Could not read the audit log"
-                    message={getErrorMessage(query.error)}
-                    onRetry={() => void query.refetch()}
-                />
-            ) : (
-                <Card>
-                    <CardContent className="p-0">
-                        {query.isLoading ? (
-                            <div className="space-y-2 p-6">
-                                {Array.from({ length: 5 }, (_, index) => (
-                                    <Skeleton
-                                        key={index}
-                                        className="h-9 w-full"
-                                    />
-                                ))}
-                            </div>
-                        ) : (
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>When</TableHead>
-                                        <TableHead>What happened</TableHead>
-                                        <TableHead>Actor</TableHead>
-                                        <TableHead>Target</TableHead>
-                                        <TableHead>Source</TableHead>
-                                        <TableHead className="text-right">
-                                            Detail
-                                        </TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.map((row) => {
-                                        const open = expanded.has(row.id)
-                                        const entries = redactDetail(row.detail)
-                                        return (
-                                            <Fragment key={row.id}>
-                                                <TableRow>
-                                                    <TableCell className="text-sm whitespace-nowrap">
-                                                        {formatDateTime(
-                                                            row.createdAt
-                                                        )}
-                                                    </TableCell>
-                                                    <TableCell className="text-sm">
-                                                        <p>
-                                                            {auditSentence({
-                                                                action:
-                                                                    row.action,
-                                                                targetId:
-                                                                    row.targetId,
-                                                                actor:
-                                                                    row.actorId ??
-                                                                    'an unauthenticated caller',
-                                                            })}
-                                                        </p>
-                                                        <p className="text-muted-foreground font-mono text-xs">
-                                                            {row.action}
-                                                        </p>
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <AuditActorCell
-                                                            actor={auditActor(
-                                                                row
-                                                            )}
-                                                        />
-                                                    </TableCell>
-                                                    <TableCell className="font-mono text-xs">
-                                                        {row.targetId ?? '—'}
-                                                    </TableCell>
-                                                    <TableCell className="text-muted-foreground text-xs">
-                                                        {row.ip ?? '—'}
-                                                    </TableCell>
-                                                    <TableCell className="text-right">
-                                                        <div className="flex justify-end gap-1">
-                                                            <Button
-                                                                size="sm"
-                                                                variant="ghost"
-                                                                aria-expanded={
-                                                                    open
-                                                                }
-                                                                onClick={() => {
-                                                                    toggleExpanded(
-                                                                        row.id
-                                                                    )
-                                                                }}
-                                                            >
-                                                                {open ? (
-                                                                    <ChevronDown className="mr-1 size-3.5" />
-                                                                ) : (
-                                                                    <ChevronRight className="mr-1 size-3.5" />
-                                                                )}
-                                                                {entries.length ===
-                                                                0
-                                                                    ? 'none'
-                                                                    : `${String(entries.length)} field(s)`}
-                                                            </Button>
-                                                            <Button
-                                                                size="sm"
-                                                                variant="outline"
-                                                                disabled={
-                                                                    row.targetId ===
-                                                                    null
-                                                                }
-                                                                title={
-                                                                    row.targetId ===
-                                                                    null
-                                                                        ? 'This event names no target to join on'
-                                                                        : 'Every recorded event for this target'
-                                                                }
-                                                                onClick={() => {
-                                                                    setHistoryTarget(
-                                                                        row.targetId
-                                                                    )
-                                                                }}
-                                                            >
-                                                                <History className="mr-1 size-3.5" />
-                                                                History
-                                                            </Button>
-                                                        </div>
-                                                    </TableCell>
-                                                </TableRow>
-                                                {open ? (
-                                                    <TableRow>
-                                                        <TableCell
-                                                            colSpan={6}
-                                                            className="bg-muted/40"
-                                                        >
-                                                            {entries.length ===
-                                                            0 ? (
-                                                                <p className="text-muted-foreground text-xs">
-                                                                    This event
-                                                                    recorded no
-                                                                    detail.
-                                                                </p>
-                                                            ) : (
-                                                                <dl className="grid gap-1 text-xs">
-                                                                    {entries.map(
-                                                                        (
-                                                                            entry
-                                                                        ) => (
-                                                                            <div
-                                                                                key={
-                                                                                    entry.key
-                                                                                }
-                                                                                className="flex gap-2"
-                                                                            >
-                                                                                <dt className="text-muted-foreground w-40 shrink-0 font-mono">
-                                                                                    {
-                                                                                        entry.key
-                                                                                    }
-                                                                                </dt>
-                                                                                <dd className="font-mono">
-                                                                                    {entry.redacted ? (
-                                                                                        <span className="text-destructive">
-                                                                                            (redacted
-                                                                                            —
-                                                                                            value
-                                                                                            never
-                                                                                            shown)
-                                                                                        </span>
-                                                                                    ) : (
-                                                                                        entry.value
-                                                                                    )}
-                                                                                </dd>
-                                                                            </div>
-                                                                        )
-                                                                    )}
-                                                                </dl>
-                                                            )}
-                                                        </TableCell>
-                                                    </TableRow>
-                                                ) : null}
-                                            </Fragment>
-                                        )
-                                    })}
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell
-                                                colSpan={6}
-                                                className="text-muted-foreground py-8 text-center text-sm"
-                                            >
-                                                No events match these filters.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : null}
-                                </TableBody>
-                            </Table>
-                        )}
-                    </CardContent>
-                </Card>
-            )}
+            <Card>
+                <CardContent>
+                    <DataTableShell
+                        label="Audit events"
+                        rows={rows}
+                        columns={columns}
+                        rowKey={(row) => String(row.id)}
+                        isLoading={query.isLoading}
+                        isFetching={query.isFetching}
+                        error={query.error}
+                        onRetry={() => {
+                            void query.refetch()
+                        }}
+                        stickyHeader
+                        rowActionsHeader="Detail"
+                        filtered={{
+                            active:
+                                action !== '' ||
+                                actorId !== '' ||
+                                targetId !== '',
+                            onClear: () => {
+                                setAction('')
+                                setActorId('')
+                                setTargetId('')
+                            },
+                            label: 'No events match these filters.',
+                        }}
+                        empty={
+                            <EmptyState
+                                icon={History}
+                                title="No events recorded yet"
+                                description="Authentication and administration actions appear here as they happen."
+                            />
+                        }
+                        rowActions={(row) => {
+                            const open = expanded.has(row.id)
+                            const entries = redactDetail(row.detail)
+                            return (
+                                <>
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        aria-expanded={open}
+                                        onClick={() => {
+                                            toggleExpanded(row.id)
+                                        }}
+                                    >
+                                        {open ? (
+                                            <ChevronDown className="mr-1 size-3.5" />
+                                        ) : (
+                                            <ChevronRight className="mr-1 size-3.5" />
+                                        )}
+                                        {entries.length === 0
+                                            ? 'none'
+                                            : `${String(entries.length)} field(s)`}
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={row.targetId === null}
+                                        title={
+                                            row.targetId === null
+                                                ? 'This event names no target to join on'
+                                                : 'Every recorded event for this target'
+                                        }
+                                        onClick={() => {
+                                            setHistoryTarget(row.targetId)
+                                        }}
+                                    >
+                                        <History className="mr-1 size-3.5" />
+                                        History
+                                    </Button>
+                                </>
+                            )
+                        }}
+                        subRow={(row) =>
+                            expanded.has(row.id) ? detailRow(row) : null
+                        }
+                    />
+                </CardContent>
+            </Card>
 
             {query.hasNextPage ? (
                 <div className="flex justify-center">

@@ -36,16 +36,50 @@ describe('readFilter', () => {
         ).toEqual({})
     })
 
-    it('keeps emailVerified only when it is a boolean', () => {
+    it('normalises emailVerified to an operator entry', () => {
+        const entry = { operator: 'eq', value: false }
+        expect(readFilter({ emailVerified: entry })).toEqual({
+            emailVerified: entry,
+        })
+        // `count` accepts an untyped filter, so the raw value is normalised rather than dropped.
         expect(readFilter({ emailVerified: false })).toEqual({
-            emailVerified: false,
+            emailVerified: entry,
         })
         expect(readFilter({ emailVerified: 'false' })).toEqual({})
     })
 
+    it('reads the stored role slug and suspension state', () => {
+        expect(
+            readFilter({
+                role: { operator: 'eq', value: 'auditor' },
+                banned: { operator: 'eq', value: true },
+            })
+        ).toEqual({
+            role: { operator: 'eq', value: 'auditor' },
+            banned: { operator: 'eq', value: true },
+        })
+    })
+
+    it('reads _or as alternatives and drops an empty clause', () => {
+        expect(
+            readFilter({
+                _or: [
+                    { name: { operator: 'ilike', value: '%ad%' } },
+                    { email: { operator: 'ilike', value: '%ad%' } },
+                    {},
+                ],
+            })
+        ).toEqual({
+            or: [
+                { name: { operator: 'ilike', value: '%ad%' } },
+                { email: { operator: 'ilike', value: '%ad%' } },
+            ],
+        })
+    })
+
     it('ignores fields the user filter does not know', () => {
         expect(
-            readFilter({ role: { operator: 'eq', value: 'admin' } })
+            readFilter({ password: { operator: 'eq', value: 'x' } })
         ).toEqual({})
     })
 })

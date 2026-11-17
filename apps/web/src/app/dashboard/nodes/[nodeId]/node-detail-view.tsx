@@ -28,6 +28,7 @@ import {
     useMeshNodeConfig,
     useMeshSseState,
 } from '@/domains/mesh/hooks'
+import { useIsPlatformAdmin } from '@/lib/access/platform-role'
 import { AuthDashboardNodes, AuthDashboardNodesNodeId } from '@/routes'
 import { useParams } from '@/routes/hooks'
 
@@ -37,6 +38,7 @@ import { nodeEngineState } from '../_utils/node-engine-state'
 import { liveNodeIds, nodePresence } from '../_utils/node-presence'
 
 import { NodeConfigTab } from './_components/node-config-tab'
+import { NodeCapacityTab } from './_components/node-capacity-tab'
 import {
     NodeDeploymentsTab,
     type DeploymentRow,
@@ -80,6 +82,7 @@ export function NodeDetailView() {
     const isLocal = localNode?.nodeId === nodeId
     const { data: localNodeConfig } = useMeshNodeConfig({ enabled: isLocal })
     const { state: meshEvent, status: streamStatus } = useMeshSseState()
+    const canManage = useIsPlatformAdmin()
 
     const node = useMemo<NodeDetail | null>(() => {
         // Match by nodeId (UUID) or swarmNodeId (Docker Swarm short id).
@@ -101,6 +104,9 @@ export function NodeDetailView() {
             engineState:
                 clusterNodes === undefined ? null : nodeEngineState(engineNode),
             labels: engineNode?.labels ?? {},
+            maxCpuMillicores: item.maxCpuMillicores,
+            maxMemoryMb: item.maxMemoryMb,
+            allocationSummary: item.allocationSummary,
         }
     }, [serversData, clusterNodes, nodeId])
 
@@ -212,6 +218,7 @@ export function NodeDetailView() {
                 <div className="overflow-x-auto">
                     <TabsList variant="line" aria-label="Node sections">
                         <TabsTrigger value="overview">Overview</TabsTrigger>
+                        <TabsTrigger value="capacity">Capacity</TabsTrigger>
                         <TabsTrigger value="deployments">
                             Deployments
                         </TabsTrigger>
@@ -237,6 +244,13 @@ export function NodeDetailView() {
                         onRetryAllocations={() => void refetchAllocations()}
                     />
                 </TabsContent>
+                <TabsContent value="capacity">
+                    <NodeCapacityTab
+                        node={node}
+                        allocations={allocationsData?.items}
+                        onRetryAllocations={() => void refetchAllocations()}
+                    />
+                </TabsContent>
                 <TabsContent value="deployments">
                     <NodeDeploymentsTab deployments={deployments} />
                 </TabsContent>
@@ -252,6 +266,7 @@ export function NodeDetailView() {
                         config={localNodeConfig}
                         swarmNodeId={node.swarmNodeId}
                         labels={node.labels}
+                        canManage={canManage}
                     />
                 </TabsContent>
             </Tabs>

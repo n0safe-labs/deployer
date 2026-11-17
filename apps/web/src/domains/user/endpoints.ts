@@ -54,3 +54,26 @@ export const userEndpoints = {
 } as const
 
 export type UserEndpoints = typeof userEndpoints
+
+/**
+ * The subset of `user.list`/`user.count` filters this app reads.
+ *
+ * Both fields are exact (`eq`) on the server; `role` is a stored slug so a custom
+ * role counts here too.
+ */
+export interface UserCountFilter {
+    role?: string
+    banned?: boolean
+}
+
+/** The contract's filter shape: every field is `{ operator, value }`. */
+export function toUserFilter(filter: UserCountFilter) {
+    return {
+        ...(filter.role === undefined
+            ? {}
+            : { role: { operator: 'eq' as const, value: filter.role } }),
+        ...(filter.banned === undefined
+            ? {}
+            : { banned: { operator: 'eq' as const, value: filter.banned } }),
+    }
+}

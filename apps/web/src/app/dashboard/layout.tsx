@@ -4,6 +4,7 @@ import {
     SidebarTrigger,
 } from '@n0safe-labs/ui/components/shadcn/sidebar'
 
+import { AttentionBell } from '@/app/dashboard/operations/_components/attention-bell'
 import {
     SearchTrigger,
     HeaderLiveStatus,
@@ -86,6 +87,7 @@ export default function DashboardLayout({
                         <div className="flex items-center gap-2">
                             <NodeScopePicker />
                             <HeaderLiveStatus />
+                            <AttentionBell />
                             <SearchTrigger />
                         </div>
                     </header>

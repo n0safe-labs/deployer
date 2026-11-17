@@ -22,7 +22,10 @@ import {
 } from '@/components/dashboard'
 import { useNow } from '@/components/dashboard/use-now'
 import { useClusterNodes } from '@/domains/cluster/hooks'
-import { useFleetServersSuspense } from '@/domains/fleet/hooks'
+import {
+    useFleetAllocations,
+    useFleetServersSuspense,
+} from '@/domains/fleet/hooks'
 import { useMeshLocalNode, useMeshSseState } from '@/domains/mesh/hooks'
 import { useIsPlatformAdmin } from '@/lib/access/platform-role'
 
@@ -31,7 +34,16 @@ import {
     NodeLifecycleDialog,
     type PendingNodeAction,
 } from './_components/node-lifecycle-dialog'
-import { NodesTable, type NodeRow } from './_components/nodes-table'
+import {
+    NodesTable,
+    nodeLabel,
+    type NodeRow,
+} from './_components/nodes-table'
+import {
+    capacityForecast,
+    formatCpu,
+    formatMemory,
+} from './_utils/capacity'
 import { nodeEngineState } from './_utils/node-engine-state'
 import type { LifecycleNode } from './_utils/node-lifecycle-guard'
 import {
@@ -96,6 +108,8 @@ export function NodesView() {
     } = useClusterNodes({ includeDown: true })
     const { data: localNode } = useMeshLocalNode()
     const { state: meshEvent, status: streamStatus } = useMeshSseState()
+    const { data: allAllocations, isError: allocationsError } =
+        useFleetAllocations()
     const now = useNow()
     const [filter, setFilter] = useState<PresenceFilter>('all')
     const [addOpen, setAddOpen] = useState(false)
@@ -132,6 +146,14 @@ export function NodesView() {
                                   ? engineBySwarmId.get(node.swarmNodeId)
                                   : null
                           ),
+                ceiling: {
+                    cpuMillicores: node.maxCpuMillicores,
+                    memoryMb: node.maxMemoryMb,
+                },
+                reserved: {
+                    cpuMillicores: node.allocationSummary.cpuMillicores,
+                    memoryMb: node.allocationSummary.memoryMb,
+                },
                 lifecycle: (() => {
                     const swarmNode = node.swarmNodeId
                         ? engineBySwarmId.get(node.swarmNodeId)
@@ -157,6 +179,60 @@ export function NodesView() {
         [rows]
     )
 
+    /**
+     * The list's one capacity line: the binding constraint is the node with the
+     * least headroom, so that is what it names. Static arithmetic only.
+     */
+    const capacityLine = useMemo(() => {
+        if (allAllocations === undefined) return null
+        const footprints = new Map<
+            string,
+            { cpuMillicores: number; memoryMb: number }[]
+        >()
+        for (const allocation of allAllocations.items) {
+            const list = footprints.get(allocation.serverNodeId) ?? []
+            list.push({
+                cpuMillicores: allocation.cpuMillicores,
+                memoryMb: allocation.memoryMb,
+            })
+            footprints.set(allocation.serverNodeId, list)
+        }
+        const forecasted = rows
+            .filter(
+                (row) =>
+                    row.ceiling.cpuMillicores !== null ||
+                    row.ceiling.memoryMb !== null
+            )
+            .map((row) => ({
+                row,
+                forecast: capacityForecast({
+                    ceiling: row.ceiling,
+                    reserved: row.reserved,
+                    footprints: footprints.get(row.nodeId) ?? [],
+                }),
+            }))
+        const narrowest = forecasted.reduce<(typeof forecasted)[number] | null>(
+            (min, item) => {
+                if (min === null) return item
+                const left = item.forecast.headroom.cpuMillicores
+                const best = min.forecast.headroom.cpuMillicores
+                if (left === null) return min
+                if (best === null) return item
+                return left < best ? item : min
+            },
+            null
+        )
+        return {
+            narrowest,
+            noCeiling: rows.length - forecasted.length,
+            noAllocation: rows.filter(
+                (row) =>
+                    row.reserved.cpuMillicores === 0 &&
+                    row.reserved.memoryMb === 0
+            ).length,
+        }
+    }, [allAllocations, rows])
+
     // No loading/error branch here: the suspense boundary owns the fallback, and a
     // rejected read throws to the page's error boundary instead of rendering a
     // second, competing verdict.
@@ -180,18 +256,22 @@ export function NodesView() {
                 badge={<ScopeLabel scope="mesh" />}
                 actions={
                     <>
-                        {canManage ? (
-                            <Button
-                                type="button"
-                                size="sm"
-                                onClick={() => {
-                                    setAddOpen(true)
-                                }}
-                            >
-                                <Plus className="mr-1.5 size-4" />
-                                Add node
-                            </Button>
-                        ) : null}
+                        <Button
+                            type="button"
+                            size="sm"
+                            disabled={!canManage}
+                            title={
+                                canManage
+                                    ? 'Issue a single-use join token'
+                                    : 'Requires a platform administrator.'
+                            }
+                            onClick={() => {
+                                setAddOpen(true)
+                            }}
+                        >
+                            <Plus className="mr-1.5 size-4" />
+                            Add node
+                        </Button>
                         <Freshness dataUpdatedAt={dataUpdatedAt} />
                     </>
                 }
@@ -332,6 +412,38 @@ export function NodesView() {
                             setPendingAction({ node, action })
                         }}
                     />
+                    <p className="text-muted-foreground mt-3 border-t pt-3 text-xs">
+                        <span className="text-foreground font-medium">
+                            Static forecast.
+                        </span>{' '}
+                        {capacityLine === null ? (
+                            allocationsError
+                                ? 'The allocation list is not available to this account, so the largest footprint cannot be computed.'
+                                : 'It needs the allocation list, which has not loaded.'
+                        ) : (
+                            <>
+                                {capacityLine.narrowest === null
+                                    ? 'No node has a ceiling, so nothing can be forecast.'
+                                    : `Narrowest headroom: ${nodeLabel(
+                                          capacityLine.narrowest.row
+                                      )} — ${formatCpu(
+                                          capacityLine.narrowest.forecast
+                                              .headroom.cpuMillicores
+                                      )} · ${formatMemory(
+                                          capacityLine.narrowest.forecast
+                                              .headroom.memoryMb
+                                      )} left after the largest allocation.`}
+                                {capacityLine.noCeiling > 0
+                                    ? ` ${String(capacityLine.noCeiling)} node${capacityLine.noCeiling === 1 ? '' : 's'} without a ceiling.`
+                                    : ''}
+                                {capacityLine.noAllocation > 0
+                                    ? ` ${String(capacityLine.noAllocation)} node${capacityLine.noAllocation === 1 ? '' : 's'} with no allocation.`
+                                    : ''}
+                            </>
+                        )}{' '}
+                        Ceiling − reserved − largest allocation; no live usage is
+                        subtracted.
+                    </p>
                 </CardContent>
             </Card>
             <AddNodeDialog

@@ -12,7 +12,7 @@ import { AuthSignin } from '@/routes'
 
 import { wrapWithInvalidations } from '../shared/helpers'
 
-import { userEndpoints } from './endpoints'
+import { userEndpoints, toUserFilter, type UserCountFilter } from './endpoints'
 import { userInvalidations } from './invalidations'
 
 // Wrap endpoints with automatic invalidation
@@ -70,10 +70,26 @@ export function useCheckEmail(email: string, options?: { enabled?: boolean }) {
 }
 
 /**
- * Get user count statistics
+ * Accounts matching `filter`, counted by the server.
+ *
+ * The count contract takes an untyped filter, but the API reads the same fields
+ * `list` does — this is the deployment-wide number, not the loaded page.
  */
-export function useUserCount() {
-    return useQuery(userEndpoints.count.queryOptions({ input: { query: {} } }))
+export function useUserCount(
+    filter?: UserCountFilter,
+    options?: { enabled?: boolean }
+) {
+    return useQuery({
+        ...userEndpoints.count.queryOptions({
+            input: {
+                query:
+                    filter === undefined
+                        ? {}
+                        : { filter: toUserFilter(filter) },
+            },
+        }),
+        enabled: options?.enabled ?? true,
+    })
 }
 
 // ============================================================================

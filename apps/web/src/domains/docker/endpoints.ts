@@ -39,6 +39,10 @@ export const dockerEndpoints = {
     images: {
         list: orpc.docker.images.list,
         inspect: orpc.docker.images.inspect,
+        // The engine's `images.prune` has no `docker.images.*` procedure yet; the
+        // cluster contract exposes it (CLUSTER-057) and runs it against this node's
+        // engine, so it is the same operation and the same reclaimed-bytes answer.
+        prune: orpc.cluster.pruneImages,
         streams: {
             inspect: orpc.docker.images.streams.inspect,
         },

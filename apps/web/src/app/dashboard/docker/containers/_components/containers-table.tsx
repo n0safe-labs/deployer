@@ -32,8 +32,6 @@ import type {
     ContainerSortKey,
 } from '../_models/container-list.model'
 
-const COLUMN_COUNT = CONTAINER_COLUMNS.length + 2
-
 function SortableHead({
     column,
     sortBy,
@@ -118,161 +116,227 @@ export function ContainersTable({
 }) {
     const selectedOnPage = rows.filter((row) => selectedIds.has(row.id)).length
     const allSelected = rows.length > 0 && selectedOnPage === rows.length
+    const clearFiltersRow = (
+        <FilteredEmptyState
+            label="No containers match these filters."
+            onClear={onClearFilters}
+        />
+    )
+    if (rows.length === 0)
+        return (
+            <div className="p-3" role="status">
+                {clearFiltersRow}
+            </div>
+        )
 
     return (
-        <Table
-            stickyHeader
-            containerClassName="max-h-[65vh]"
-            aria-label="Containers on this node"
-        >
-            <TableHeader>
-                <TableRow>
-                    <TableHead className="w-10">
-                        <Checkbox
-                            aria-label="Select all containers on this page"
-                            checked={
-                                allSelected
-                                    ? true
-                                    : selectedOnPage > 0
-                                      ? 'indeterminate'
-                                      : false
-                            }
-                            onCheckedChange={(checked) => {
-                                onToggleAll(checked === true)
-                            }}
-                        />
-                    </TableHead>
-                    {CONTAINER_COLUMNS.map((column) => (
-                        <SortableHead
-                            key={column.id}
-                            column={column}
-                            sortBy={sortBy}
-                            sortDirection={sortDirection}
-                            onSort={onSort}
-                        />
-                    ))}
-                    <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-            </TableHeader>
-            <TableBody>
-                {rows.length === 0 ? (
-                    <TableRow>
-                        <TableCell colSpan={COLUMN_COUNT}>
-                            <FilteredEmptyState
-                                label="No containers match these filters."
-                                onClear={onClearFilters}
-                            />
-                        </TableCell>
-                    </TableRow>
-                ) : null}
+        <>
+            {/* Below md the table is unreadable at 375px: name, status, three facts, one menu. */}
+            <ul className="divide-border/60 divide-y md:hidden">
                 {rows.map((row) => {
                     const entity = entityById.get(row.id)
                     return (
-                        <TableRow
+                        <li
                             key={row.id}
-                            data-state={
-                                selectedIds.has(row.id) ? 'selected' : undefined
-                            }
+                            className="flex items-start justify-between gap-3 px-3 py-3"
                         >
-                            <TableCell>
-                                <Checkbox
-                                    aria-label={`Select ${row.name}`}
-                                    checked={selectedIds.has(row.id)}
-                                    onCheckedChange={(checked) => {
-                                        onToggleRow(row.id, checked === true)
-                                    }}
-                                />
-                            </TableCell>
-                            <TableCell>
-                                <div className="space-y-0.5">
-                                    <DockerContainerDetailModalTrigger
-                                        id={row.id}
-                                        container={entity}
-                                        onContainerStateChange={onStateChange}
-                                    >
-                                        <span className="font-medium">
-                                            {row.name}
-                                        </span>
-                                    </DockerContainerDetailModalTrigger>
-                                    <div>
-                                        <DockerCopyableId
-                                            value={row.id}
-                                            short={shortId(row.id, 12)}
-                                            label="container ID"
-                                        />
-                                    </div>
-                                </div>
-                            </TableCell>
-                            <TableCell>
-                                <span className="font-mono text-xs break-all">
-                                    {row.imageId ? (
-                                        <DockerImageDetailModalTrigger
-                                            id={row.imageId}
-                                        >
-                                            {row.image}
-                                        </DockerImageDetailModalTrigger>
-                                    ) : (
-                                        row.image
-                                    )}
-                                </span>
-                            </TableCell>
-                            <TableCell>
+                            <div className="min-w-0 space-y-1">
+                                <DockerContainerDetailModalTrigger
+                                    id={row.id}
+                                    container={entity}
+                                    onContainerStateChange={onStateChange}
+                                >
+                                    <span className="font-medium">
+                                        {row.name}
+                                    </span>
+                                </DockerContainerDetailModalTrigger>
                                 <ContainerStatusCell row={row} />
-                            </TableCell>
-                            <TableCell>
-                                {row.ports.length === 0 ? (
-                                    <span className="text-muted-foreground">
-                                        None
+                                <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]">
+                                    <span className="font-mono break-all">
+                                        {row.image}
                                     </span>
-                                ) : (
-                                    <ul className="space-y-0.5">
-                                        {row.ports.map((port) => (
-                                            <li
-                                                key={port}
-                                                className="font-mono text-xs"
-                                            >
-                                                {port}
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
-                            </TableCell>
-                            <TableCell>
-                                {row.environment ? (
-                                    <EnvironmentBadge
-                                        environment={row.environment}
-                                    />
-                                ) : (
-                                    <span className="text-muted-foreground">
-                                        —
-                                    </span>
-                                )}
-                            </TableCell>
-                            <TableCell>
-                                <DockerCopyableId
-                                    value={row.serviceId}
-                                    short={shortId(row.serviceId, 8)}
-                                    label="service ID"
-                                />
-                            </TableCell>
-                            <TableCell className="text-muted-foreground text-right">
-                                <DockerRelativeTime value={row.updatedAt} />
-                            </TableCell>
-                            <TableCell>
-                                <div className="flex justify-end">
-                                    <ContainerRowActions
-                                        row={row}
-                                        entity={entity}
-                                        onStateChange={onStateChange}
-                                        onAction={onAction}
-                                        disabled={actionsDisabled}
-                                    />
+                                    {row.environment ? (
+                                        <EnvironmentBadge
+                                            environment={row.environment}
+                                        />
+                                    ) : null}
+                                    <DockerRelativeTime value={row.updatedAt} />
                                 </div>
-                            </TableCell>
-                        </TableRow>
+                            </div>
+                            <ContainerRowActions
+                                row={row}
+                                entity={entity}
+                                onStateChange={onStateChange}
+                                onAction={onAction}
+                                disabled={actionsDisabled}
+                            />
+                        </li>
                     )
                 })}
-            </TableBody>
-        </Table>
+            </ul>
+
+            <div
+                role="region"
+                tabIndex={0}
+                aria-label="Containers on this node (scrolls horizontally)"
+                className="focus-visible:ring-ring/60 hidden max-h-[65dvh] min-h-40 overflow-auto focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset md:block"
+            >
+                <Table
+                    stickyHeader
+                    containerClassName="contents"
+                    aria-label="Containers on this node"
+                >
+                    <TableHeader>
+                        <TableRow>
+                            <TableHead className="w-10">
+                                <Checkbox
+                                    aria-label="Select all containers on this page"
+                                    checked={
+                                        allSelected
+                                            ? true
+                                            : selectedOnPage > 0
+                                              ? 'indeterminate'
+                                              : false
+                                    }
+                                    onCheckedChange={(checked) => {
+                                        onToggleAll(checked === true)
+                                    }}
+                                />
+                            </TableHead>
+                            {CONTAINER_COLUMNS.map((column) => (
+                                <SortableHead
+                                    key={column.id}
+                                    column={column}
+                                    sortBy={sortBy}
+                                    sortDirection={sortDirection}
+                                    onSort={onSort}
+                                />
+                            ))}
+                            <TableHead className="text-right">
+                                Actions
+                            </TableHead>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        {rows.map((row) => {
+                            const entity = entityById.get(row.id)
+                            return (
+                                <TableRow
+                                    key={row.id}
+                                    data-state={
+                                        selectedIds.has(row.id)
+                                            ? 'selected'
+                                            : undefined
+                                    }
+                                >
+                                    <TableCell>
+                                        <Checkbox
+                                            aria-label={`Select ${row.name}`}
+                                            checked={selectedIds.has(row.id)}
+                                            onCheckedChange={(checked) => {
+                                                onToggleRow(
+                                                    row.id,
+                                                    checked === true
+                                                )
+                                            }}
+                                        />
+                                    </TableCell>
+                                    <TableCell>
+                                        <div className="space-y-0.5">
+                                            <DockerContainerDetailModalTrigger
+                                                id={row.id}
+                                                container={entity}
+                                                onContainerStateChange={
+                                                    onStateChange
+                                                }
+                                            >
+                                                <span className="font-medium">
+                                                    {row.name}
+                                                </span>
+                                            </DockerContainerDetailModalTrigger>
+                                            <div>
+                                                <DockerCopyableId
+                                                    value={row.id}
+                                                    short={shortId(row.id, 12)}
+                                                    label="container ID"
+                                                />
+                                            </div>
+                                        </div>
+                                    </TableCell>
+                                    <TableCell>
+                                        <span className="font-mono text-xs break-all">
+                                            {row.imageId ? (
+                                                <DockerImageDetailModalTrigger
+                                                    id={row.imageId}
+                                                >
+                                                    {row.image}
+                                                </DockerImageDetailModalTrigger>
+                                            ) : (
+                                                row.image
+                                            )}
+                                        </span>
+                                    </TableCell>
+                                    <TableCell>
+                                        <ContainerStatusCell row={row} />
+                                    </TableCell>
+                                    <TableCell>
+                                        {row.ports.length === 0 ? (
+                                            <span className="text-muted-foreground">
+                                                None
+                                            </span>
+                                        ) : (
+                                            <ul className="space-y-0.5">
+                                                {row.ports.map((port) => (
+                                                    <li
+                                                        key={port}
+                                                        className="font-mono text-xs"
+                                                    >
+                                                        {port}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        )}
+                                    </TableCell>
+                                    <TableCell>
+                                        {row.environment ? (
+                                            <EnvironmentBadge
+                                                environment={row.environment}
+                                            />
+                                        ) : (
+                                            <span className="text-muted-foreground">
+                                                —
+                                            </span>
+                                        )}
+                                    </TableCell>
+                                    <TableCell>
+                                        <DockerCopyableId
+                                            value={row.serviceId}
+                                            short={shortId(row.serviceId, 8)}
+                                            label="service ID"
+                                        />
+                                    </TableCell>
+                                    <TableCell className="text-muted-foreground text-right">
+                                        <DockerRelativeTime
+                                            value={row.updatedAt}
+                                        />
+                                    </TableCell>
+                                    <TableCell>
+                                        <div className="flex justify-end">
+                                            <ContainerRowActions
+                                                row={row}
+                                                entity={entity}
+                                                onStateChange={onStateChange}
+                                                onAction={onAction}
+                                                disabled={actionsDisabled}
+                                            />
+                                        </div>
+                                    </TableCell>
+                                </TableRow>
+                            )
+                        })}
+                    </TableBody>
+                </Table>
+            </div>
+        </>
     )
 }

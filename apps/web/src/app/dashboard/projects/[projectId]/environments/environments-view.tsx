@@ -1,6 +1,6 @@
 'use client'
 
-import { Plus, RefreshCw } from 'lucide-react'
+import { GitCompareArrows, Plus, RefreshCw } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -32,7 +32,10 @@ import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
 } from '@/lib/orpc/typed-errors'
-import { AuthDashboardProjectsProjectIdEnvironments } from '@/routes'
+import {
+    AuthDashboardProjectsProjectIdEnvironments,
+    AuthDashboardProjectsProjectIdEnvironmentsCompare,
+} from '@/routes'
 import { useParams } from '@/routes/hooks'
 
 import { ConfirmDialog } from '../../_components/ConfirmDialog'
@@ -274,11 +277,36 @@ export function DashboardProjectEnvironmentsView() {
                         <CardDescription>
                             Where this project deploys to. Stable environments
                             are long-lived, preview environments follow a branch
-                            or PR, ephemeral ones are short-lived. Each can
-                            carry its own variables and settings.
+                            or PR, ephemeral ones are short-lived. Each carries
+                            its own rules; project-level variables apply to
+                            every environment.
                         </CardDescription>
                     </div>
                     <div className="flex items-center gap-2">
+                        {environments.length >= 2 ? (
+                            <AuthDashboardProjectsProjectIdEnvironmentsCompare.Link
+                                projectId={projectId}
+                                search={{
+                                    a: environments[0]?.id,
+                                    b: environments[1]?.id,
+                                }}
+                            >
+                                <Button size="sm" variant="outline">
+                                    <GitCompareArrows className="mr-2 size-4" />
+                                    Compare
+                                </Button>
+                            </AuthDashboardProjectsProjectIdEnvironmentsCompare.Link>
+                        ) : (
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                disabled
+                                title="Add a second environment to compare two"
+                            >
+                                <GitCompareArrows className="mr-2 size-4" />
+                                Compare
+                            </Button>
+                        )}
                         <Button
                             size="sm"
                             variant="outline"

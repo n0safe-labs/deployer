@@ -8,12 +8,13 @@ import type { ClusterNodeInventoryRow } from '@deployer/fleet-contracts'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { useClusterNodes } from '@/domains/cluster/hooks'
+import { formatBytes } from '@/lib/format/quantity'
+import { formatRelative } from '@/lib/format/relative'
 import { cn } from '@/lib/utils'
 import { AuthDashboardNodes, AuthDashboardNodesNodeId } from '@/routes'
 
 import {
     deriveNodeHealth,
-    formatAgo,
     summarizePulse,
     type NodeEvidence,
     type NodeScheduling,
@@ -54,6 +55,13 @@ const SCHEDULING_LABEL: Record<
 > = {
     drained: 'Drained',
     paused: 'Paused',
+}
+
+/** The engine reports the slug; the row never shows it. */
+const ROLE_LABEL: Record<ClusterNodeInventoryRow['swarmRole'], string> = {
+    manager: 'Manager',
+    worker: 'Worker',
+    none: 'No role',
 }
 
 function PulseShell({
@@ -267,12 +275,14 @@ function MeshPulseRow({
     const isLeader = node.isMaster
     const shortId = node.nodeId.slice(0, 8)
     const memoryBytes = node.capacity.memoryBytes
-    const memoryGb =
+    const memoryText =
         memoryBytes != null && memoryBytes > 0
-            ? `${(memoryBytes / 1e9).toFixed(1)} GB`
+            ? formatBytes(memoryBytes)
             : null
     const seen =
-        health.lastSeenMs === null ? null : formatAgo(now - health.lastSeenMs)
+        health.lastSeenMs === null
+            ? null
+            : formatRelative(health.lastSeenMs, now)
 
     return (
         <li>
@@ -340,7 +350,7 @@ function MeshPulseRow({
                                 : 'bg-muted text-muted-foreground'
                         )}
                     >
-                        {node.swarmRole}
+                        {ROLE_LABEL[node.swarmRole]}
                     </span>
                     {node.isIngress ? (
                         <span className="bg-mesh/15 text-mesh rounded px-1.5 py-0.5 font-mono text-[11px] tracking-wider uppercase">
@@ -349,12 +359,14 @@ function MeshPulseRow({
                     ) : null}
                 </span>
 
-                {memoryGb && memoryBytes != null ? (
+                {memoryText && memoryBytes != null ? (
                     <span
                         className="hidden w-16 shrink-0 items-center md:flex"
-                        title={`${memoryGb} memory`}
+                        title={`${memoryText} of memory`}
                     >
-                        <span className="sr-only">{memoryGb} memory</span>
+                        <span className="sr-only">
+                            {memoryText} of memory
+                        </span>
                         <span
                             aria-hidden
                             className="bg-muted h-1 w-full overflow-hidden rounded-full"

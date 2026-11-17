@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -15,6 +15,13 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/dialog'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@n0safe-labs/ui/components/shadcn/select'
 
 import {
     useCreateRole,
@@ -32,14 +39,56 @@ export interface PermissionGroup {
     }[]
 }
 
+/** One side of the capability diff: what the save removes or adds, with the catalog's own description. */
+function CapabilityDiff({
+    title,
+    keys,
+    descriptionOf,
+    tone,
+}: {
+    title: string
+    keys: readonly string[]
+    descriptionOf: ReadonlyMap<string, string>
+    tone?: 'destructive'
+}) {
+    if (keys.length === 0) return null
+    return (
+        <div>
+            <p
+                className={
+                    tone === 'destructive'
+                        ? 'text-destructive font-medium'
+                        : 'font-medium'
+                }
+            >
+                {title}
+            </p>
+            <ul className="text-muted-foreground mt-1 space-y-0.5">
+                {keys.map((key) => (
+                    <li key={key}>
+                        <span className="font-mono">{key}</span> —{' '}
+                        {descriptionOf.get(key) ?? 'not in the catalog'}
+                    </li>
+                ))}
+            </ul>
+        </div>
+    )
+}
+
 export function RoleDialog({
     role,
     groups,
+    holderCount,
+    templates,
     onClose,
 }: {
     /** Absent when creating. The name is immutable afterwards: `user.role` stores it. */
     role?: ManagedRole
     groups: readonly PermissionGroup[]
+    /** How many accounts the change reaches, counted by the server. `undefined` = not counted. */
+    holderCount?: number
+    /** Catalogue rows offered as a starting point when creating; cloning is not a second copy of the catalog. */
+    templates?: readonly ManagedRole[]
     onClose: () => void
 }) {
     const [name, setName] = useState(role?.name ?? '')
@@ -49,9 +98,28 @@ export function RoleDialog({
     const [permissions, setPermissions] = useState<readonly string[]>(
         role?.permissions ?? []
     )
+    const [reviewing, setReviewing] = useState(false)
     const create = useCreateRole()
     const update = useUpdateRole()
     const pending = create.isPending || update.isPending
+
+    const descriptionOf = useMemo(
+        () =>
+            new Map(
+                groups.flatMap((group) =>
+                    group.permissions.map(
+                        (permission) =>
+                            [permission.key, permission.description] as const
+                    )
+                )
+            ),
+        [groups]
+    )
+
+    // Only a save that actually changes capabilities needs the review step; a label edit does not.
+    const original = role?.permissions ?? []
+    const removed = original.filter((key) => !permissions.includes(key))
+    const added = permissions.filter((key) => !original.includes(key))
 
     const toggle = (key: string) => {
         setPermissions((current) =>
@@ -61,7 +129,15 @@ export function RoleDialog({
         )
     }
 
-    const submit = () => {
+    /** Copy a catalogue row's capabilities and rank into this form. Nothing is written until Create. */
+    const applyTemplate = (name: string) => {
+        const template = templates?.find((candidate) => candidate.name === name)
+        if (template === undefined) return
+        setPermissions(template.permissions)
+        setRank(String(template.rank))
+    }
+
+    const commit = () => {
         const rankNumber = Number(rank)
         const body = {
             label: label.trim(),
@@ -87,6 +163,15 @@ export function RoleDialog({
             return
         }
         update.mutate({ params: { id: role.id }, body }, { onSuccess, onError })
+    }
+
+    /** Saving keeps the dialog open until the operator has seen what the change removes. */
+    const requestSave = () => {
+        if (role !== undefined && (removed.length > 0 || added.length > 0)) {
+            setReviewing(true)
+            return
+        }
+        commit()
     }
 
     const valid =
@@ -163,6 +248,37 @@ export function RoleDialog({
                             }}
                         />
                     </div>
+                    {role !== undefined ||
+                    templates === undefined ||
+                    templates.length === 0 ? null : (
+                        <div className="space-y-2 sm:col-span-2">
+                            <Label htmlFor="role-template">
+                                Start from an existing role
+                            </Label>
+                            <Select onValueChange={applyTemplate}>
+                                <SelectTrigger id="role-template">
+                                    <SelectValue placeholder="Blank role — tick the capabilities yourself" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {templates.map((template) => (
+                                        <SelectItem
+                                            key={template.id}
+                                            value={template.name}
+                                        >
+                                            {template.label} ·{' '}
+                                            {template.permissions.length}{' '}
+                                            capabilities
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <p className="text-muted-foreground text-xs">
+                                Copies that role&apos;s capabilities and rank
+                                into this form. Nothing is saved until you press
+                                Create.
+                            </p>
+                        </div>
+                    )}
                 </div>
 
                 <div className="space-y-3">
@@ -205,17 +321,71 @@ export function RoleDialog({
                     </div>
                 </div>
 
+                {reviewing ? (
+                    <div
+                        role="region"
+                        aria-label="Capability change review"
+                        className="space-y-3 rounded-md border p-3 text-sm"
+                    >
+                        <p className="font-medium">
+                            Review the capability change
+                        </p>
+                        <p className="text-muted-foreground">
+                            {holderCount === undefined
+                                ? 'The accounts holding this role could not be counted, so the blast radius is unknown.'
+                                : holderCount === 0
+                                  ? 'Nobody holds this role yet.'
+                                  : `${String(holderCount)} ${holderCount === 1 ? 'account holds' : 'accounts hold'} this role; the change takes effect immediately.`}
+                        </p>
+                        <CapabilityDiff
+                            title={`Removed (${String(removed.length)}) — these accounts lose`}
+                            keys={removed}
+                            descriptionOf={descriptionOf}
+                            tone="destructive"
+                        />
+                        <CapabilityDiff
+                            title={`Added (${String(added.length)}) — these accounts gain`}
+                            keys={added}
+                            descriptionOf={descriptionOf}
+                        />
+                    </div>
+                ) : null}
+
                 <DialogFooter>
-                    <Button variant="outline" onClick={onClose}>
-                        Cancel
-                    </Button>
-                    <Button disabled={!valid || pending} onClick={submit}>
-                        {pending
-                            ? 'Saving…'
-                            : role === undefined
-                              ? 'Create role'
-                              : 'Save changes'}
-                    </Button>
+                    {reviewing ? (
+                        <>
+                            <Button
+                                variant="outline"
+                                onClick={() => {
+                                    setReviewing(false)
+                                }}
+                                disabled={pending}
+                            >
+                                Back
+                            </Button>
+                            <Button disabled={pending} onClick={commit}>
+                                {pending ? 'Saving…' : 'Confirm save'}
+                            </Button>
+                        </>
+                    ) : (
+                        <>
+                            <Button variant="outline" onClick={onClose}>
+                                Cancel
+                            </Button>
+                            <Button
+                                disabled={!valid || pending}
+                                onClick={requestSave}
+                            >
+                                {pending
+                                    ? 'Saving…'
+                                    : role === undefined
+                                      ? 'Create role'
+                                      : removed.length > 0 || added.length > 0
+                                        ? 'Review changes'
+                                        : 'Save changes'}
+                            </Button>
+                        </>
+                    )}
                 </DialogFooter>
             </DialogContent>
         </Dialog>

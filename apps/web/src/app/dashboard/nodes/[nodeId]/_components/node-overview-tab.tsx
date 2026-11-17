@@ -24,6 +24,7 @@ import { EmptyState, StatusBadge } from '@/components/dashboard'
 import { CopyableMono } from '../../../network/_components/copy-button'
 import { NodeNetworkCard } from '../../../network/_components/node-network-card'
 import { EngineBadge } from '../../_components/engine-badge'
+import { formatMemory } from '../../_utils/capacity'
 
 import type { NodeEngineState } from '../../_utils/node-engine-state'
 
@@ -39,6 +40,15 @@ export interface NodeDetail {
     engineState: NodeEngineState | null
     /** Engine labels; `{}` when the node carries none or the inventory read failed. */
     labels: Record<string, string>
+    /** The fleet's recorded ceiling; null means none is set, not zero. */
+    maxCpuMillicores: number | null
+    maxMemoryMb: number | null
+    /** Reserved budget summed from this node's allocations. */
+    allocationSummary: {
+        services: number
+        cpuMillicores: number
+        memoryMb: number
+    }
 }
 
 export interface AllocationRow {
@@ -48,11 +58,6 @@ export interface AllocationRow {
     memoryMb: number
     maxServices: number | null
     isEnabled: boolean
-}
-
-export function formatMemory(mb: number | null | undefined): string {
-    if (mb == null) return '—'
-    return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${String(mb)} MB`
 }
 
 export function NodeOverviewTab({
@@ -135,7 +140,7 @@ export function NodeOverviewTab({
                             compact
                             icon={Cpu}
                             title="No allocation for this node"
-                            description="Without an allocation the scheduler does not place services here. Grant one under Nodes → Capacity."
+                            description="Without an allocation the scheduler does not place services here. Grant one from this node's Capacity tab."
                         />
                     ) : (
                         <Table>

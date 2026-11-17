@@ -27,15 +27,29 @@ export function setupClaimFromQuery(query: string): string | null {
  */
 export function adoptSetupClaim(query: string): string | null {
     const fromUrl = setupClaimFromQuery(query)
-    if (fromUrl !== null) {
-        try {
-            sessionStorage.setItem(STORAGE_KEY, fromUrl)
-        } catch {
-            // Private mode can refuse writes; the URL's own value is still usable.
-        }
-        return fromUrl
+    if (fromUrl === null) return readSetupClaim()
+
+    try {
+        sessionStorage.setItem(STORAGE_KEY, fromUrl)
+    } catch {
+        // Private mode can refuse writes; the URL's own value is still usable.
     }
-    return readSetupClaim()
+
+    // Take the token out of the address bar: a URL is what people screenshot,
+    // bookmark and paste into a chat, and this one is proof of ownership.
+    try {
+        const url = new URL(window.location.href)
+        url.searchParams.delete('claim')
+        window.history.replaceState(
+            null,
+            '',
+            `${url.pathname}${url.search}${url.hash}`
+        )
+    } catch {
+        // No history API: the token stays in the URL. It is still stored.
+    }
+
+    return fromUrl
 }
 
 /** The claim this tab already holds, if any. */

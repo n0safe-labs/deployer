@@ -55,7 +55,9 @@ const timeFormatter = new Intl.DateTimeFormat(LOCALE, {
 })
 
 /** Returns `null` when the input is absent or unparseable, so callers choose the placeholder. */
-function toDate(value: string | number | Date | null | undefined): Date | null {
+export function toDate(
+    value: string | number | Date | null | undefined
+): Date | null {
     if (value === null || value === undefined || value === '') return null
     const parsed = value instanceof Date ? value : new Date(value)
     return Number.isNaN(parsed.getTime()) ? null : parsed

@@ -7,8 +7,10 @@ import {
     gt,
     gte,
     ilike,
+    isNull,
     lt,
     lte,
+    or,
     type AnyColumn,
     type SQL,
 } from 'drizzle-orm'
@@ -41,12 +43,41 @@ export function buildWhere(filter: UserFilter): SQL | undefined {
     const name = textCondition(user.name, filter.name)
     if (name !== undefined) conditions.push(name)
 
-    if (typeof filter.emailVerified === 'boolean') {
-        conditions.push(eq(user.emailVerified, filter.emailVerified))
+    if (filter.emailVerified?.operator === 'eq') {
+        const value = filter.emailVerified.value
+        if (typeof value === 'boolean') {
+            conditions.push(eq(user.emailVerified, value))
+        }
+    }
+
+    // The stored role slug. `textCondition` takes an `AnyColumn`, so the exact match works without widening the id path.
+    const role = textCondition(user.role, filter.role)
+    if (role !== undefined) conditions.push(role)
+
+    if (filter.banned?.operator === 'eq') {
+        const value = filter.banned.value
+        if (value === true) {
+            conditions.push(eq(user.banned, true))
+        } else if (value === false) {
+            // `null` is an account that was never suspended: the ban plugin defaults to false but rows inserted before it
+            // existed are null, and "not suspended" must include them.
+            const notBanned = or(eq(user.banned, false), isNull(user.banned))
+            if (notBanned !== undefined) conditions.push(notBanned)
+        }
     }
 
     const createdAt = rangeCondition(user.createdAt, filter.createdAt)
     if (createdAt !== undefined) conditions.push(createdAt)
+
+    // `_or` from the contract: at least one clause. A clause with no conditions is dropped upstream, so this is never
+    // `OR (TRUE)`.
+    if (filter.or !== undefined && filter.or.length > 0) {
+        const alternatives = filter.or
+            .map(buildWhere)
+            .filter((clause): clause is SQL => clause !== undefined)
+        const anyOf = or(...alternatives)
+        if (anyOf !== undefined) conditions.push(anyOf)
+    }
 
     return conditions.length === 0 ? undefined : and(...conditions)
 }

@@ -3,10 +3,9 @@
 import { useEffect } from 'react'
 
 // ONE wizard implementation, shared by the API and the web app. This page only
-// supplies the API's data access (the adapter), never a second copy of the UI.
-import { SetupWizard } from '@deployer/ui/components/setup/setup-wizard'
-
-import { setupApi } from '@/views/setup-adapters/api'
+// supplies the API's data access (the adapter) and the welcome/preflight screen,
+// which reads the claim the operator arrived with.
+import { SetupWelcome } from '@/views/components/setup-welcome'
 import { resolvePostSetupRedirect } from '@/views/setup-adapters/redirect-target'
 
 import type { PageProps } from '@nestjs-ssr/react'
@@ -52,8 +51,8 @@ export default function SetupView({ needsSetup }: PageProps<SetupViewProps>) {
 
     return (
         <div className="flex min-h-0 flex-1 items-center justify-center">
-            <div className="flex max-h-full min-h-0 w-full max-w-2xl flex-col">
-                <SetupWizard api={setupApi} />
+            <div className="flex max-h-full min-h-0 w-full max-w-2xl flex-col overflow-y-auto">
+                <SetupWelcome />
             </div>
         </div>
     )

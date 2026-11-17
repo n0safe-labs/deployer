@@ -28,6 +28,8 @@ import {
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
 
+import { CloneManifest } from './CloneManifest'
+
 const envFormSchema = z.object({
     name: z.string().trim().min(1, 'Environment name is required'),
     kind: z.enum(environmentKindSchema.options),
@@ -178,6 +180,7 @@ export function EnvironmentFormDialog({
                             )}
                         </form.Field>
                     ) : null}
+                    {mode === 'clone' ? <CloneManifest /> : null}
                 </div>
                 <DialogFooter>
                     <Button

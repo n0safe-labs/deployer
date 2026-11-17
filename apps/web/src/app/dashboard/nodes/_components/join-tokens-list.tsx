@@ -31,7 +31,7 @@ const STATUS_VARIANT = {
 } as const
 
 /**
- * The join tokens this node issued, and the only way to revoke one before it
+ * The join tokens this process issued, and the only way to revoke one before it
  * expires. Values are never listed again: only the id, so a leaked screen does
  * not hand over a swarm credential.
  */
@@ -70,63 +70,91 @@ export function JoinTokensList() {
 
     if (tokens.isPending) {
         return (
-            <p className="text-muted-foreground text-sm">Reading tokens…</p>
+            <p
+                className="text-muted-foreground text-sm"
+                role="status"
+                aria-busy="true"
+            >
+                Reading tokens…
+            </p>
         )
     }
     if (tokens.isError) {
         return (
             <p role="alert" className="text-destructive text-sm">
-                Could not read the join tokens. The API did not answer.
+                Could not read the join tokens. The API did not answer.{' '}
+                <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0"
+                    onClick={() => void tokens.refetch()}
+                >
+                    Retry
+                </Button>
             </p>
         )
     }
     if (items.length === 0) {
         return (
             <p className="text-muted-foreground text-sm">
-                No join token issued from this node. Tokens appear here until
-                they expire.
+                No join token has been issued by this process yet. Tokens appear
+                here until they expire.
             </p>
         )
     }
 
+    const activeCount = items.filter((item) => item.status === 'active').length
+
     return (
-        <ul className="divide-y rounded-md border" aria-label="Join tokens">
-            {items.map((item) => {
-                const remaining = item.expiresAt - now
-                return (
-                    <li
-                        key={item.id}
-                        className="flex flex-wrap items-center justify-between gap-2 p-2.5 text-sm"
-                    >
-                        <span className="flex items-center gap-2">
-                            <KeyRound className="text-muted-foreground size-3.5" />
-                            <span className="font-mono text-xs">
-                                {item.id.slice(0, 8)}
+        <div className="space-y-1.5">
+            <p className="text-muted-foreground text-xs">
+                {activeCount} active · {items.length} total. Values are never
+                listed again; revoke by id before the countdown ends.
+            </p>
+            <ul className="divide-y rounded-md border" aria-label="Join tokens">
+                {items.map((item) => {
+                    const remaining = item.expiresAt - now
+                    return (
+                        <li
+                            key={item.id}
+                            className="flex flex-wrap items-center justify-between gap-2 p-2.5 text-sm"
+                        >
+                            <span className="flex items-center gap-2">
+                                <KeyRound className="text-muted-foreground size-3.5" />
+                                <span className="font-mono text-xs">
+                                    {item.id.slice(0, 8)}
+                                </span>
+                                <Badge variant={STATUS_VARIANT[item.status]}>
+                                    {item.status !== 'active'
+                                        ? item.status
+                                        : now === 0
+                                          ? 'active'
+                                          : `expires in ${formatRemaining(remaining)}`}
+                                </Badge>
                             </span>
-                            <Badge variant={STATUS_VARIANT[item.status]}>
-                                {item.status !== 'active'
-                                    ? item.status
-                                    : now === 0
-                                      ? 'active'
-                                      : `expires in ${formatRemaining(remaining)}`}
-                            </Badge>
-                        </span>
-                        {item.status === 'active' ? (
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                disabled={revoke.isPending}
-                                onClick={() => {
-                                    onRevoke(item.id)
-                                }}
-                            >
-                                Revoke
-                            </Button>
-                        ) : null}
-                    </li>
-                )
-            })}
-        </ul>
+                            {item.status === 'active' ? (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    aria-label={`Revoke join token ${item.id.slice(0, 8)}`}
+                                    disabled={revoke.isPending}
+                                    title={
+                                        revoke.isPending
+                                            ? 'Revoking…'
+                                            : 'The agent refuses this token from now on.'
+                                    }
+                                    onClick={() => {
+                                        onRevoke(item.id)
+                                    }}
+                                >
+                                    Revoke
+                                </Button>
+                            ) : null}
+                        </li>
+                    )
+                })}
+            </ul>
+        </div>
     )
 }

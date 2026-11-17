@@ -23,8 +23,14 @@ export type UserListFilter = {
     readonly id?: OperatorFilter
     readonly email?: OperatorFilter
     readonly name?: OperatorFilter
-    readonly emailVerified?: unknown
+    readonly emailVerified?: OperatorFilter
+    /** The stored `user.role` slug, exact. */
+    readonly role?: OperatorFilter
+    /** Suspension state, exact. */
+    readonly banned?: OperatorFilter
     readonly createdAt?: OperatorFilter
+    /** Any one of these clauses matches: the contract's `_or`, applied as `OR (...)`. */
+    readonly or?: readonly UserFilter[]
 }
 
 /** The parts of a filter that decide WHICH rows, as opposed to how they are paged. */

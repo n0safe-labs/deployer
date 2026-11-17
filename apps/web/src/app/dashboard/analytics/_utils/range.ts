@@ -1,4 +1,8 @@
-import type { Granularity, TimeRange } from '@/domains/analytics/types'
+import type {
+    CompareMode,
+    Granularity,
+    TimeRange,
+} from '@/domains/analytics/types'
 
 export const TIME_RANGE_LABELS: Record<TimeRange, string> = {
     '1h': 'Last hour',
@@ -9,7 +13,11 @@ export const TIME_RANGE_LABELS: Record<TimeRange, string> = {
     '7d': 'Last 7 days',
     '30d': 'Last 30 days',
     '90d': 'Last 90 days',
-    '1y': 'Last year',
+}
+
+export const COMPARE_LABELS: Record<CompareMode, string> = {
+    none: 'No comparison',
+    previous: 'Previous period',
 }
 
 const HOUR = 3_600_000
@@ -22,7 +30,6 @@ const WINDOW_MS: Record<TimeRange, number> = {
     '7d': 168 * HOUR,
     '30d': 720 * HOUR,
     '90d': 2160 * HOUR,
-    '1y': 8760 * HOUR,
 }
 const BUCKET_MS: Record<Granularity, number> = {
     minute: 60_000,
@@ -31,6 +38,11 @@ const BUCKET_MS: Record<Granularity, number> = {
 }
 /** The API caps a series at 200 buckets. */
 const MAX_BUCKETS = 200
+
+/** Start of the range, for placing a run on the activity chart's axis. */
+export function windowStart(range: TimeRange, now: number): number {
+    return now - WINDOW_MS[range]
+}
 
 /** Granularities that give 2..200 buckets for a range; `day` is always the fallback. */
 export function allowedGranularities(range: TimeRange): Granularity[] {
@@ -41,22 +53,36 @@ export function allowedGranularities(range: TimeRange): Granularity[] {
     return ok.length > 0 ? ok : ['day']
 }
 
-/** Keep the current granularity when valid, else the finest valid one. */
-export function coerceGranularity(
-    range: TimeRange,
-    current: Granularity
-): Granularity {
-    const allowed = allowedGranularities(range)
-    return allowed.includes(current)
-        ? current
-        : (allowed[allowed.length - 1] ?? 'day')
+/**
+ * The finest granularity the range can afford, and therefore the one to plot.
+ *
+ * Finest, not coarsest: 7 d can afford hourly buckets, so dropping the reader to
+ * per-day throws away resolution the range already paid for. There is no
+ * selector any more — one answer per range is the whole point.
+ */
+export function finestGranularity(range: TimeRange): Granularity {
+    return allowedGranularities(range)[0] ?? 'day'
 }
 
 /** The `?range=` value: a known range, else the page default. */
 export function coerceTimeRange(value: string | null): TimeRange {
     return value !== null && Object.hasOwn(TIME_RANGE_LABELS, value)
         ? (value as TimeRange)
-        : '1d'
+        : '7d'
+}
+
+/** The `?compare=` value: only the two declared modes, else `none`. */
+export function coerceCompare(value: string | null): CompareMode {
+    return value === 'previous' ? 'previous' : 'none'
+}
+
+/** The bucket size in words, so the axis's resolution is stated, not implied. */
+export function bucketUnit(granularity: Granularity): string {
+    return granularity === 'day'
+        ? 'one day'
+        : granularity === 'hour'
+          ? 'one hour'
+          : 'one minute'
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0')
