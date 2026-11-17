@@ -113,7 +113,7 @@ services:
       # resolves in both stacks and no app knows which kind of database it has.
       deployer_platform:
         aliases:
-          - global-db
+          - compose-global-db
       # `drizzle-gateway` reaches it on `shared`.
       shared: {}
 
@@ -140,6 +140,7 @@ services:
       # The wizard's server half. Setup forwards `/setup/*` here, and this process
       # forwards the provisioning calls it does not answer itself to the API.
       SETUP_MODE: ${SETUP_MODE:-dev}
+      VITE_CONFIG_NATIVE_IGNORE_WARNING: "true"
       SETUP_API_URL: http://bff:${API_PORT:-3005}
       SETUP_API_PORT: ${API_PORT:-3005}
       # ── TELL IT THE DATABASE ALREADY EXISTS ────────────────────────────
@@ -151,7 +152,7 @@ services:
       # provided nothing, but the deployment did": with this set, the URL is
       # persisted as the node's `databaseUrl` with
       # `databaseProvisioning: "external"`.
-      MANAGED_GLOBAL_DB_URL: postgresql://${MANAGED_GLOBAL_DB_USER:-deployer}:${MANAGED_GLOBAL_DB_PASSWORD:-deployer}@${MANAGED_GLOBAL_DB_HOST:-global-db}:5432/${MANAGED_GLOBAL_DB_NAME:-deployer}
+      MANAGED_GLOBAL_DB_URL: postgresql://${MANAGED_GLOBAL_DB_USER:-deployer}:${MANAGED_GLOBAL_DB_PASSWORD:-deployer}@${MANAGED_GLOBAL_DB_HOST:-compose-global-db}:5432/${MANAGED_GLOBAL_DB_NAME:-deployer}
       # Compose owns the ingress here (`traefik:` below publishes :80), so the
       # handover only ROUTES through it — writing the dynamic files into the
       # shared config volume — and must not start a second one.
@@ -539,7 +540,7 @@ services:
       service: drizzle-gateway
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-drizzle-gateway
     environment:
-      DATABASE_URL_Deployer: postgresql://${MANAGED_GLOBAL_DB_USER:-deployer}:${MANAGED_GLOBAL_DB_PASSWORD:-deployer}@${MANAGED_GLOBAL_DB_HOST:-global-db}:5432/${MANAGED_GLOBAL_DB_NAME:-deployer}
+      DATABASE_URL_Deployer: postgresql://${MANAGED_GLOBAL_DB_USER:-deployer}:${MANAGED_GLOBAL_DB_PASSWORD:-deployer}@${MANAGED_GLOBAL_DB_HOST:-compose-global-db}:5432/${MANAGED_GLOBAL_DB_NAME:-deployer}
     networks:
       shared: {}
 
