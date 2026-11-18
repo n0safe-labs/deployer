@@ -35,7 +35,9 @@ import { EmptyState } from '@/components/dashboard'
 import {
     memberInitials,
     memberIdentity,
+    memberState,
     isSoleOwner,
+    withOwnerRow,
     type MemberIdentity,
 } from '../../[projectId]/_utils/team'
 import { RelativeTime } from '@/components/dashboard/relative-time'
@@ -54,6 +56,7 @@ export interface Member {
 /** Members list. Scrolls inside its card at narrow widths; access is badge text, not colour. */
 export function MembersTable({
     members,
+    owner,
     profiles,
     ownerCount,
     updatingUserId,
@@ -65,6 +68,11 @@ export function MembersTable({
     onAdd,
 }: {
     members: readonly Member[]
+    /**
+     * The project row: the owner is not a collaborator, so the table composes the
+     * owner row from `ownerId` itself. Idempotent when the caller did it already.
+     */
+    owner?: { id: string; ownerId: string; createdAt: string }
     /** userId → name/email/avatar, resolved from the user list when the caller may read it. */
     profiles: ReadonlyMap<string, MemberIdentity>
     ownerCount: number
@@ -76,7 +84,10 @@ export function MembersTable({
     onRemove: (member: Member) => void
     onAdd: () => void
 }) {
-    if (members.length === 0) {
+    const rows: readonly Member[] = owner
+        ? withOwnerRow(owner, members)
+        : members
+    if (rows.length === 0) {
         return (
             <div className="space-y-3">
                 <EmptyState
@@ -101,7 +112,7 @@ export function MembersTable({
         <>
             {/* Below md a 4-column table becomes cards; the role stays a Select, not text. */}
             <ul className="divide-border/60 divide-y md:hidden">
-                {members.map((m) => {
+                {rows.map((m) => {
                     const sole = isSoleOwner(m, ownerCount)
                     const identity = memberIdentity(m.userId, profiles)
                     return (
@@ -164,9 +175,12 @@ export function MembersTable({
                                     updatingUserId={updatingUserId}
                                     onChangeRole={onChangeRole}
                                 />
-                                <Badge>Has access</Badge>
+                                <MemberStatus member={m} />
                                 <span className="text-muted-foreground text-[13px]">
-                                    added <RelativeTime value={m.invitedAt} />
+                                    {memberState(m) === 'pending'
+                                        ? 'invited'
+                                        : 'added'}{' '}
+                                    <RelativeTime value={m.invitedAt} />
                                 </span>
                             </div>
                             {sole ? (
@@ -200,7 +214,7 @@ export function MembersTable({
                         </TableRow>
                     </TableHeader>
                     <TableBody>
-                        {members.map((m) => {
+                        {rows.map((m) => {
                             const sole = isSoleOwner(m, ownerCount)
                             const identity = memberIdentity(m.userId, profiles)
                             return (
@@ -257,9 +271,11 @@ export function MembersTable({
                                     </TableCell>
                                     <TableCell>
                                         <div className="flex flex-wrap items-center gap-1.5">
-                                            <Badge>Has access</Badge>
+                                            <MemberStatus member={m} />
                                             <span className="text-muted-foreground text-sm">
-                                                added{' '}
+                                                {memberState(m) === 'pending'
+                                                    ? 'invited'
+                                                    : 'added'}{' '}
                                                 <RelativeTime
                                                     value={m.invitedAt}
                                                 />
@@ -296,6 +312,18 @@ export function MembersTable({
                 </Table>
             </div>
         </>
+    )
+}
+
+/**
+ * Access is a fact on the row, not a label: an unaccepted invitation grants
+ * nothing yet, so it says so (`P1-17`).
+ */
+function MemberStatus({ member }: { member: Member }) {
+    return memberState(member) === 'pending' ? (
+        <Badge variant="outline">Pending invite</Badge>
+    ) : (
+        <Badge>Has access</Badge>
     )
 }
 

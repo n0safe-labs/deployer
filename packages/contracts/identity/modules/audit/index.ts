@@ -1,6 +1,14 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
+import {
+    listDateRangeSchema,
+    listLimitSchema,
+    listMetaSchema,
+    listOffsetSchema,
+    listQueryTextSchema,
+    listSortDirectionSchema,
+} from '@deployer/contracts-common/list-query.schema'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /** One recorded auth audit event, as the admin viewer reads it. */
@@ -17,21 +25,34 @@ export const authAuditEventRowSchema = z.object({
 
 export type AuthAuditEventRow = z.infer<typeof authAuditEventRowSchema>
 
-/** The filters the audit surfaces share; every field is optional and the server owns the defaults. */
-export const auditFiltersSchema = z.object({
-    action: z.string().optional(),
-    actorId: z.string().optional(),
-    targetId: z.string().optional(),
-    /** Cursor: return rows strictly older than this id (the viewer's "load more"). */
-    beforeId: z.coerce.number().int().positive().optional(),
+/**
+ * The filters the audit surfaces share; every field is optional and the server
+ * owns the defaults. `q` matches the action and the actor; `from`/`to` bound the
+ * window the operator is auditing.
+ */
+export const auditFiltersSchema = z
+    .object({
+        q: listQueryTextSchema,
+        action: z.string().optional(),
+        actorId: z.string().optional(),
+        targetId: z.string().optional(),
+    })
+    .extend(listDateRangeSchema.shape)
+
+/** The page the viewer asks for: offset paging, so `meta.total` is a real count. */
+export const auditListQuerySchema = auditFiltersSchema.extend({
+    sortBy: z.enum(['createdAt', 'action']).default('createdAt'),
+    sortDirection: listSortDirectionSchema.default('desc'),
+    limit: listLimitSchema,
+    offset: listOffsetSchema,
 })
 
 const auditOps = standard.zod(authAuditEventRowSchema, 'auditEvent')
 
-/** The page the viewer renders: a bounded slice plus whether older rows exist. */
+/** The page the viewer renders: a bounded slice plus the server's count. */
 const auditPageSchema = z.object({
     data: z.array(authAuditEventRowSchema),
-    meta: z.object({ limit: z.number().int(), hasMore: z.boolean() }),
+    meta: listMetaSchema,
 })
 
 /**
@@ -42,13 +63,7 @@ const auditPageSchema = z.object({
 export const auditListContract = auditOps
     .list()
     .path('/audit')
-    .input((b) =>
-        b.query(
-            auditFiltersSchema.extend({
-                limit: z.coerce.number().int().min(1).max(200).default(50),
-            })
-        )
-    )
+    .input((b) => b.query(auditListQuerySchema))
     .output(auditPageSchema)
     .tags('Audit')
     .errors((e) => [...standardDomainErrorContracts(e)])

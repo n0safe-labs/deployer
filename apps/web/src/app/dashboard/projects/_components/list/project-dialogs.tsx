@@ -14,6 +14,8 @@ import {
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
+import { projectDeleteScope } from '../../_utils/project-overview'
+
 export interface ProjectFormValues {
     name: string
     description: string
@@ -148,13 +150,17 @@ export function ProjectFormDialog({
 
 export function DeleteProjectDialog({
     name,
-    servicesCount,
+    counts,
+    canDelete,
     pending,
     onConfirm,
     onClose,
 }: {
     name: string
-    servicesCount: number
+    /** The server `_count` of the same project row — the blast radius, not a window. */
+    counts: { services: number; environments: number }
+    /** Deleting a project is the owner's alone; anyone else gets a refusal, not a confirm. */
+    canDelete: boolean
     pending: boolean
     onConfirm: () => void
     onClose: () => void
@@ -172,42 +178,62 @@ export function DeleteProjectDialog({
                 <DialogHeader>
                     <DialogTitle>Delete project “{name}”?</DialogTitle>
                     <DialogDescription>
-                        This permanently deletes the project
-                        {servicesCount > 0
-                            ? `, its ${String(servicesCount)} service${servicesCount === 1 ? '' : 's'}`
-                            : ''}{' '}
-                        and every environment, domain and deployment record
-                        under it. Running containers are stopped. This cannot be
-                        undone.
+                        {canDelete ? (
+                            <>
+                                This permanently deletes the project with its{' '}
+                                {projectDeleteScope(counts)}, every domain and
+                                every deployment record under it. Running
+                                containers are stopped. This cannot be undone.
+                            </>
+                        ) : (
+                            <>
+                                Only the project owner can delete a project.
+                                This one has {projectDeleteScope(counts)} and
+                                belongs to another member — ask them to delete it
+                                or to transfer ownership first.
+                            </>
+                        )}
                     </DialogDescription>
                 </DialogHeader>
-                <div className="space-y-2">
-                    <Label htmlFor="project-delete-confirm">
-                        Type{' '}
-                        <span className="font-mono font-semibold">{name}</span>{' '}
-                        to confirm
-                    </Label>
-                    <Input
-                        id="project-delete-confirm"
-                        value={typed}
-                        onChange={(event) => {
-                            setTyped(event.target.value)
-                        }}
-                        autoComplete="off"
-                    />
-                </div>
-                <DialogFooter>
-                    <Button variant="outline" onClick={onClose}>
-                        Cancel
-                    </Button>
-                    <Button
-                        variant="destructive"
-                        disabled={!matches || pending}
-                        onClick={onConfirm}
-                    >
-                        {pending ? 'Deleting…' : 'Delete project'}
-                    </Button>
-                </DialogFooter>
+                {canDelete ? (
+                    <>
+                        <div className="space-y-2">
+                            <Label htmlFor="project-delete-confirm">
+                                Type{' '}
+                                <span className="font-mono font-semibold">
+                                    {name}
+                                </span>{' '}
+                                to confirm
+                            </Label>
+                            <Input
+                                id="project-delete-confirm"
+                                value={typed}
+                                onChange={(event) => {
+                                    setTyped(event.target.value)
+                                }}
+                                autoComplete="off"
+                            />
+                        </div>
+                        <DialogFooter>
+                            <Button variant="outline" onClick={onClose}>
+                                Cancel
+                            </Button>
+                            <Button
+                                variant="destructive"
+                                disabled={!matches || pending}
+                                onClick={onConfirm}
+                            >
+                                {pending ? 'Deleting…' : 'Delete project'}
+                            </Button>
+                        </DialogFooter>
+                    </>
+                ) : (
+                    <DialogFooter>
+                        <Button variant="outline" onClick={onClose}>
+                            Close
+                        </Button>
+                    </DialogFooter>
+                )}
             </DialogContent>
         </Dialog>
     )

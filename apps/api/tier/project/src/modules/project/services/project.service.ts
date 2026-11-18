@@ -16,8 +16,13 @@ import { ProjectEventService } from '@project/modules/project/services/project-e
 
 import { projectRules } from '../domain/project.entity'
 import {
+    maskEnvironmentVariable,
+    resolveEnvironmentVariables,
+} from '../domain/environment-variable-resolution'
+import {
     ResourceNotFound,
     ProjectConflict,
+    ProjectForbidden,
     ProjectInvalid,
 } from '../domain/project.errors'
 import { configurationRule, rule } from '../project-effects'
@@ -34,9 +39,11 @@ import {
 
 import type {
     EnvironmentCreateInput,
+    ProjectStats,
     TemplateCreateInput,
     TemplateUpdateInput,
 } from '../repositories/project.repository.types'
+import type { ProjectStoreShape } from '../repositories/project.repository'
 
 // ---------------------------------------------------------------------------
 // Typed settings stored in project.settings JSONB
@@ -50,6 +57,30 @@ type ProjectSettings = import('@deployer/contracts-entities').ProjectSettings
 type CollaboratorPermissions = import('zod/v4').infer<
     typeof import('@deployer/contracts-entities').collaboratorSchema
 >['permissions']
+
+/**
+ * Every environment read/write names a project AND an environment. A pair that does
+ * not match is a not-found, never a forbidden: answering "forbidden" would confirm
+ * that an environment id from another project exists.
+ */
+function requireEnvironment(
+    store: ProjectStoreShape,
+    projectId: string,
+    environmentId: string
+) {
+    return Effect.gen(function* () {
+        const environment = yield* store.findEnvironmentById(environmentId)
+        if (environment?.projectId !== projectId) {
+            return yield* Effect.fail(
+                new ResourceNotFound({
+                    entity: 'Environment',
+                    id: environmentId,
+                })
+            )
+        }
+        return environment
+    })
+}
 
 /** The project use cases, composed as Effects over the store. */
 export class ProjectServiceImpl {
@@ -66,16 +97,33 @@ export class ProjectServiceImpl {
             // Every caller sees only their membership, EXCEPT a platform admin.
             // The filter is forced (not defaulted), so a client-supplied
             // `memberId` can only ever narrow the result further.
-            if (isPlatformAdmin(actor.role)) {
-                return yield* projects.findMany(query)
+            const page = yield* (isPlatformAdmin(actor.role)
+                ? projects.findMany(query)
+                : projects.findMany({
+                      ...query,
+                      filter: {
+                          ...query.filter,
+                          memberId: { operator: 'eq', value: actor.userId },
+                      },
+                  }))
+
+            // Counts and the latest run are properties of each project, computed
+            // for the whole row in SQL. The page never folds a services /
+            // deployments window to invent them.
+            const stats = yield* projects.getProjectStatsMany(
+                page.data.map((project) => project.id)
+            )
+            const empty: ProjectStats = {
+                _count: { services: 0, environments: 0, members: 1 },
+                latestDeployment: null,
             }
-            return yield* projects.findMany({
-                ...query,
-                filter: {
-                    ...query.filter,
-                    memberId: { operator: 'eq', value: actor.userId },
-                },
-            })
+            return {
+                ...page,
+                data: page.data.map((project) => ({
+                    ...project,
+                    ...(stats.get(project.id) ?? empty),
+                })),
+            }
         })
     }
 
@@ -246,11 +294,12 @@ export class ProjectServiceImpl {
         }
     ) {
         return Effect.gen(function* () {
-            const { role: actorRole } = yield* assertProjectAccessWithRole(
-                projectId,
-                requesterId,
-                'admin'
-            )
+            const { project, role: actorRole } =
+                yield* assertProjectAccessWithRole(
+                    projectId,
+                    requesterId,
+                    'admin'
+                )
 
             // Guard BEFORE the store call: an unknown role or one at/above the
             // granter's own must never reach the database.
@@ -265,6 +314,16 @@ export class ProjectServiceImpl {
             if (!targetUser) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'User', id: data.email })
+                )
+            }
+
+            // The owner is a member by virtue of `ownerId`; a collaborator row for them
+            // would be a second, weaker statement of the same fact (`P1-10`).
+            if (targetUser.id === project.ownerId) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'The project owner already has full access',
+                    })
                 )
             }
 
@@ -313,11 +372,23 @@ export class ProjectServiceImpl {
         data: { role?: string; permissions?: CollaboratorPermissions | null }
     ) {
         return Effect.gen(function* () {
-            const { role: actorRole } = yield* assertProjectAccessWithRole(
-                projectId,
-                requesterId,
-                'admin'
-            )
+            const { project, role: actorRole } =
+                yield* assertProjectAccessWithRole(
+                    projectId,
+                    requesterId,
+                    'admin'
+                )
+
+            // Ownership is the `ownerId` column, not a role on a row: changing the owner's
+            // access here would leave the project owned by somebody with a weaker role
+            // (`P1-10`). Hand-over is the transfer path, and the last owner cannot lose it.
+            if (targetUserId === project.ownerId) {
+                return yield* Effect.fail(
+                    new ProjectForbidden({
+                        reason: "The project owner's access cannot be changed here; transfer ownership first",
+                    })
+                )
+            }
 
             const projects = yield* ProjectStore
             const collaborator =
@@ -373,11 +444,23 @@ export class ProjectServiceImpl {
         targetUserId: string
     ) {
         return Effect.gen(function* () {
-            const { role: actorRole } = yield* assertProjectAccessWithRole(
-                projectId,
-                requesterId,
-                'admin'
-            )
+            const { project, role: actorRole } =
+                yield* assertProjectAccessWithRole(
+                    projectId,
+                    requesterId,
+                    'admin'
+                )
+
+            // The owner's membership is the project row. Removing that row — somebody
+            // else's action or the owner's own exit — would leave an ownerless project
+            // (`P1-10`): hand ownership over first.
+            if (targetUserId === project.ownerId) {
+                return yield* Effect.fail(
+                    new ProjectForbidden({
+                        reason: 'The project owner cannot be removed; transfer ownership first',
+                    })
+                )
+            }
 
             const projects = yield* ProjectStore
             const events = yield* ProjectEventService
@@ -532,6 +615,7 @@ export class ProjectServiceImpl {
             description?: string | null
             rules?: Record<string, unknown>
             trigger?: Record<string, unknown> | null
+            requireApproval?: boolean
             domainConfig?: unknown
             deploymentConfig?: unknown
             metadata?: unknown
@@ -561,6 +645,7 @@ export class ProjectServiceImpl {
                       )
                     : null,
                 description: data.description ?? null,
+                requireApproval: data.requireApproval ?? false,
                 domainConfig:
                     data.domainConfig as EnvironmentCreateInput['domainConfig'],
                 deploymentConfig:
@@ -697,8 +782,211 @@ export class ProjectServiceImpl {
                 description: source.description,
                 domainConfig: source.domainConfig,
                 deploymentConfig: source.deploymentConfig,
+                // The manifest promises "deployment rules": the approval gate is one.
+                requireApproval: source.requireApproval,
                 metadata: null, // do not copy runtime metadata
                 createdBy: requesterId,
+            })
+        })
+    }
+
+    // ========================================
+    // ENVIRONMENT VARIABLES
+    // ========================================
+
+    listEnvironmentVariables(
+        projectId: string,
+        requesterId: string,
+        environmentId: string
+    ) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'read')
+            const projects = yield* ProjectStore
+            yield* requireEnvironment(projects, projectId, environmentId)
+            const rows = yield* projects.findEnvironmentVariables(environmentId)
+            return rows.map(maskEnvironmentVariable)
+        })
+    }
+
+    createEnvironmentVariable(
+        projectId: string,
+        requesterId: string,
+        environmentId: string,
+        data: {
+            key: string
+            value: string
+            isSecret: boolean
+            description?: string
+            category?: string
+        }
+    ) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'admin')
+            const projects = yield* ProjectStore
+            yield* requireEnvironment(projects, projectId, environmentId)
+
+            const existing = yield* projects.findEnvironmentVariableByKey(
+                environmentId,
+                data.key
+            )
+            if (existing) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: `'${data.key}' is already set in this environment`,
+                    })
+                )
+            }
+
+            const created = yield* projects.createEnvironmentVariable({
+                environmentId,
+                key: data.key,
+                value: data.value,
+                isSecret: data.isSecret,
+                description: data.description ?? null,
+                category: data.category ?? null,
+                createdBy: requesterId,
+            })
+            if (!created) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'Failed to create environment variable',
+                    })
+                )
+            }
+            return maskEnvironmentVariable(created)
+        })
+    }
+
+    updateEnvironmentVariable(
+        projectId: string,
+        requesterId: string,
+        environmentId: string,
+        variableId: string,
+        data: {
+            key?: string
+            value?: string
+            isSecret?: boolean
+            description?: string | null
+            category?: string | null
+        }
+    ) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'admin')
+            const projects = yield* ProjectStore
+            yield* requireEnvironment(projects, projectId, environmentId)
+
+            const existing = yield* projects.findEnvironmentVariableById(
+                environmentId,
+                variableId
+            )
+            if (!existing) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'EnvironmentVariable',
+                        id: variableId,
+                    })
+                )
+            }
+
+            // Renaming into another row's key is a conflict, not a silent overwrite.
+            if (data.key !== undefined && data.key !== existing.key) {
+                const clash = yield* projects.findEnvironmentVariableByKey(
+                    environmentId,
+                    data.key
+                )
+                if (clash) {
+                    return yield* Effect.fail(
+                        new ProjectConflict({
+                            reason: `'${data.key}' is already set in this environment`,
+                        })
+                    )
+                }
+            }
+
+            const updated = yield* projects.updateEnvironmentVariable(
+                variableId,
+                data
+            )
+            if (!updated) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'EnvironmentVariable',
+                        id: variableId,
+                    })
+                )
+            }
+            return maskEnvironmentVariable(updated)
+        })
+    }
+
+    deleteEnvironmentVariable(
+        projectId: string,
+        requesterId: string,
+        environmentId: string,
+        variableId: string
+    ) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'admin')
+            const projects = yield* ProjectStore
+            yield* requireEnvironment(projects, projectId, environmentId)
+
+            const existing = yield* projects.findEnvironmentVariableById(
+                environmentId,
+                variableId
+            )
+            if (!existing) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'EnvironmentVariable',
+                        id: variableId,
+                    })
+                )
+            }
+            yield* projects.deleteEnvironmentVariable(variableId)
+        })
+    }
+
+    /**
+     * Project → environment → service, one value per key with the winning layer named.
+     *
+     * `serviceId` is optional: without it the answer is the environment's own view.
+     * Secrets never leave with their plaintext, in any layer.
+     */
+    resolveEnvironmentVariables(
+        projectId: string,
+        requesterId: string,
+        environmentId: string,
+        serviceId?: string
+    ) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'read')
+            const projects = yield* ProjectStore
+            yield* requireEnvironment(projects, projectId, environmentId)
+
+            const projectDefaults =
+                yield* projects.findProjectDefaultEnvironmentVariables(projectId)
+            const rows = yield* projects.findEnvironmentVariables(environmentId)
+
+            let serviceVariables: Record<string, string> | null = null
+            if (serviceId !== undefined) {
+                const serviceProject =
+                    yield* projects.findServiceProjectId(serviceId)
+                if (serviceProject !== projectId) {
+                    return yield* Effect.fail(
+                        new ResourceNotFound({
+                            entity: 'Service',
+                            id: `${serviceId} in project`,
+                        })
+                    )
+                }
+                serviceVariables =
+                    yield* projects.findServiceEnvironmentVariables(serviceId)
+            }
+
+            return resolveEnvironmentVariables({
+                project: projectDefaults,
+                environment: rows,
+                service: serviceVariables,
             })
         })
     }
@@ -707,8 +995,7 @@ export class ProjectServiceImpl {
     // SERVICE × ENVIRONMENT LINKS
     // ========================================
 
-    listServiceEnvironmentLinks(projectId: string, requesterId: string) {
-        return Effect.gen(function* () {
+    listServiceEnvironmentLinks(projectId: string, requesterId: string) {        return Effect.gen(function* () {
             yield* assertProjectAccess(projectId, requesterId, 'read')
             const projects = yield* ProjectStore
             return yield* projects.findServiceEnvironmentLinksByProject(

@@ -1,9 +1,11 @@
 'use client'
 
-import { Check, Copy, RefreshCw, Siren } from 'lucide-react'
+import { Check, Copy, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+
+import { cn } from '@/lib/utils'
 
 function CopyDetails({ value }: { value: string }) {
     const [copied, setCopied] = useState(false)
@@ -30,14 +32,23 @@ function CopyDetails({ value }: { value: string }) {
     )
 }
 
+/** Where the failure sits. Only the page register owns the one alert. */
+export type PageErrorRegister = 'page' | 'blocked'
+
 /**
- * PageErrorState — full-area error with a retry action. States what failed and
- * how to recover, never a blank panel. `details` (e.g. the typed error's
- * code/message) and `digest` (Next's server error id) are shown in a small mono
- * line with a Copy diagnostics button for support.
- * `secondaryAction` renders next to Retry (e.g. a "Back to dashboard" link).
+ * PageError — the body of a failed read. It never draws a header, so the
+ * caller's `PageHeader` and rail stay painted and a retry does not re-shift the
+ * page (AUDIT §4.5, §27).
+ *
+ * `onRetry` must refetch in place: filters, sort, page number and scroll live in
+ * the URL or the form and survive because nothing here reloads the document.
+ * `filters` exists to say that out loud ("Filters kept: status=failed").
+ *
+ * Exactly one `role="alert"` may exist per surface, so the default `page`
+ * register claims it and `blocked` (a region inside a working page) does not —
+ * the app-level `PageAnnouncer` speaks that one.
  */
-export function PageErrorState({
+export function PageError({
     title = 'Failed to load',
     message = 'We had trouble loading this. Try again — if it keeps happening, contact support.',
     onRetry,
@@ -46,6 +57,9 @@ export function PageErrorState({
     digest,
     secondaryAction,
     autoFocusRetry = false,
+    register = 'page',
+    filters,
+    className,
 }: {
     title?: string
     message?: string
@@ -54,8 +68,12 @@ export function PageErrorState({
     details?: string
     digest?: string
     secondaryAction?: ReactNode
-    /** Move focus to Retry on mount (a route-level `role="alert"`). */
+    /** Move focus to Retry on mount (a route-level error). */
     autoFocusRetry?: boolean
+    register?: PageErrorRegister
+    /** Filters kept across the retry, printed as evidence they survived. */
+    filters?: readonly string[]
+    className?: string
 }) {
     const retryRef = useRef<HTMLButtonElement>(null)
     useEffect(() => {
@@ -68,33 +86,34 @@ export function PageErrorState({
 
     return (
         <div
-            role="alert"
-            className="flex min-h-64 flex-col items-center justify-center gap-3 text-center"
+            role={register === 'page' ? 'alert' : undefined}
+            className={cn(
+                'flex flex-col items-start gap-2 text-left',
+                className
+            )}
         >
-            <div className="bg-destructive/10 flex size-12 items-center justify-center rounded-full">
-                <Siren className="text-destructive size-6" aria-hidden />
-            </div>
-            <div className="space-y-1">
-                <h2 className="text-lg font-semibold tracking-tight">
-                    {title}
-                </h2>
-                {message ? (
-                    <p className="text-muted-foreground mx-auto max-w-md text-sm">
-                        {message}
-                    </p>
-                ) : null}
-                {digest ? (
-                    <p className="text-muted-foreground mx-auto max-w-md font-mono text-xs break-all">
-                        Error id: {digest}
-                    </p>
-                ) : null}
-                {details ? (
-                    <p className="text-muted-foreground mx-auto max-w-md font-mono text-xs break-all">
-                        {details}
-                    </p>
-                ) : null}
-            </div>
-            <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+            <p className="text-foreground text-sm font-medium">{title}</p>
+            {message ? (
+                <p className="text-muted-foreground max-w-prose text-sm">
+                    {message}
+                </p>
+            ) : null}
+            {filters && filters.length > 0 ? (
+                <p className="text-muted-foreground text-xs">
+                    Filters kept: {filters.join(' · ')}
+                </p>
+            ) : null}
+            {digest ? (
+                <p className="text-muted-foreground font-mono text-xs break-all">
+                    Error id: {digest}
+                </p>
+            ) : null}
+            {details ? (
+                <p className="text-muted-foreground font-mono text-xs break-all">
+                    {details}
+                </p>
+            ) : null}
+            <div className="mt-1 flex flex-wrap items-center gap-2">
                 {onRetry ? (
                     <Button
                         ref={retryRef}
@@ -102,7 +121,7 @@ export function PageErrorState({
                         size="sm"
                         onClick={onRetry}
                     >
-                        <RefreshCw className="mr-1.5 size-3.5" />
+                        <RefreshCw className="mr-1.5 size-3.5" aria-hidden />
                         {retryLabel}
                     </Button>
                 ) : null}
@@ -110,5 +129,162 @@ export function PageErrorState({
                 {diagnostics ? <CopyDetails value={diagnostics} /> : null}
             </div>
         </div>
+    )
+}
+
+/** Legacy name for `PageError`; same props, kept for existing call sites. */
+export const PageErrorState = PageError
+
+/**
+ * PageLoading — the loading body, never the header. `shape` comes from the
+ * same `contentShape` the loaded block uses, so the first block's top edge lands
+ * within one row of where the content will (AUDIT §4.5, §26). It owns no live
+ * region; the frame above announces.
+ */
+export function PageLoading({
+    shape = 'table',
+    rows = 6,
+    className,
+}: {
+    shape?: 'table' | 'cards' | 'detail' | 'form'
+    rows?: number
+    className?: string
+}) {
+    return (
+        <div aria-busy="true" className={cn('w-full', className)}>
+            {shape === 'table' ? (
+                <div className="w-full">
+                    <Bone className="h-9 w-full rounded-none" />
+                    {Array.from({ length: rows }, (_, i) => (
+                        <Bone key={i} className="mt-2 h-10 w-full rounded-md" />
+                    ))}
+                </div>
+            ) : shape === 'cards' ? (
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {Array.from({ length: Math.max(rows, 3) }, (_, i) => (
+                        <Bone key={i} className="h-32 w-full rounded-xl" />
+                    ))}
+                </div>
+            ) : shape === 'detail' ? (
+                <div className="space-y-6">
+                    {Array.from({ length: rows }, (_, i) => (
+                        <div key={i} className="space-y-2">
+                            <Bone className="h-7 w-40" />
+                            <Bone className="h-24 w-full rounded-xl" />
+                        </div>
+                    ))}
+                </div>
+            ) : (
+                <div className="max-w-prose space-y-5">
+                    {Array.from({ length: rows }, (_, i) => (
+                        <div key={i} className="space-y-2">
+                            <Bone className="h-4 w-32" />
+                            <Bone className="h-9 w-full rounded-md" />
+                        </div>
+                    ))}
+                </div>
+            )}
+        </div>
+    )
+}
+
+function Bone({ className }: { className?: string }) {
+    return (
+        <div
+            aria-hidden
+            className={cn(
+                'bg-muted/60 animate-pulse rounded-md motion-reduce:animate-none',
+                className
+            )}
+        />
+    )
+}
+
+/**
+ * PartialBanner — a region that degraded while the page works. Amber, one
+ * sentence, an optional retry, no alert role (the announcer speaks once).
+ */
+export function PartialBanner({
+    message,
+    sources,
+    onRetry,
+    retryLabel = 'Retry',
+    className,
+}: {
+    message: ReactNode
+    /** Reads that did not answer, named so "empty" is not mistaken for "nothing wrong". */
+    sources?: readonly string[]
+    onRetry?: () => void
+    retryLabel?: string
+    className?: string
+}) {
+    return (
+        <div
+            className={cn(
+                'border-status-pending/70 flex flex-wrap items-center gap-x-2 gap-y-1 border-l-2 py-1 pl-3 text-sm',
+                className
+            )}
+        >
+            <span className="text-foreground">{message}</span>
+            {sources && sources.length > 0 ? (
+                <span className="text-muted-foreground">
+                    Not loaded: {sources.join(', ')}
+                </span>
+            ) : null}
+            {onRetry ? (
+                <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0"
+                    onClick={onRetry}
+                >
+                    {retryLabel}
+                </Button>
+            ) : null}
+        </div>
+    )
+}
+
+/**
+ * StaleMarker — rows on screen whose last refresh failed. A table that keeps
+ * stale rows must say so instead of reading as current data (AUDIT §4.5, §27).
+ */
+export function StaleMarker({
+    lastLoadedAt,
+    onRetry,
+    retryLabel = 'Retry',
+    className,
+}: {
+    /** Already formatted by the caller's time contract. */
+    lastLoadedAt?: ReactNode
+    onRetry?: () => void
+    retryLabel?: string
+    className?: string
+}) {
+    return (
+        <p
+            className={cn(
+                'text-status-pending flex flex-wrap items-center gap-2 text-xs',
+                className
+            )}
+        >
+            <span>
+                {lastLoadedAt ? (
+                    <>Last loaded {lastLoadedAt} · refresh failed</>
+                ) : (
+                    'Refresh failed — these rows may be out of date.'
+                )}
+            </span>
+            {onRetry ? (
+                <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 text-xs"
+                    onClick={onRetry}
+                >
+                    {retryLabel}
+                </Button>
+            ) : null}
+        </p>
     )
 }

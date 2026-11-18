@@ -147,8 +147,12 @@ describe('ProjectService', () => {
             update: vi.fn(() => Effect.succeed(null)),
             delete: vi.fn(() => Effect.void),
             getProjectStats: vi.fn(() =>
-                Effect.succeed({ _count: {}, latestDeployment: null })
+                Effect.succeed({
+                    _count: { services: 0, environments: 0, members: 1 },
+                    latestDeployment: null,
+                })
             ),
+            getProjectStatsMany: vi.fn(() => Effect.succeed(new Map())),
             findCollaboratorsByProject: vi.fn(() => Effect.succeed([])),
             findCollaboratorByUserAndProject: vi.fn(() => Effect.succeed(null)),
             createCollaborator: vi.fn(() => Effect.succeed(mockCollaborator)),
@@ -165,6 +169,16 @@ describe('ProjectService', () => {
             createEnvironment: vi.fn(() => Effect.succeed(mockEnvironment)),
             updateEnvironment: vi.fn(() => Effect.succeed(null)),
             deleteEnvironment: vi.fn(() => Effect.void),
+            findEnvironmentVariables: vi.fn(() => Effect.succeed([])),
+            findEnvironmentVariableById: vi.fn(() => Effect.succeed(null)),
+            findEnvironmentVariableByKey: vi.fn(() => Effect.succeed(null)),
+            createEnvironmentVariable: vi.fn(() => Effect.succeed(null)),
+            updateEnvironmentVariable: vi.fn(() => Effect.succeed(null)),
+            deleteEnvironmentVariable: vi.fn(() => Effect.void),
+            findProjectDefaultEnvironmentVariables: vi.fn(() =>
+                Effect.succeed(null)
+            ),
+            findServiceEnvironmentVariables: vi.fn(() => Effect.succeed(null)),
             findServiceProjectId: vi.fn(() => Effect.succeed(null)),
             findServiceEnvironmentLinksByProject: vi.fn(() =>
                 Effect.succeed([])
@@ -216,10 +230,61 @@ describe('ProjectService', () => {
                 service.listProjects(input, { userId: 'user-1', role: 'user' })
             )
 
-            expect(result).toEqual(mockResponse)
+            expect(result.data[0]).toMatchObject({
+                id: 'proj-1',
+                _count: { services: 0, environments: 0, members: 1 },
+                latestDeployment: null,
+            })
             expect(repository.findMany).toHaveBeenCalledWith(
                 expect.objectContaining(input)
             )
+        })
+
+        /**
+         * The counts are the server's, not a loaded window's: a project with 250
+         * services must report 250 when the page asked for 20 rows.
+         */
+        it('attaches the server count past any client window', async () => {
+            repository.findMany.mockReturnValue(
+                Effect.succeed({
+                    data: [mockProject],
+                    meta: { total: 1, limit: 20, offset: 0, hasMore: false },
+                })
+            )
+            repository.getProjectStatsMany.mockReturnValue(
+                Effect.succeed(
+                    new Map([
+                        [
+                            'proj-1',
+                            {
+                                _count: {
+                                    services: 250,
+                                    environments: 7,
+                                    members: 4,
+                                },
+                                latestDeployment: {
+                                    id: 'dep-1',
+                                    status: 'success',
+                                    createdAt: now,
+                                },
+                            },
+                        ],
+                    ])
+                )
+            )
+
+            const result = await run(
+                service.listProjects(
+                    { limit: 20, offset: 0 },
+                    { userId: 'user-1', role: 'user' }
+                )
+            )
+
+            expect(result.data[0]?._count.services).toBe(250)
+            expect(result.data[0]?._count.environments).toBe(7)
+            expect(repository.getProjectStatsMany).toHaveBeenCalledWith([
+                'proj-1',
+            ])
         })
 
         /** A plain user's list is narrowed to their membership, whatever they sent. */
@@ -262,7 +327,7 @@ describe('ProjectService', () => {
     describe('getProjectById', () => {
         it('should return project with stats when found', async () => {
             const stats = {
-                _count: { services: 2, deployments: 5, collaborators: 1 },
+                _count: { services: 2, environments: 4, members: 3 },
                 latestDeployment: null,
             }
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
@@ -547,6 +612,23 @@ describe('ProjectService', () => {
             )
         })
 
+        it('refuses a row for the owner, who already has full access', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findUserByEmail.mockReturnValue(
+                Effect.succeed({ ...mockUser, id: 'user-1' })
+            )
+
+            await expect(
+                run(
+                    service.inviteCollaborator('proj-1', 'user-1', {
+                        email: 'other@example.com',
+                        role: 'deployer',
+                    })
+                )
+            ).rejects.toThrow(ProjectConflict)
+            expect(repository.createCollaborator).not.toHaveBeenCalled()
+        })
+
         it('should fail with ResourceNotFound when invited user does not exist', async () => {
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
             repository.findUserByEmail.mockReturnValue(Effect.succeed(null))
@@ -623,6 +705,33 @@ describe('ProjectService', () => {
 
             await expect(
                 run(service.removeCollaborator('proj-1', 'user-1', 'user-2'))
+            ).rejects.toThrow(ProjectForbidden)
+        })
+
+        /** `P1-10`: ownership is `owner_id`, so the guard must read it, not an `owner` row. */
+        it('refuses to remove the owner identified by owner_id', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            // The owner has no collaborator row; the request names the owner's user id.
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed(null)
+            )
+
+            await expect(
+                run(service.removeCollaborator('proj-1', 'user-1', 'user-1'))
+            ).rejects.toThrow(ProjectForbidden)
+            expect(
+                repository.deleteCollaboratorByUserAndProject
+            ).not.toHaveBeenCalled()
+        })
+
+        it('refuses an admin removing the owner', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ ...mockCollaborator, role: 'maintainer' })
+            )
+
+            await expect(
+                run(service.removeCollaborator('proj-1', 'user-2', 'user-1'))
             ).rejects.toThrow(ProjectForbidden)
         })
     })
@@ -714,9 +823,165 @@ describe('ProjectService', () => {
     })
 
     // ========================================
-    // Variable templates
+    // Environment variables (project → environment → service)
     // ========================================
 
+    describe('listEnvironmentVariables', () => {
+        it('never returns a secret value in plaintext', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+            repository.findEnvironmentVariables.mockReturnValue(
+                Effect.succeed([
+                    {
+                        id: 'var-1',
+                        environmentId: 'env-1',
+                        key: 'DATABASE_URL',
+                        value: 'postgres://user:pw@db:5432/app',
+                        isSecret: true,
+                        description: null,
+                        category: 'database',
+                        updatedAt: new Date('2026-11-18T10:00:00.000Z'),
+                    },
+                    {
+                        id: 'var-2',
+                        environmentId: 'env-1',
+                        key: 'LOG_LEVEL',
+                        value: 'debug',
+                        isSecret: false,
+                        description: null,
+                        category: null,
+                        updatedAt: new Date('2026-11-18T10:00:00.000Z'),
+                    },
+                ])
+            )
+
+            const variables = await run(
+                service.listEnvironmentVariables('proj-1', 'user-1', 'env-1')
+            )
+
+            expect(variables[0]).toMatchObject({
+                key: 'DATABASE_URL',
+                value: null,
+                isSecret: true,
+                hasValue: true,
+            })
+            expect(variables[1]).toMatchObject({
+                key: 'LOG_LEVEL',
+                value: 'debug',
+                isSecret: false,
+            })
+            expect(JSON.stringify(variables)).not.toContain(
+                'postgres://user:pw@db:5432/app'
+            )
+        })
+
+        it('refuses an environment that belongs to another project', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed({ ...mockEnvironment, projectId: 'proj-2' })
+            )
+
+            await expect(
+                run(service.listEnvironmentVariables('proj-1', 'user-1', 'env-1'))
+            ).rejects.toThrow(ResourceNotFound)
+            expect(repository.findEnvironmentVariables).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('createEnvironmentVariable', () => {
+        it('rejects a duplicate key instead of creating a second row', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+            repository.findEnvironmentVariableByKey.mockReturnValue(
+                Effect.succeed({ id: 'var-1' })
+            )
+
+            await expect(
+                run(
+                    service.createEnvironmentVariable('proj-1', 'user-1', 'env-1', {
+                        key: 'LOG_LEVEL',
+                        value: 'debug',
+                        isSecret: false,
+                    })
+                )
+            ).rejects.toThrow(ProjectConflict)
+            expect(repository.createEnvironmentVariable).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('resolveEnvironmentVariables', () => {
+        it('names the winning layer per key and keeps secrets masked', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+            repository.findProjectDefaultEnvironmentVariables.mockReturnValue(
+                Effect.succeed({ SHARED: 'from-project', PROJECT_ONLY: 'p' })
+            )
+            repository.findEnvironmentVariables.mockReturnValue(
+                Effect.succeed([
+                    {
+                        id: 'var-1',
+                        environmentId: 'env-1',
+                        key: 'SHARED',
+                        value: 'from-environment',
+                        isSecret: false,
+                        description: null,
+                        category: null,
+                        updatedAt: new Date('2026-11-18T10:00:00.000Z'),
+                    },
+                    {
+                        id: 'var-2',
+                        environmentId: 'env-1',
+                        key: 'DATABASE_URL',
+                        value: 'postgres://user:pw@db',
+                        isSecret: true,
+                        description: null,
+                        category: null,
+                        updatedAt: new Date('2026-11-18T10:00:00.000Z'),
+                    },
+                ])
+            )
+            repository.findServiceProjectId.mockReturnValue(
+                Effect.succeed('proj-1')
+            )
+            repository.findServiceEnvironmentVariables.mockReturnValue(
+                Effect.succeed({ SHARED: 'from-service' })
+            )
+
+            const resolved = await run(
+                service.resolveEnvironmentVariables(
+                    'proj-1',
+                    'user-1',
+                    'env-1',
+                    'service-1'
+                )
+            )
+
+            const byKey = Object.fromEntries(
+                resolved.map((entry) => [entry.key, entry])
+            )
+            expect(byKey.SHARED?.source).toBe('service')
+            expect(byKey.SHARED?.value).toBe('from-service')
+            expect(byKey.PROJECT_ONLY?.source).toBe('project')
+            expect(byKey.DATABASE_URL).toMatchObject({
+                value: null,
+                isSecret: true,
+                source: 'environment',
+            })
+            expect(JSON.stringify(resolved)).not.toContain(
+                'postgres://user:pw@db'
+            )
+        })
+    })
+
+    // ========================================
+    // Variable templates
+    // ========================================
     describe('listVariableTemplates', () => {
         it('should return templates', async () => {
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
@@ -796,6 +1061,66 @@ describe('ProjectService', () => {
                 )
             ).rejects.toThrow(ProjectForbidden)
             expect(repository.updateCollaborator).not.toHaveBeenCalled()
+        })
+
+        /** `P1-10`: the owner's access is the project row; a role patch cannot demote it. */
+        it("refuses to change the owner's access through the membership API", async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+
+            await expect(
+                run(
+                    service.updateCollaborator('proj-1', 'user-1', 'user-1', {
+                        role: 'maintainer',
+                    })
+                )
+            ).rejects.toThrow(ProjectForbidden)
+            expect(repository.updateCollaborator).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('transferOwnership', () => {
+        it('hands the project to an existing member', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed(mockCollaborator)
+            )
+            repository.transferOwnership.mockReturnValue(
+                Effect.succeed({ ...mockProject, ownerId: 'user-2' })
+            )
+
+            const result = await run(
+                service.transferOwnership('proj-1', 'user-1', 'user-2')
+            )
+
+            expect(result.ownerId).toBe('user-2')
+            expect(repository.transferOwnership).toHaveBeenCalledWith(
+                'proj-1',
+                'user-1',
+                'user-2'
+            )
+        })
+
+        it('refuses a target that is not a member', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed(null)
+            )
+
+            await expect(
+                run(service.transferOwnership('proj-1', 'user-1', 'stranger'))
+            ).rejects.toThrow(ProjectConflict)
+            expect(repository.transferOwnership).not.toHaveBeenCalled()
+        })
+
+        it('refuses a non-owner', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ ...mockCollaborator, role: 'maintainer' })
+            )
+
+            await expect(
+                run(service.transferOwnership('proj-1', 'user-2', 'user-3'))
+            ).rejects.toThrow(ProjectForbidden)
         })
     })
 

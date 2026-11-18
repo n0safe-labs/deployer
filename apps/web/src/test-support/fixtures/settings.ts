@@ -110,6 +110,36 @@ export const settingsFixtures: FixtureMap = {
         },
     },
     useAdminActions: { empty: undefined, raw: adminActions },
+    // The API-keys card reads the platform catalogue to offer a ceiling below the caller's own role.
+    useRoles: {
+        empty: { data: [] },
+        populated: {
+            data: [
+                {
+                    id: 'role-admin',
+                    name: 'admin',
+                    scope: 'platform',
+                    rank: 2,
+                    label: 'Admin',
+                    description: null,
+                    color: null,
+                    isSystem: true,
+                    permissions: ['project:read', 'user:create'],
+                },
+                {
+                    id: 'role-viewer',
+                    name: 'viewer',
+                    scope: 'platform',
+                    rank: 0,
+                    label: 'Viewer',
+                    description: null,
+                    color: null,
+                    isSystem: true,
+                    permissions: ['project:read'],
+                },
+            ],
+        },
+    },
     useUserList: {
         empty: listOf([]),
         populated: listOf([
@@ -200,12 +230,13 @@ export const settingsFixtures: FixtureMap = {
                 {
                     id: 'k-1',
                     name: 'CI',
-                    start: 'dpl_',
+                    start: 'dk_abc',
+                    role: 'viewer',
+                    permissions: ['project:read'],
+                    expiresAt: daysAgo(-30),
+                    createdAt: daysAgo(1),
+                    lastUsedAt: null,
                     enabled: true,
-                    expiresAt: null,
-                    lastRequest: null,
-                    remaining: null,
-                    requestCount: 0,
                 },
             ]
         ),

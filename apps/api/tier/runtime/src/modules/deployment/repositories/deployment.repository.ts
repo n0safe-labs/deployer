@@ -35,6 +35,7 @@ import {
 } from '@deployer/nest-schema/global/runtime/deployment'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 import { deploymentTriggerSourceSchema } from '@deployer/runtime-contracts/modules/deployment/crud'
+import type { DeploymentHealthProbe } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type { DeploymentListInput } from '@deployer/runtime-contracts/modules/deployment/list'
 import type { DeploymentStreamListInput } from '@deployer/runtime-contracts/modules/deployment/stream'
@@ -594,7 +595,7 @@ export class DeploymentRepository {
                 projectId: environments.projectId,
                 name: environments.name,
                 kind: environments.kind,
-                securitySettings: environments.securitySettings,
+                requireApproval: environments.requireApproval,
             })
             .from(environments)
             .where(eq(environments.id, environmentId))
@@ -605,7 +606,7 @@ export class DeploymentRepository {
             projectId: row.projectId,
             name: row.name,
             kind: row.kind,
-            requireApproval: row.securitySettings?.requireApproval === true,
+            requireApproval: row.requireApproval,
         }
     }
 
@@ -707,6 +708,34 @@ export class DeploymentRepository {
 
             return [updated]
         })
+        return row ? toDto(row) : null
+    }
+
+    /**
+     * Store the last health-probe observation (`36 §4.5`).
+     *
+     * One atomic jsonb merge, not a read-modify-write: two operators probing at once
+     * must not lose each other's metadata, and a terminal deployment (success/failed)
+     * still has a serving state worth observing — so this write deliberately carries
+     * no terminal-state guard.
+     *
+     * ponytail: the result rides in `metadata.healthProbe` rather than a typed column,
+     * because a column means a migration in a package this change does not own. Add
+     * `health_probe jsonb` when the release record starts filtering on the verdict.
+     */
+    async recordHealthProbe(
+        id: string,
+        probe: DeploymentHealthProbe
+    ): Promise<ReturnType<typeof toDto> | null> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .update(deployments)
+            .set({
+                metadata: sql`coalesce(${deployments.metadata}, '{}'::jsonb) || jsonb_build_object('healthProbe', ${JSON.stringify(probe)}::jsonb)`,
+                updatedAt: new Date(),
+            })
+            .where(eq(deployments.id, id))
+            .returning()
         return row ? toDto(row) : null
     }
 

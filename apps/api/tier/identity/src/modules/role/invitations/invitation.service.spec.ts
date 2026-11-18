@@ -229,6 +229,26 @@ describe('InvitationService', () => {
         expect(repo.list).toHaveBeenCalledWith('pending')
     })
 
+    it('never puts a token or a token hash in the list payload', async () => {
+        repo.list.mockImplementationOnce(() =>
+            Effect.succeed([
+                invitation(),
+                invitation({ id: '22222222-2222-4222-8222-222222222222' }),
+            ])
+        )
+
+        const rows = await Effect.runPromise(
+            run(Actor.user('a1', 'admin'), (i) => i.list(undefined))
+        )
+
+        // The list is what every reader of `invite.list` receives: a token here would make "shown once" false.
+        expect(JSON.stringify(rows)).not.toMatch(/token|tokenHash/iu)
+        for (const row of rows) {
+            expect(Object.keys(row)).not.toContain('token')
+            expect(Object.keys(row)).not.toContain('tokenHash')
+        }
+    })
+
     it('refuses a revocation without `user:create`, before touching the row', async () => {
         const outcome = await Effect.runPromise(
             Effect.flip(

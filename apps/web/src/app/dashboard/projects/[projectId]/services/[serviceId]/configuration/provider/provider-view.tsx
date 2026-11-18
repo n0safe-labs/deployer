@@ -32,8 +32,9 @@ import {
     type GitHubRepo,
 } from '@/app/dashboard/projects/_components/provider-config/GitHubRepoPicker'
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
-import { PageSkeleton } from '@/components/dashboard'
+import { ContentReserve } from '@/components/dashboard/Skeletons'
 import { FormSaveBar, useDirtyGuard } from '@/components/forms'
+import { useReportServiceConfigDirty } from '@/domains/deployment/config-dirty'
 import { useGitHubRepos } from '@/domains/github-apps/hooks'
 import {
     useAllProviders,
@@ -91,9 +92,8 @@ export function DashboardServiceConfigurationProviderView() {
         buildersQuery.isLoading
     if (isLoading)
         return (
-            <PageSkeleton
-                blocks={2}
-                withStrip={false}
+            <ContentReserve
+                shape="form"
                 label="Loading provider configuration"
             />
         )
@@ -227,17 +227,19 @@ function ProviderForm({
                 providerId: (selectedProviderId ||
                     undefined) as UpdateInput['providerId'],
                 // No schema means no answer: omit the key so the stored config survives.
+                // An empty payload omits it too — the server merges a partial config
+                // over the stored object, so a config it cannot shape is never wiped.
                 providerConfig: (providerSchema
                     ? Object.keys(providerConfig ?? {}).length > 0
                         ? providerConfig
-                        : null
+                        : undefined
                     : undefined) as UpdateInput['providerConfig'],
                 builderId: (selectedBuilderId ||
                     undefined) as UpdateInput['builderId'],
                 builderConfig: (builderSchema
                     ? Object.keys(builderConfig ?? {}).length > 0
                         ? builderConfig
-                        : null
+                        : undefined
                     : undefined) as UpdateInput['builderConfig'],
             })
             toast.success('Provider configuration saved')
@@ -289,6 +291,8 @@ function ProviderForm({
             config: providerDirty || builderDirty,
         }
     )
+    // The deploy confirm reads this: a dirty buffer ships the SAVED config.
+    useReportServiceConfigDirty(serviceId, dirtyCount)
 
     const changeProvider = (id: string) => {
         // Changing the provider invalidates the chosen builder (it may not be compatible).

@@ -164,3 +164,59 @@ Validation status:
   before the row is written, so a rejected token leaves the stored one in place.
 - Both are registered on `dnsProvidersContract` (the router), not only on the aggregated
   `dnsProviderAppContract` map — the map is a type convenience and does not expose procedures.
+
+## Invitations and API keys (Wave-1 19)
+
+### Added: 2026-11-18
+
+`packages/contracts/identity/modules/invitation` — the ledger (`AUTH-065`):
+
+- `invitation.create` — `POST /invitations`, body `{ email, role }`. The answer is the ONLY place a raw token
+  appears (`token`); the row stores its SHA-256 digest.
+- `invitation.list` — `GET /invitations`, answer `{ data: Invitation[] }` with status derived from timestamps
+  (`pending|used|expired|revoked`). There is no `token` field by construction.
+- `invitation.revoke` — `DELETE /invitations/{id}`, answer `{ revoked: true }`.
+- `invitation.accept` — `POST /invitations/accept`, public: the hashed, single-use, expiring token is the credential.
+
+`packages/contracts/identity/modules/api-key` — the account's own keys (`AUTH-021`):
+
+- `apiKey.create` — `POST /api-keys`, body `{ name, role, expiresInDays }`. Minted SERVER-SIDE so the capability
+  ceiling (`role`, ranked below the caller's own) and the operator-chosen expiry are written by the API, not the
+  browser; the answer carries the raw `key` once.
+- `apiKey.list` — `GET /api-keys`, answer `{ data: ApiKey[] }`; never the secret.
+- `apiKey.revoke` — `DELETE /api-keys/{id}`, answer `{ revoked: true }`.
+
+Both namespaces are mounted on `identityContract`, added to both service-surface lists, and delegated by the BFF
+(`scripts/gen-bff-delegation.py`).
+
+## Incidents and the deployment health probe (Wave-1 29)
+
+### Added: 2026-11-18
+
+`packages/contracts/bff/modules/incident` — the incident read model (`35`), a BFF screen contract:
+
+- `incident.list` — `GET /bff/incidents?state=&severity=&serviceId=&since=&limit=&offset=`. One row per
+  OUTAGE, not per delivery campaign: the notification table stores one `notification_incidents` row per
+  (channel, resource), and the read model folds them into one incident per resource generation.
+- `incident.get` — `GET /bff/incidents/{incidentId}`. Header + correlated timeline
+  (`{at, kind, title, detail, href, tone, runId?}` with `kind ∈ alert|deploy|rollback|note|recovery`),
+  delivery history and the LAST recorded health verdict. `incidentId` is
+  `<aggregateType>:<aggregateId>@<openedAt epoch ms>`; it is derived, never stored.
+- `incident.ack` / `incident.note` / `incident.close` — `POST /bff/incidents/{id}/{ack|note|close}`.
+  `ack` and `note` append audit rows (`incident-ack`, `incident-note`) with the actor and the server
+  timestamp; `close` resolves the generation's `notification_incidents` rows (which is what stops the
+  paging) and records `incident-close`. Closing an already-closed generation writes nothing.
+- `incident.verify` — `POST /bff/incidents/{id}/verify`. Counts the service's running replicas and
+  re-probes the closing deployment's recorded URL server-side. `verified` requires BOTH; the tone
+  `recovered` is never derived from a deployment status alone.
+
+`packages/contracts/runtime/modules/deployment/crud` — `deployment.probeHealth`
+(`POST /deployments/{id}/probe-health`). Re-probes the recorded `healthCheckUrl` through
+`EgressService`'s user-supplied policy (public targets by default in production, private LAN only with
+`DEPLOYER_ALLOW_PRIVATE_PROBES`, loopback/link-local/cloud-metadata never; 5 s budget), answers
+`{url, ok, statusCode, checkedAt, error, refused}` and stores the result in `deployments.metadata.healthProbe`
+(no migration: the column already exists). Delegated to `runtime` by `scripts/gen-bff-delegation.py`.
+
+Note: `incident-note` / `incident-ack` / `incident-close` are readable through `audit.list` today (its
+`action` filter is a string); adding them to `AUTH_AUDIT_ACTIONS` / `PLATFORM_AUDIT_ACTIONS` is the
+identity package's change.

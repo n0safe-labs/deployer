@@ -1,6 +1,13 @@
 import z from 'zod/v4'
 
-import { projectSchema } from '@deployer/contracts-entities'
+import {
+    listMetaSchema,
+    listQueryTextSchema,
+} from '@deployer/contracts-common/list-query.schema'
+import {
+    projectSchema,
+    projectWithStatsSchema,
+} from '@deployer/contracts-entities'
 import {
     createFilterConfig,
     standard,
@@ -62,6 +69,12 @@ export const projectArchivedQuerySchema = z
     .optional()
     .transform((value) => value === true || value === '1' || value === 'true')
 
+/** `q` matches the project name. */
+const projectListExtrasQuerySchema = z.object({
+    archived: projectArchivedQuerySchema,
+    q: listQueryTextSchema,
+})
+
 // Export reusable query configuration schemas
 export const projectListConfigSchemas = projectListConfig
 
@@ -75,10 +88,15 @@ export const projectListContract = projectOps
             query: z
                 .intersection(
                     projectListQuerySchema,
-                    z.object({ archived: projectArchivedQuerySchema })
+                    projectListExtrasQuerySchema
                 )
                 .prefault({} as never),
         })
+    )
+    // Every row carries its own server-computed `_count` and `latestDeployment`:
+    // the list page must not derive either from a second client-side window.
+    .output(
+        z.object({ data: z.array(projectWithStatsSchema), meta: listMetaSchema })
     )
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -89,4 +107,6 @@ export type ProjectListInput = ComputeInputSchema<
 > & {
     /** `true` (or `?archived=1`) includes archived projects. */
     archived?: boolean
+    /** Free text over the project name. */
+    q?: string
 }

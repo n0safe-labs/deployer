@@ -19,11 +19,14 @@ import {
     useDeploymentMetrics,
     useServiceHealth,
 } from '@/domains/analytics/hooks'
-import { useDeploymentList } from '@/domains/deployment/hooks'
-import { useServiceList } from '@/domains/service/hooks'
 
 import { DeploymentActivityCard } from './_components/deployment-activity-card'
 import { ServiceHealthCard } from './_components/service-health-card'
+import {
+    coerceGroupBy,
+    foldBreakdown,
+    GROUP_BY_LABELS,
+} from './_utils/breakdown'
 import { planRunMarkers } from './_utils/markers'
 import {
     bucketLabel,
@@ -36,25 +39,17 @@ import {
     windowStart,
 } from './_utils/range'
 
-/** The deployments list has no date filter, so markers cover its newest page. */
-const RUN_MARKER_LIMIT = 100
-
-/**
- * `checks[0]` is named `health-probe` only when a probe was recorded; otherwise
- * the API reuses the latest deployment and `uptime` is a placeholder. Declared
- * over an optional array so a payload that omits `checks` is not a crash.
- */
-const hasHealthProbe = (
-    checks: readonly { name: string }[] | undefined
-): boolean => checks?.[0]?.name === 'health-probe'
-
 /**
  * Analytics — deployment activity over a range, service health now.
  *
- * `?range=` and `?compare=` live in the URL so a view can be linked, bookmarked
- * and restored with back/forward. The bucket is derived from the range (it has
- * exactly one readable answer per range) and printed instead of being offered as
- * a second selector that would duplicate the first.
+ * `?range=`, `?compare=` and `?groupBy=` live in the URL so a view can be linked,
+ * bookmarked and restored with back/forward. The bucket is derived from the range
+ * (it has exactly one readable answer per range) and printed instead of being
+ * offered as a second selector that would duplicate the first.
+ *
+ * The marker lane is built from the SAME payload as the bars: the producer now
+ * returns every run in the requested window with its outcome, so the lane can no
+ * longer describe a different window (or be capped at the newest 100 runs).
  */
 export function AnalyticsViewClient() {
     const searchParams = useSearchParams()
@@ -63,11 +58,16 @@ export function AnalyticsViewClient() {
 
     const timeRange = coerceTimeRange(searchParams.get('range'))
     const compare = coerceCompare(searchParams.get('compare'))
+    const groupBy = coerceGroupBy(searchParams.get('groupBy'))
     // The bucket is derived, not chosen: each range has one readable answer.
     const granularity = finestGranularity(timeRange)
 
     const setQuery = useCallback(
-        (patch: Partial<Record<'range' | 'compare', string>>) => {
+        (
+            patch: Partial<
+                Record<'range' | 'compare' | 'groupBy' | 'service', string>
+            >
+        ) => {
             const next = new URLSearchParams(searchParams.toString())
             for (const [key, value] of Object.entries(patch)) {
                 if (value !== undefined) next.set(key, value)
@@ -84,44 +84,32 @@ export function AnalyticsViewClient() {
         timeRange,
         granularity,
         undefined,
-        compare
+        compare,
+        groupBy === 'none' ? undefined : groupBy
     )
     const serviceHealth = useServiceHealth()
-    // Markers: the run that caused a spike. The list is newest-first and capped,
-    // so anything older than its page is simply not marked (the card says so).
-    const deploymentRuns = useDeploymentList({
-        query: { limit: RUN_MARKER_LIMIT, offset: 0 },
-    })
-    const services = useServiceList({ query: { limit: 100, offset: 0 } })
     const now = useNow(60_000)
-
-    const serviceNames = useMemo(
-        () =>
-            new Map(
-                (services.data?.data ?? []).map((s) => [s.id, s.name] as const)
-            ),
-        [services.data]
-    )
 
     const markers = useMemo(() => {
         // `useNow` is 0 until mount, so the server and first client paint agree.
         if (now <= 0) return []
-        return planRunMarkers(
-            deploymentRuns.data?.data ?? [],
-            (serviceId) => serviceNames.get(serviceId) ?? '',
-            { start: windowStart(timeRange, now), end: now }
-        )
-    }, [now, deploymentRuns.data, serviceNames, timeRange])
+        return planRunMarkers(deploymentMetrics.data?.runs ?? [], {
+            start: windowStart(timeRange, now),
+            end: now,
+        })
+    }, [now, deploymentMetrics.data, timeRange])
+
+    const breakdown = useMemo(
+        () => foldBreakdown(deploymentMetrics.data?.breakdown ?? []),
+        [deploymentMetrics.data]
+    )
 
     const refreshAll = () => {
         void deploymentMetrics.refetch()
         void serviceHealth.refetch()
-        void deploymentRuns.refetch()
     }
     const isRefreshing =
-        deploymentMetrics.isFetching ||
-        serviceHealth.isFetching ||
-        deploymentRuns.isFetching
+        deploymentMetrics.isFetching || serviceHealth.isFetching
 
     const buckets = useMemo(
         () =>
@@ -159,6 +147,28 @@ export function AnalyticsViewClient() {
                             </SelectTrigger>
                             <SelectContent>
                                 {Object.entries(TIME_RANGE_LABELS).map(
+                                    ([key, label]) => (
+                                        <SelectItem key={key} value={key}>
+                                            {label}
+                                        </SelectItem>
+                                    )
+                                )}
+                            </SelectContent>
+                        </Select>
+                        <Select
+                            value={groupBy}
+                            onValueChange={(v) => {
+                                setQuery({ groupBy: coerceGroupBy(v) })
+                            }}
+                        >
+                            <SelectTrigger
+                                className="w-40"
+                                aria-label="Split the deployment activity"
+                            >
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {Object.entries(GROUP_BY_LABELS).map(
                                     ([key, label]) => (
                                         <SelectItem key={key} value={key}>
                                             {label}
@@ -215,9 +225,9 @@ export function AnalyticsViewClient() {
                         deploymentMetrics.data?.previous?.deploymentsCount
                     }
                     markers={markers}
-                    markersTruncated={
-                        (deploymentRuns.data?.data.length ?? 0) >=
-                        RUN_MARKER_LIMIT
+                    breakdown={groupBy === 'none' ? [] : breakdown}
+                    breakdownLabel={
+                        groupBy === 'none' ? undefined : GROUP_BY_LABELS[groupBy]
                     }
                     loading={deploymentMetrics.isPending}
                     error={deploymentMetrics.isError}
@@ -229,7 +239,7 @@ export function AnalyticsViewClient() {
                     rows={(serviceHealth.data?.data ?? []).map((s) => ({
                         serviceName: s.serviceName,
                         status: s.status,
-                        uptime: hasHealthProbe(s.checks) ? s.uptime : undefined,
+                        lastCheck: s.lastCheck,
                     }))}
                     source={serviceHealth.data?.dataSource}
                     loading={serviceHealth.isPending}

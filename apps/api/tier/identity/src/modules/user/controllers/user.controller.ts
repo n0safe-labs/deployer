@@ -49,8 +49,8 @@ export class UserController {
                     data: page.data,
                     meta: {
                         total: page.total,
-                        limit,
-                        offset,
+                        page: Math.floor(offset / limit) + 1,
+                        pageSize: limit,
                         hasMore: offset + page.data.length < page.total,
                     },
                 }

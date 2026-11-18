@@ -48,6 +48,7 @@ import {
     defaultProviderConfig,
     defaultRunnerConfig,
 } from './service-config-defaults'
+import { planServiceConfigWrite } from './service-config-write'
 import {
     emptyEffectiveConfig,
     foldServiceChain,
@@ -815,7 +816,24 @@ export class ServiceServiceImpl {
                 )
             }
 
-            const updated = yield* services.update(id, input)
+            const configWrite = planServiceConfigWrite(input, existing)
+            if (configWrite.errors.length > 0) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: `Invalid service configuration — ${configWrite.errors.join('; ')}`,
+                    })
+                )
+            }
+
+            const updated = yield* services.update(id, {
+                ...input,
+                ...(configWrite.providerConfig !== undefined
+                    ? { providerConfig: configWrite.providerConfig }
+                    : {}),
+                ...(configWrite.builderConfig !== undefined
+                    ? { builderConfig: configWrite.builderConfig }
+                    : {}),
+            })
             if (!updated) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Service', id: id })

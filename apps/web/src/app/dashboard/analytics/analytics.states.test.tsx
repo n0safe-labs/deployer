@@ -14,10 +14,8 @@ describePageStates('Analytics', {
     populated: () => {
         // The range comes from the URL, not local state.
         expect(screen.getAllByText(/Last 7 days/).length).toBeGreaterThan(0)
-        // The fixture rows carry no probe, so uptime must never render as a
-        // duration or a fabricated zero.
-        expect(
-            screen.getAllByText('uptime not reported').length
-        ).toBeGreaterThan(0)
+        // Nothing probes health, so no uptime share may be printed as fact.
+        expect(screen.queryByText(/uptime not reported/)).toBeNull()
+        expect(screen.queryByText(/% over 24 h/)).toBeNull()
     },
 })

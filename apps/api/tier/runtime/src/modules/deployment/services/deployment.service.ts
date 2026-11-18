@@ -803,8 +803,8 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         const target = await resolveDeployEnvironment(input)
 
         // Deploying to PRODUCTION is a protected action: whoever lacks `deployment:create` needs an approval for THIS
-        // service, consumed before anything is queued. An environment row may state the same rule for itself
-        // (`security_settings.require_approval`); staging and previews keep their normal flow.
+        // service, consumed before anything is queued. An environment row states the same rule for itself through its
+        // own `require_approval` column (read in `findEnvironmentById`); staging and previews keep their normal flow.
         if (target.requiresApproval) {
             await host.runUnwrapped(
                 approvalGuard.require(

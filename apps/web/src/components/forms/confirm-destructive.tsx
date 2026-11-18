@@ -1,18 +1,6 @@
 'use client'
 
-import { useId, useState } from 'react'
-
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@n0safe-labs/ui/components/shadcn/dialog'
-import { Input } from '@n0safe-labs/ui/components/shadcn/input'
-import { Label } from '@n0safe-labs/ui/components/shadcn/label'
+import { DecisionDialog } from './decision-dialog'
 
 import type { ReactNode } from 'react'
 
@@ -28,7 +16,8 @@ export type ConfirmDestructiveProps = Level & {
     /** Named in the body and repeated on the button: "Delete Editor", not "OK". */
     objectName: string
     confirmLabel: string
-    onConfirm: () => void
+    /** May return a promise: the dialog stays open and shows the rejection inline. */
+    onConfirm: () => void | Promise<void>
     /** What is lost. Omitted only at level `none`. */
     consequence?: ReactNode
     cancelLabel?: string
@@ -45,116 +34,17 @@ export type ConfirmDestructiveProps = Level & {
 }
 
 /**
- * One confirmation surface for every destructive action.
- *
- * - `none` — reversible: a plain confirm, no consequence to read.
- * - `consequence` — names the object and states what is lost.
- * - `typed` — also requires the object name typed back.
- *
- * Radix traps focus; it starts on Cancel. The consequence is the dialog's
- * `aria-describedby` text. Step-up re-auth is not rendered here: no migrated
- * caller needs it yet (none of the three stops at a password gate).
+ * Kept name for the callers that already use it. The three tiers, the Cancel
+ * focus, the pending lock and the inline failure all live in `DecisionDialog`.
  */
 export function ConfirmDestructive(props: ConfirmDestructiveProps) {
-    const {
-        open = true,
-        onOpenChange,
-        title,
-        objectName,
-        confirmLabel,
-        onConfirm,
-        consequence,
-        cancelLabel = 'Cancel',
-        pendingLabel = 'Working…',
-        pending = false,
-        error = null,
-        blockedReason = null,
-    } = props
-    const [typed, setTyped] = useState('')
-    const typedId = useId()
-
-    const requiredValue = props.level === 'typed' ? props.typedValue : null
-    const matches = requiredValue === null || typed === requiredValue
-
     return (
-        <Dialog
-            open={open}
-            onOpenChange={(next) => {
-                if (!next) setTyped('')
-                onOpenChange(next)
-            }}
-        >
-            <DialogContent className="max-h-[90dvh] overflow-y-auto">
-                <DialogHeader>
-                    <DialogTitle>{title}</DialogTitle>
-                    {consequence === undefined ? null : (
-                        <DialogDescription>
-                            <strong className="text-foreground font-mono">
-                                {objectName}
-                            </strong>{' '}
-                            — {consequence}
-                        </DialogDescription>
-                    )}
-                </DialogHeader>
-                {requiredValue === null ? null : (
-                    <div className="space-y-2">
-                        <Label htmlFor={typedId}>
-                            Type{' '}
-                            <span className="font-mono">{requiredValue}</span> to
-                            confirm
-                        </Label>
-                        <Input
-                            id={typedId}
-                            autoComplete="off"
-                            value={typed}
-                            aria-invalid={matches ? undefined : true}
-                            onChange={(event) => {
-                                setTyped(event.target.value)
-                            }}
-                        />
-                        {matches ? null : (
-                            <p className="text-muted-foreground text-sm">
-                                This must match exactly.
-                            </p>
-                        )}
-                    </div>
-                )}
-                {blockedReason === null ? null : (
-                    <p className="text-sm" id={`${typedId}-blocked`}>
-                        {blockedReason}
-                    </p>
-                )}
-                {error === null ? null : (
-                    <p role="alert" className="text-destructive text-sm">
-                        {error}
-                    </p>
-                )}
-                <DialogFooter>
-                    <Button
-                        variant="outline"
-                        autoFocus
-                        disabled={pending}
-                        onClick={() => {
-                            setTyped('')
-                            onOpenChange(false)
-                        }}
-                    >
-                        {cancelLabel}
-                    </Button>
-                    <Button
-                        variant="destructive"
-                        disabled={pending || !matches || blockedReason !== null}
-                        aria-describedby={
-                            blockedReason === null
-                                ? undefined
-                                : `${typedId}-blocked`
-                        }
-                        onClick={onConfirm}
-                    >
-                        {pending ? pendingLabel : confirmLabel}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+        <DecisionDialog
+            {...props}
+            level={props.level ?? 'none'}
+            typedValue={
+                props.level === 'typed' ? props.typedValue : undefined
+            }
+        />
     )
 }

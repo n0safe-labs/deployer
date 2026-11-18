@@ -31,7 +31,6 @@ import { authClient } from '@/lib/auth'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import { setupDestinationUrl } from '@/lib/setup-url'
 import { PageTimingLogger } from '@/lib/timing'
-import { AuthForgotPassword } from '@/routes'
 
 import { PasswordInput } from '../_components/password-input'
 import {
@@ -111,6 +110,19 @@ export default function SignInPage() {
         code?: string
         status?: number
     } | null>(null)
+    /**
+     * `/auth/error` is deleted: a failed sign-in lands here as `?error=CODE`.
+     * Read it after mount — the code lives in `window.location`, which SSR does
+     * not have, so reading it during render would split the static shell.
+     */
+    React.useEffect(() => {
+        const code = readUrlSearchParam('error')
+        if (code === undefined) return
+        setAuthError({
+            message: signInErrorHint({ code }) ?? 'Sign-in failed.',
+            code,
+        })
+    }, [])
     /**
      * Set when the password was accepted but a second factor is required.
      *
@@ -374,11 +386,9 @@ export default function SignInPage() {
                                         )}
                                     </form.Field>
 
-                                    <div className="flex justify-end">
-                                        <AuthForgotPassword.Link className="text-muted-foreground text-sm hover:underline">
-                                            Forgot password?
-                                        </AuthForgotPassword.Link>
-                                    </div>
+                                    {/* Password recovery is `/auth/reset` (wave 2);
+                                        `/auth/forgot-password` is deleted, so no
+                                        link until that route exists. */}
 
                                     <form.Field name="password">
                                         {(field) => (

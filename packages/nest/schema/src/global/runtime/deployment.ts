@@ -7,6 +7,7 @@ import {
     uuid,
     jsonb,
     pgEnum,
+    index,
     type AnyPgColumn,
 } from 'drizzle-orm/pg-core'
 
@@ -50,123 +51,158 @@ export const logLevelEnum = pgEnum('log_level', [
 ])
 
 // Deployments table - individual deployment instances
-export const deployments = pgTable('deployments', {
-    id: uuid('id').primaryKey().defaultRandom(),
-    serviceId: uuid('service_id')
-        .notNull()
-        .references(() => services.id, { onDelete: 'cascade' }),
-    triggeredBy: text('triggered_by').references(() => user.id, {
-        onDelete: 'set null',
-    }), // Can be null for webhook triggers
-    status: deploymentStatusEnum('status').default('pending').notNull(),
-    environment: deploymentEnvironmentEnum('environment')
-        .default('production')
-        .notNull(),
-    /** The environment this deployment was created FROM (its rules were active). */
-    environmentId: uuid('environment_id').references(
-        (): AnyPgColumn => environments.id,
-        { onDelete: 'set null' }
-    ),
-    /**
-     * DEPLOY-003: the immutable release manifest this attempt was queued with — the
-     * resolved plan, effective config and env snapshot REFS (never secret values).
-     * Persisted before the job is enqueued so a restart can re-run or audit the
-     * attempt from the row alone.
-     */
-    releaseManifest: jsonb('release_manifest').$type<Record<string, unknown>>(),
-    sourceType: sourceTypeEnum('source_type').notNull(),
-    sourceConfig: jsonb('source_config').$type<{
-        // Discriminated union shape — see DeploymentTriggerSourceSchema.
-        sourceType: 'github' | 'gitlab' | 'upload' | 'custom'
-        // GitHub / GitLab
-        repositoryUrl?: string
-        branch?: string
-        commitSha?: string
-        // GitHub
-        pullRequestNumber?: number
-        // GitLab
-        mergeRequestIid?: number
-        // Upload
-        uploadId?: string
-        uploadPath?: string
-        fileName?: string
-        fileSize?: number
-        // Custom
-        customData?: Record<string, unknown>
-    }>(),
-    buildStartedAt: timestamp('build_started_at'),
-    buildCompletedAt: timestamp('build_completed_at'),
-    deployStartedAt: timestamp('deploy_started_at'),
-    deployCompletedAt: timestamp('deploy_completed_at'),
-    containerName: text('container_name'), // Docker container name
-    containerImage: text('container_image'), // Docker image tag
-    domainUrl: text('domain_url'), // Full domain URL for the deployment
-    healthCheckUrl: text('health_check_url'), // Full URL for health checks
-    errorMessage: text('error_message'), // Error details if deployment fails
-    // Phase tracking for reconciliation and crash recovery
-    phase: deploymentPhaseEnum('phase').default('queued'),
-    phaseProgress: integer('phase_progress').default(0),
-    phaseMetadata: jsonb('phase_metadata').$type<{
-        sourceCommit?: string
-        filesCopied?: number
-        totalFiles?: number
-        containerId?: string
-        error?: string
-        stack?: string
-    }>(),
-    phaseUpdatedAt: timestamp('phase_updated_at').$defaultFn(() => new Date()),
-    metadata: jsonb('metadata').$type<{
-        buildLogs?: string
-        buildDuration?: number
-        deployDuration?: number
-        resourceUsage?: Record<string, any>
-        // Additional fields for deployment controller
-        stage?: string
-        progress?: number
-        cancelReason?: string
-        cancelledAt?: Date
-        version?: string
-        // Git-related metadata
-        branch?: string
-        pr?: number
-        customName?: string
-        // Rollback metadata
-        rollbackFrom?: string
-        targetDeploymentId?: string
-    }>(),
-    createdAt: timestamp('created_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-    updatedAt: timestamp('updated_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-})
+export const deployments = pgTable(
+    'deployments',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        serviceId: uuid('service_id')
+            .notNull()
+            .references(() => services.id, { onDelete: 'cascade' }),
+        triggeredBy: text('triggered_by').references(() => user.id, {
+            onDelete: 'set null',
+        }), // Can be null for webhook triggers
+        status: deploymentStatusEnum('status').default('pending').notNull(),
+        environment: deploymentEnvironmentEnum('environment')
+            .default('production')
+            .notNull(),
+        /** The environment this deployment was created FROM (its rules were active). */
+        environmentId: uuid('environment_id').references(
+            (): AnyPgColumn => environments.id,
+            { onDelete: 'set null' }
+        ),
+        /**
+         * DEPLOY-003: the immutable release manifest this attempt was queued with — the
+         * resolved plan, effective config and env snapshot REFS (never secret values).
+         * Persisted before the job is enqueued so a restart can re-run or audit the
+         * attempt from the row alone.
+         */
+        releaseManifest:
+            jsonb('release_manifest').$type<Record<string, unknown>>(),
+        sourceType: sourceTypeEnum('source_type').notNull(),
+        sourceConfig: jsonb('source_config').$type<{
+            // Discriminated union shape — see DeploymentTriggerSourceSchema.
+            sourceType: 'github' | 'gitlab' | 'upload' | 'custom'
+            // GitHub / GitLab
+            repositoryUrl?: string
+            branch?: string
+            commitSha?: string
+            // GitHub
+            pullRequestNumber?: number
+            // GitLab
+            mergeRequestIid?: number
+            // Upload
+            uploadId?: string
+            uploadPath?: string
+            fileName?: string
+            fileSize?: number
+            // Custom
+            customData?: Record<string, unknown>
+        }>(),
+        buildStartedAt: timestamp('build_started_at'),
+        buildCompletedAt: timestamp('build_completed_at'),
+        deployStartedAt: timestamp('deploy_started_at'),
+        deployCompletedAt: timestamp('deploy_completed_at'),
+        containerName: text('container_name'), // Docker container name
+        containerImage: text('container_image'), // Docker image tag
+        domainUrl: text('domain_url'), // Full domain URL for the deployment
+        healthCheckUrl: text('health_check_url'), // Full URL for health checks
+        errorMessage: text('error_message'), // Error details if deployment fails
+        // Phase tracking for reconciliation and crash recovery
+        phase: deploymentPhaseEnum('phase').default('queued'),
+        phaseProgress: integer('phase_progress').default(0),
+        phaseMetadata: jsonb('phase_metadata').$type<{
+            sourceCommit?: string
+            filesCopied?: number
+            totalFiles?: number
+            containerId?: string
+            error?: string
+            stack?: string
+        }>(),
+        phaseUpdatedAt: timestamp('phase_updated_at').$defaultFn(
+            () => new Date()
+        ),
+        metadata: jsonb('metadata').$type<{
+            buildLogs?: string
+            buildDuration?: number
+            deployDuration?: number
+            resourceUsage?: Record<string, any>
+            // Additional fields for deployment controller
+            stage?: string
+            progress?: number
+            cancelReason?: string
+            cancelledAt?: Date
+            version?: string
+            // Git-related metadata
+            branch?: string
+            pr?: number
+            customName?: string
+            // Rollback metadata
+            rollbackFrom?: string
+            targetDeploymentId?: string
+        }>(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        // Paging and filtering (AUDIT §4.10): every list read is `ORDER BY created_at DESC`,
+        // optionally narrowed to one service, status or environment. The bare index serves the
+        // unfiltered ledger; each composite serves its filter plus the same ordering.
+        index('deployments_created_at_idx').on(table.createdAt.desc()),
+        index('deployments_service_created_idx').on(
+            table.serviceId,
+            table.createdAt.desc()
+        ),
+        index('deployments_status_created_idx').on(
+            table.status,
+            table.createdAt.desc()
+        ),
+        index('deployments_environment_created_idx').on(
+            table.environmentId,
+            table.createdAt.desc()
+        ),
+    ]
+)
 
 // Deployment logs - structured logging for all deployment activities
-export const deploymentLogs = pgTable('deployment_logs', {
-    id: uuid('id').primaryKey().defaultRandom(),
-    deploymentId: uuid('deployment_id')
-        .notNull()
-        .references(() => deployments.id, { onDelete: 'cascade' }),
-    level: logLevelEnum('level').default('info').notNull(),
-    message: text('message').notNull(),
-    phase: text('phase'), // e.g., "build", "deploy", "health-check"
-    step: text('step'), // e.g., "clone-repository", "docker-build", "start-container"
-    service: text('service'), // Service name for logs
-    stage: text('stage'), // Current deployment stage
-    metadata: jsonb('metadata').$type<{
-        duration?: number
-        exitCode?: number
-        containerLogs?: string
-        errorStack?: string
-        correlationId?: string
-        traceId?: string
-        spanId?: string
-    }>(),
-    timestamp: timestamp('timestamp')
-        .$defaultFn(() => new Date())
-        .notNull(),
-})
+export const deploymentLogs = pgTable(
+    'deployment_logs',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        deploymentId: uuid('deployment_id')
+            .notNull()
+            .references(() => deployments.id, { onDelete: 'cascade' }),
+        level: logLevelEnum('level').default('info').notNull(),
+        message: text('message').notNull(),
+        phase: text('phase'), // e.g., "build", "deploy", "health-check"
+        step: text('step'), // e.g., "clone-repository", "docker-build", "start-container"
+        service: text('service'), // Service name for logs
+        stage: text('stage'), // Current deployment stage
+        metadata: jsonb('metadata').$type<{
+            duration?: number
+            exitCode?: number
+            containerLogs?: string
+            errorStack?: string
+            correlationId?: string
+            traceId?: string
+            spanId?: string
+        }>(),
+        timestamp: timestamp('timestamp')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        // The console reads one deployment's log slice in insertion order, so the pair is
+        // (deployment_id, timestamp) — `timestamp` is this table's created_at.
+        index('deployment_logs_deployment_timestamp_idx').on(
+            table.deploymentId,
+            table.timestamp
+        ),
+    ]
+)
 
 // Saved deployment stream definitions (typed stream search + CRUD)
 export const deploymentStreams = pgTable('deployment_streams', {

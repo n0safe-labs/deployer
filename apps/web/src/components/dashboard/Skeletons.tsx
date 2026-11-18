@@ -1,34 +1,82 @@
 import { cn } from '@/lib/utils'
 
-/** Base pulse block. Honours reduced motion. */
+/**
+ * Skeletons are content-shape reserves, never headers.
+ *
+ * A fallback that draws header bones under a real header (or a real header that
+ * appears after the bones) shows the title twice. The header belongs to
+ * `PageFrame`, which paints it for real; these primitives only reserve the block
+ * the data will replace, at the exact height `contentShape` computes.
+ */
+
+/** The shapes a page can reserve. `form` is a taller `detail`. */
+export type ContentShape = 'table' | 'cards' | 'detail' | 'form' | 'lines'
+
+const TABLE_HEAD = 36
+const TABLE_ROW = 40
+const CARDS = 3
+const CARD = 132
+/** A detail/record block: its label line plus its body. */
+const DETAIL_BLOCK = 28 + 96
+const LINE_STEP = 24
+
+const DEFAULT_COUNT: Record<ContentShape, number> = {
+    table: 6,
+    cards: CARDS,
+    detail: 2,
+    form: 3,
+    lines: 8,
+}
+
+/**
+ * contentShape — the single reserve arithmetic, imported by the frame *and* the
+ * view so the block does not change height when the data lands.
+ *
+ *   table  36 + n×40    cards  3×132    detail  n×(28+96)    lines  n×24
+ *
+ * Pass the page's real size (`rows` from its own read) for parity; the defaults
+ * only cover the first paint, when the count is not known yet.
+ */
+export function contentShape(
+    shape: ContentShape = 'table',
+    count?: number
+): { shape: ContentShape; count: number; height: number } {
+    const n = count ?? DEFAULT_COUNT[shape]
+    if (shape === 'cards') {
+        return { shape, count: CARDS, height: CARDS * CARD }
+    }
+    if (shape === 'table') {
+        return { shape, count: n, height: TABLE_HEAD + n * TABLE_ROW }
+    }
+    if (shape === 'lines') {
+        return { shape, count: n, height: n * LINE_STEP }
+    }
+    return { shape, count: n, height: n * DETAIL_BLOCK }
+}
+
+/** Base block. Static by design: pending is a state, not a perpetual clock. */
 function Bone({ className }: { className?: string }) {
     return (
         <div
             aria-hidden
-            className={cn(
-                'bg-muted/60 animate-pulse rounded-md motion-reduce:animate-none',
-                className
-            )}
+            className={cn('bg-muted/60 rounded-md', className)}
         />
     )
 }
 
 /**
- * PageSkeleton — the silhouette of a dashboard page: header, vitals strip, then
- * content blocks. Use it as the loading state of a whole page instead of a bare
- * spinner. Pure markup (safe in Suspense fallbacks and server components).
+ * ContentReserve — one bordered block at exactly `contentShape`'s height. This is
+ * what a frame (or a region) paints while its first read is outstanding; it has
+ * no title bone, no fake column header, and no default 384 px.
  */
-export function PageSkeleton({
-    blocks = 2,
-    withStrip = true,
+export function ContentReserve({
+    shape = 'table',
+    count,
     label = 'Loading…',
     className,
 }: {
-    /** Number of content cards under the header. */
-    blocks?: number
-    /** Render the vitals strip placeholder. */
-    withStrip?: boolean
-    /** Announced to assistive tech. */
+    shape?: ContentShape
+    count?: number
     label?: string
     className?: string
 }) {
@@ -36,37 +84,53 @@ export function PageSkeleton({
         <div
             aria-busy="true"
             aria-label={label}
-            className={cn('space-y-6', className)}
+            className={cn(
+                'bg-muted/40 border-border/60 rounded-xl border',
+                className
+            )}
+            style={{ height: contentShape(shape, count).height }}
         >
-            <div className="space-y-2">
-                <Bone className="h-3 w-24" />
-                <Bone className="h-7 w-64 max-w-full" />
-                <Bone className="h-4 w-96 max-w-full" />
-            </div>
-            {withStrip ? (
-                <div className="border-border/60 flex flex-wrap gap-x-6 gap-y-3 rounded-xl border px-4 py-3">
-                    {[0, 1, 2, 3].map((i) => (
-                        <Bone key={i} className="h-5 w-28" />
-                    ))}
-                </div>
-            ) : null}
-            {Array.from({ length: blocks }, (_, i) => (
-                <div
-                    key={i}
-                    className="border-border/60 space-y-3 rounded-xl border p-4"
-                >
-                    <Bone className="h-4 w-40" />
-                    <Bone className="h-24 w-full" />
-                </div>
-            ))}
             <span className="sr-only">{label}</span>
         </div>
     )
 }
 
 /**
- * TableSkeleton — header row plus `rows` body rows, for lists and tables that
- * load inside an already-rendered card (so the page chrome does not jump).
+ * PageSkeleton — body-only silhouette (strip + content blocks).
+ *
+ * @deprecated Header bones are gone; use `PageFrame` for the header plus
+ * `ContentReserve` for the block. Kept so unmigrated views still compile.
+ */
+export function PageSkeleton({
+    blocks = 2,
+    withStrip = true,
+    label = 'Loading…',
+    className,
+}: {
+    /** Number of content blocks under the strip. */
+    blocks?: number
+    /** Reserve the stats/toolbar line. */
+    withStrip?: boolean
+    /** Announced to assistive tech. */
+    label?: string
+    className?: string
+}) {
+    return (
+        <div className={cn('space-y-4 md:space-y-6', className)}>
+            {withStrip ? (
+                <div
+                    aria-hidden
+                    className="bg-muted/40 border-border/60 h-12 rounded-xl border"
+                />
+            ) : null}
+            <ContentReserve shape="detail" count={blocks} label={label} />
+        </div>
+    )
+}
+
+/**
+ * TableSkeleton — header row plus `rows` body rows (36 + n×40), for a table that
+ * loads inside an already-rendered card.
  */
 export function TableSkeleton({
     rows = 6,
@@ -83,9 +147,9 @@ export function TableSkeleton({
         <div
             aria-busy="true"
             aria-label={label}
-            className={cn('w-full space-y-2', className)}
+            className={cn('w-full', className)}
         >
-            <div className="border-border/60 flex gap-4 border-b pb-2">
+            <div className="border-border/60 flex h-9 items-center gap-4 border-b">
                 {Array.from({ length: columns }, (_, c) => (
                     <Bone
                         key={c}
@@ -94,7 +158,7 @@ export function TableSkeleton({
                 ))}
             </div>
             {Array.from({ length: rows }, (_, r) => (
-                <div key={r} className="flex items-center gap-4 py-1.5">
+                <div key={r} className="flex h-10 items-center gap-4">
                     {Array.from({ length: columns }, (_, c) => (
                         <Bone
                             key={c}
@@ -111,8 +175,9 @@ export function TableSkeleton({
 const LINE_WIDTHS = ['w-2/3', 'w-5/6', 'w-1/2', 'w-3/4'] as const
 
 /**
- * LineSkeleton — ragged text lines, for log panes and output streams. The shape
- * says "text is coming"; `TableSkeleton` would promise a table instead.
+ * LineSkeleton — ragged text lines at 24 px each, for log panes and output
+ * streams. The shape says "text is coming"; `TableSkeleton` would promise a
+ * table instead.
  */
 export function LineSkeleton({
     lines = 8,
@@ -127,13 +192,17 @@ export function LineSkeleton({
         <div
             aria-busy="true"
             aria-label={label}
-            className={cn('space-y-2', className)}
+            className={cn('space-y-0', className)}
         >
             {Array.from({ length: lines }, (_, i) => (
-                <Bone
-                    key={i}
-                    className={cn('h-4', LINE_WIDTHS[i % LINE_WIDTHS.length])}
-                />
+                <div key={i} className="flex h-6 items-center">
+                    <Bone
+                        className={cn(
+                            'h-4',
+                            LINE_WIDTHS[i % LINE_WIDTHS.length]
+                        )}
+                    />
+                </div>
             ))}
             <span className="sr-only">{label}</span>
         </div>

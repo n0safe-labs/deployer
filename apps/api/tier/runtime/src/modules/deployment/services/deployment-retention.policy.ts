@@ -23,12 +23,18 @@ export type RetentionCandidate = {
 
 const TERMINAL = new Set(['success', 'failed', 'cancelled'])
 
-/** Runs kept by the policy, or 0 when the service opted out / configured nothing usable. */
+/**
+ * Runs kept by the policy, or `null` when the service explicitly opted out.
+ * `null` is "off", not "keep 0": the sweep skips the service entirely.
+ *
+ * `autoCleanup` unset (or the whole policy absent) is NOT off — it is the
+ * documented default, keep the newest 5 successful runs.
+ */
 export function retentionLimit(
     config: DeploymentRetentionConfig | null | undefined
-): number {
-    if (!config || config.autoCleanup === false) return 0
-    const configured = config.maxSuccessfulDeployments ?? 5
+): number | null {
+    if (config?.autoCleanup === false) return null
+    const configured = config?.maxSuccessfulDeployments ?? 5
     if (!Number.isFinite(configured)) return 0
     return Math.max(0, Math.floor(configured))
 }

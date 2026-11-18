@@ -32,6 +32,7 @@ import { oc } from '@orpc/contract'
 import {
     bffAttentionContract,
     bffConsoleContract,
+    bffIncidentContract,
     bffOrchestrationContract,
     setupContract,
     templateContract,
@@ -46,6 +47,9 @@ export const appContract = oc.router({
     // The operations inbox: derived rows (approvals, admissions, failed
     // deployments, edge/mesh) plus the caller's seen/snooze/dismiss state.
     attention: bffAttentionContract,
+
+    // The incident strip: header, correlated timeline, notes and the recovery verdict.
+    incident: bffIncidentContract,
 
     // The management console. Present because the front links operators INTO it and
     // renders its state in the settings screen; it is still the BFF's surface.

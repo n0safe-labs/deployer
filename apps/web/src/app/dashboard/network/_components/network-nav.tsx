@@ -6,12 +6,12 @@ import { SectionNav, type SectionNavItem } from '@/components/dashboard'
 import { AuthDashboardNetwork, AuthDashboardNetworkDns } from '@/routes'
 
 /**
- * Two places: how the stack is reached (Reachability) and where names point
- * (DNS, which also owns the DNS/edge providers).
+ * Two places: how the stack is reached (Lanes) and where names point (DNS,
+ * which also owns the DNS/edge providers).
  */
 const ITEMS: readonly SectionNavItem[] = [
     {
-        title: 'Reachability',
+        title: 'Lanes',
         route: AuthDashboardNetwork,
         icon: Network,
         exact: true,

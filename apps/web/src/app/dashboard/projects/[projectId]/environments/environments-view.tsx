@@ -1,6 +1,6 @@
 'use client'
 
-import { GitCompareArrows, Plus, RefreshCw } from 'lucide-react'
+import { Plus, RefreshCw } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -32,10 +32,7 @@ import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
 } from '@/lib/orpc/typed-errors'
-import {
-    AuthDashboardProjectsProjectIdEnvironments,
-    AuthDashboardProjectsProjectIdEnvironmentsCompare,
-} from '@/routes'
+import { AuthDashboardProjectsProjectIdEnvironments } from '@/routes'
 import { useParams } from '@/routes/hooks'
 
 import { ConfirmDialog } from '../../_components/ConfirmDialog'
@@ -283,30 +280,8 @@ export function DashboardProjectEnvironmentsView() {
                         </CardDescription>
                     </div>
                     <div className="flex items-center gap-2">
-                        {environments.length >= 2 ? (
-                            <AuthDashboardProjectsProjectIdEnvironmentsCompare.Link
-                                projectId={projectId}
-                                search={{
-                                    a: environments[0]?.id,
-                                    b: environments[1]?.id,
-                                }}
-                            >
-                                <Button size="sm" variant="outline">
-                                    <GitCompareArrows className="mr-2 size-4" />
-                                    Compare
-                                </Button>
-                            </AuthDashboardProjectsProjectIdEnvironmentsCompare.Link>
-                        ) : (
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                disabled
-                                title="Add a second environment to compare two"
-                            >
-                                <GitCompareArrows className="mr-2 size-4" />
-                                Compare
-                            </Button>
-                        )}
+                        {/* Two-environment compare is `?vs=` on this list (wave 2);
+                            the `/environments/compare` route is deleted. */}
                         <Button
                             size="sm"
                             variant="outline"

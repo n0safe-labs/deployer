@@ -1,6 +1,6 @@
 'use client'
 
-import { Copy, Download, Eye, EyeOff, Search, Upload } from 'lucide-react'
+import { Download, Eye, EyeOff, Search, Upload } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -25,52 +25,81 @@ import {
     isLikelySecretKey,
     mergeEnvEntries,
     parseEnvFile,
-    serializeEnvFile,
     type EnvEntry,
 } from '@/app/dashboard/projects/_utils/env-file'
+import { downloadText, exportEnvRows, type EnvExport } from '@/lib/export'
 
 /**
- * The bulk half of the env editor (WEB-053): search, reveal-all, `.env` paste,
- * export and copy. The page owns the entries; this only parses and reports the
- * change it would make.
+ * The bulk half of the env editor (WEB-053): search, reveal-all, `.env` paste and
+ * export. The page owns the entries; this only parses and reports the change it
+ * would make.
+ *
+ * Export never reaches past `visibleEntries` and never writes a secret value:
+ * keys the mask policy flags render empty behind a comment, whatever the screen
+ * currently reveals. A preview step shows the exact bytes before anything leaves
+ * the browser.
  */
 export function EnvEditorToolbar({
     entries,
+    visibleEntries,
     query,
     onQueryChange,
     revealAll,
     onToggleRevealAll,
     onApplyImport,
+    route,
+    filename,
 }: {
     entries: readonly EnvEntry[]
+    /** Key-search result: the only rows an export may include. */
+    visibleEntries: readonly EnvEntry[]
     query: string
     onQueryChange: (value: string) => void
     revealAll: boolean
     onToggleRevealAll: () => void
     onApplyImport: (entries: EnvEntry[], counts: ImportCounts) => void
+    /** Route or surface the export came from, written into the header. */
+    route: string
+    /** Filename base without date or extension. */
+    filename: string
 }) {
     const [importOpen, setImportOpen] = useState(false)
-    const text = serializeEnvFile(entries)
+    const [preview, setPreview] = useState<EnvExport | null>(null)
 
-    const exportFile = () => {
-        const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
-        const url = URL.createObjectURL(blob)
-        const anchor = document.createElement('a')
-        anchor.href = url
-        anchor.download = '.env'
-        anchor.click()
-        URL.revokeObjectURL(url)
+    const openPreview = () => {
+        const search = query.trim()
+        setPreview(
+            exportEnvRows(visibleEntries, {
+                isSecret: isLikelySecretKey,
+                route,
+                filename,
+                filters: search === '' ? undefined : { search },
+                notes: [
+                    `${String(visibleEntries.length)} of ${String(entries.length)} variables shown`,
+                ],
+            })
+        )
     }
 
-    const copyFile = () => {
+    const copyPreview = () => {
+        if (!preview) return
         void navigator.clipboard
-            .writeText(text)
+            .writeText(preview.text)
             .then(() => {
-                toast.success('Copied the variables as .env')
+                toast.success(`Copied ${preview.filename}`)
             })
             .catch(() => {
-                toast.error('Could not copy — use Export instead')
+                toast.error('Could not copy — download the file instead')
             })
+    }
+
+    const downloadPreview = () => {
+        if (!preview) return
+        downloadText(preview.text, preview.filename)
+        toast.success(
+            `Exported ${String(preview.rows)} variable${preview.rows === 1 ? '' : 's'}`
+        )
+        setPreview(null)
     }
 
     return (
@@ -118,23 +147,63 @@ export function EnvEditorToolbar({
                 size="sm"
                 variant="outline"
                 className="h-8 gap-1 text-xs"
-                onClick={exportFile}
-                disabled={entries.length === 0}
+                onClick={openPreview}
+                disabled={visibleEntries.length === 0}
+                title={
+                    visibleEntries.length === entries.length
+                        ? `${String(entries.length)} variables`
+                        : `${String(visibleEntries.length)} of ${String(entries.length)} match the search`
+                }
             >
                 <Download className="size-3.5" />
-                Export .env
+                Export {visibleEntries.length}{' '}
+                {visibleEntries.length === 1 ? 'key' : 'keys'}
             </Button>
-            <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-8 gap-1 text-xs"
-                onClick={copyFile}
-                disabled={entries.length === 0}
+
+            <Dialog
+                open={preview !== null}
+                onOpenChange={(isOpen) => {
+                    if (!isOpen) setPreview(null)
+                }}
             >
-                <Copy className="size-3.5" />
-                Copy
-            </Button>
+                <DialogContent className="sm:max-w-2xl">
+                    <DialogHeader>
+                        <DialogTitle>Export preview</DialogTitle>
+                        <DialogDescription>
+                            Nothing has been written yet. Review the exact file,
+                            then download or copy it.
+                            {preview && preview.secrets > 0
+                                ? ` ${String(preview.secrets)} secret value${preview.secrets === 1 ? '' : 's'} will be written empty.`
+                                : ''}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-2">
+                        <p className="text-muted-foreground font-mono text-xs break-all">
+                            {preview?.filename}
+                        </p>
+                        <pre className="bg-muted/40 max-h-72 overflow-auto rounded-md border p-3 font-mono text-xs whitespace-pre">
+                            {preview?.text}
+                        </pre>
+                    </div>
+                    <DialogFooter>
+                        <Button
+                            variant="outline"
+                            onClick={() => {
+                                setPreview(null)
+                            }}
+                        >
+                            Cancel
+                        </Button>
+                        <Button variant="ghost" onClick={copyPreview}>
+                            Copy
+                        </Button>
+                        <Button onClick={downloadPreview}>
+                            <Download className="size-4" />
+                            Download
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             <ImportDialog
                 open={importOpen}
@@ -206,8 +275,8 @@ function ImportDialog({
                         <Alert variant="destructive">
                             <AlertTitle>
                                 {parsed.errors.length} line
-                                {parsed.errors.length === 1 ? '' : 's'} could not
-                                be read
+                                {parsed.errors.length === 1 ? '' : 's'} could
+                                not be read
                             </AlertTitle>
                             <AlertDescription>
                                 <p className="mb-1">
@@ -230,9 +299,11 @@ function ImportDialog({
                         <div className="text-muted-foreground text-xs">
                             <p>
                                 {parsed.entries.length} key
-                                {parsed.entries.length === 1 ? '' : 's'} parsed:{' '}
-                                {merged.added} new, {merged.changed} changed,{' '}
-                                {merged.unchanged} unchanged.
+                                {parsed.entries.length === 1
+                                    ? ''
+                                    : 's'} parsed: {merged.added} new,{' '}
+                                {merged.changed} changed, {merged.unchanged}{' '}
+                                unchanged.
                             </p>
                             <ul className="mt-1 max-h-32 space-y-0.5 overflow-auto font-mono">
                                 {parsed.entries.map((entry) => (

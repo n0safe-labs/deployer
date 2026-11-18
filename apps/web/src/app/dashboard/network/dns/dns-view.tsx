@@ -11,7 +11,6 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 
 import { EmptyState, PageHeader } from '@/components/dashboard'
-import { AuthDashboardAdminProvidersDns } from '@/routes'
 
 import { DnsRecordsTable } from '../_components/dns-records-table'
 import { WithIngress } from '../_components/ingress-query-state'
@@ -41,11 +40,7 @@ export function NetworkDnsView() {
                             <CardDescription>
                                 Reconciled when the lanes change and every 10
                                 minutes (mesh and public addresses move as nodes
-                                come and go). Accounts are managed under{' '}
-                                <AuthDashboardAdminProvidersDns.Link className="underline">
-                                    DNS providers
-                                </AuthDashboardAdminProvidersDns.Link>
-                                .
+                                come and go).
                             </CardDescription>
                         </CardHeader>
                         <CardContent>
@@ -53,6 +48,10 @@ export function NetworkDnsView() {
                                 <EmptyState
                                     icon={Network}
                                     title="No record needed"
+                                    action={{
+                                        label: 'Configure a lane',
+                                        href: '/dashboard/network',
+                                    }}
                                     description={
                                         ingress.lanes.public === null &&
                                         !ingress.lanes.private.enabled

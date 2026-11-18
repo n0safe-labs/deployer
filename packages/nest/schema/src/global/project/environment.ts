@@ -107,9 +107,9 @@ export const environmentTemplates = pgTable('environment_templates', {
         corsOrigins?: string[]
         rateLimit?: number
     }>(),
-    createdBy: text('created_by')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
+    createdBy: text('created_by').references(() => user.id, {
+        onDelete: 'set null',
+    }),
     createdAt: timestamp('created_at')
         .$defaultFn(() => new Date())
         .notNull(),
@@ -188,9 +188,18 @@ export const environments = pgTable('environments', {
         tags?: string[]
     }>(),
     isActive: boolean('is_active').default(true).notNull(),
-    createdBy: text('created_by')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
+    /**
+     * The environment's own approval gate, read by the deploy path
+     * (`deployment.repository.findEnvironmentById` → `deployment.service.triggerDeployment`).
+     *
+     * It lives HERE, not on `environment_templates`: a deploy targets an environment, and
+     * the mapper used to read `environments.securitySettings`, a column that only existed on
+     * the template table — so the read was always `undefined` and approval never held.
+     */
+    requireApproval: boolean('require_approval').default(false).notNull(),
+    createdBy: text('created_by').references(() => user.id, {
+        onDelete: 'set null',
+    }),
     createdAt: timestamp('created_at')
         .$defaultFn(() => new Date())
         .notNull(),
@@ -261,9 +270,9 @@ export const environmentVariables = pgTable('environment_variables', {
             }[]
         >()
         .default([]),
-    createdBy: text('created_by')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
+    createdBy: text('created_by').references(() => user.id, {
+        onDelete: 'set null',
+    }),
     createdAt: timestamp('created_at')
         .$defaultFn(() => new Date())
         .notNull(),
@@ -343,9 +352,9 @@ export const variableTemplates = pgTable('variable_templates', {
     isSystem: boolean('is_system').default(false).notNull(), // System vs user-created
     usageCount: integer('usage_count').default(0).notNull(),
     lastUsed: timestamp('last_used'),
-    createdBy: text('created_by')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
+    createdBy: text('created_by').references(() => user.id, {
+        onDelete: 'set null',
+    }),
     createdAt: timestamp('created_at')
         .$defaultFn(() => new Date())
         .notNull(),
@@ -388,9 +397,9 @@ export const environmentPromotions = pgTable('environment_promotions', {
         onDelete: 'cascade',
     }), // Optional: specific service promotion
     status: text('status').default('pending').notNull(), // pending, success, failed, cancelled
-    promotedBy: text('promoted_by')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
+    promotedBy: text('promoted_by').references(() => user.id, {
+        onDelete: 'set null',
+    }),
     // Promotion details
     sourceDeploymentId: uuid('source_deployment_id'), // Source deployment being promoted
     targetDeploymentId: uuid('target_deployment_id'), // Resulting deployment in target

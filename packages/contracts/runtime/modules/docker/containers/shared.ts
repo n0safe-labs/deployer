@@ -1,6 +1,10 @@
 import z from 'zod/v4'
 
 import {
+    listMetaSchema,
+    listQueryTextSchema,
+} from '@deployer/contracts-common/list-query.schema'
+import {
     dockerContainerEntitySchema,
     dockerContainerLinkPathSchema,
     dockerContainerLogEntrySchema,
@@ -25,7 +29,7 @@ export const dockerContainerOps = standard.zod(
 const dockerContainerListBuilder = createFilterConfig(dockerContainerOps)
     .withPagination({
         defaultLimit: 50,
-        maxLimit: 500,
+        maxLimit: 100,
         includeOffset: true,
     } as const)
     .withSorting(['createdAt', 'updatedAt', 'name', 'status'] as const, {
@@ -69,19 +73,22 @@ const dockerContainerListBuilder = createFilterConfig(dockerContainerOps)
 
 export const dockerContainerListConfigSchemas =
     dockerContainerListBuilder.buildConfig()
-export const dockerContainerListInputSchema =
-    dockerContainerListBuilder.buildInputSchema()
+
+/**
+ * The list query plus `q` — free text over the container name and its image.
+ * `q` is beside the generated `filter` because it is not a column.
+ */
+export const dockerContainerListInputSchema = z.intersection(
+    dockerContainerListBuilder.buildInputSchema(),
+    z.object({ q: listQueryTextSchema })
+)
 
 export type DockerContainerListInput = ComputeInputSchema<
     typeof dockerContainerListConfigSchemas
->
+> & { q?: string }
 
-export const dockerContainerListMetaSchema = z.object({
-    total: z.number().int().nonnegative(),
-    limit: z.number().int().positive(),
-    offset: z.number().int().nonnegative(),
-    hasMore: z.boolean(),
-})
+/** The page every container list answers: `total` is the server's count. */
+export const dockerContainerListMetaSchema = listMetaSchema
 
 const dockerContainerGroupedSingleItemSchema = z.object({
     kind: z.literal('single'),

@@ -10,6 +10,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 
 import { StatusBadge } from '@/components/dashboard'
+import { Time } from '@/components/dashboard/relative-time'
 import { AuthDashboardProjects } from '@/routes'
 
 import { CardBody, DataSourceBadge } from './card-states'
@@ -17,8 +18,12 @@ import { CardBody, DataSourceBadge } from './card-states'
 export interface ServiceHealthRow {
     serviceName: string
     status: string
-    /** Share of probes that passed in the last 24 hours; `undefined` when none ran. */
-    uptime: number | undefined
+    /**
+     * When the state was last observed — the latest deployment's time. `null`
+     * when the service has never deployed. Nothing probes health yet, so this is
+     * the only check age that exists.
+     */
+    lastCheck: string | Date | null
 }
 
 export function ServiceHealthCard({
@@ -40,9 +45,9 @@ export function ServiceHealthCard({
                 <div>
                     <CardTitle className="text-base">Service health</CardTitle>
                     <CardDescription>
-                        Status from each service&apos;s latest health probe, or
-                        its latest deployment when no probe has run. Uptime is
-                        the share of probes that passed in the last 24 hours.
+                        Status from each service&apos;s latest deployment.
+                        Uptime is not measured, so only the status and the age
+                        of that deployment are shown.
                     </CardDescription>
                 </div>
                 <DataSourceBadge source={source} />
@@ -74,9 +79,14 @@ export function ServiceHealthCard({
                                 </span>
                                 <span className="flex shrink-0 items-center gap-3">
                                     <span className="text-muted-foreground text-xs tabular-nums">
-                                        {row.uptime === undefined
-                                            ? 'uptime not reported'
-                                            : `${String(row.uptime)}% over 24 h`}
+                                        {row.lastCheck === null ? (
+                                            'no deployment yet'
+                                        ) : (
+                                            <Time
+                                                iso={row.lastCheck}
+                                                fallback="unknown when"
+                                            />
+                                        )}
                                     </span>
                                     <StatusBadge status={row.status} />
                                 </span>

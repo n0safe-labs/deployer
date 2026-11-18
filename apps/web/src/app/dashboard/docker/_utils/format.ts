@@ -3,33 +3,10 @@
  * Deterministic on purpose: no locale/timezone lookups, so server and client agree.
  */
 
-const BYTE_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'] as const
+import { formatBytes } from '@/lib/format/bytes'
+import { formatDurationSeconds as formatDuration } from '@/lib/format/duration'
 
-/** `1536` -> `"1.5 KiB"`. Returns `fallback` for absent / non-finite / negative input. */
-export function formatBytes(
-    value: number | null | undefined,
-    fallback = '—'
-): string {
-    if (
-        value === null ||
-        value === undefined ||
-        !Number.isFinite(value) ||
-        value < 0
-    )
-        return fallback
-    let size = value
-    let unit = 0
-    while (size >= 1024 && unit < BYTE_UNITS.length - 1) {
-        size /= 1024
-        unit += 1
-    }
-    const digits = unit === 0 || size >= 100 ? 0 : size >= 10 ? 1 : 2
-    const text =
-        unit === 0
-            ? String(Math.round(size))
-            : size.toFixed(digits).replace(/\.?0+$/, '')
-    return `${text} ${BYTE_UNITS[unit] ?? 'B'}`
-}
+export { formatBytes }
 
 const RELATIVE_UNITS: readonly (readonly [number, string])[] = [
     [1, 's'],
@@ -71,24 +48,13 @@ export function shortId(id: string | null | undefined, length = 12): string {
     return bare.slice(0, length)
 }
 
-/** `3661` -> `"1h 1m"`; for container uptimes. */
+/**
+ * `3661` -> `"1h 1m"`; for container uptimes. Delegates to the one duration
+ * format in `@/lib/format/duration`.
+ */
 export function formatDurationSeconds(
     totalSeconds: number | null | undefined,
     fallback = '—'
 ): string {
-    if (
-        totalSeconds === null ||
-        totalSeconds === undefined ||
-        !Number.isFinite(totalSeconds) ||
-        totalSeconds < 0
-    )
-        return fallback
-    const s = Math.floor(totalSeconds)
-    const d = Math.floor(s / 86400)
-    const h = Math.floor((s % 86400) / 3600)
-    const m = Math.floor((s % 3600) / 60)
-    if (d > 0) return `${String(d)}d ${String(h)}h`
-    if (h > 0) return `${String(h)}h ${String(m)}m`
-    if (m > 0) return `${String(m)}m ${String(s % 60)}s`
-    return `${String(s)}s`
+    return formatDuration(totalSeconds, fallback)
 }

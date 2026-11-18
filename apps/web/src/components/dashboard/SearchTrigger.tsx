@@ -3,10 +3,13 @@
 import { Search } from 'lucide-react'
 
 import { openCommandPalette } from './command-palette-store'
+import { bindingKeys } from './keymap'
 
 /**
  * SearchTrigger — the header's ⌘K entry point. Styled like a search field so
- * it reads as "type to search", but opens the command palette instead.
+ * it reads as "type to search", but opens the command palette instead. The
+ * chord is read from the keymap, so the trigger cannot advertise a binding the
+ * listener does not own.
  */
 export function SearchTrigger() {
     return (
@@ -21,7 +24,7 @@ export function SearchTrigger() {
             <Search className="size-3.5 shrink-0" />
             <span className="flex-1 truncate text-left text-xs">Search…</span>
             <kbd className="border-border/60 bg-muted/40 text-muted-foreground hidden items-center gap-0.5 rounded-md border px-1.5 py-0.5 font-mono text-xs sm:inline-flex">
-                ⌘K
+                {bindingKeys('global.palette') ?? '⌘K'}
             </kbd>
         </button>
     )

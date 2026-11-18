@@ -10,6 +10,7 @@ import {
 import { AccessDenied } from './errors'
 import { AccessPolicy } from './policy'
 
+import type { AuthzMode } from '../authz'
 import type { AccessEntry } from './middleware'
 import type { RequirementSpec } from './resource'
 import type { ScopeNotFound, ScopeRef } from './scope'
@@ -35,10 +36,42 @@ export type LineageOf<R> = (
 export type Caller = { readonly id: string; readonly role: string }
 
 /**
+ * `AUTHZ_MODE` -> the process mode. Compose ships `enforce`; the unset default here stays `shadow`, because a
+ * process that has not installed a scope source (a spec, a local run outside compose) must not refuse work it cannot
+ * resolve.
+ *
+ * `enforce` refuses a decision the catalogue did not grant. Project scope resolves because svc-project and the BFF
+ * install a `ScopeCapabilitySource` over `project_collaborators`; the platform store remains the fallback. `off` is
+ * dev-only and refused when `NODE_ENV=production`; an unrecognised value falls back to `shadow`, never `off`, so a
+ * typo cannot unprotect a process.
+ */
+export function resolveAuthzMode(
+    raw: string | undefined,
+    nodeEnv: string | undefined
+): AuthzMode {
+    const value = raw?.trim().toLowerCase()
+    if (value === 'shadow' || value === 'enforce') return value
+    if (value === undefined || value === '') return 'shadow'
+    if (value === 'off') {
+        if (nodeEnv === 'production') {
+            console.error(
+                '[authz] AUTHZ_MODE=off is dev-only and refused in production; shadowing.'
+            )
+            return 'shadow'
+        }
+        return 'off'
+    }
+    console.error(
+        `[authz] AUTHZ_MODE="${value}" is not off|shadow|enforce; shadowing (never off).`
+    )
+    return 'shadow'
+}
+
+/**
  * The one decision, used by the middleware and by `Resource.require(...)`.
  *
- * `off` records and does nothing else; `shadow` decides and logs but never refuses; `enforce` refuses with
- * `AccessDenied`. A scope that does not exist fails with `ScopeNotFound`, which reads as a 404.
+ * `off` (dev-only) records an explicit bypass and logs it; `shadow` decides and logs but never refuses; `enforce`
+ * refuses with `AccessDenied`. A scope that does not exist fails with `ScopeNotFound`, which reads as a 404.
  */
 export function evaluate<R>(
     spec: RequirementSpec,
@@ -60,15 +93,25 @@ export function evaluate<R>(
                 ...base,
                 scope: scopeOf(spec, id),
                 via: 'self',
+                allowed: true,
                 decision: null,
             } as const
         }
         if (mode === 'off') {
+            // No decision was made, so this is NOT a pass: `allowed` is false and every caller that reads the result
+            // sees the bypass. Development only; production config refuses `off` (`resolveAuthzMode`).
+            const reason =
+                'authorization is off (AUTHZ_MODE=off, dev-only): no decision was made'
+            console.warn(
+                `[authz] ${spec.permission}: ALLOWED WITHOUT A DECISION (AUTHZ_MODE=off, dev-only). Set AUTHZ_MODE=enforce.`
+            )
             return {
                 ...base,
                 scope: scopeOf(spec, id),
                 via: 'off',
+                allowed: false,
                 decision: null,
+                reason,
             } as const
         }
 
@@ -107,6 +150,22 @@ export function evaluate<R>(
                 reason: decision.reason,
             })
         }
-        return { ...base, scope, via: 'permission', decision } as const
+        if (decision.allowed) {
+            return {
+                ...base,
+                scope,
+                via: 'permission',
+                allowed: true,
+                decision,
+            } as const
+        }
+        return {
+            ...base,
+            scope,
+            via: 'permission',
+            allowed: false,
+            decision,
+            reason: decision.reason,
+        } as const
     })
 }

@@ -2,7 +2,6 @@
 
 import { Bell, BellOff, Send } from 'lucide-react'
 import { useState, useEffect, useCallback, useSyncExternalStore } from 'react'
-import { toast } from 'sonner'
 
 import { logger } from '@n0safe-labs/logger'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -16,6 +15,7 @@ import {
 
 import { usePushActions, usePushNotifications } from '@/domains/push/hooks'
 import { usePushNotificationSupport } from '@/domains/push/utils'
+import { notify } from '@/lib/notify'
 
 // Helper to convert VAPID key from base64 to Uint8Array
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
@@ -124,14 +124,17 @@ export function PushNotificationSettings() {
     // Subscribe action
     const subscribe = useCallback(async () => {
         if (!isSupported) {
-            toast.error('Push notifications are not supported in your browser')
+            notify.failed('Push notifications are not supported in your browser')
             return
         }
 
         try {
             const permissionResult = await Notification.requestPermission()
             if (permissionResult !== 'granted') {
-                toast.error('Notification permission denied')
+                notify.failed(
+                    'Push permission denied',
+                    'The browser refused the notification permission.'
+                )
                 return
             }
 
@@ -168,7 +171,10 @@ export function PushNotificationSettings() {
             setIsSubscribed(true)
         } catch (error) {
             logger.error('Failed to subscribe', { error })
-            toast.error('Failed to subscribe to notifications')
+            notify.failed(
+                'Failed to subscribe to notifications',
+                error instanceof Error ? error.message : undefined
+            )
         }
     }, [isSupported, push.publicKey, actions.subscribe])
 
@@ -186,7 +192,10 @@ export function PushNotificationSettings() {
             setIsSubscribed(false)
         } catch (error) {
             logger.error('Failed to unsubscribe', { error })
-            toast.error('Failed to unsubscribe from notifications')
+            notify.failed(
+                'Failed to unsubscribe from notifications',
+                error instanceof Error ? error.message : undefined
+            )
         }
     }, [currentSubscription, actions.unsubscribe])
 

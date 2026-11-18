@@ -7,7 +7,13 @@ import { MiddlewareFactory } from './utils/types'
  *
  * The route tree shrank from 79 to 52 pages; old links, bookmarks and external
  * dashboards must keep working. Every rule is a 308 and lands directly on the
- * target (no chains). Specific patterns run before general ones.
+ * target — never on another redirect rule (no chains). Specific patterns run
+ * before general ones.
+ *
+ * Targets are pages that exist today. Where the rework moves a surface
+ * (`/settings/access`, `/settings/integrations`, `/auth/reset`), the rule points
+ * at the nearest existing page until that route ships, so a bookmark never lands
+ * on a 404.
  */
 const EXACT: Record<string, string> = {
     '/dashboard/cluster': '/dashboard/nodes?tab=membership',
@@ -22,9 +28,17 @@ const EXACT: Record<string, string> = {
     '/dashboard/settings/approvals': '/dashboard/operations?type=approval',
     '/dashboard/settings/audit': '/dashboard/operations/audit',
     '/dashboard/settings/maintenance': '/dashboard/settings',
+    '/dashboard/settings/users': '/dashboard/settings',
+    '/dashboard/settings/roles': '/dashboard/settings',
+    '/dashboard/webhooks': '/dashboard/projects',
     '/dashboard/admin/providers': '/dashboard/settings',
     '/auth/signup': '/auth/signin',
     '/auth/me': '/dashboard/settings/account',
+    // The error page is a sign-in state now: `?error=CODE` is read there.
+    '/auth/error': '/auth/signin',
+    // `forgot` + `reset-password` merge into `/auth/reset` (not built yet).
+    '/auth/forgot-password': '/auth/signin',
+    '/auth/reset-password': '/auth/signin',
     '/~offline': '/',
 }
 
@@ -33,13 +47,24 @@ const PATTERNS: readonly [RegExp, (match: RegExpMatchArray) => string][] = [
         /^\/dashboard\/projects\/([^/]+)\/configuration$/,
         (m) => `/dashboard/projects/${m[1]}/settings`,
     ],
+    // `/projects/[id]/services` is deleted: one paged services index owns the
+    // table, scoped by `?project=`.
+    [
+        /^\/dashboard\/projects\/([^/]+)\/services$/,
+        (m) => `/dashboard/services?project=${m[1]}`,
+    ],
     [
         /^\/dashboard\/projects\/([^/]+)\/dependencies$/,
-        (m) => `/dashboard/projects/${m[1]}/services?view=graph`,
+        (m) => `/dashboard/services?project=${m[1]}`,
     ],
     [
         /^\/dashboard\/projects\/([^/]+)\/deployments$/,
         (m) => `/dashboard/deployments?project=${m[1]}`,
+    ],
+    // Team merges into project settings; its own tab is gone.
+    [
+        /^\/dashboard\/projects\/([^/]+)\/team$/,
+        (m) => `/dashboard/projects/${m[1]}/settings?section=access`,
     ],
     [
         /^\/dashboard\/projects\/([^/]+)\/domains$/,
@@ -48,6 +73,12 @@ const PATTERNS: readonly [RegExp, (match: RegExpMatchArray) => string][] = [
     [
         /^\/dashboard\/projects\/([^/]+)\/secrets$/,
         (m) => `/dashboard/projects/${m[1]}/settings`,
+    ],
+    // The two-selected-rows compare route is deleted; the diff is a column mode
+    // on the environments list (`?vs=`, wave 2).
+    [
+        /^\/dashboard\/projects\/([^/]+)\/environments\/compare$/,
+        (m) => `/dashboard/projects/${m[1]}/environments`,
     ],
     [
         /^\/dashboard\/projects\/([^/]+)\/services\/([^/]+)\/monitoring$/,
@@ -61,16 +92,18 @@ const PATTERNS: readonly [RegExp, (match: RegExpMatchArray) => string][] = [
         /^\/dashboard\/projects\/([^/]+)\/services\/([^/]+)\/deployments$/,
         (m) => `/dashboard/deployments?service=${m[2]}`,
     ],
+    // Straight to the section that has content: `/configuration` itself only
+    // redirects to `general`, which made this a two-hop 308.
     [
         /^\/dashboard\/projects\/([^/]+)\/services\/([^/]+)\/configuration\/preview$/,
-        (m) => `/dashboard/projects/${m[1]}/services/${m[2]}/configuration`,
+        (m) =>
+            `/dashboard/projects/${m[1]}/services/${m[2]}/configuration/general`,
     ],
-    [
-        /^\/dashboard\/admin\/providers\/dns\/cloudflare\/([^/]+)$/,
-        (m) => `/dashboard/network/dns?provider=${m[1]}`,
-    ],
+    // DNS provider accounts are read on the DNS page now; the admin hub is gone.
     [/^\/dashboard\/admin\/providers\/dns.*$/, () => '/dashboard/network/dns'],
     [/^\/dashboard\/admin\/providers\/code.*$/, () => '/dashboard/settings'],
+    // No `/dashboard/admin/**` page survives (the OAuth callbacks went with the
+    // provider pages they served).
     [/^\/dashboard\/admin.*$/, () => '/dashboard/settings'],
 ]
 

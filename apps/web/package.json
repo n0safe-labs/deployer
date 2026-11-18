@@ -32,6 +32,7 @@
         "test:ui": "bun --bun vitest --ui",
         "test:coverage": "bun --bun vitest run --coverage",
         "clean": "rimraf .next",
+        "contrast:check": "bun --bun scripts/check-contrast.ts",
         "dr:build": "bun --bun scripts/run-declarative-routing.ts build",
         "dr:build:watch": "bun --bun scripts/run-declarative-routing.ts build --watch",
         "openapi": "bun --bun dr:build && bun --bun openapi:yaml && bun --bun openapi:html",

@@ -1,5 +1,9 @@
 import * as z from 'zod'
 
+import {
+    listMetaSchema,
+    listQueryTextSchema,
+} from '@deployer/contracts-common/list-query.schema'
 import { serviceObjectShape } from '@deployer/contracts-entities'
 import {
     createFilterConfig,
@@ -10,7 +14,7 @@ import {
 
 const serviceOps = standard.zod(serviceObjectShape, 'service')
 
-const serviceListConfig = createFilterConfig(serviceOps)
+const serviceListBuilder = createFilterConfig(serviceOps)
     .withPagination({
         defaultLimit: 20,
         maxLimit: 100,
@@ -32,6 +36,11 @@ const serviceListConfig = createFilterConfig(serviceOps)
         },
         type: {
             schema: serviceObjectShape.shape.type,
+            operators: ['eq', 'in'] as const,
+        },
+        /** The `status` facet: `switched-off` is `isActive=false`, not a second column. */
+        isActive: {
+            schema: serviceObjectShape.shape.isActive,
             operators: ['eq'] as const,
         },
         parentId: {
@@ -39,13 +48,33 @@ const serviceListConfig = createFilterConfig(serviceOps)
             operators: ['eq', 'isNull'] as const,
         },
     })
-    .buildConfig()
 
-export const serviceListConfigSchemas = serviceListConfig
+export const serviceListConfigSchemas = serviceListBuilder.buildConfig()
+
+/** `q` matches the service name. */
+export const serviceListExtrasSchema = z.object({
+    q: listQueryTextSchema,
+})
+
+export const serviceListQuerySchema = z.intersection(
+    serviceListBuilder.buildInputSchema(),
+    serviceListExtrasSchema
+)
+
 export const serviceListContract = serviceOps
-    .list(serviceListConfig)
+    .list(serviceListConfigSchemas)
+    .input(
+        z.object({
+            query: serviceListQuerySchema.prefault({} as never),
+        })
+    )
+    .output(
+        z.object({ data: z.array(serviceObjectShape), meta: listMetaSchema })
+    )
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
+
 export type ServiceListInput = ComputeInputSchema<
     typeof serviceListConfigSchemas
->
+> &
+    z.infer<typeof serviceListExtrasSchema>

@@ -9,5 +9,7 @@ export const Route = {
     search: z.object({
         redirectTo: z.string().optional(),
         callbackUrl: z.string().optional(),
+        /** Failure code from a provider or the deleted `/auth/error` page. */
+        error: z.string().optional(),
     }),
 }

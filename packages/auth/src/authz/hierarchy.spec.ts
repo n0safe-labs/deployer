@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
+import { SYSTEM_ROLES_TABLE } from './definition'
 import {
+    canAdministerUsers,
+    isPlatformAdministrator,
     platformRoleRank,
     refuseAdminAction,
     refuseRoleGrant,
 } from './hierarchy'
+import { roleTable } from './roles'
 
 /**
  * The hierarchy matrix, stated as a table so a missing cell is visible.
@@ -31,6 +35,45 @@ describe('platformRoleRank', () => {
         ['root', -1],
     ])('ranks %s as %i', (role, rank) => {
         expect(platformRoleRank(role)).toBe(rank)
+    })
+})
+
+describe('canAdministerUsers', () => {
+    it('accepts exactly the roles that hold a user write capability', () => {
+        expect(isPlatformAdministrator('superAdmin')).toBe(true)
+        expect(isPlatformAdministrator('admin')).toBe(true)
+    })
+
+    it('refuses read-only grants, so an auditor cannot ban or re-role', () => {
+        for (const role of ['operator', 'viewer', 'user', null, undefined]) {
+            expect(isPlatformAdministrator(role)).toBe(false)
+        }
+        expect(canAdministerUsers(['user:list', 'user:get'])).toBe(false)
+    })
+
+    /**
+     * `P1-23`: the old rule was the role-name set `{superAdmin, admin}`, so no custom role could ever administer users
+     * however much the API granted it. A capability answers for itself.
+     */
+    it('administers from capabilities, not from the name', () => {
+        expect(canAdministerUsers(['user:set-role'])).toBe(true)
+        expect(canAdministerUsers(new Set(['user:ban']))).toBe(true)
+        expect(canAdministerUsers([])).toBe(false)
+
+        const table = roleTable(
+            [
+                ...Object.values(SYSTEM_ROLES_TABLE),
+                {
+                    name: 'support',
+                    scope: 'platform',
+                    rank: 1,
+                    permissions: ['user:list', 'user:ban'],
+                },
+            ],
+            { system: false }
+        )
+        expect(isPlatformAdministrator('support', table)).toBe(true)
+        expect(isPlatformAdministrator('support')).toBe(false)
     })
 })
 

@@ -51,7 +51,7 @@ export function planLaneDnsRecords(
 ): LaneDnsRecordPlan[] {
     // A paused lane keeps its provider but serves nothing: its names are withdrawn
     // (a record pointing at a tunnel with no route is a false green everywhere).
-    const serving = lanes.public !== null && lanes.public.enabled
+    const serving = lanes.public !== null && lanes.public.enabled !== false
     const plans: LaneDnsRecordPlan[] = (
         serving ? inputs.publicEdgeRecords : []
     ).map((record) => ({ ...record, lane: 'public' }))

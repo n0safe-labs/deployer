@@ -148,7 +148,17 @@ export class FleetServiceImpl {
                 }
             }
 
-            return { items }
+            return {
+                items,
+                // ponytail: the fleet read is one authoritative snapshot, not a paged ledger — until it
+                // pages in SQL, the meta states exactly that instead of inventing a window.
+                meta: {
+                    total: items.length,
+                    page: 1,
+                    pageSize: Math.max(items.length, 1),
+                    hasMore: false,
+                },
+            }
         })
     }
 

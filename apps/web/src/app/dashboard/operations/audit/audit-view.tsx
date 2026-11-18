@@ -47,6 +47,7 @@ import { useAuditEvents, useAuditExport } from '@/domains/audit/hooks'
 import { redactDetail } from '@/domains/audit/redact'
 import { auditSentence } from '@/domains/audit/sentence'
 import { useCan } from '@/lib/access/permissions'
+import { downloadText, exportFilename, withCsvHeader } from '@/lib/export'
 import { formatDateTime } from '@/lib/format/date'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 
@@ -57,16 +58,8 @@ import { auditFilters } from './_utils/audit-filter'
 
 const LIMITS = [50, 100, 200] as const
 
-/** Hand a CSV string to the browser as a download. */
-function downloadCsv(csv: string): void {
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `audit-${new Date().toISOString().slice(0, 10)}.csv`
-    link.click()
-    URL.revokeObjectURL(url)
-}
+/** The 5000-row server cap, printed in the file header so the limit travels with it. */
+const EXPORT_CAP = 5000
 
 /**
  * Operations → Audit log.
@@ -111,12 +104,33 @@ function OperationsAuditPage() {
     const download = async () => {
         try {
             const result = await exportAudit.mutateAsync({
-                query: { ...filters, limit: 5000 },
+                query: { ...filters, limit: EXPORT_CAP },
             })
-            downloadCsv(result.csv)
+            const generated = new Date()
+            const csv = withCsvHeader(result.csv, {
+                route: 'operations/audit',
+                filters: { action, actorId, targetId },
+                rows: result.rows,
+                cap: EXPORT_CAP,
+                capReached: result.truncated,
+                generated,
+                notes: result.truncated
+                    ? [
+                          'the export cap applied; narrow the filters for the rest',
+                      ]
+                    : undefined,
+            })
+            downloadText(
+                csv,
+                exportFilename('audit', {
+                    filters: { action, actorId, targetId },
+                    generated,
+                }),
+                'text/csv;charset=utf-8'
+            )
             if (result.truncated) {
                 toast.warning(
-                    `Exported ${String(result.rows)} rows — the 5000-row cap applied. Narrow the filters for the rest.`
+                    `Exported ${String(result.rows)} rows — the ${String(EXPORT_CAP)}-row cap applied. Narrow the filters for the rest.`
                 )
             }
         } catch (error) {
@@ -233,18 +247,19 @@ function OperationsAuditPage() {
                 <AlertTitle>What this view can and cannot show</AlertTitle>
                 <AlertDescription className="space-y-1">
                     <p>
-                        Rows are the authentication and administration events the
-                        audit API returns (read-only). A row carries no actor kind,
-                        so actors are labelled from id conventions: UUID = user,{' '}
-                        <code>node-*</code> = mesh member, otherwise a named system
-                        component. Values are redacted by key before rendering,
-                        never echoed when the producer stored a credential.
+                        Rows are the authentication and administration events
+                        the audit API returns (read-only). A row carries no
+                        actor kind, so actors are labelled from id conventions:
+                        UUID = user, <code>node-*</code> = mesh member,
+                        otherwise a named system component. Values are redacted
+                        by key before rendering, never echoed when the producer
+                        stored a credential.
                     </p>
                     <p>
-                        There is no retention setting, no live stream and no JSON
-                        export in the contract — only the CSV export below. The
-                        per-resource History action reads the same log filtered by
-                        target.
+                        There is no retention setting, no live stream and no
+                        JSON export in the contract — only the CSV export below.
+                        The per-resource History action reads the same log
+                        filtered by target.
                     </p>
                 </AlertDescription>
             </Alert>

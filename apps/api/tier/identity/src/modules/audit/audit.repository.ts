@@ -1,4 +1,15 @@
-import { and, desc, eq, lt } from 'drizzle-orm'
+import {
+    and,
+    asc,
+    count,
+    desc,
+    eq,
+    gte,
+    ilike,
+    lt,
+    lte,
+    or,
+} from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
@@ -21,16 +32,26 @@ export type AuditRow = {
 }
 
 export type AuditQuery = {
+    readonly q?: string
     readonly action?: string
     readonly actorId?: string
     readonly targetId?: string
+    readonly from?: Date
+    readonly to?: Date
+    readonly sortBy?: 'createdAt' | 'action'
+    readonly sortDirection?: 'asc' | 'desc'
     readonly limit: number
-    readonly beforeId?: number
+    readonly offset?: number
 }
 
 export type AuditPage = {
     readonly data: AuditRow[]
-    readonly meta: { readonly limit: number; readonly hasMore: boolean }
+    readonly meta: {
+        readonly total: number
+        readonly page: number
+        readonly pageSize: number
+        readonly hasMore: boolean
+    }
 }
 
 /** One event to append. `action` comes from the catalog in `@deployer/auth/audit`. */
@@ -86,6 +107,13 @@ export class AuditRepository extends Context.Service<
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* Effect.promise(async () => {
+                    const offset = query.offset ?? 0
+                    const direction =
+                        query.sortDirection === 'asc' ? asc : desc
+                    const sortColumn =
+                        query.sortBy === 'action'
+                            ? authAuditEvents.action
+                            : authAuditEvents.createdAt
                     const conditions = [
                         ...(query.action === undefined
                             ? []
@@ -96,22 +124,49 @@ export class AuditRepository extends Context.Service<
                         ...(query.targetId === undefined
                             ? []
                             : [eq(authAuditEvents.targetId, query.targetId)]),
-                        ...(query.beforeId === undefined
+                        ...(query.from === undefined
                             ? []
-                            : [lt(authAuditEvents.id, query.beforeId)]),
+                            : [gte(authAuditEvents.createdAt, query.from)]),
+                        ...(query.to === undefined
+                            ? []
+                            : [lte(authAuditEvents.createdAt, query.to)]),
+                        ...(query.q === undefined || query.q.trim() === ''
+                            ? []
+                            : [
+                                  or(
+                                      ilike(
+                                          authAuditEvents.action,
+                                          `%${query.q.trim()}%`
+                                      ),
+                                      ilike(
+                                          authAuditEvents.actorId,
+                                          `%${query.q.trim()}%`
+                                      ),
+                                      ilike(
+                                          authAuditEvents.targetId,
+                                          `%${query.q.trim()}%`
+                                      )
+                                  ),
+                              ]),
                     ]
-                    const rows = await database.db
-                        .select()
-                        .from(authAuditEvents)
-                        .where(
-                            conditions.length === 0
-                                ? undefined
-                                : and(...conditions)
-                        )
-                        .orderBy(desc(authAuditEvents.id))
-                        .limit(query.limit + 1)
+                    const where =
+                        conditions.length === 0 ? undefined : and(...conditions)
+                    const [rows, counted] = await Promise.all([
+                        database.db
+                            .select()
+                            .from(authAuditEvents)
+                            .where(where)
+                            .orderBy(direction(sortColumn))
+                            .limit(query.limit + 1)
+                            .offset(offset),
+                        database.db
+                            .select({ value: count() })
+                            .from(authAuditEvents)
+                            .where(where),
+                    ])
 
                     const hasMore = rows.length > query.limit
+                    const total = counted[0]?.value ?? 0
                     return {
                         data: (hasMore ? rows.slice(0, query.limit) : rows).map(
                             (row) => ({
@@ -125,7 +180,12 @@ export class AuditRepository extends Context.Service<
                                 createdAt: row.createdAt,
                             })
                         ),
-                        meta: { limit: query.limit, hasMore },
+                        meta: {
+                            total,
+                            page: Math.floor(offset / query.limit) + 1,
+                            pageSize: query.limit,
+                            hasMore,
+                        },
                     }
                 })
             })

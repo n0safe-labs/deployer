@@ -19,11 +19,14 @@ import {
     type ChartConfig,
 } from '@n0safe-labs/ui/components/shadcn/chart'
 
+import { statusToneClasses, statusToneFrom } from '@/components/dashboard'
 import { formatTime } from '@/lib/format/date'
+import { cn } from '@/lib/utils'
 import { AuthDashboardDeployments, AuthDashboardProjects } from '@/routes'
 
 import { compareToPrevious } from '../_utils/compare'
 import { selectAnalyticsCardState } from '../_utils/history-state'
+import type { BreakdownRow } from '../_utils/breakdown'
 import type { RunMarker } from '../_utils/markers'
 
 import { CardBody, DataSourceBadge, NotRecordedNotice } from './card-states'
@@ -92,24 +95,57 @@ function BucketTable({ buckets }: { buckets: DeploymentBucket[] }) {
 /**
  * The runs behind the spikes, placed on the same axis.
  *
- * Decorative ticks: the keyboard-reachable list of the same runs sits in the
- * data table, so a tick is never the only way to read a value or reach the run.
+ * Each tick takes its tone from the run's OUTCOME, using the status table rather
+ * than a local colour: every tick used to be `status-idle`, so a failed run looked
+ * exactly like a successful one. The lane is inset by the Y-axis width so a tick at
+ * 50% lands on the bar at 50%, not 16–20 px to its left.
+ *
+ * Decorative for assistive tech: the keyboard-reachable list of the same runs sits
+ * in the data table, so a tick is never the only way to read a value or reach the run.
  */
 function MarkerAxis({ markers }: { markers: RunMarker[] }) {
     return (
         <div
-            className="bg-muted/40 relative mt-1 h-3 rounded-sm"
+            className="bg-muted/40 relative mt-1 ml-8 h-3 rounded-sm"
             aria-hidden
         >
             {markers.map((marker) => (
                 <span
                     key={marker.id}
                     title={`${marker.serviceName === '' ? 'run' : marker.serviceName} · ${marker.status} · ${formatTime(marker.at)}`}
-                    className="bg-status-idle absolute top-0 h-3 w-0.5 -translate-x-1/2"
+                    className={cn(
+                        'absolute top-0 h-3 w-0.5 -translate-x-1/2',
+                        statusToneClasses[statusToneFrom(marker.status)]
+                    )}
                     style={{ left: `${String(marker.xPercent)}%` }}
                 />
             ))}
         </div>
+    )
+}
+
+/** The folded per-service/project split: top five by volume, then "Other". */
+function BreakdownList({
+    rows,
+    label,
+}: {
+    rows: BreakdownRow[]
+    label: string
+}) {
+    if (rows.length === 0) return null
+    return (
+        <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            <dt className="text-muted-foreground">{label}</dt>
+            {rows.map((row) => (
+                <dd key={row.key} className={row.other ? 'italic' : undefined}>
+                    <span className="font-medium">{row.key}</span>{' '}
+                    <span className="text-muted-foreground tabular-nums">
+                        {row.deployments}
+                        {row.rollbacks > 0 ? ` · ${row.rollbacks} rb` : ''}
+                    </span>
+                </dd>
+            ))}
+        </dl>
     )
 }
 
@@ -191,7 +227,7 @@ function CompareLine({
         <span className="text-muted-foreground">
             · {delta.direction === 'up' ? '▲ up' : '▼ down'}{' '}
             {String(delta.percent)}% vs the previous period (
-            {plural(previousRuns ?? 0, 'run', 'runs')})
+            {plural(previousRuns, 'run', 'runs')})
         </span>
     )
 }
@@ -204,7 +240,8 @@ export function DeploymentActivityCard({
     compare,
     previousRuns,
     markers,
-    markersTruncated,
+    breakdown,
+    breakdownLabel,
     loading,
     error,
     onRetry,
@@ -218,8 +255,9 @@ export function DeploymentActivityCard({
     /** Runs in the preceding equal-length window; absent when the API has none. */
     previousRuns: number | undefined
     markers: RunMarker[]
-    /** True when the marker source is the newest runs only, not the whole range. */
-    markersTruncated: boolean
+    /** Top five keys + "Other"; empty when no dimension was chosen. */
+    breakdown: BreakdownRow[]
+    breakdownLabel: string | undefined
     loading: boolean
     error: boolean
     onRetry: () => void
@@ -284,6 +322,10 @@ export function DeploymentActivityCard({
                             previousRuns={previousRuns}
                         />
                     </p>
+                    <BreakdownList
+                        rows={breakdown}
+                        label={breakdownLabel ?? 'Split'}
+                    />
                     <ChartContainer
                         config={config}
                         className="hidden h-64 w-full md:block"
@@ -330,11 +372,8 @@ export function DeploymentActivityCard({
                                 <MarkerAxis markers={markers} />
                                 <p className="text-muted-foreground mt-1 text-xs">
                                     {plural(markers.length, 'run', 'runs')}{' '}
-                                    marked on the axis
-                                    {markersTruncated
-                                        ? ' — only the newest 100 runs are loaded'
-                                        : ''}
-                                    . Rollbacks have no per-run marker: the run
+                                    marked on the axis, toned by outcome.
+                                    Rollbacks have no per-run marker: the run
                                     list does not record one.
                                 </p>
                             </>

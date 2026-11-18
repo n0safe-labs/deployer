@@ -4,8 +4,6 @@ import { PROJECT_ID } from '@/test-support/fixtures/projects'
 
 import { DashboardProjectEnvironmentsView } from './[projectId]/environments/environments-view'
 import { DashboardProjectOverviewView } from './[projectId]/overview-view'
-import { DashboardProjectServicesView } from './[projectId]/services/services-view'
-import { ProjectTeamView } from './[projectId]/team/team-view'
 import { DashboardProjectsView } from './projects-view'
 
 const params = { projectId: PROJECT_ID }
@@ -33,21 +31,9 @@ describePageStates('Project overview', {
 })
 
 
-describePageStates('Project services', {
-    page: () => <DashboardProjectServicesView />,
-    params,
-    empty: { action: /create|add|new service/i },
-})
-
 describePageStates('Project environments', {
     page: () => <DashboardProjectEnvironmentsView />,
     params,
     empty: { action: /create|add|new environment/i },
-})
-
-describePageStates('Project team', {
-    page: () => <ProjectTeamView />,
-    params,
-    empty: { action: /add member/i },
 })
 

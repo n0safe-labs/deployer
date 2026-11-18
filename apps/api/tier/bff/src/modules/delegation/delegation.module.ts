@@ -18,6 +18,7 @@
 import { createModuleContext } from '@deployer/nest-effect'
 
 import { AnalyticsDelegationController } from './generated/analytics.delegation'
+import { ApiKeyDelegationController } from './generated/apiKey.delegation'
 import { ApprovalDelegationController } from './generated/approval.delegation'
 import { AuditDelegationController } from './generated/audit.delegation'
 import { ClusterDelegationController } from './generated/cluster.delegation'
@@ -25,6 +26,7 @@ import { DeploymentDelegationController } from './generated/deployment.delegatio
 import { DockerDelegationController } from './generated/docker.delegation'
 import { DomainDelegationController } from './generated/domain.delegation'
 import { HealthDelegationController } from './generated/health.delegation'
+import { InvitationDelegationController } from './generated/invitation.delegation'
 import { MeshDelegationController } from './generated/mesh.delegation'
 import { NodesDelegationController } from './generated/nodes.delegation'
 import { PlatformDelegationController } from './generated/platform.delegation'
@@ -43,6 +45,7 @@ import { UserDelegationController } from './generated/user.delegation'
 export class DelegationModule extends createModuleContext({
     controllers: [
         AnalyticsDelegationController,
+        ApiKeyDelegationController,
         ApprovalDelegationController,
         AuditDelegationController,
         ClusterDelegationController,
@@ -50,6 +53,7 @@ export class DelegationModule extends createModuleContext({
         DockerDelegationController,
         DomainDelegationController,
         HealthDelegationController,
+        InvitationDelegationController,
         MeshDelegationController,
         NodesDelegationController,
         PlatformDelegationController,

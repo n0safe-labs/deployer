@@ -34,15 +34,15 @@ export * from './securityPlugins'
  * Server plugin wrapper for the API Key plugin.
  *
  * Replaces the hand-rolled `ApiKeyService` (which issued `dk_<hex>` keys that
- * nothing could verify). Two properties make it a drop-in for the dev flows
- * that previously depended on the master token:
+ * nothing could verify).
  *
- * - `enableSessionForAPIKeys` — a valid key produces a real session through
- *   `getSession()`, so the existing ORPC auth middleware, guards, decorators
- *   and permission checks work with **no changes**. No custom header parsing,
- *   no second auth path.
- * - `enableMetadata` — lets a key carry the context (purpose, environment)
- *   that a scoped dev key needs to be distinguishable from a production key.
+ * - `enableSessionForAPIKeys: false` — a key is NOT a session. The flag used to
+ *   mock a full account session for the owner, which made every CI key an
+ *   account with no ceiling (`AUDIT` P0-5). The API's `SessionResolver` resolves
+ *   a `dk_…` key into the owner CAPPED to the credential role stored on the key,
+ *   so the ordinary access gate enforces the scopes.
+ * - `enableMetadata` — lets a key carry the context (purpose, credential role)
+ *   that distinguishes a narrow CI key from a devtools key.
  *
  * Use this instead of the master token anywhere a non-browser client needs
  * privileged access: the CLI, scripts, CI, and the devtools "act as user"
@@ -84,13 +84,22 @@ export const API_KEY_PREFIX = 'dk'
 
 export function useApiKey(): ReturnType<typeof apiKey> {
     return apiKey({
-        // A key resolves to a session, so every existing guard keeps working.
-        enableSessionForAPIKeys: true,
+        // A key is NOT a session (AUDIT P0-5). This used to be `true`, which mocked a full session for the owner and made
+        // every CI key an account: no scopes, nothing an operator could narrow. Keys are resolved by `SessionResolver`
+        // into the owner RESTRICTED to the credential role stored on the key, so the access gate enforces the ceiling.
+        enableSessionForAPIKeys: false,
         // Keys carry context (purpose / label), which is what distinguishes a
         // short-lived devtools key from one bound to a deployment.
         enableMetadata: true,
         // Keys are prefixed so they are recognisable in logs and secret scanners.
         defaultPrefix: API_KEY_PREFIX,
+        // The operator chooses the lifetime; the server keeps it inside a sane window. There is no "never expires": a
+        // forgotten CI key must stop working on its own.
+        keyExpiration: {
+            defaultExpiresIn: null,
+            minExpiresIn: 1,
+            maxExpiresIn: 365,
+        },
         rateLimit: {
             enabled: true,
             timeWindow: 60 * 60 * 1000, // 1 hour

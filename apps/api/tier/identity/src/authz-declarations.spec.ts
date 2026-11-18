@@ -40,6 +40,12 @@ const UNDECLARED = new Map<string, string>([
     ['analytics.createReportConfig', 'reports: see analytics.generateReport'],
     ['analytics.updateReportConfig', 'reports: see analytics.generateReport'],
     ['analytics.deleteReportConfig', 'reports: see analytics.generateReport'],
+    [
+        'apiKey.create',
+        'own-account credential: the row is scoped to the caller by `requireAuth()`, and the ceiling is capped against the caller’s own role in the service (no capability exists for “mint a key for yourself”)',
+    ],
+    ['apiKey.list', 'own-account credential: see apiKey.create'],
+    ['apiKey.revoke', 'own-account credential: see apiKey.create'],
 ])
 
 /**

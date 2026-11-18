@@ -1,16 +1,18 @@
 'use client'
 
-import { RelativeTime } from '@/components/dashboard/relative-time'
-
 import { Globe, Lock, Waypoints, type LucideIcon } from 'lucide-react'
 
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+
+import { enabledLanes, publicLaneServing } from '@deployer/contracts-entities'
 import type {
     EdgeHealth,
     IngressState,
 } from '@deployer/fleet-contracts/modules/reachability/index'
-import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import { StatusBadge } from '@/components/dashboard'
+import { Time } from '@/components/dashboard/relative-time'
+import { cn } from '@/lib/utils'
 
 /**
  * Words and small badges every Network page shares, so the same thing is never
@@ -44,13 +46,102 @@ export const LANE_COPY: Record<
     },
 }
 
-export function enabledLaneKeys(lanes: IngressState['lanes']): LaneKey[] {
-    return (['local', 'private', 'public'] as const).filter(
-        (lane) =>
-            lane === 'local' ||
-            (lane === 'private' && lanes.private.enabled) ||
-            (lane === 'public' && lanes.public !== null)
+/** A lane's serving state. `unknown` is an answer, not a missing one — it is never folded into "off". */
+export type LaneState = 'serving' | 'paused' | 'unknown'
+
+export const LANE_STATE_LABEL: Record<LaneState, string> = {
+    serving: 'Serving',
+    paused: 'Paused',
+    unknown: 'Not checked',
+}
+
+/**
+ * Is this lane serving? The ONE derivation, for every reader on the page.
+ *
+ * `enabledLanes`/`publicLaneServing` decide it, never `domains[lane] !== null`:
+ * the API keeps `domains.public` while the lane is paused, so a hostname proves
+ * the lane is configured, not that it serves. When the lanes say "serving" but
+ * the edge block the API reports next to it is missing or disagrees, the answer
+ * is `unknown` — a row must not claim "on" without evidence.
+ */
+export function deriveLaneState(
+    ingress: Pick<IngressState, 'lanes' | 'edge'>,
+    lane: LaneKey
+): LaneState {
+    if (lane === 'local') return 'serving'
+    if (!enabledLanes(ingress.lanes).includes(lane)) return 'paused'
+    if (lane === 'private') return 'serving'
+    const edge = ingress.edge.active
+    return edge?.serving ? 'serving' : 'unknown'
+}
+
+/** True for a public lane that was never configured — a different row than `paused`. */
+export function laneNeverConfigured(
+    lanes: IngressState['lanes'],
+    lane: LaneKey
+): boolean {
+    return lane === 'public' && lanes.public === null
+}
+
+/** A configured public lane that is not serving. Kept in sync by asking the entity, not by testing the domain. */
+export function publicLanePaused(lanes: IngressState['lanes']): boolean {
+    return lanes.public !== null && !publicLaneServing(lanes)
+}
+
+/** A lane row's state dot + word. `unknown` reads "Not checked" — never `No`. */
+export function LaneStateWord({
+    state,
+    label,
+}: {
+    state: LaneState
+    label?: string
+}) {
+    return (
+        <span
+            className="inline-flex items-center gap-1.5 text-sm"
+            data-lane-state={state}
+        >
+            <span
+                aria-hidden="true"
+                className={cn(
+                    'size-2 rounded-full',
+                    state === 'serving'
+                        ? 'bg-status-live'
+                        : state === 'paused'
+                          ? 'bg-status-pending'
+                          : 'bg-status-idle'
+                )}
+            />
+            {label ?? LANE_STATE_LABEL[state]}
+        </span>
     )
+}
+
+/** The last reachability result for a lane. Absent = never probed. */
+export type LaneProbe =
+    | { state: 'checking' }
+    | { state: 'reachable'; statusCode: number | null; latencyMs: number }
+    | { state: 'unreachable'; error: string | null }
+    | { state: 'unchecked'; reason: string }
+
+/**
+ * One line of evidence under a lane. A check that could not run reads "Not
+ * checked — <reason>": `unknown`, never `No`.
+ */
+export function laneProbeLabel(probe: LaneProbe | undefined): string {
+    if (probe === undefined) return 'Not checked'
+    switch (probe.state) {
+        case 'checking':
+            return 'Checking…'
+        case 'reachable':
+            return `${String(probe.statusCode ?? 'reachable')} · ${String(Math.round(probe.latencyMs))} ms`
+        case 'unreachable':
+            return probe.error === null
+                ? 'Unreachable'
+                : `Unreachable — ${probe.error}`
+        case 'unchecked':
+            return `Not checked — ${probe.reason}`
+    }
 }
 
 /** The edge's health as a status chip. The chip never prints the provider's slug. */
@@ -152,7 +243,6 @@ export function KindBadge({ kind }: { kind: 'tunnel' | 'inbound' }) {
     )
 }
 
-
 /** One relative-time renderer for this area, kept as a thin alias. */
 export function Age({
     at,
@@ -161,5 +251,5 @@ export function Age({
     at?: string | null
     className?: string
 }) {
-    return <RelativeTime value={at} className={className} />
+    return <Time iso={at} className={className} />
 }

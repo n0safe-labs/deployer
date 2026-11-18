@@ -4,7 +4,6 @@ import { Hash, Boxes, CalendarClock, HeartPulse } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { SERVICE_TYPES } from '@deployer/contracts-common'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import {
     Card,
@@ -14,12 +13,21 @@ import {
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
-import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@n0safe-labs/ui/components/shadcn/select'
 import { Textarea } from '@n0safe-labs/ui/components/shadcn/textarea'
 
+import { SERVICE_TYPES } from '@deployer/contracts-common'
+
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
-import { PageSkeleton } from '@/components/dashboard'
+import { ContentReserve } from '@/components/dashboard/Skeletons'
 import { FormField, FormSaveBar, useDirtyGuard } from '@/components/forms'
+import { useReportServiceConfigDirty } from '@/domains/deployment/config-dirty'
 import { useService, useUpdateService } from '@/domains/service/hooks'
 import { useProjectCan } from '@/lib/access/project-permissions'
 import {
@@ -32,11 +40,18 @@ import { useParams } from '@/routes/hooks'
 
 import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
 import { ConfigurationReadOnlyNote } from '../_components/configuration-read-only-note'
+
+import {
+    isRetentionFlag,
+    retentionPayload,
+    seedRetention,
+} from './_utils/retention'
 import {
     NOT_ENFORCED_LABEL,
     runtimeFieldRow,
 } from './_utils/runtime-enforcement'
 
+import type { RetentionFlag } from './_utils/retention'
 import type { RuntimeFieldId } from './_utils/runtime-enforcement'
 
 type ServiceData = NonNullable<ReturnType<typeof useService>['data']>
@@ -76,12 +91,13 @@ interface GeneralValues {
     healthCheckInterval: string
     healthCheckTimeout: string
     healthCheckRetries: string
-    keepArtifacts: boolean
-    autoCleanup: boolean
+    keepArtifacts: RetentionFlag
+    autoCleanup: RetentionFlag
     maxDeployments: string
 }
 
 function seed(service: ServiceData): GeneralValues {
+    const retention = seedRetention(service.deploymentRetention)
     return {
         name: service.name,
         description: service.description ?? '',
@@ -97,12 +113,10 @@ function seed(service: ServiceData): GeneralValues {
         healthCheckTimeout: String(service.healthCheckTimeout ?? ''),
         healthCheckRetries: String(service.healthCheckRetries ?? ''),
         // `deploymentRetention` is nullable and its flags optional, so "unset" is
-        // a real state; defaulting to `true` would write a value nobody chose.
-        keepArtifacts: service.deploymentRetention?.keepArtifacts ?? false,
-        autoCleanup: service.deploymentRetention?.autoCleanup ?? false,
-        maxDeployments: String(
-            service.deploymentRetention?.maxSuccessfulDeployments ?? ''
-        ),
+        // a real state; seeding it as `false` would write an opt-out nobody chose.
+        maxDeployments: retention.maxSuccessfulDeployments,
+        keepArtifacts: retention.keepArtifacts,
+        autoCleanup: retention.autoCleanup,
     }
 }
 
@@ -167,9 +181,8 @@ export function DashboardServiceConfigurationGeneralView() {
 
     if (query.isLoading)
         return (
-            <PageSkeleton
-                blocks={3}
-                withStrip={false}
+            <ContentReserve
+                shape="form"
                 label="Loading service configuration"
             />
         )
@@ -220,6 +233,8 @@ function GeneralForm({
     const [attempted, setAttempted] = useState(false)
     const [submitError, setSubmitError] = useState<string | null>(null)
     const { dirtyCount } = useDirtyGuard(baseline, values)
+    // The deploy confirm reads this: a dirty buffer ships the SAVED config.
+    useReportServiceConfigDirty(serviceId, dirtyCount)
 
     const errors = validate(values)
     const errorCount = Object.keys(errors).length
@@ -237,6 +252,11 @@ function GeneralForm({
         setAttempted(true)
         setSubmitError(null)
         if (errorCount > 0) return
+        const retention = retentionPayload(service.deploymentRetention, {
+            maxSuccessfulDeployments: values.maxDeployments,
+            keepArtifacts: values.keepArtifacts,
+            autoCleanup: values.autoCleanup,
+        })
         try {
             await updateService.mutateAsync({
                 id: serviceId,
@@ -253,13 +273,11 @@ function GeneralForm({
                 healthCheckInterval: numberOrNull(values.healthCheckInterval),
                 healthCheckTimeout: numberOrNull(values.healthCheckTimeout),
                 healthCheckRetries: numberOrNull(values.healthCheckRetries),
-                deploymentRetention: {
-                    maxSuccessfulDeployments: values.maxDeployments.trim()
-                        ? Number(values.maxDeployments)
-                        : undefined,
-                    keepArtifacts: values.keepArtifacts,
-                    autoCleanup: values.autoCleanup,
-                },
+                // Omitted entirely when the retention block is unchanged: a rename
+                // must not rewrite (and silently disable) retention.
+                ...(retention === undefined
+                    ? {}
+                    : { deploymentRetention: retention }),
             })
             toast.success('Service configuration saved')
         } catch (err) {
@@ -548,25 +566,57 @@ function GeneralForm({
                             </FormField>
                             <FormField
                                 label="Keep artifacts"
-                                help="Keep Docker images + build artifacts."
+                                help="Default keeps images for rollback. Off deletes them with the run."
                             >
-                                <Switch
-                                    checked={values.keepArtifacts}
-                                    onCheckedChange={(checked) => {
-                                        setField('keepArtifacts', checked)
+                                <Select
+                                    value={values.keepArtifacts}
+                                    onValueChange={(value) => {
+                                        if (isRetentionFlag(value))
+                                            setField('keepArtifacts', value)
                                     }}
-                                />
+                                >
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="unset">
+                                            Default (keep images)
+                                        </SelectItem>
+                                        <SelectItem value="on">
+                                            Keep images
+                                        </SelectItem>
+                                        <SelectItem value="off">
+                                            Delete with the run
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
                             </FormField>
                             <FormField
                                 label="Auto cleanup"
-                                help="Automatically clean old deployments."
+                                help="Default sweeps and keeps the newest 5 successful runs."
                             >
-                                <Switch
-                                    checked={values.autoCleanup}
-                                    onCheckedChange={(checked) => {
-                                        setField('autoCleanup', checked)
+                                <Select
+                                    value={values.autoCleanup}
+                                    onValueChange={(value) => {
+                                        if (isRetentionFlag(value))
+                                            setField('autoCleanup', value)
                                     }}
-                                />
+                                >
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="unset">
+                                            Default (keep 5)
+                                        </SelectItem>
+                                        <SelectItem value="on">
+                                            Clean up old runs
+                                        </SelectItem>
+                                        <SelectItem value="off">
+                                            Never clean up
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
                             </FormField>
                         </div>
                         <Presets

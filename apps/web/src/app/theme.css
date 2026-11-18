@@ -1,0 +1,111 @@
+/*
+ * Bench Instrument token layer — apps/web overrides for @n0safe-labs/ui.
+ *
+ * The UI package is installed from the gitignored `vendor/` tree, so its tokens
+ * are never edited there. This file is imported in `app/layout.tsx` immediately
+ * after `@n0safe-labs/ui/styles/globals.css`, so every declaration below wins at
+ * equal specificity.
+ *
+ * Every token that varies by theme is declared in BOTH blocks: a `:root`
+ * declaration here outranks the vendor's `.dark` block (same specificity, later
+ * in the cascade), so a light-only override would leak into dark.
+ *
+ * Measured pairs and floors: `bun run contrast:check` (scripts/check-contrast.ts).
+ * Text 4.5:1, non-text 3:1, chart series >=1.3 apart, both themes.
+ */
+
+:root {
+    /* Neutrals: chroma cut (.022/.034/.05 -> .008/.010/.030) so the five
+       --status-* lamps are the only saturated things on the chassis, and env
+       chips (outline badge: border + bg-input/20) read as categories not states. */
+    --background: oklch(0.962 0.008 295);
+    --foreground: oklch(0.205 0.030 292);
+    --card: oklch(0.988 0.005 297);
+    --card-foreground: oklch(0.205 0.030 292);
+    --popover: oklch(0.988 0.005 297);
+    --popover-foreground: oklch(0.205 0.030 292);
+    --muted: oklch(0.925 0.010 293);
+    --muted-foreground: oklch(0.470 0.030 292);
+    --secondary: oklch(0.925 0.014 293);
+    --secondary-foreground: oklch(0.265 0.040 292);
+
+    /* Structural edge: .70 measured 2.26 on background / 2.44 on card.
+       .62/.030 now measures 3.28 / 3.54. --input is retired as a colour: every
+       control edge and outline chip takes the compliant --control-border
+       (3.43 / 4.72 here), which had zero consumers. */
+    --border: oklch(0.620 0.030 293);
+    --control-border: oklch(0.550 0.030 293);
+    --input: var(--control-border);
+    --sidebar-border: oklch(0.500 0.030 289);
+
+    /* --accent is a fill (1.78 as text): never a text colour. Interactive text
+       uses --primary; decorative accent text uses --accent-text (5.84 on
+       background, 6.30 on card, 6.10 on muted). */
+    --accent-text: oklch(0.500 0.170 305);
+
+    /* Idle was byte-identical to --muted-foreground (1.00 separation). .400
+       keeps "no signal" legible as text (8.3) and 1.35 from the secondary ink. */
+    --status-idle: oklch(0.400 0.030 292);
+
+    /* Chart ramp aliased to the status family (green/amber/blue/red), lightness
+       staggered so the closest pair is 1.40 rather than the old 1.05. chart-5 is
+       the neutral "other" series. */
+    --chart-1: oklch(0.335 0.130 152);
+    --chart-2: oklch(0.635 0.130 82);
+    --chart-3: oklch(0.448 0.150 252);
+    --chart-4: oklch(0.570 0.170 20);
+    --chart-5: var(--status-idle);
+
+    /* Log console: one dark box in both themes (it lives outside the theme
+       flip). fg 15.36, dim 6.14, rule 3.16, every level >=8.32. Match surfaces
+       differ by 1.62 so the current hit is visible. Consume as
+       `bg-[var(--console-bg)]` / `text-(--console-fg)`. */
+    --console-bg: oklch(0.085 0.012 293);
+    --console-fg: oklch(0.900 0.010 296);
+    --console-dim: oklch(0.640 0.015 296);
+    --console-rule: oklch(0.480 0.015 294);
+    --console-accent: oklch(0.800 0.130 305);
+    --console-level-error: oklch(0.770 0.145 20);
+    --console-level-warn: oklch(0.825 0.135 82);
+    --console-level-info: oklch(0.770 0.125 246);
+    --console-level-debug: oklch(0.720 0.020 296);
+    --console-match: oklch(0.300 0.060 95);
+    --console-match-current: oklch(0.430 0.100 95);
+}
+
+.dark {
+    /* Same neutrals, chroma cut relative to the vendor (.042/.050/.045). */
+    --background: oklch(0.130 0.015 293);
+    --foreground: oklch(0.930 0.014 296);
+    --card: oklch(0.175 0.014 294);
+    --card-foreground: oklch(0.930 0.014 296);
+    --popover: oklch(0.205 0.014 294);
+    --popover-foreground: oklch(0.930 0.014 296);
+    --muted: oklch(0.235 0.014 294);
+    --muted-foreground: oklch(0.720 0.026 296);
+    --secondary: oklch(0.235 0.016 294);
+    --secondary-foreground: oklch(0.915 0.020 296);
+
+    /* Dark structural edge: .24 measured 1.26 on background / 1.24 on card —
+       the dark theme was a flat field. .50/.030 measures 3.33 / 3.14. The
+       control edge steps up to .56 (4.29 / 4.05) so it stays the stronger of
+       the two. */
+    --border: oklch(0.500 0.030 294);
+    --control-border: oklch(0.560 0.030 294);
+    --input: var(--control-border);
+    --sidebar-border: oklch(0.500 0.030 294);
+
+    /* 1.14 as text today; --accent-text measures 11.20 on background. */
+    --accent-text: oklch(0.800 0.130 305);
+
+    /* Was identical to --muted-foreground (1.00). .640 is dimmer than the other
+       lamps, still 5.95 as text, 1.36 from the secondary ink. */
+    --status-idle: oklch(0.640 0.022 296);
+
+    /* Same four hues, lightness inverted for a dark chassis; closest pair 1.34. */
+    --chart-1: oklch(0.682 0.130 156);
+    --chart-2: oklch(0.780 0.130 82);
+    --chart-3: oklch(0.615 0.130 246);
+    --chart-4: oklch(0.560 0.150 20);
+    --chart-5: var(--status-idle);
+}

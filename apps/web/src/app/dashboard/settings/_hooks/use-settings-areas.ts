@@ -1,40 +1,26 @@
 'use client'
 
-import {
-    KeyRound,
-    Plug,
-    Server,
-    ShieldCheck,
-    User,
-    Users,
-    Wrench,
-} from 'lucide-react'
+import { KeyRound, Server, User } from 'lucide-react'
 
 import { can, type Permission } from '@deployer/auth/authz'
 
 import { useCapabilities } from '@/lib/access/permissions'
 import {
-    AuthDashboardAdminProviders,
     AuthDashboardSettingsAccount,
-    AuthDashboardSettings,
     AuthDashboardSettingsNode,
-    AuthDashboardSettingsRoles,
     AuthDashboardSettingsSecrets,
-    AuthDashboardSettingsUsers,
 } from '@/routes'
 
 import type { SettingsRoute } from '../_components/settings-card'
 import type { ComponentType } from 'react'
 
-/** The settings areas that actually have a route. Nothing is listed here without a page. */
-export type SettingsAreaKey =
-    | 'account'
-    | 'users'
-    | 'roles'
-    | 'secrets'
-    | 'node'
-    | 'integrations'
-    | 'maintenance'
+/**
+ * The settings areas that actually have a route. Nothing is listed here without a
+ * page: Access (`/settings/access`) and Integrations
+ * (`/settings/integrations`) are wave-2 routes, and the pages they replace
+ * (`/settings/users`, `/settings/roles`, `/admin/providers`) are deleted.
+ */
+export type SettingsAreaKey = 'account' | 'secrets' | 'node'
 
 /** Who the area belongs to: the signed-in account, or this platform. */
 export type SettingsAudience = 'account' | 'platform'
@@ -75,26 +61,6 @@ const AREAS: readonly SettingsAreaDefinition[] = [
         permission: null,
     },
     {
-        key: 'users',
-        title: 'Users & access',
-        description:
-            'Who can sign in, which role each person has, and pending invitations.',
-        audience: 'platform',
-        route: AuthDashboardSettingsUsers,
-        icon: Users,
-        permission: 'settings:manage',
-    },
-    {
-        key: 'roles',
-        title: 'Roles',
-        description:
-            'What each platform role can do, and the custom roles you have added.',
-        audience: 'platform',
-        route: AuthDashboardSettingsRoles,
-        icon: ShieldCheck,
-        permission: 'role:read',
-    },
-    {
         key: 'secrets',
         title: 'Secrets',
         description:
@@ -112,26 +78,6 @@ const AREAS: readonly SettingsAreaDefinition[] = [
         audience: 'platform',
         route: AuthDashboardSettingsNode,
         icon: Server,
-        permission: 'settings:manage',
-    },
-    {
-        key: 'integrations',
-        title: 'Integrations',
-        description:
-            'Connect GitHub or GitLab to deploy from, and Cloudflare for DNS records and the public edge tunnel.',
-        audience: 'platform',
-        route: AuthDashboardAdminProviders,
-        icon: Plug,
-        permission: null,
-    },
-    {
-        key: 'maintenance',
-        title: 'Maintenance',
-        description:
-            'Docker disk usage on this node, and the deployment retention that is stored but not enforced yet.',
-        audience: 'platform',
-        route: AuthDashboardSettings,
-        icon: Wrench,
         permission: 'settings:manage',
     },
 ]

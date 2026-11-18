@@ -198,6 +198,83 @@ describe('ApprovalService', () => {
         expect(created.ttlSec).toBeLessThanOrEqual(3600)
     })
 
+    it('writes one approval.requested outbox row for a filed request', async () => {
+        const published: { topic: string; payload: Record<string, unknown> }[] =
+            []
+        const service = new ApprovalService.live(
+            repo,
+            {
+                enqueue: (input) =>
+                    Effect.sync(() => {
+                        published.push(input)
+                    }),
+            }
+        )
+
+        const layer = Layer.mergeAll(
+            Layer.succeed(
+                ApprovalService,
+                service as unknown as ApprovalService['Service']
+            ),
+            Layer.succeed(CurrentActor, Actor.user('requester', 'operator')),
+            Layer.succeed(HttpRequest, systemRequest),
+            Layer.succeed(DatabasePort, {} as never),
+            Layer.succeed(AuditService, {
+                record: () => Effect.void,
+            } as unknown as AuditService['Service'])
+        )
+
+        await Effect.runPromise(
+            Effect.gen(function* () {
+                const approvals = yield* ApprovalService
+                return yield* approvals.request(input)
+            }).pipe(Effect.provide(layer))
+        )
+
+        expect(published).toHaveLength(1)
+        expect(published[0]?.topic).toBe('approval.requested')
+        expect(published[0]?.payload).toMatchObject({
+            aggregateType: 'approval',
+            aggregateId: 'req-1',
+            eventType: 'approval.requested',
+            payload: {
+                approvalId: 'req-1',
+                permission: 'user:delete',
+                requesterId: 'requester',
+                projectId: 'p-1',
+            },
+        })
+    })
+
+    it('still files the request when the publisher fails', async () => {
+        const service = new ApprovalService.live(
+            repo,
+            { enqueue: () => Effect.fail(new Error('outbox unavailable')) }
+        )
+
+        const layer = Layer.mergeAll(
+            Layer.succeed(
+                ApprovalService,
+                service as unknown as ApprovalService['Service']
+            ),
+            Layer.succeed(CurrentActor, Actor.user('requester', 'operator')),
+            Layer.succeed(HttpRequest, systemRequest),
+            Layer.succeed(DatabasePort, {} as never),
+            Layer.succeed(AuditService, {
+                record: () => Effect.void,
+            } as unknown as AuditService['Service'])
+        )
+
+        const created = await Effect.runPromise(
+            Effect.gen(function* () {
+                const approvals = yield* ApprovalService
+                return yield* approvals.request(input)
+            }).pipe(Effect.provide(layer))
+        )
+
+        expect(created.id).toBe('req-1')
+    })
+
     it('refuses a system caller: a request belongs to a person', async () => {
         const outcome = await Effect.runPromise(
             Effect.flip(run(Actor.system('scheduler'), (a) => a.request(input)))

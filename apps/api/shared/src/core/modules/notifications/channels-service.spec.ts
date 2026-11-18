@@ -73,6 +73,7 @@ function makeService() {
                 environment: null,
                 serviceName: null,
             }),
+        findPreviousFailedDeployment: () => Effect.succeed(null),
         syncAlertRules: () => Effect.succeed({ emailRecipients: 0 }),
     }
     const dispatcher: NotificationDispatcherShape = {

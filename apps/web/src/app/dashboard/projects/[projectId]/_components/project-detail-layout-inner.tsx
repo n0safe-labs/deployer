@@ -60,19 +60,12 @@ export function ProjectDetailLayoutInner({
         return <>{children}</>
     }
 
-    // Determine active tab from URL segment
+    // Determine active tab from URL segment. `services` is the global services
+    // index scoped by `?project=`; it is never a project segment.
     const activeSection =
-        segment === null
-            ? 'overview'
-            : segment === 'services'
-              ? 'services'
-              : segment === 'environments'
-                ? 'environments'
-                : segment === 'settings'
-                  ? 'settings'
-                  : segment === 'team'
-                    ? 'team'
-                    : 'overview'
+        segment === 'environments' || segment === 'settings'
+            ? segment
+            : 'overview'
 
     // Loading state
     if (isLoading) {

@@ -6,6 +6,12 @@ export type OperatorFilter = {
     readonly value: unknown
 }
 
+/** The project fields an account-removal preflight needs to name what it would cascade. */
+export type OwnedProject = {
+    readonly id: string
+    readonly name: string
+}
+
 /** A page of users plus the total, so a client can render pagination. */
 export type UserPage = {
     readonly data: User[]

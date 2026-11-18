@@ -99,8 +99,12 @@ function textCondition(
     if (typeof filter?.value !== 'string') return undefined
     const value = filter.value
     if (filter.operator === 'eq') return eq(column, value)
-    if (filter.operator === 'like' || filter.operator === 'ilike')
-        return ilike(column, `%${value}%`)
+    if (filter.operator === 'like' || filter.operator === 'ilike') {
+        // A caller may already send a pattern (`?q` maps to `%term%`); wrapping twice
+        // would look for a literal percent sign.
+        const pattern = value.includes('%') ? value : `%${value}%`
+        return ilike(column, pattern)
+    }
     return undefined
 }
 

@@ -1,15 +1,10 @@
 'use client'
 
-import { ChevronRight, Rocket, Search } from 'lucide-react'
+import { Rocket } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect } from 'react'
 
-import {
-    Collapsible,
-    CollapsibleTrigger,
-    CollapsibleContent,
-} from '@n0safe-labs/ui/components/shadcn/collapsible'
 import ModeToggle from '@n0safe-labs/ui/components/shadcn/mode-toggle'
 import {
     Sidebar,
@@ -20,113 +15,161 @@ import {
     SidebarGroupLabel,
     SidebarHeader,
     SidebarMenu,
-    SidebarMenuAction,
+    SidebarMenuBadge,
     SidebarMenuButton,
     SidebarMenuItem,
-    SidebarMenuSub,
-    SidebarMenuSubButton,
-    SidebarMenuSubItem,
     SidebarRail,
     SidebarSeparator,
     useSidebar,
 } from '@n0safe-labs/ui/components/shadcn/sidebar'
 
+import { useAttention } from '@/domains/attention/hooks'
+import { useCapabilities } from '@/lib/access/permissions'
 import { useIsPlatformAdmin } from '@/lib/access/platform-role'
 import { AuthDashboard } from '@/routes'
 
-import { openCommandPalette } from './command-palette-store'
 import {
-    visibleNavGroups,
-    hasActiveNavChild,
-    isNavItemActive,
-    type NavGroup,
-    type NavItem,
-} from './navigation'
-import { toggleInList, useStoredStringList } from './persisted-state'
+    isDestinationActive,
+    visibleHomeRows,
+    visibleSections,
+    type Destination,
+    type Section,
+} from './sections'
 import { SidebarProjectTree } from './SidebarProjectTree'
 import { SidebarUserMenu } from './SidebarUserMenu'
 
 /**
- * One rail entry, rendered from the shared navigation model.
+ * One rail row, from the shared catalogue.
  *
- * Entries carrying `items` get a real nested submenu. Before this, only the
- * Node engine group honoured `items` and the Admin group ignored the field
- * entirely, so the eight provider sub-entries were rendered nowhere at all -
- * the data existed and no surface ever drew it.
+ * The row names ONE destination; a workspace's tabs live in its own strip. The
+ * prerendered shell draws the same rows with the same labels, so hydration only
+ * adds the admin-gated rows — nothing is renamed under the cursor.
  */
-function NavEntry({ item, pathname }: { item: NavItem; pathname: string }) {
-    const isActive = isNavItemActive(item, pathname)
-    const hasChildren = (item.items?.length ?? 0) > 0
-
-    const entry = (
+export function RailRow({
+    destination,
+    pathname,
+    live = true,
+}: {
+    destination: Destination
+    pathname: string
+    /** The prerendered shell cannot resolve the queue count; it renders no badge. */
+    live?: boolean
+}) {
+    const active = isDestinationActive(destination, pathname)
+    return (
         <SidebarMenuItem>
-            <SidebarMenuButton asChild isActive={isActive} tooltip={item.title}>
+            <SidebarMenuButton
+                asChild
+                isActive={active}
+                tooltip={destination.label}
+            >
                 <Link
-                    href={item.url}
-                    aria-current={isActive ? 'page' : undefined}
+                    href={destination.href}
+                    aria-current={active ? 'page' : undefined}
                 >
-                    <item.icon />
-                    <span>{item.title}</span>
+                    <destination.icon aria-hidden />
+                    <span>{destination.label}</span>
                 </Link>
             </SidebarMenuButton>
-            {hasChildren ? (
-                <>
-                    <CollapsibleTrigger asChild>
-                        <SidebarMenuAction className="group-data-[state=open]/collapsible:rotate-90">
-                            <ChevronRight />
-                            <span className="sr-only">{`Toggle ${item.title}`}</span>
-                        </SidebarMenuAction>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent>
-                        <SidebarMenuSub>
-                            {item.items?.map((subItem) => {
-                                const subActive = isNavItemActive(
-                                    subItem,
-                                    pathname
-                                )
-                                return (
-                                    <SidebarMenuSubItem key={subItem.url}>
-                                        <SidebarMenuSubButton
-                                            asChild
-                                            isActive={subActive}
-                                        >
-                                            <Link
-                                                href={subItem.url}
-                                                aria-current={
-                                                    subActive
-                                                        ? 'page'
-                                                        : undefined
-                                                }
-                                            >
-                                                <span>{subItem.title}</span>
-                                            </Link>
-                                        </SidebarMenuSubButton>
-                                    </SidebarMenuSubItem>
-                                )
-                            })}
-                        </SidebarMenuSub>
-                    </CollapsibleContent>
-                </>
+            {destination.badge === 'blocking' && live ? (
+                <BlockingBadge />
             ) : null}
         </SidebarMenuItem>
     )
+}
 
-    if (!hasChildren) return entry
-
+/**
+ * The `Operations` badge: the count of blocking rows in the same queue the bell
+ * shows. Same query key as the bell (`domains/attention`), so it is one read,
+ * and it renders nothing while unknown — never a zero that claims "clear".
+ */
+function BlockingBadge() {
+    const { data } = useAttention('open')
+    const blocking = (data?.items ?? []).filter(
+        (item) => item.severity === 'blocking'
+    ).length
+    if (blocking === 0) return null
     return (
-        <Collapsible
-            asChild
-            defaultOpen={isActive || hasActiveNavChild(item, pathname)}
-            className="group/collapsible"
-        >
-            {entry}
-        </Collapsible>
+        <SidebarMenuBadge aria-label={`${String(blocking)} blocking`}>
+            {blocking}
+        </SidebarMenuBadge>
+    )
+}
+
+/** The brand row. Shared with the prerendered shell so both name the product. */
+export function SidebarBrand() {
+    return (
+        <SidebarHeader>
+            <SidebarMenu>
+                <SidebarMenuItem>
+                    <SidebarMenuButton
+                        size="lg"
+                        asChild
+                        tooltip="Deployer — Command center"
+                    >
+                        <AuthDashboard.Link>
+                            <div className="bg-primary text-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
+                                <Rocket className="size-4" aria-hidden />
+                            </div>
+                            <div className="flex flex-col gap-0.5 leading-none">
+                                <span className="font-semibold">Deployer</span>
+                                <span className="text-muted-foreground text-xs">
+                                    Self-hosted platform
+                                </span>
+                            </div>
+                        </AuthDashboard.Link>
+                    </SidebarMenuButton>
+                </SidebarMenuItem>
+            </SidebarMenu>
+        </SidebarHeader>
+    )
+}
+
+/** The group label: a link to the group's landing page. */
+export function SectionLabel({ section }: { section: Section }) {
+    return (
+        <SidebarGroupLabel asChild>
+            <Link
+                href={section.landing}
+                className="hover:text-sidebar-foreground"
+            >
+                <section.icon className="mr-1 size-3.5" aria-hidden />
+                {section.label}
+            </Link>
+        </SidebarGroupLabel>
+    )
+}
+
+/** One job group: its landing link, its rows, and the tree slot. */
+function SectionGroup({
+    section,
+    pathname,
+}: {
+    section: Section
+    pathname: string
+}) {
+    return (
+        <SidebarGroup>
+            <SectionLabel section={section} />
+            <SidebarGroupContent>
+                <SidebarMenu>
+                    {section.items.map((item) => (
+                        <RailRow
+                            key={item.id}
+                            destination={item}
+                            pathname={pathname}
+                        />
+                    ))}
+                    {section.id === 'workloads' ? (
+                        <SidebarProjectTree pathname={pathname} />
+                    ) : null}
+                </SidebarMenu>
+            </SidebarGroupContent>
+        </SidebarGroup>
     )
 }
 
 // ─── Main Sidebar ────────────────────────────────────────────────────────
-
-const COLLAPSED_GROUPS_KEY = 'deployer.sidebar.collapsedGroups'
 
 /**
  * DashboardSidebar — the LIVE rail.
@@ -144,34 +187,21 @@ export function DashboardSidebar() {
 /**
  * DashboardSidebarShell — the rail with no active route.
  *
- * Same markup, same links, same groups as the live rail; only the active state
- * is missing (there is no URL during prerendering). Because the links are real
- * `<a>` elements, the rail is already usable in the prerendered HTML, and the
- * live rail takes over on hydration without changing the silhouette.
+ * Same markup, same links, same labels, same groups as the live rail; only the
+ * active state and the capability-gated rows are missing (there is no URL and no
+ * session during prerendering). Because the links are real `<a>` elements, the
+ * rail is already usable in the prerendered HTML.
  */
 export function DashboardSidebarShell() {
     return <DashboardSidebarInner pathname="" />
 }
 
-/** True when the current route belongs to one of the group's entries. */
-function groupHasActiveRoute(group: NavGroup, pathname: string): boolean {
-    return group.items.some(
-        (item) =>
-            isNavItemActive(item, pathname) || hasActiveNavChild(item, pathname)
-    )
-}
-
 function DashboardSidebarInner({ pathname }: { pathname: string }) {
-    const { state, isMobile, setOpenMobile } = useSidebar()
-    const [collapsedGroups, setCollapsedGroups] =
-        useStoredStringList(COLLAPSED_GROUPS_KEY)
-
-    // The gate for the Admin Panel. The rule lives in `@/lib/access/platform-role`
-    // rather than inline: the same `role === 'admin' || role === 'superAdmin'`
-    // comparison was written out at five call sites.
+    const { isMobile, setOpenMobile } = useSidebar()
+    const capabilities = useCapabilities()
+    // The gate for the admin surfaces. The rule lives in
+    // `@/lib/access/platform-role` rather than inline.
     const isAdmin = useIsPlatformAdmin()
-    const visibleGroups = visibleNavGroups(isAdmin)
-    const iconRail = state === 'collapsed' && !isMobile
 
     // On phones the rail is an offcanvas sheet: close it once a page is chosen.
     useEffect(() => {
@@ -180,130 +210,34 @@ function DashboardSidebarInner({ pathname }: { pathname: string }) {
 
     return (
         <Sidebar collapsible="icon">
-            <SidebarHeader>
-                <SidebarMenu>
-                    <SidebarMenuItem>
-                        <SidebarMenuButton
-                            size="lg"
-                            asChild
-                            tooltip="Deployer — Command center"
-                        >
-                            <AuthDashboard.Link>
-                                <div className="bg-primary text-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
-                                    <Rocket className="size-4" aria-hidden />
-                                </div>
-                                <div className="flex flex-col gap-0.5 leading-none">
-                                    <span className="font-semibold">
-                                        Deployer
-                                    </span>
-                                    <span className="text-muted-foreground text-xs">
-                                        Self-hosted platform
-                                    </span>
-                                </div>
-                            </AuthDashboard.Link>
-                        </SidebarMenuButton>
-                    </SidebarMenuItem>
-                </SidebarMenu>
-            </SidebarHeader>
+            <SidebarBrand />
 
             <SidebarContent>
+                {/* Two home rows: state now, and the queue that needs a human. */}
                 <SidebarGroup>
                     <SidebarGroupContent>
                         <SidebarMenu>
-                            <SidebarMenuItem>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        openCommandPalette()
-                                    }}
-                                    title="Search pages, projects and services (⌘K / Ctrl+K)"
-                                    className="border-border/60 bg-background/40 text-muted-foreground hover:border-border/80 hover:bg-background/60 focus-visible:ring-ring flex h-9 w-full items-center gap-2 rounded-lg border px-3 text-xs transition-colors group-data-[collapsible=icon]:size-9 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:outline-none"
-                                    aria-label="Open command palette"
-                                >
-                                    <Search
-                                        className="size-3.5 shrink-0"
-                                        aria-hidden
-                                    />
-                                    <span className="group-data-[collapsible=icon]:hidden">
-                                        Search…
-                                    </span>
-                                    <kbd className="border-border/60 bg-muted/40 ml-auto rounded-md border px-1.5 py-0.5 font-mono text-xs group-data-[collapsible=icon]:hidden">
-                                        ⌘K
-                                    </kbd>
-                                </button>
-                            </SidebarMenuItem>
+                            {visibleHomeRows(capabilities).map((row) => (
+                                <RailRow
+                                    key={row.id}
+                                    destination={row}
+                                    pathname={pathname}
+                                />
+                            ))}
                         </SidebarMenu>
                     </SidebarGroupContent>
                 </SidebarGroup>
 
-                {/*
-          One map over the shared navigation model; the rail and the ⌘K palette
-          read the same list. Each group collapses (remembered per browser);
-          the group holding the current route is always open, and the icon
-          rail shows every entry so tooltips stay reachable.
-        */}
-                {visibleGroups.map((group) => {
-                    const active = groupHasActiveRoute(group, pathname)
-                    const open =
-                        iconRail ||
-                        active ||
-                        !collapsedGroups.includes(group.id)
-                    return (
-                        <Collapsible
-                            key={group.id}
-                            open={open}
-                            onOpenChange={() => {
-                                if (!active)
-                                    setCollapsedGroups(
-                                        toggleInList(collapsedGroups, group.id)
-                                    )
-                            }}
-                            className="group/nav"
-                        >
-                            <SidebarGroup>
-                                <SidebarGroupLabel asChild>
-                                    <CollapsibleTrigger
-                                        disabled={active}
-                                        title={
-                                            active
-                                                ? 'Holds the current page'
-                                                : open
-                                                  ? `Collapse ${group.label}`
-                                                  : `Expand ${group.label}`
-                                        }
-                                        className="text-sidebar-foreground/70 hover:text-sidebar-foreground flex w-full items-center gap-1 text-xs font-medium"
-                                    >
-                                        <group.icon
-                                            className="mr-1 size-3.5"
-                                            aria-hidden
-                                        />
-                                        {group.label}
-                                        <ChevronRight
-                                            className="ml-auto size-3.5 transition-transform group-data-[state=open]/nav:rotate-90"
-                                            aria-hidden
-                                        />
-                                    </CollapsibleTrigger>
-                                </SidebarGroupLabel>
-                                <CollapsibleContent>
-                                    <SidebarGroupContent>
-                                        <SidebarMenu>
-                                            {group.items.map((item) => (
-                                                <NavEntry
-                                                    key={item.url}
-                                                    item={item}
-                                                    pathname={pathname}
-                                                />
-                                            ))}
-                                            {group.hostsProjectTree ? (
-                                                <SidebarProjectTree pathname={pathname} />
-                                            ) : null}
-                                        </SidebarMenu>
-                                    </SidebarGroupContent>
-                                </CollapsibleContent>
-                            </SidebarGroup>
-                        </Collapsible>
-                    )
-                })}
+                <SidebarSeparator />
+
+                {/* Four job groups; each label links to its landing page. */}
+                {visibleSections(capabilities).map((section) => (
+                    <SectionGroup
+                        key={section.id}
+                        section={section}
+                        pathname={pathname}
+                    />
+                ))}
             </SidebarContent>
 
             <SidebarSeparator />

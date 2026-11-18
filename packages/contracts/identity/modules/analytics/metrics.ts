@@ -13,6 +13,7 @@ import {
     getMetricsInputSchema,
     getDeploymentMetricsInputSchema,
     analyticsDataSourceSchema,
+    deploymentRunMarkerSchema,
 } from './schemas'
 
 export const analyticsResourceMetricsOutputSchema = z.object({
@@ -52,6 +53,12 @@ export const analyticsDeploymentMetricsOutputSchema = z.object({
      * The caller folds the tail into "Other"; the producer returns every key.
      */
     breakdown: z.array(deploymentBreakdownEntrySchema).optional(),
+    /**
+     * Every run inside the requested window, newest last. The marker lane and
+     * its keyboard table are built from this, so they can never cover a
+     * different window from the bars above them.
+     */
+    runs: z.array(deploymentRunMarkerSchema).optional(),
 })
 
 const analyticsServiceHealthQuerySchema = z

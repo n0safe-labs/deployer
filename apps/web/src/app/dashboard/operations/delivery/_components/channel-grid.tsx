@@ -2,7 +2,6 @@
 
 import { AlertTriangle, Check, Pencil, Send, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 
 import {
     AlertDialog,
@@ -38,6 +37,7 @@ import {
     type NotificationChannel,
 } from '@/domains/notifications/hooks'
 import { formatTime } from '@/lib/format/date'
+import { notify } from '@/lib/notify'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 
 import { ChannelDialog } from './channel-dialog'
@@ -74,7 +74,10 @@ export function ChannelGrid({ channels }: { channels: NotificationChannel[] }) {
             },
             {
                 onError: (error) => {
-                    toast.error(getErrorMessage(error))
+                    notify.failed(
+                        `Could not change ${channel.name}`,
+                        getErrorMessage(error)
+                    )
                 },
             }
         )
@@ -94,16 +97,16 @@ export function ChannelGrid({ channels }: { channels: NotificationChannel[] }) {
                 [channel.id]: { ...result, testedAt: new Date().toISOString() },
             }))
             if (result.delivered) {
-                toast.success(
-                    `Test delivered to ${channel.name}${
-                        result.statusCode === undefined
-                            ? ''
-                            : ` (HTTP ${String(result.statusCode)})`
-                    }`
+                notify.done(
+                    `Test delivered to ${channel.name}`,
+                    result.statusCode === undefined
+                        ? undefined
+                        : `HTTP ${String(result.statusCode)}`
                 )
             } else {
-                toast.error(
-                    `Test not delivered: ${result.error ?? 'the target refused it'}`
+                notify.failed(
+                    `Test not delivered to ${channel.name}`,
+                    result.error ?? 'the target refused it'
                 )
             }
         } catch (error) {
@@ -116,7 +119,7 @@ export function ChannelGrid({ channels }: { channels: NotificationChannel[] }) {
                     testedAt: new Date().toISOString(),
                 },
             }))
-            toast.error(message)
+            notify.failed(`Test not delivered to ${channel.name}`, message)
         }
     }
 
@@ -280,15 +283,22 @@ export function ChannelGrid({ channels }: { channels: NotificationChannel[] }) {
                             disabled={remove.isPending}
                             onClick={() => {
                                 if (deleting === undefined) return
+                                const name = deleting.name
                                 remove.mutate(
                                     { params: { id: deleting.id } },
                                     {
                                         onSuccess: () => {
-                                            toast.success('Channel deleted')
+                                            notify.done(
+                                                'Channel deleted',
+                                                `${name} no longer receives events`
+                                            )
                                             setDeleting(undefined)
                                         },
                                         onError: (error) => {
-                                            toast.error(getErrorMessage(error))
+                                            notify.failed(
+                                                `Could not delete ${name}`,
+                                                getErrorMessage(error)
+                                            )
                                         },
                                     }
                                 )

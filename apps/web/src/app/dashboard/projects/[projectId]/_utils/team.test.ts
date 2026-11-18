@@ -13,6 +13,7 @@ import {
     roleChangeUndo,
     undoExpiresAt,
     undoWindowOpen,
+    withOwnerRow,
 } from './team'
 
 describe('team helpers', () => {
@@ -23,12 +24,69 @@ describe('team helpers', () => {
         )
     })
 
-    it('counts owners and flags the sole owner', () => {
-        const members = [{ role: 'owner' }, { role: 'viewer' }]
-        expect(countOwners(members)).toBe(1)
-        expect(isSoleOwner(members[0]!, 1)).toBe(true)
-        expect(isSoleOwner(members[0]!, 2)).toBe(false)
-        expect(isSoleOwner(members[1]!, 1)).toBe(false)
+    it('counts the owner from ownerId, not from a collaborator row', () => {
+        // The owner normally has no membership row at all.
+        const members = [{ role: 'viewer', userId: 'u2' }]
+        expect(countOwners('u1', members)).toBe(1)
+    })
+
+    it('counts a transferred owner row once, alongside its ownerId', () => {
+        const members = [
+            { role: 'owner', userId: 'u1' },
+            { role: 'maintainer', userId: 'u2' },
+        ]
+        expect(countOwners('u1', members)).toBe(1)
+    })
+
+    it('counts a legacy collaborator owner when it is a different person', () => {
+        const members = [{ role: 'owner', userId: 'u2' }]
+        expect(countOwners('u1', members)).toBe(2)
+    })
+
+    it('flags the sole owner', () => {
+        const owner = { role: 'owner', userId: 'u1' }
+        expect(isSoleOwner(owner, countOwners('u1', []))).toBe(true)
+        expect(isSoleOwner(owner, 2)).toBe(false)
+        expect(isSoleOwner({ role: 'viewer' }, 1)).toBe(false)
+    })
+
+    it('composes the owner row when the owner has no collaborator row', () => {
+        const members = [
+            {
+                id: 'c1',
+                userId: 'u2',
+                role: 'viewer' as const,
+                invitedAt: '2026-01-02T00:00:00Z',
+                acceptedAt: null,
+            },
+        ]
+        const rows = withOwnerRow(
+            { id: 'p1', ownerId: 'u1', createdAt: '2026-01-01T00:00:00Z' },
+            members
+        )
+
+        expect(rows.map((row) => row.userId)).toEqual(['u1', 'u2'])
+        expect(rows[0]).toMatchObject({ role: 'owner' })
+        // The invitation is still pending; the owner is the one with access.
+        expect(memberState(rows[0]!)).toBe('active')
+        expect(memberState(rows[1]!)).toBe('pending')
+    })
+
+    it('never renders the owner twice', () => {
+        const members = [
+            {
+                id: 'c1',
+                userId: 'u1',
+                role: 'owner' as const,
+                invitedAt: 'x',
+                acceptedAt: 'x',
+            },
+        ]
+        const rows = withOwnerRow(
+            { id: 'p1', ownerId: 'u1', createdAt: 'x' },
+            members
+        )
+        expect(rows).toHaveLength(1)
     })
 
     it('summarises members and pending invites', () => {

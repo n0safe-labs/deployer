@@ -30,8 +30,10 @@ import {
     Authorized,
     auditRouter,
     defineResource,
+    resolveAuthzMode,
     ScopeNotFound,
     ServiceScope,
+    type AccessEntry,
     type AuthenticatedContext,
     type ContractInput,
     type ScopeResolverShape,
@@ -124,9 +126,13 @@ describe('accessRequired', () => {
             .use(accessRequired(Service.can('deploy')))
             .effect(function* ({ context }) {
                 yield* Effect.void
+                const entry = context.access.service
                 return {
-                    scope: context.access.service.scope,
-                    via: context.access.service.via,
+                    scope: entry.scope,
+                    via: entry.via,
+                    allowed: entry.allowed,
+                    // the union makes this narrowing mandatory: `reason` exists only on a non-allowance
+                    reason: entry.allowed ? null : entry.reason,
                 }
             })
     const run = (ctx: Ctx, input = { serviceId: 'svc1' }) =>
@@ -197,11 +203,30 @@ describe('accessRequired', () => {
         })
     })
 
-    it('records `off` instead of hiding it, and does no lookup', async () => {
+    it('off is a dev-only bypass that reports NOT allowed and says so loudly', async () => {
         const capabilities = vi.fn()
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
         setPolicy({ store: { capabilities }, mode: 'off' })
-        await expect(run(caller('u1'))).resolves.toMatchObject({ via: 'off' })
+        await expect(run(caller('u1'))).resolves.toMatchObject({
+            via: 'off',
+            allowed: false,
+            reason: expect.stringContaining('dev-only'),
+        })
         expect(capabilities).not.toHaveBeenCalled()
+        expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining('AUTHZ_MODE=off')
+        )
+        warn.mockRestore()
+    })
+
+    it('enforce refuses a capability the caller does not hold', async () => {
+        setPolicy({
+            store: storeOf({ 'platform:': ['service:read'] }),
+            mode: 'enforce',
+        })
+        await expect(run(caller('u1', withScope))).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        })
     })
 
     it('answers 401 when there is no actor, whatever the mode', async () => {
@@ -542,6 +567,26 @@ describe('types', () => {
         )
     })
 
+    it('discriminates the result on `allowed`, so a check cannot be skipped', () => {
+        type Entry = AccessEntry<'service:deploy', 'service'>
+        expectTypeOf<Entry['allowed']>().toEqualTypeOf<boolean>()
+        // `allowed: false` always carries a reason…
+        expectTypeOf<
+            Extract<Entry, { allowed: false }>['reason']
+        >().toEqualTypeOf<string>()
+        // …and `off` can never report a pass
+        expectTypeOf<
+            Extract<Entry, { via: 'off' }>['allowed']
+        >().toEqualTypeOf<false>()
+        expectTypeOf<
+            Extract<Entry, { allowed: true }>['via']
+        >().toEqualTypeOf<'permission' | 'self'>()
+        // an allowed `permission` entry always has the decision that granted it
+        expectTypeOf<
+            Extract<Entry, { via: 'permission'; allowed: true }>['decision']
+        >().not.toBeNull()
+    })
+
     it('types the proof by the requirement name', () => {
         procedure<typeof deploy, Ctx>(deploy)
             .use(accessRequired(Service.can('deploy').as('target')))
@@ -701,7 +746,9 @@ describe('Resource.require inside a handler', () => {
             scope: { kind: 'service' },
             id: 's',
             via: 'off',
+            allowed: false,
             decision: null,
+            reason: 'authorization is off',
         } as const
         // @ts-expect-error the token is module-private: a caller cannot name it
         expect(() => new Authorized(entry, Symbol('forged'))).toThrow(
@@ -837,5 +884,27 @@ describe('the inferred mapping: accessRequired(({ input }) => Resource.can(…).
                 SubjectUser.can('get').on(input.params.id)
             )
         )
+    })
+})
+
+describe('the AUTHZ_MODE rule', () => {
+    it('ships shadow, keeps `off` dev-only, and fails safe on a typo', () => {
+        const error = vi
+            .spyOn(console, 'error')
+            .mockImplementation(() => undefined)
+        // shipped default, and unset in production: shadow (enforce would lock project members out today)
+        expect(resolveAuthzMode(undefined, 'development')).toBe('shadow')
+        expect(resolveAuthzMode(undefined, 'production')).toBe('shadow')
+        // off is only reachable on a non-production process
+        expect(resolveAuthzMode('off', 'development')).toBe('off')
+        expect(resolveAuthzMode('off', 'production')).toBe('shadow')
+        // explicit modes pass through, case/space normalised: enforcing is a decision, never a default
+        expect(resolveAuthzMode('shadow', 'production')).toBe('shadow')
+        expect(resolveAuthzMode(' ENFORCE ', 'development')).toBe('enforce')
+        // a typo lands on shadow: it never unprotects (off) and never locks out (enforce)
+        expect(resolveAuthzMode('yes', 'development')).toBe('shadow')
+        // one error for the production `off`, one for the typo
+        expect(error).toHaveBeenCalledTimes(2)
+        error.mockRestore()
     })
 })

@@ -5,6 +5,7 @@ import { nodesContract, reachabilityContract } from '@deployer/fleet-contracts'
 import { approvalContract } from '@deployer/identity-contracts'
 import { serviceCrudContract } from '@deployer/project-contracts'
 import { deploymentContract } from '@deployer/runtime-contracts'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     optional,
@@ -13,6 +14,7 @@ import {
 import { AttentionRowBlockingError } from '../attention.errors'
 import { AttentionClientsPort } from '../attention.ports'
 import { deriveAttentionItems } from '../derive-attention-items'
+
 import {
     AttentionStateService,
     type AttentionState,
@@ -109,6 +111,7 @@ class AttentionServiceImpl {
                 admissions,
                 servicePage,
                 deploymentPage,
+                nodePage,
                 ingress,
             ] = yield* Effect.all([
                 optional(
@@ -137,6 +140,13 @@ class AttentionServiceImpl {
                         query: { limit: 100, offset: 0 },
                     })
                 ),
+                // A node that stops answering is an inbox row, not only a fleet
+                // page fact (35 §5.2): the same registry the dashboard reads.
+                optional(
+                    sections,
+                    'nodes',
+                    nodes.listServers({})
+                ),
                 optional(sections, 'ingress', reachability.getIngress({})),
             ] as const)
 
@@ -147,6 +157,7 @@ class AttentionServiceImpl {
                         admissions: admissions?.items ?? [],
                         services: servicePage?.data ?? [],
                         deployments: deploymentPage?.data ?? [],
+                        nodes: nodePage?.items ?? [],
                         ingress: ingress ?? null,
                     },
                     (fingerprint) => this.firstSeenAt(fingerprint)
@@ -163,7 +174,7 @@ class AttentionServiceImpl {
     ): Effect.Effect<
         AttentionListView,
         never,
-        AttentionClientsPort | AttentionStateService
+        AttentionClientsPort | AttentionStateService | DatabasePort
     > {
         return Effect.gen({ self: this }, function* () {
             const stateService = yield* AttentionStateService
@@ -213,7 +224,7 @@ class AttentionServiceImpl {
     ): Effect.Effect<
         void,
         AttentionRowBlockingError,
-        AttentionClientsPort | AttentionStateService
+        AttentionClientsPort | AttentionStateService | DatabasePort
     > {
         return Effect.gen({ self: this }, function* () {
             yield* this.assertQuietable(fingerprint)
@@ -232,7 +243,7 @@ class AttentionServiceImpl {
     ): Effect.Effect<
         void,
         AttentionRowBlockingError,
-        AttentionClientsPort | AttentionStateService
+        AttentionClientsPort | AttentionStateService | DatabasePort
     > {
         return Effect.gen({ self: this }, function* () {
             yield* this.assertQuietable(fingerprint)

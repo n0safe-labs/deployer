@@ -1,3 +1,9 @@
+import z from 'zod/v4'
+
+import {
+    listMetaSchema,
+    listQueryTextSchema,
+} from '@deployer/contracts-common/list-query.schema'
 import { dockerVolumeEntitySchema } from '@deployer/contracts-entities'
 import {
     createFilterConfig,
@@ -11,10 +17,10 @@ const dockerVolumeListItemSchema = dockerVolumeEntitySchema.omit({
 })
 const dockerVolumeOps = standard.zod(dockerVolumeListItemSchema, 'dockerVolume')
 
-export const dockerVolumeListConfigSchemas = createFilterConfig(dockerVolumeOps)
+const dockerVolumeListBuilder = createFilterConfig(dockerVolumeOps)
     .withPagination({
         defaultLimit: 50,
-        maxLimit: 500,
+        maxLimit: 100,
         includeOffset: true,
     } as const)
     .withSorting(['createdAt', 'updatedAt', 'name'] as const, {
@@ -31,14 +37,33 @@ export const dockerVolumeListConfigSchemas = createFilterConfig(dockerVolumeOps)
             operators: ['eq'] as const,
         },
     })
-    .buildConfig()
+
+export const dockerVolumeListConfigSchemas =
+    dockerVolumeListBuilder.buildConfig()
+
+/** `q` matches the volume name. */
+export const dockerVolumeListInputSchema = z.intersection(
+    dockerVolumeListBuilder.buildInputSchema(),
+    z.object({ q: listQueryTextSchema })
+)
 
 export type DockerVolumeListInput = ComputeInputSchema<
     typeof dockerVolumeListConfigSchemas
->
+> & { q?: string }
 
 export const dockerListVolumesContract = dockerVolumeOps
     .list(dockerVolumeListConfigSchemas)
+    .input(
+        z.object({
+            query: dockerVolumeListInputSchema.prefault({} as never),
+        })
+    )
+    .output(
+        z.object({
+            data: z.array(dockerVolumeListItemSchema),
+            meta: listMetaSchema,
+        })
+    )
     .path('/')
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

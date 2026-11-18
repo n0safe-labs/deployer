@@ -9,6 +9,6 @@ export const Route = {
         projectId: z.string(),
     }),
     search: z.object({
-        section: z.enum(['general', 'domains', 'danger']).optional(),
+        section: z.enum(['general', 'domains', 'access', 'danger']).optional(),
     }),
 }

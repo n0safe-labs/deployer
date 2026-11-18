@@ -365,6 +365,124 @@ export class ProjectController {
     }
 
     // ========================================
+    // ENVIRONMENT VARIABLES
+    // ========================================
+
+    @Implement(projectContract.listEnvironmentVariables)
+    listEnvironmentVariables() {
+        return procedure(projectContract.listEnvironmentVariables)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('read').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                const variables = yield* projects.listEnvironmentVariables(
+                    input.params.id,
+                    actorFromContext(context).userId,
+                    input.params.environmentId
+                )
+                return { variables }
+            })
+    }
+
+    @Implement(projectContract.createEnvironmentVariable)
+    createEnvironmentVariable() {
+        return procedure(projectContract.createEnvironmentVariable)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.createEnvironmentVariable(
+                    input.params.id,
+                    actorFromContext(context).userId,
+                    input.params.environmentId,
+                    {
+                        key: input.body.key,
+                        value: input.body.value,
+                        // The contract defaults this, but the handler is called
+                        // with parsed input; keep the fallback explicit.
+                        isSecret: input.body.isSecret ?? false,
+                        description: input.body.description,
+                        category: input.body.category,
+                    }
+                )
+            })
+    }
+
+    @Implement(projectContract.updateEnvironmentVariable)
+    updateEnvironmentVariable() {
+        return procedure(projectContract.updateEnvironmentVariable)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.updateEnvironmentVariable(
+                    input.params.id,
+                    actorFromContext(context).userId,
+                    input.params.environmentId,
+                    input.params.variableId,
+                    input.body ?? {}
+                )
+            })
+    }
+
+    @Implement(projectContract.deleteEnvironmentVariable)
+    deleteEnvironmentVariable() {
+        return procedure(projectContract.deleteEnvironmentVariable)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                yield* projects.deleteEnvironmentVariable(
+                    input.params.id,
+                    actorFromContext(context).userId,
+                    input.params.environmentId,
+                    input.params.variableId
+                )
+                return {
+                    success: true,
+                    message: 'Environment variable deleted successfully',
+                }
+            })
+    }
+
+    @Implement(projectContract.resolveEnvironmentVariables)
+    resolveEnvironmentVariables() {
+        return procedure(projectContract.resolveEnvironmentVariables)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('read').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                const variables = yield* projects.resolveEnvironmentVariables(
+                    input.params.id,
+                    actorFromContext(context).userId,
+                    input.params.environmentId,
+                    input.query?.serviceId
+                )
+                return { variables }
+            })
+    }
+
+    // ========================================
     // SERVICE × ENVIRONMENT LINKS
     // ========================================
 

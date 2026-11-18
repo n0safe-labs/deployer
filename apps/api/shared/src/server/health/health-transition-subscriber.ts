@@ -59,7 +59,9 @@ export class HealthTransitionSubscriber extends Context.Service<
 
         private publish(snapshot: HealthSnapshot): Effect.Effect<void> {
             const eventType =
-                snapshot.status === 'up' ? 'service.up' : 'service.down'
+                snapshot.status === 'up'
+                    ? 'platform.health.up'
+                    : 'platform.health.down'
             const changed = snapshot.indicators
                 .filter((indicator) => indicator.status !== 'up')
                 .map((indicator) => indicator.name)
@@ -74,7 +76,9 @@ export class HealthTransitionSubscriber extends Context.Service<
 
                 const envelope = {
                     eventId: randomUUID(),
-                    aggregateType: 'service',
+                    // The platform's own dependency health is NOT a project service:
+                    // `service.down` is reserved for a deployed service (33 §4.2).
+                    aggregateType: 'platform',
                     aggregateId: this.serviceName,
                     eventType,
                     version: '1',

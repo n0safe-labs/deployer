@@ -5,8 +5,11 @@
  * `userRules`, and (later) the grants path — because a hierarchy that exists twice drifts the first time one copy is
  * fixed. Pure and dependency-free on purpose: the web app imports the same vocabulary as the API.
  *
- * The rule is rank, not capability: `admin` holds `user:set-role`, which says it may assign roles, not that it may
- * assign its own or a superior one. Anything that needs to *administer* a user therefore combines:
+ * WHO may administer an account is a capability (see `canAdministerUsers`), never a role name: a custom role that holds
+ * one of the `user:` write capabilities administers accounts, and a built-in role is just the case where the catalogue
+ * already lists those capabilities. The rule is rank, not capability, for the second question: `admin` holds
+ * `user:set-role`, which says it may assign roles, not that it may assign its own or a superior one. Anything that
+ * needs to *administer* a user therefore combines:
  *
  *   1. `refuseAdminAction({ actorRole, targetRole })` — may this actor touch this account at all;
  *   2. `refuseRoleGrant({ actorRole, grantedRole })` — may this actor hand out this role.
@@ -17,7 +20,7 @@
  */
 
 import { SYSTEM_ROLES_TABLE } from './definition'
-import { rankInRoles, type RoleTable } from './roles'
+import { permissionsInRoles, rankInRoles, type RoleTable } from './roles'
 
 /**
  * Platform roles, highest first. The DB default (`user`) and an empty column are not platform roles: they rank below
@@ -35,10 +38,22 @@ export type PlatformRoleName = (typeof PLATFORM_ROLE_ORDER)[number]
 /** The one role that may act on everyone and grant anything. */
 const ROOT_ROLE: PlatformRoleName = 'superAdmin'
 
-/** Roles that may administer other accounts at all. */
-const ADMINISTRATOR_ROLES: ReadonlySet<string> = new Set<string>([
-    ROOT_ROLE,
-    'admin',
+/**
+ * Capabilities that let an account CHANGE another account.
+ *
+ * User administration used to be the role-name set `{superAdmin, admin}`, which no custom role could ever enter however
+ * much the API granted it (`P1-23`). These are the write capabilities of the `user` resource: the read pair
+ * (`user:list`/`user:get`) is deliberately absent, so a read-only auditor still cannot ban or re-role anyone.
+ */
+const USER_ADMIN_CAPABILITIES: ReadonlySet<string> = new Set([
+    'user:create',
+    'user:update',
+    'user:delete',
+    'user:ban',
+    'user:unban',
+    'user:set-role',
+    'user:set-password',
+    'user:set-email',
 ])
 
 /**
@@ -54,11 +69,30 @@ export function platformRoleRank(
     return rankInRoles(table, role)
 }
 
-/** Whether a role may administer other accounts. */
+/**
+ * May these capabilities administer other accounts?
+ *
+ * A capability check, so a custom role holding `user:ban` administers accounts exactly as `admin` does; the caller
+ * passes the grants it already resolved (`permissionsInRoles` on the live role table, or the server's role snapshot).
+ */
+export function canAdministerUsers(permissions: Iterable<string>): boolean {
+    for (const permission of permissions) {
+        if (USER_ADMIN_CAPABILITIES.has(permission)) return true
+    }
+    return false
+}
+
+/**
+ * Whether a role may administer other accounts.
+ *
+ * Derived from the role table's grants, not from a name list: `admin` says nothing here, it just happens to hold the
+ * capabilities above. Pass the live table (a `roles` row set) and a custom role answers for itself.
+ */
 export function isPlatformAdministrator(
-    role: string | null | undefined
+    role: string | null | undefined,
+    table: RoleTable = SYSTEM_ROLES_TABLE
 ): boolean {
-    return ADMINISTRATOR_ROLES.has(role ?? '')
+    return canAdministerUsers(permissionsInRoles(table, role, 'platform'))
 }
 
 /** Why a hierarchy check refused. `message` is safe to show a client. */

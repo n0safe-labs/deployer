@@ -83,3 +83,73 @@ describe('NodeTransitionSubscriber', () => {
         await expect(Effect.runPromise(service.run())).resolves.toBeUndefined()
     })
 })
+
+const NOW = new Date('2026-11-17T10:00:00.000Z')
+
+const seenRow = (
+    nodeId: string,
+    state: 'active' | 'down',
+    seenAt: string
+): ClusterNodeInventoryRow => ({
+    ...row(nodeId, state),
+    lastSeenAt: seenAt,
+})
+
+describe('NodeTransitionSubscriber — silence', () => {
+    it('emits one node.silent for a node silent past the threshold', async () => {
+        const { service, events } = subscriber([
+            // Already quiet at boot: the state never changes, so a transition
+            // check alone would never see this node.
+            [seenRow('n1', 'active', '2026-11-17T09:52:00.000Z')],
+            [seenRow('n1', 'active', '2026-11-17T09:52:00.000Z')],
+        ])
+
+        await Effect.runPromise(service.run())
+
+        expect(events.map((event) => event.topic)).toEqual(['node.silent'])
+        expect(events[0]?.payload).toMatchObject({
+            aggregateType: 'node',
+            aggregateId: 'n1',
+            eventType: 'node.silent',
+            payload: { nodeId: 'n1', silentForMs: 8 * 60_000 },
+        })
+    })
+
+    it('resolves silence on the next observation', async () => {
+        const { service, events } = subscriber([
+            [seenRow('n1', 'active', '2026-11-17T09:52:00.000Z')],
+            [seenRow('n1', 'active', NOW.toISOString())],
+        ])
+
+        await Effect.runPromise(service.run())
+
+        expect(events.map((event) => event.topic)).toEqual([
+            'node.silent',
+            'node.up',
+        ])
+    })
+
+    it('does not double-fire node.up when the state also recovers', async () => {
+        const { service, events } = subscriber([
+            [seenRow('n1', 'down', '2026-11-17T09:52:00.000Z')],
+            [seenRow('n1', 'active', NOW.toISOString())],
+        ])
+
+        await Effect.runPromise(service.run())
+
+        expect(events.map((event) => event.topic)).toEqual([
+            'node.silent',
+            'node.up',
+        ])
+    })
+
+    it('says nothing for a node inside the window', async () => {
+        const { service, events } = subscriber([
+            [seenRow('n1', 'active', '2026-11-17T09:58:00.000Z')],
+        ])
+
+        await Effect.runPromise(service.run())
+
+        expect(events).toEqual([])
+    })
+})

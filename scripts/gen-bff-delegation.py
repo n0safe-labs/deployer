@@ -58,6 +58,8 @@ OUT = ROOT / "apps/api/tier/bff/src/modules/delegation/generated"
 # (namespace, contract package, top-level const, owning service, import specifier)
 TARGETS: list[tuple[str, str, str, str, str]] = [
     ("user", "identity", "userContract", "identity", "@deployer/identity-contracts"),
+    ("apiKey", "identity", "apiKeyContract", "identity", "@deployer/identity-contracts"),
+    ("invitation", "identity", "invitationContract", "identity", "@deployer/identity-contracts"),
     ("push", "identity", "pushContract", "identity", "@deployer/identity-contracts"),
     ("analytics", "identity", "analyticsContract", "identity", "@deployer/identity-contracts"),
     ("approval", "identity", "approvalContract", "identity", "@deployer/identity-contracts"),

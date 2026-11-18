@@ -40,7 +40,6 @@ import {
     StatusBadge,
     StreamReconnectBanner,
 } from '@/components/dashboard'
-import { useDeploymentList } from '@/domains/deployment/hooks'
 import {
     useProjectListSuspense,
     useCreateProject,
@@ -48,7 +47,6 @@ import {
     useDeleteProject,
     useProjectStreamInvalidation,
 } from '@/domains/project/hooks'
-import { useServiceList } from '@/domains/service/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { useSession } from '@/lib/auth'
 import {
@@ -65,7 +63,7 @@ import { IdChip } from './_components/workload/CopyButton'
 import { RelativeTime } from '@/components/dashboard/relative-time'
 import { errorReason } from './_components/workload/WorkloadStates'
 import {
-    buildProjectGlance,
+    canDeleteProject,
     matchesProjectQuery,
     sortProjects,
     type ProjectSortKey,
@@ -90,12 +88,9 @@ export function ProjectsSkeleton() {
 }
 
 export function DashboardProjectsView() {
+    // One read: every count and the latest run arrive on the project row.
     const projectsQuery = useProjectListSuspense({
         query: { limit: 100, offset: 0 },
-    })
-    const servicesQuery = useServiceList({ query: { limit: 100, offset: 0 } })
-    const deploymentsQuery = useDeploymentList({
-        query: { limit: DEPLOYMENT_WINDOW, offset: 0 },
     })
     const createProject = useCreateProject()
     const updateProject = useUpdateProject()
@@ -104,7 +99,6 @@ export function DashboardProjectsView() {
     const stream = useProjectStreamInvalidation(session?.user.id ?? null)
     const canCreateProject = useCan('project:create')
     const canManageAnyProject = useCan('project:write')
-    const canDeleteAnyProject = useCan('project:delete')
     const currentUserId = session?.user.id ?? null
     const ownsProject = (ownerId: string | undefined) =>
         currentUserId !== null && ownerId === currentUserId
@@ -117,27 +111,13 @@ export function DashboardProjectsView() {
         () => projectsQuery.data.data,
         [projectsQuery.data]
     )
-    const services = useMemo(
-        () => servicesQuery.data?.data ?? [],
-        [servicesQuery.data]
-    )
-    const deployments = useMemo(
-        () => deploymentsQuery.data?.data ?? [],
-        [deploymentsQuery.data]
-    )
-
-    const glance = useMemo(
-        () => buildProjectGlance(projects, services, deployments),
-        [projects, services, deployments]
-    )
     const visible = useMemo(
         () =>
             sortProjects(
                 projects.filter((p) => matchesProjectQuery(p, search)),
-                sort,
-                glance
+                sort
             ),
-        [projects, search, sort, glance]
+        [projects, search, sort]
     )
 
     const editing =
@@ -204,10 +184,6 @@ export function DashboardProjectsView() {
     }
 
     const hasFilters = search.trim().length > 0
-    // Deployment and service lists are separate queries: say so if one failed rather
-    // than rendering "0 services" as a fact.
-    const glanceUnavailable = servicesQuery.isError || deploymentsQuery.isError
-    const windowFull = deployments.length >= DEPLOYMENT_WINDOW
 
     return (
         <div className="space-y-5">
@@ -244,24 +220,6 @@ export function DashboardProjectsView() {
                 lastEventAt={stream.lastEventAt}
                 lastError={stream.error?.message ?? null}
             />
-
-            {glanceUnavailable ? (
-                <p role="status" className="text-status-pending text-sm">
-                    Service counts and last deployments could not be loaded, so
-                    they show “—”.{' '}
-                    <Button
-                        variant="link"
-                        size="sm"
-                        className="h-auto p-0"
-                        onClick={() => {
-                            void servicesQuery.refetch()
-                            void deploymentsQuery.refetch()
-                        }}
-                    >
-                        Retry
-                    </Button>
-                </p>
-            ) : null}
 
             {projects.length === 0 ? (
                 <EmptyState
@@ -361,9 +319,9 @@ export function DashboardProjectsView() {
                                     </TableHeader>
                                     <TableBody>
                                         {visible.map((project) => {
-                                            const g = glance.get(project.id)
                                             const last =
-                                                g?.lastDeployment ?? null
+                                                project.latestDeployment ??
+                                                null
                                             return (
                                                 <TableRow
                                                     key={project.id}
@@ -391,17 +349,13 @@ export function DashboardProjectsView() {
                                                         />
                                                     </TableCell>
                                                     <TableCell className="text-right tabular-nums">
-                                                        {glanceUnavailable
-                                                            ? '—'
-                                                            : (g?.servicesCount ??
-                                                              0)}
+                                                        {
+                                                            project._count
+                                                                .services
+                                                        }
                                                     </TableCell>
                                                     <TableCell>
-                                                        {glanceUnavailable ? (
-                                                            <span className="text-muted-foreground">
-                                                                —
-                                                            </span>
-                                                        ) : last ? (
+                                                        {last ? (
                                                             <div className="flex flex-wrap items-center gap-2">
                                                                 <StatusBadge
                                                                     status={
@@ -417,9 +371,7 @@ export function DashboardProjectsView() {
                                                             </div>
                                                         ) : (
                                                             <span className="text-muted-foreground text-sm">
-                                                                {windowFull
-                                                                    ? 'Not in the latest deployments'
-                                                                    : 'Never deployed'}
+                                                                Never deployed
                                                             </span>
                                                         )}
                                                     </TableCell>
@@ -490,9 +442,9 @@ export function DashboardProjectsView() {
                                                                 aria-label={`Delete ${project.name}`}
                                                                 title="Delete"
                                                                 disabled={
-                                                                    !canDeleteAnyProject &&
-                                                                    !ownsProject(
-                                                                        project.ownerId
+                                                                    !canDeleteProject(
+                                                                        project,
+                                                                        currentUserId
                                                                     )
                                                                 }
                                                                 onClick={() => {
@@ -541,7 +493,8 @@ export function DashboardProjectsView() {
             {deleting ? (
                 <DeleteProjectDialog
                     name={deleting.name}
-                    servicesCount={glance.get(deleting.id)?.servicesCount ?? 0}
+                    counts={deleting._count}
+                    canDelete={canDeleteProject(deleting, currentUserId)}
                     pending={deleteProject.isPending}
                     onConfirm={() => void handleDelete()}
                     onClose={closeDialog}

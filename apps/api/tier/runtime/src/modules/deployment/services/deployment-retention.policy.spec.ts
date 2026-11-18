@@ -23,17 +23,26 @@ describe('retentionLimit', () => {
         expect(retentionLimit({})).toBe(5)
     })
 
-    it('is 0 when autoCleanup is off', () => {
-        expect(retentionLimit({ autoCleanup: false, maxSuccessfulDeployments: 3 })).toBe(0)
+    it('treats an absent policy as the documented keep-5 default', () => {
+        expect(retentionLimit(null)).toBe(5)
+        expect(retentionLimit(undefined)).toBe(5)
+    })
+
+    it('is off (not zero) when autoCleanup is explicitly false', () => {
+        expect(
+            retentionLimit({ autoCleanup: false, maxSuccessfulDeployments: 3 })
+        ).toBeNull()
+    })
+
+    it('leaves autoCleanup unset at the default even with a limit', () => {
+        expect(
+            retentionLimit({ maxSuccessfulDeployments: 3, autoCleanup: undefined })
+        ).toBe(3)
     })
 
     it('floors and never goes below zero', () => {
         expect(retentionLimit({ maxSuccessfulDeployments: 2.9 })).toBe(2)
         expect(retentionLimit({ maxSuccessfulDeployments: -4 })).toBe(0)
-    })
-
-    it('is 0 for a missing policy', () => {
-        expect(retentionLimit(null)).toBe(0)
     })
 })
 

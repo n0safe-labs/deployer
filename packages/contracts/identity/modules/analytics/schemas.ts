@@ -118,6 +118,20 @@ export const deploymentBreakdownEntrySchema = z.object({
     rollbackCount: z.number().int().min(0),
 })
 
+/**
+ * One run inside the requested window, carrying its OUTCOME.
+ *
+ * The chart's marker lane is built from these rather than a separate
+ * deployments list: the series and the lane then cover the same window by
+ * construction, and a tick can be toned by the run's real status.
+ */
+export const deploymentRunMarkerSchema = z.object({
+    id: z.string(),
+    serviceName: z.string(),
+    status: z.string(),
+    createdAt: z.coerce.date(),
+})
+
 /** Fold a deployment series per service or per project. */
 export const deploymentGroupBySchema = z.enum(['service', 'project'])
 export type DeploymentGroupBy = z.infer<typeof deploymentGroupBySchema>
@@ -126,11 +140,17 @@ export type DeploymentGroupBy = z.infer<typeof deploymentGroupBySchema>
 export const deploymentCompareSchema = z.enum(['none', 'previous'])
 export type DeploymentCompare = z.infer<typeof deploymentCompareSchema>
 
+/**
+ * No probe writer records `health_checks` yet, so a row is derived from the
+ * service's latest deployment. Both `uptime` and `lastCheck` are therefore
+ * nullable: `null` means "no probe/never deployed", which is a different fact
+ * from `0` and from `now`.
+ */
 export const analyticsServiceHealthSchema = z.object({
     serviceName: z.string(),
     status: z.enum(['healthy', 'degraded', 'unhealthy', 'unknown']),
-    uptime: z.number(),
-    lastCheck: z.coerce.date(),
+    uptime: z.number().nullable(),
+    lastCheck: z.coerce.date().nullable(),
     checks: z.array(
         z.object({
             name: z.string(),

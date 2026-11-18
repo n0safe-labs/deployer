@@ -1,7 +1,10 @@
+import type { DeploymentGroupBy } from '@/domains/analytics/types'
+
 /** One deployment run placed on the activity chart's time axis. */
 export interface RunMarker {
     id: string
     serviceName: string
+    /** The run's own outcome — what the tick is toned by. */
     status: string
     /** Epoch ms of the run's `createdAt`. */
     at: number
@@ -9,12 +12,16 @@ export interface RunMarker {
     xPercent: number
 }
 
-/** The subset of a deployment row a marker needs; keeps the module entity-free. */
+/**
+ * The subset of a run a marker needs. The activity payload now carries the runs
+ * of the range it plotted, so the marker source and the bars cover the SAME
+ * window — no second list, no "newest 100" truncation.
+ */
 export interface RunMarkerSource {
     id: string
-    serviceId: string
+    serviceName: string
     status: string
-    createdAt: string
+    createdAt: string | Date
 }
 
 /**
@@ -26,13 +33,18 @@ export interface RunMarkerSource {
  */
 export function planRunMarkers(
     runs: readonly RunMarkerSource[],
-    serviceName: (serviceId: string) => string,
     window: { start: number; end: number }
 ): RunMarker[] {
     const span = window.end - window.start
     if (span <= 0) return []
     return runs
-        .map((run) => ({ run, at: new Date(run.createdAt).getTime() }))
+        .map((run) => ({
+            run,
+            at:
+                run.createdAt instanceof Date
+                    ? run.createdAt.getTime()
+                    : new Date(run.createdAt).getTime(),
+        }))
         .filter(
             ({ at }) =>
                 Number.isFinite(at) && at >= window.start && at <= window.end
@@ -40,7 +52,7 @@ export function planRunMarkers(
         .sort((a, b) => a.at - b.at)
         .map(({ run, at }) => ({
             id: run.id,
-            serviceName: serviceName(run.serviceId),
+            serviceName: run.serviceName,
             status: run.status,
             at,
             xPercent: ((at - window.start) / span) * 100,

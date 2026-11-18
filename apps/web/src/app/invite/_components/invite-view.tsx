@@ -1,6 +1,6 @@
 'use client'
 
-import { CheckCircle2, KeyRound, Loader2, TriangleAlert } from 'lucide-react'
+import { CheckCircle2, KeyRound, TriangleAlert } from 'lucide-react'
 import * as React from 'react'
 import { toast } from 'sonner'
 
@@ -19,121 +19,84 @@ import {
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
+import { useAcceptInvitation } from '@/domains/invitation/hooks'
 import { authClient } from '@/lib/auth'
 import { AuthDashboard } from '@/routes'
 
 type Phase =
-    | { kind: 'checking' }
     | { kind: 'invalid'; message: string }
-    | { kind: 'ready'; email: string; role: string }
+    | { kind: 'ready' }
     | { kind: 'done' }
 
-/** The reason the endpoint gives when it cannot honour an invitation, or a fallback sentence. */
-function failureMessage(data: unknown): string {
-    return typeof data === 'object' &&
-        data !== null &&
-        'message' in data &&
-        typeof data.message === 'string'
-        ? data.message
-        : 'This invitation is not valid.'
-}
-
-/** The invitation token, read once from the URL (same reason as the device page: no prerender-time suspension). */
+/** The invitation token, read once from the URL. */
 function readToken(): string {
     if (typeof window === 'undefined') return ''
     return new URLSearchParams(window.location.search).get('token') ?? ''
 }
 
 /**
- * Invitation acceptance (`AUTH-010`).
+ * Drop `?token=` from the address bar after the first read.
  *
- * The account already exists — `invite.create` provisions it so the invitation names a real user with a real role. This
- * page proves the token, sets the name and password, and signs in. The token is spent by the plugin BEFORE any account
- * write, so a double submit cannot provision twice.
+ * A token that stays in the URL is in browser history, in a screenshot and in the `Referer` of the next navigation
+ * (`AUDIT` D1). The same treatment as the setup claim page.
+ */
+function stripToken(): void {
+    if (typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    if (!url.searchParams.has('token')) return
+    url.searchParams.delete('token')
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+}
+
+/**
+ * Invitation acceptance (`AUTH-065`).
  *
- * There is no mail transport: the link is the delivery mechanism, and the copy must say so.
+ * The token is the credential: it is hashed at rest, single use, and spent in the same transaction that writes the
+ * account. There is no "check" round trip — the API answers with the account it created, so the page cannot describe an
+ * invitation it has not already accepted.
  */
 function InviteView() {
+    const accept = useAcceptInvitation()
     const [token] = React.useState(readToken)
-    // A missing token is known before the first paint, so it must not be set from inside the effect (which would be a
-    // synchronous setState during render) — it is the initial state instead.
     const [phase, setPhase] = React.useState<Phase>(() =>
         readToken() === ''
             ? { kind: 'invalid', message: 'This link has no invitation token.' }
-            : { kind: 'checking' }
+            : { kind: 'ready' }
     )
     const [name, setName] = React.useState('')
     const [password, setPassword] = React.useState('')
-    const [busy, setBusy] = React.useState(false)
 
     React.useEffect(() => {
-        if (!token) return
-        void authClient.invite
-            .check({ token })
-            .then((result) => {
-                const data = result.data
-                // The endpoint answers either the invitation or a reason it cannot be used, so narrow on the field.
-                if (
-                    result.error ||
-                    data === null ||
-                    !data.valid ||
-                    !('email' in data)
-                ) {
-                    setPhase({ kind: 'invalid', message: failureMessage(data) })
-                    return
-                }
-                setPhase({ kind: 'ready', email: data.email, role: data.role })
-            })
-            .catch((error: unknown) => {
-                setPhase({
-                    kind: 'invalid',
-                    message:
-                        error instanceof Error
-                            ? error.message
-                            : 'The invitation could not be checked.',
-                })
-            })
-    }, [token])
+        stripToken()
+    }, [])
 
-    const accept = async () => {
-        setBusy(true)
+    const submit = async () => {
         try {
-            const validated = await authClient.invite.validate({
+            const accepted = await accept.mutateAsync({
                 token,
+                name: name.trim(),
                 password,
-                name,
             })
-            if (validated.error) {
-                toast.error(
-                    validated.error.message ??
-                        'The invitation could not be accepted'
+
+            const signedIn = await authClient.signIn.email({
+                email: accepted.email,
+                password,
+            })
+            if (signedIn.error) {
+                // Acceptance succeeded; only the convenience sign-in failed.
+                toast.success(
+                    'Account set up. Sign in with your new password.'
                 )
+                setPhase({ kind: 'done' })
                 return
             }
-
-            if (phase.kind === 'ready') {
-                const signedIn = await authClient.signIn.email({
-                    email: phase.email,
-                    password,
-                })
-                if (signedIn.error) {
-                    // Acceptance succeeded; only the convenience sign-in failed.
-                    toast.success(
-                        'Account set up. Sign in with your new password.'
-                    )
-                    setPhase({ kind: 'done' })
-                    return
-                }
-                window.location.assign(AuthDashboard())
-            }
+            window.location.assign(AuthDashboard())
         } catch (error) {
             toast.error(
                 error instanceof Error
                     ? error.message
                     : 'The invitation could not be accepted'
             )
-        } finally {
-            setBusy(false)
         }
     }
 
@@ -156,13 +119,6 @@ function InviteView() {
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                    {phase.kind === 'checking' && (
-                        <p className="text-muted-foreground flex items-center gap-2 text-sm">
-                            <Loader2 className="size-4 animate-spin" />
-                            Checking the invitation…
-                        </p>
-                    )}
-
                     {phase.kind === 'invalid' && (
                         <Alert variant="destructive">
                             <TriangleAlert className="size-4" />
@@ -192,24 +148,6 @@ function InviteView() {
 
                     {phase.kind === 'ready' && (
                         <>
-                            <div className="space-y-1 text-sm">
-                                <p>
-                                    <span className="text-muted-foreground">
-                                        Email:{' '}
-                                    </span>
-                                    <span className="font-medium">
-                                        {phase.email}
-                                    </span>
-                                </p>
-                                <p>
-                                    <span className="text-muted-foreground">
-                                        Role:{' '}
-                                    </span>
-                                    <span className="font-medium">
-                                        {phase.role}
-                                    </span>
-                                </p>
-                            </div>
                             <div className="space-y-2">
                                 <Label htmlFor="invite-name">Your name</Label>
                                 <Input
@@ -247,13 +185,15 @@ function InviteView() {
                             <Button
                                 className="w-full"
                                 disabled={
-                                    busy ||
+                                    accept.isPending ||
                                     name.trim() === '' ||
                                     password.length < 8
                                 }
-                                onClick={() => void accept()}
+                                onClick={() => void submit()}
                             >
-                                {busy ? 'Setting up…' : 'Set up my account'}
+                                {accept.isPending
+                                    ? 'Setting up…'
+                                    : 'Set up my account'}
                             </Button>
                         </>
                     )}

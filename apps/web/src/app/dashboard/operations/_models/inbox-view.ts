@@ -12,6 +12,7 @@ export const INBOX_FILTER_KINDS = [
     'approval',
     'admission',
     'deployment',
+    'node',
     'edge',
     'mesh',
 ] as const
@@ -37,6 +38,7 @@ export const INBOX_KIND_LABELS: Record<InboxFilterKind, string> = {
     approval: 'Approval',
     admission: 'Admission',
     deployment: 'Deployment',
+    node: 'Node',
     edge: 'Edge',
     mesh: 'Mesh',
 }

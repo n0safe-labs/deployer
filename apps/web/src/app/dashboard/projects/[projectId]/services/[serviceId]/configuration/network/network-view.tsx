@@ -11,7 +11,6 @@ import {
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import type { RouteVisibility } from '@deployer/contracts-entities/entities/ingress/index'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -32,6 +31,8 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/select'
 import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
 
+import type { RouteVisibility } from '@deployer/contracts-entities/entities/ingress/index'
+
 import { DnsRecordsCard } from '@/app/dashboard/projects/_components/service-network/DnsRecordsCard'
 import {
     RECORD_TYPES,
@@ -40,8 +41,9 @@ import {
 } from '@/app/dashboard/projects/_components/service-network/ProvisionRecordDialog'
 import { ServiceDomainConfig } from '@/app/dashboard/projects/_components/ServiceDomainConfig'
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
-import { PageSkeleton } from '@/components/dashboard'
+import { ContentReserve } from '@/components/dashboard/Skeletons'
 import { FormField, FormSaveBar, useDirtyGuard } from '@/components/forms'
+import { useReportServiceConfigDirty } from '@/domains/deployment/config-dirty'
 import {
     useDNSProviders,
     useCloudflareZones,
@@ -125,9 +127,8 @@ export function DashboardServiceConfigurationNetworkView() {
 
     if (query.isLoading)
         return (
-            <PageSkeleton
-                blocks={3}
-                withStrip={false}
+            <ContentReserve
+                shape="form"
                 label="Loading network configuration"
             />
         )
@@ -186,6 +187,8 @@ function NetworkForm({
     const [values, setValues] = useState(baseline)
     const [submitError, setSubmitError] = useState<string | null>(null)
     const { dirtyCount } = useDirtyGuard(baseline, values)
+    // The deploy confirm reads this: a dirty buffer ships the SAVED config.
+    useReportServiceConfigDirty(serviceId, dirtyCount)
 
     // Zones for the currently-selected provider (override selection).
     const { data: zonesData, isLoading: zonesLoading } = useCloudflareZones(

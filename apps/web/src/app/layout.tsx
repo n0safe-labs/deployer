@@ -1,5 +1,6 @@
 // import { Monitoring } from 'react-scan/monitoring/next'
 import '@n0safe-labs/ui/styles/globals.css'
+import './theme.css'
 // Configure server auth for declarative routing SessionPage wrappers
 // This must be imported before any SessionPage is used
 import '@/routes/configure-auth'

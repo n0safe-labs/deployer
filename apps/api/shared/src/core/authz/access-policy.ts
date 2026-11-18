@@ -1,4 +1,9 @@
 import {
+    resolveAuthzMode,
+    scopeCapabilityStore,
+    type ScopeCapabilitySource,
+} from '@deployer/nest-effect'
+import {
     type AuthzMode,
     type AuthzOptions,
     type DecisionEvent,
@@ -17,6 +22,26 @@ import { recordShadowDecision } from './shadow-report'
 /** The rollout settings the process last read: an area's mode and the kill switch. Mutable so a flip is live (`AUTHZ-020`). */
 let areaModes: AuthzAreaModes = {}
 let killSwitch: AuthzMode | null = null
+
+/**
+ * The capability sources scopes this process owns (`SEC-059`).
+ *
+ * Installed by the tier that reads the rows (project membership), at module construction, so both the oRPC gate and
+ * `AccessPolicy` see it without threading a policy instance through every call. The platform store stays the fallback
+ * and the only answer for `platform` scope.
+ */
+let scopeSources: readonly ScopeCapabilitySource[] = []
+
+export function installScopeCapabilitySource(
+    source: ScopeCapabilitySource
+): void {
+    scopeSources = [...scopeSources.filter((known) => known !== source), source]
+}
+
+/** Drop installed sources; a spec's teardown, never a boot path. */
+export function clearScopeCapabilitySources(): void {
+    scopeSources = []
+}
 
 /** Install the `authz.mode.<area>` rows; the refresher calls this on the same tick as the catalogue. */
 export function installAuthzSettings(
@@ -41,11 +66,10 @@ export function authzAreaSettings(): {
  * PLATFORM scope reads the process snapshot (`SEC-055`), which is the `roles` TABLE — so a custom role works, and a role
  * deleted while its holders still carry the name grants nothing.
  *
- * PROJECT scope answers NOTHING on purpose (`SEC-059`): membership lives in `project_collaborators`, owned by the project
- * service, and this process cannot see it. A project-scoped declaration under `enforce` is therefore a denial — which is
- * the fail-closed direction and the reason project-scoped routes stay with their owning service, whose handlers check
- * membership against the data they actually have. Wiring a mesh call in here would put a network round-trip (and a second
- * authority) inside every request.
+ * PROJECT scope is answered by an installed `ScopeCapabilitySource` (`scopeCapabilityStore`), not by this store:
+ * membership lives in `projects.owner_id` + `project_collaborators`, and the process that reads those rows (svc-project,
+ * and the BFF which composes the same declarations) installs the source at boot. This store remains the `platform`
+ * answer and the fallback for any scope no source claims, so a platform `superAdmin` keeps its permissions.
  */
 export function roleTableStore(): PermissionStore {
     return {
@@ -64,29 +88,23 @@ export function roleTableStore(): PermissionStore {
 }
 
 /**
- * `AUTHZ_MODE=off|shadow|enforce`; anything else is `off` with one warning, so a typo cannot lock the platform out.
+ * `AUTHZ_MODE=off|shadow|enforce`. Compose ships `enforce`; `shadow` decides and logs without refusing, and the
+ * per-area flags can clamp back to it.
+ *
+ * `off` is a DEVELOPMENT-ONLY bypass: no decision is made, every check reports `allowed: false` with an explicit
+ * reason, and each one logs a warning; it is refused in production, and an unrecognised value falls back to `shadow`,
+ * never `off` (`resolveAuthzMode`).
  *
  * The returned policy is LIVE: `modeFor` reads the area flags installed by the refresher, and the kill switch clamps
  * them. The gate is therefore installed once at boot even when the process starts in `off`; `off` only means "do not
  * decide", not "do not wire the gate" (`AUTHZ-020`).
  */
 export function accessPolicy(): AuthzOptions {
-    const raw = process.env.AUTHZ_MODE?.trim().toLowerCase()
-    if (
-        raw !== undefined &&
-        raw !== '' &&
-        raw !== 'off' &&
-        raw !== 'shadow' &&
-        raw !== 'enforce'
-    ) {
-        console.warn(
-            `[authz] AUTHZ_MODE="${raw}" is not off|shadow|enforce; authorization stays off`
-        )
-    }
-    const mode: AuthzMode = raw === 'enforce' || raw === 'shadow' ? raw : 'off'
+    const mode = resolveAuthzMode(process.env.AUTHZ_MODE, process.env.NODE_ENV)
 
     return {
-        store: roleTableStore(),
+        // The scoped sources answer for their own rows; `roleTableStore()` remains the platform (and fallback) answer.
+        store: scopeCapabilityStore(roleTableStore(), () => scopeSources),
         mode,
         // `AUTHZ-020`: a per-area flip overrides the default, and the kill switch clamps every area back to shadow.
         modeFor: (permission) =>

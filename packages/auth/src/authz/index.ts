@@ -33,6 +33,7 @@ export {
 } from './roles'
 export {
     PLATFORM_ROLE_ORDER,
+    canAdministerUsers,
     isPlatformAdministrator,
     platformRoleRank,
     refuseAdminAction,

@@ -1,6 +1,6 @@
 'use client'
 
-import { Plus, AlertTriangle, Loader2, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
 import { SERVICE_PROVIDER_TYPES } from '@deployer/contracts-common'
@@ -34,7 +34,6 @@ import {
     useGitHubRepos,
     useGitHubBranches,
 } from '@/domains/github-apps/hooks'
-import { AuthDashboardAdminProvidersCodeGithub } from '@/routes'
 
 import { InertSettingBadge } from '../configuration/InertSettingBadge'
 
@@ -527,16 +526,12 @@ function GitHubSourcePicker({ form }: { form: CreateServiceFormApi }) {
                                 read your repositories.
                             </AlertDescription>
                         </Alert>
-                        <AuthDashboardAdminProvidersCodeGithub.Link>
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="gap-1.5"
-                            >
-                                <Plus className="size-3.5" /> Create GitHub App
-                            </Button>
-                        </AuthDashboardAdminProvidersCodeGithub.Link>
+                        {/* No action: the provider hub is deleted and
+                            `/settings/integrations` is a wave-2 route. */}
+                        <p className="text-muted-foreground text-xs">
+                            A platform administrator connects GitHub from the
+                            platform settings.
+                        </p>
                     </div>
                 ) : (
                     <div className="space-y-2">
@@ -571,16 +566,7 @@ function GitHubSourcePicker({ form }: { form: CreateServiceFormApi }) {
                                 />
                             )}
                         />
-                        <AuthDashboardAdminProvidersCodeGithub.Link>
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                className="h-7 gap-1.5 text-xs"
-                            >
-                                <Plus className="size-3.5" /> Add another app
-                            </Button>
-                        </AuthDashboardAdminProvidersCodeGithub.Link>
+
                     </div>
                 )}
             </Field>

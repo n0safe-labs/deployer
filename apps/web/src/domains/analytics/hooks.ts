@@ -1,6 +1,6 @@
 'use client'
 
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 
 import { analyticsEndpoints } from './endpoints'
 
@@ -72,12 +72,22 @@ export function useDeploymentMetrics(
     granularity: Granularity,
     services?: string[],
     /** `previous` asks the producer for the preceding window's totals. */
-    compare?: CompareMode
+    compare?: CompareMode,
+    /** `service`/`project` asks for the per-key breakdown. */
+    groupBy?: 'service' | 'project'
 ) {
     return useQuery({
         ...analyticsEndpoints.getDeploymentMetricsStream.experimental_liveObservableOptions(
             {
-                input: { query: { timeRange, granularity, services, compare } },
+                input: {
+                    query: {
+                        timeRange,
+                        granularity,
+                        services,
+                        compare,
+                        groupBy,
+                    },
+                },
             }
         ),
     })
@@ -143,53 +153,4 @@ export function useStorageUsage(
             input: { query: { timeRange, breakdown } },
         }),
     })
-}
-
-// ─── Reports ─────────────────────────────────────────────────────────
-
-export function useReportList(limit = 20, offset = 0) {
-    return useQuery({
-        ...analyticsEndpoints.listReports.queryOptions({
-            input: { query: { limit, offset } },
-        }),
-    })
-}
-
-export function useReport(reportId: string) {
-    return useQuery({
-        ...analyticsEndpoints.getReport.queryOptions({
-            input: { params: { reportId } },
-        }),
-        enabled: !!reportId,
-    })
-}
-
-export function useGenerateReport() {
-    return useMutation(analyticsEndpoints.generateReport.mutationOptions())
-}
-
-export function useDeleteReport() {
-    return useMutation(analyticsEndpoints.deleteReport.mutationOptions())
-}
-
-export function useDownloadReport() {
-    return useMutation(analyticsEndpoints.downloadReport.mutationOptions())
-}
-
-// ─── Report Configs ──────────────────────────────────────────────────
-
-export function useReportConfigList(limit = 20, offset = 0) {
-    return useQuery({
-        ...analyticsEndpoints.listReportConfigs.queryOptions({
-            input: { query: { limit, offset } },
-        }),
-    })
-}
-
-export function useCreateReportConfig() {
-    return useMutation(analyticsEndpoints.createReportConfig.mutationOptions())
-}
-
-export function useDeleteReportConfig() {
-    return useMutation(analyticsEndpoints.deleteReportConfig.mutationOptions())
 }

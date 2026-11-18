@@ -2,6 +2,13 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import z from 'zod/v4'
 
+import {
+    listLimitSchema,
+    listMetaSchema,
+    listOffsetSchema,
+    listQueryTextSchema,
+    listSortDirectionSchema,
+} from '@deployer/contracts-common/list-query.schema'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /**
@@ -145,6 +152,23 @@ const fleetServerSummaryOps = standard.zod(
     fleetServerSummarySchema,
     'fleetServerSummary'
 )
+
+/**
+ * The registry list's own grammar (22 §3.1): `q` matches the display name or the
+ * node id, `status` is the presence facet, and offset paging is capped at 100.
+ * Flat, not nested under `query`: every procedure in this module takes a flat input.
+ */
+const listFleetServersQuerySchema = z.object({
+    q: listQueryTextSchema,
+    status: fleetServerSummarySchema.shape.status.optional(),
+    sortBy: z
+        .enum(['displayName', 'status', 'lastSeenAt'])
+        .default('lastSeenAt'),
+    sortDirection: listSortDirectionSchema.default('desc'),
+    limit: listLimitSchema,
+    offset: listOffsetSchema,
+})
+
 const fleetServerAllocationOps = standard.zod(
     fleetServerAllocationSchema,
     'fleetServerAllocation'
@@ -166,9 +190,14 @@ const fleetAllocationDeleteOps = standard.zod(
 export const fleetListServersContract = fleetServerSummaryOps
     .list()
     .path('/servers')
-    .input(z.object({}))
+    .input(listFleetServersQuerySchema)
     .output((b) =>
-        b.body(z.object({ items: z.array(fleetServerSummarySchema) }))
+        b.body(
+            z.object({
+                items: z.array(fleetServerSummarySchema),
+                meta: listMetaSchema,
+            })
+        )
     )
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

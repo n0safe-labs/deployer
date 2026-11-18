@@ -4,56 +4,81 @@ import {
     isEventEnabled,
     NOTIFICATION_EVENTS,
     NOTIFIABLE_EVENT_TYPES,
+    PLANNED_EVENT_TYPES,
     toggleEvent,
 } from '../events'
 
 const TOGGLED: readonly string[] = NOTIFICATION_EVENTS.map(
     (event) => event.type
 )
-const NODE = NOTIFIABLE_EVENT_TYPES.filter(
-    (type) => !TOGGLED.includes(type)
-)
 
 describe('isEventEnabled', () => {
     it('treats an empty list as "every event", which is the API rule', () => {
         expect(isEventEnabled([], 'deployment.failed')).toBe(true)
-        expect(isEventEnabled(['service.down'], 'service.down')).toBe(true)
-        expect(isEventEnabled(['service.down'], 'deployment.failed')).toBe(
-            false
+        expect(isEventEnabled(['node.silent'], 'node.silent')).toBe(true)
+        expect(isEventEnabled(['node.silent'], 'deployment.failed')).toBe(false)
+    })
+})
+
+describe('the vocabulary', () => {
+    it('offers node.down and node.up as switches', () => {
+        expect(TOGGLED).toContain('node.down')
+        expect(TOGGLED).toContain('node.up')
+    })
+
+    it('never offers a type with no producer as a switch', () => {
+        for (const type of PLANNED_EVENT_TYPES) {
+            expect(TOGGLED).not.toContain(type)
+            // Still accepted by the API's filter validator.
+            expect(NOTIFIABLE_EVENT_TYPES).toContain(type)
+        }
+    })
+
+    it('states that platform health is not a deployed service', () => {
+        const platform = NOTIFICATION_EVENTS.find(
+            (event) => event.type === 'platform.health.down'
         )
+        expect(platform?.description).toContain('not a deployed service')
     })
 })
 
 describe('toggleEvent', () => {
-    it('enabling the last toggled event stores the explicit list, not "all"', () => {
-        // `[]` means every event, including node.down/node.up, which this grid
-        // does not show. Normalising here would turn on events nobody saw.
-        expect(toggleEvent(TOGGLED.slice(0, 3), 'service.up')).toEqual(TOGGLED)
-        expect(toggleEvent(TOGGLED.slice(0, 3), 'service.up')).not.toEqual([])
+    it('enabling an event that was off stores the explicit list', () => {
+        expect(
+            toggleEvent(['deployment.failed', 'node.down'], 'approval.requested')
+        ).toEqual(['deployment.failed', 'node.down', 'approval.requested'])
     })
 
-    it('turning one cell off from "all" keeps the untoggled node events on', () => {
-        expect(toggleEvent([], 'service.down')).toEqual([
-            'deployment.failed',
-            'deployment.succeeded',
-            'service.up',
-            ...NODE,
-        ])
+    it('normalises a complete set back to [] (the API "all" form)', () => {
+        const allButLast = TOGGLED.slice(0, TOGGLED.length - 1)
+        expect(toggleEvent(allButLast, TOGGLED.at(-1)!)).toEqual([])
     })
 
-    it(
-        'turning all four switches off leaves the node events, never "none"',
-        () => {
-            const result = TOGGLED.reduce<string[]>(
-                (types, event) => toggleEvent(types, event),
-                []
-            )
-            expect(result).toEqual(NODE)
-            expect(result.length).toBeGreaterThan(0)
-        }
-    )
+    it('turning one cell off from "all" keeps every other toggled event on', () => {
+        const next = toggleEvent([], 'node.down')
+
+        expect(next).not.toContain('node.down')
+        expect(next).toContain('node.up')
+        expect(next).toContain('deployment.failed')
+        expect(next).toContain('approval.requested')
+    })
+
+    it('turning every switch off leaves one event, never "none"', () => {
+        const result = TOGGLED.reduce<string[]>(
+            (types, event) => toggleEvent(types, event),
+            []
+        )
+        expect(result).toHaveLength(1)
+    })
 
     it('refuses to disable the last event: the API cannot store "none"', () => {
-        expect(toggleEvent(['service.up'], 'service.up')).toEqual(['service.up'])
+        expect(toggleEvent(['node.up'], 'node.up')).toEqual(['node.up'])
+    })
+
+    it('drops a planned type an old filter still stores', () => {
+        const next = toggleEvent(['service.down', 'node.down'], 'node.silent')
+
+        expect(next).not.toContain('service.down')
+        expect(next).toEqual(['node.down', 'node.silent'])
     })
 })

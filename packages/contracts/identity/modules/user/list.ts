@@ -1,3 +1,9 @@
+import z from 'zod/v4'
+
+import {
+    listMetaSchema,
+    listQueryTextSchema,
+} from '@deployer/contracts-common/list-query.schema'
 import { userSchema } from '@deployer/contracts-entities'
 import {
     createFilterConfig,
@@ -5,13 +11,12 @@ import {
     type ComputeInputSchema,
     standardDomainErrorContracts,
 } from '@deployer/orpc-utils'
-import z from 'zod/v4'
 
 // Create standard operations builder for users
 const userOps = standard.zod(userSchema, 'user')
 
 // Build reusable list config with fluent API
-const userListConfig = createFilterConfig(userOps)
+const userListBuilder = createFilterConfig(userOps)
     .withPagination({
         defaultLimit: 20,
         maxLimit: 100,
@@ -56,16 +61,34 @@ const userListConfig = createFilterConfig(userOps)
             operators: ['gt', 'gte', 'lt', 'lte', 'between'] as const,
         },
     })
-    .buildConfig()
 
 // Export reusable query configuration schemas
-export const userListConfigSchemas = userListConfig
+export const userListConfigSchemas = userListBuilder.buildConfig()
+
+/** `q` matches the name or the email — the one field the palette searches too. */
+export const userListExtrasSchema = z.object({
+    q: listQueryTextSchema,
+})
+
+export const userListQuerySchema = z.intersection(
+    userListBuilder.buildInputSchema(),
+    userListExtrasSchema
+)
 
 // Build the list contract
 export const userListContract = userOps
-    .list(userListConfig)
+    .list(userListConfigSchemas)
+    .input(
+        z.object({
+            query: userListQuerySchema.prefault({} as never),
+        })
+    )
+    .output(z.object({ data: z.array(userSchema), meta: listMetaSchema }))
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 // Export input type helper - computed from the config
-export type UserListInput = ComputeInputSchema<typeof userListConfigSchemas>
+export type UserListInput = ComputeInputSchema<
+    typeof userListConfigSchemas
+> &
+    z.infer<typeof userListExtrasSchema>

@@ -39,7 +39,7 @@ const subscriberOf = (
     )
 
 describe('HealthTransitionSubscriber', () => {
-    it('publishes one service.down event carrying the failing indicators', async () => {
+    it('publishes one platform.health.down event carrying the failing indicators', async () => {
         const published: { topic: string; payload: Record<string, unknown> }[] =
             []
         const subscriber = subscriberOf('down', {
@@ -52,11 +52,11 @@ describe('HealthTransitionSubscriber', () => {
         await Effect.runPromise(subscriber.run())
 
         expect(published).toHaveLength(1)
-        expect(published[0]?.topic).toBe('service.down')
+        expect(published[0]?.topic).toBe('platform.health.down')
         expect(published[0]?.payload).toMatchObject({
-            aggregateType: 'service',
+            aggregateType: 'platform',
             aggregateId: 'svc-health',
-            eventType: 'service.down',
+            eventType: 'platform.health.down',
             occurredAt: '2026-10-27T12:00:00.000Z',
             payload: {
                 service: 'svc-health',
@@ -72,7 +72,7 @@ describe('HealthTransitionSubscriber', () => {
         })
     })
 
-    it('publishes service.up on recovery', async () => {
+    it('publishes platform.health.up on recovery', async () => {
         const topics: string[] = []
         const subscriber = subscriberOf('up', {
             enqueue: (input) =>
@@ -83,7 +83,7 @@ describe('HealthTransitionSubscriber', () => {
 
         await Effect.runPromise(subscriber.run())
 
-        expect(topics).toEqual(['service.up'])
+        expect(topics).toEqual(['platform.health.up'])
     })
 
     it('keeps reading when a publisher fails', async () => {

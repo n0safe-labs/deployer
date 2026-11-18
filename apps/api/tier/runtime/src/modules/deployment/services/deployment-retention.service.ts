@@ -77,7 +77,8 @@ export class DeploymentRetentionService extends Context.Service<
                     const config =
                         target.deploymentRetention as DeploymentRetentionConfig | null
                     const limit = retentionLimit(config)
-                    if (limit === 0) continue
+                    // `null` is an explicit opt-out; a zero limit is "keep none configured".
+                    if (limit === null || limit === 0) continue
 
                     yield* Effect.gen(function* () {
                         const candidates = yield* attempt(() =>

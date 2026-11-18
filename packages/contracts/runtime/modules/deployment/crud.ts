@@ -503,6 +503,52 @@ export const deploymentReconcileOrphansContract = deploymentReconcileOrphansOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── health probe ────────────────────────────────────────────────────────────
+
+/**
+ * The last observed answer of a deployment's recorded health URL (`36 §4.5`).
+ *
+ * `refused` is separate from `ok:false` on purpose: "the egress policy would not
+ * reach this address" and "the address answered 500" are different facts, and only
+ * one of them is the operator's to fix.
+ */
+export const deploymentHealthProbeSchema = z.object({
+    /** The recorded `healthCheckUrl`, or null when the deployment has none. */
+    url: z.string().nullable(),
+    ok: z.boolean(),
+    statusCode: z.number().int().nullable(),
+    /** ISO 8601, server clock. */
+    checkedAt: z.string(),
+    /** A category, never a transport dump or an internal address (egress policy). */
+    error: z.string().nullable(),
+    refused: z.boolean(),
+})
+export type DeploymentHealthProbe = z.infer<typeof deploymentHealthProbeSchema>
+
+const deploymentProbeOps = standard.zod(
+    deploymentHealthProbeSchema,
+    'deploymentHealthProbe'
+)
+
+/**
+ * Re-probe the deployment's recorded health URL, server-side.
+ *
+ * The URL is user-influenced, so the request goes through `EgressService`'s
+ * user-supplied policy: public targets only in production, private ranges only when
+ * the operator set `DEPLOYER_ALLOW_PRIVATE_PROBES`, loopback/link-local/metadata
+ * never. The result is stored on the deployment (`metadata.healthProbe`) so the
+ * release record can show the last observation without probing again.
+ */
+export const deploymentProbeHealthContract = deploymentProbeOps
+    .create()
+    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/probe-health`).body(z.object({})))
+    .output(deploymentHealthProbeSchema)
+    .errors((e) => [
+        // 404 for an unknown deployment id.
+        ...standardDomainErrorContracts(e),
+    ])
+    .build()
+
 // ─── rollback history ────────────────────────────────────────────────────────
 
 export const deploymentRollbackHistoryOutputSchema = z.object({

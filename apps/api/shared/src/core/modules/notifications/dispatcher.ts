@@ -208,6 +208,93 @@ export class NotificationDispatcher extends Context.Service<
             })
         }
 
+        /** One message to every channel subscribed to its type; a failure keeps the outbox row. */
+        private deliverMessage(
+            message: NotificationMessage
+        ): Effect.Effect<void, StorageFailure | NotificationDispatchFailed> {
+            const { repository } = this
+            return Effect.gen({ self: this }, function* () {
+                const channels = yield* repository.findChannelsForEvent({
+                    projectId: message.projectId,
+                    eventType: message.eventType,
+                })
+
+                const failures: NotificationDispatchFailed[] = []
+                yield* Effect.forEach(
+                    channels,
+                    (channel) =>
+                        this.deliverChannel(channel, message).pipe(
+                            Effect.catchIf(
+                                (error) =>
+                                    error instanceof NotificationDispatchFailed,
+                                (failure) =>
+                                    Effect.sync(() => {
+                                        failures.push(failure)
+                                    })
+                            )
+                        ),
+                    { concurrency: 4, discard: true }
+                )
+
+                const first = failures[0]
+                // One failed channel is enough to keep the outbox row for a retry; the
+                // channels that succeeded are skipped by the delivery memo.
+                if (first !== undefined) return yield* Effect.fail(first)
+            })
+        }
+
+        /**
+         * `deployment.recovered`: a successful run that follows a failed one for the
+         * same service (33 §4.5).
+         *
+         * ── WHY IT NEEDS A READ ────────────────────────────────────────────────
+         * The transition only exists across two runs: `deployment.status.updated`
+         * carries one run's status and nothing else. The failure to resolve is the
+         * PREVIOUS run's incident, so the message is keyed by that run's id while
+         * the link still names the run that fixed it.
+         */
+        private recoveredMessage(
+            enriched: CoreDomainEventEnvelope,
+            message: NotificationMessage
+        ): Effect.Effect<NotificationMessage | null, StorageFailure> {
+            if (message.eventType !== 'deployment.succeeded')
+                return Effect.succeed(null)
+            const payload =
+                enriched.payload !== null &&
+                typeof enriched.payload === 'object'
+                    ? (enriched.payload as Record<string, unknown>)
+                    : {}
+            const current = payload.deploymentId
+            const serviceId = payload.serviceId
+            if (typeof current !== 'string' || typeof serviceId !== 'string')
+                return Effect.succeed(null)
+
+            return this.repository
+                .findPreviousFailedDeployment({
+                    serviceId,
+                    deploymentId: current,
+                })
+                .pipe(
+                    Effect.map((failedId) =>
+                        failedId === null
+                            ? null
+                            : buildNotificationMessage({
+                                  ...enriched,
+                                  // Its own id: the delivery memo keys on
+                                  // (eventId, channel), and reusing the success
+                                  // event's id would mark the recovery delivered.
+                                  eventId: `${enriched.eventId}:recovered`,
+                                  eventType: 'deployment.recovered',
+                                  aggregateId: failedId,
+                                  payload: {
+                                      ...payload,
+                                      deploymentId: failedId,
+                                  },
+                              })
+                    )
+                )
+        }
+
         handle(
             event: CoreDomainEventEnvelope
         ): Effect.Effect<void, StorageFailure | NotificationDispatchFailed> {
@@ -238,32 +325,13 @@ export class NotificationDispatcher extends Context.Service<
                     yield* this.warnEmailUnavailable(context.projectId)
                 }
 
-                const channels = yield* repository.findChannelsForEvent({
-                    projectId: message.projectId,
-                    eventType: message.eventType,
-                })
+                yield* this.deliverMessage(message)
 
-                const failures: NotificationDispatchFailed[] = []
-                yield* Effect.forEach(
-                    channels,
-                    (channel) =>
-                        this.deliverChannel(channel, message).pipe(
-                            Effect.catchIf(
-                                (error) =>
-                                    error instanceof NotificationDispatchFailed,
-                                (failure) =>
-                                    Effect.sync(() => {
-                                        failures.push(failure)
-                                    })
-                            )
-                        ),
-                    { concurrency: 4, discard: true }
+                const recovered = yield* this.recoveredMessage(
+                    enriched,
+                    message
                 )
-
-                const first = failures[0]
-                // One failed channel is enough to keep the outbox row for a retry; the
-                // channels that succeeded are skipped by the delivery memo.
-                if (first !== undefined) return yield* Effect.fail(first)
+                if (recovered !== null) yield* this.deliverMessage(recovered)
             })
         }
 

@@ -57,6 +57,9 @@ function makeRepository(channels: NotificationChannelRow[]) {
         }
     >()
 
+    /** What the repository reports as the previous failed run of the service. */
+    const previousFailed = { deploymentId: null as string | null }
+
     const repository: NotificationRepositoryShape = {
         listChannels: () => Effect.succeed(channels),
         findChannel: (id) =>
@@ -125,14 +128,16 @@ function makeRepository(channels: NotificationChannelRow[]) {
         resolveEventContext: () =>
             Effect.succeed({
                 projectId: null,
-                serviceId: null,
+                serviceId: 'svc-1',
                 environment: null,
-                serviceName: null,
+                serviceName: 'api',
             }),
+        findPreviousFailedDeployment: () =>
+            Effect.succeed(previousFailed.deploymentId),
         syncAlertRules: () => Effect.succeed({ emailRecipients: 0 }),
     }
 
-    return { repository, incidents, deliveries }
+    return { repository, incidents, deliveries, previousFailed }
 }
 
 function makeDispatcher(
@@ -300,5 +305,60 @@ describe('NotificationDispatcher', () => {
         )
 
         expect(outcome.delivered).toBe(false)
+    })
+})
+
+describe('NotificationDispatcher — deployment.recovered', () => {
+    const deploymentEvent = (
+        id: string,
+        status: 'failed' | 'success'
+    ): CoreDomainEventEnvelope => ({
+        eventId: `event-${id}`,
+        aggregateType: 'deployment',
+        aggregateId: id,
+        eventType: 'deployment.status.updated',
+        version: '1',
+        occurredAt: NOW.toISOString(),
+        payload: {
+            deploymentId: id,
+            serviceId: 'svc-1',
+            environment: 'production',
+            status,
+        },
+    })
+
+    it('emits the recovery for the FAILED run and closes its incident', async () => {
+        const { repository, incidents, previousFailed } = makeRepository([
+            channel(),
+        ])
+        const { dispatcher, send } = makeDispatcher(repository)
+
+        previousFailed.deploymentId = 'run-1'
+        await Effect.runPromise(dispatcher.handle(deploymentEvent('run-1', 'failed')))
+        await Effect.runPromise(
+            dispatcher.handle(deploymentEvent('run-2', 'success'))
+        )
+
+        // failed, succeeded, and the recovered message for the failed run.
+        expect(send).toHaveBeenCalledTimes(3)
+        expect(
+            incidents.find((row) => row.resourceKey === 'deployment:run-1')
+                ?.state
+        ).toBe('resolved')
+        expect(
+            incidents.find((row) => row.resourceKey === 'deployment:run-2')
+                ?.state
+        ).toBe('open')
+    })
+
+    it('says nothing when the previous run of the service did not fail', async () => {
+        const { repository } = makeRepository([channel()])
+        const { dispatcher, send } = makeDispatcher(repository)
+
+        await Effect.runPromise(
+            dispatcher.handle(deploymentEvent('run-2', 'success'))
+        )
+
+        expect(send).toHaveBeenCalledTimes(1)
     })
 })

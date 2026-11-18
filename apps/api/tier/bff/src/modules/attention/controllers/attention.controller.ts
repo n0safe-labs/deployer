@@ -54,7 +54,9 @@ export class AttentionController {
                 const seenAt = yield* attention.markSeen(
                     context.auth.requireAuth().user.id
                 )
-                return { seenAt }
+                // `create()` answers 201 with the body: the contract decides, not
+                // the handler (a bare body fails the status/body check).
+                return { status: 201 as const, body: { seenAt } }
             })
     }
 
@@ -70,7 +72,7 @@ export class AttentionController {
                     input.fingerprint,
                     input.until
                 )
-                return { ok: true }
+                return { status: 201 as const, body: { ok: true } }
             })
     }
 
@@ -85,7 +87,7 @@ export class AttentionController {
                     context.auth.requireAuth().user.id,
                     input.fingerprint
                 )
-                return { ok: true }
+                return { status: 201 as const, body: { ok: true } }
             })
     }
 }

@@ -8,9 +8,6 @@ export const Route = {
     params: z.object({}),
     search: z.object({
         redirectTo: z.string().optional(),
-        callbackUrl: z.string().optional(),
-        meshSetupReturn: z.string().optional(),
-        meshServer: z.string().optional(),
         /** The installer's claim token, adopted into `sessionStorage` on load. */
         claim: z.string().optional(),
     }),

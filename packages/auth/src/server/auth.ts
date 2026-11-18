@@ -14,7 +14,6 @@ import {
     pushNotificationsPlugin,
     useApiKey,
     useDeviceAuthorization,
-    useInvite,
     useLastLoginMethod,
     usePasskey,
     stepUpPlugin,
@@ -423,9 +422,9 @@ function buildAuthConfig<TSchema extends AnyRelations>(
             // Present only outside production, and only with an explicit key.
             ...devPlugins,
             openAPI(),
-            useInvite({
-                inviteDurationDays: 7,
-            }),
+            // The invitation ledger is the identity service's (`AUTH-065`): tokens are stored as a digest, returned
+            // exactly once, and revoked by an explicit procedure. The old `/invite/*` plugin is NOT registered, because it
+            // stored the raw token in `platform_invite` and re-served it from the list endpoint (`AUDIT` P0-4).
             pushNotificationsPlugin(),
             // WebAuthn/passkeys. Doubles as the proof-of-physical-presence
             // factor that Agent Auth requires for mutating capabilities, so an

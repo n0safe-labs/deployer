@@ -1,11 +1,9 @@
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
-import {
-    isNotifiableEvent,
-    isRecoveryEvent,
-    type NotificationMessage,
-    type NotificationSeverity,
-} from './types'
+import { eventDefinition } from './events.registry'
+import { isNotifiableEvent, isRecoveryEvent, type NotificationMessage } from './types'
+
+import type { NotificationSeverity } from './events.registry'
 
 /** The payload shape the events we understand carry. Everything is optional: payloads evolve. */
 type EventPayload = {
@@ -34,37 +32,36 @@ const labelFor = (
     event: CoreDomainEventEnvelope,
     payload: EventPayload
 ): string => {
-    if (event.aggregateType === 'service')
-        return asString(payload.service) ?? event.aggregateId
+    // The service name is the fact an operator recognises; a run id is not.
+    const service = asString(payload.service)
+    if (service !== null) return service
     if (event.aggregateType === 'deployment')
         return asString(payload.deploymentId) ?? event.aggregateId
     return event.aggregateId
 }
 
-const titleFor = (eventType: string, label: string): string => {
-    switch (eventType) {
-        case 'deployment.failed':
-            return `Deployment failed — ${label}`
-        case 'deployment.succeeded':
-            return `Deployment succeeded — ${label}`
-        case 'service.down':
-            return `Service down — ${label}`
-        case 'service.up':
-            return `Service recovered — ${label}`
-        case 'node.down':
-            return `Node down — ${label}`
-        case 'node.up':
-            return `Node recovered — ${label}`
-        default:
-            return `${eventType} — ${label}`
-    }
-}
+/** The registry owns the copy; a type without an entry has no template. */
+const titleFor = (eventType: string, label: string): string =>
+    eventDefinition(eventType)?.title(label) ?? `${eventType} — ${label}`
 
 const severityFor = (eventType: string): NotificationSeverity => {
     if (isRecoveryEvent(eventType)) return 'resolved'
     if (eventType.endsWith('.failed') || eventType.endsWith('.down'))
         return 'critical'
-    return 'info'
+    return eventDefinition(eventType)?.severity ?? 'info'
+}
+
+/** The deep link an actionable event must carry (33 §2.6: none did). */
+const linkFor = (
+    event: CoreDomainEventEnvelope,
+    payload: EventPayload
+): string | null => {
+    const definition = eventDefinition(event.eventType)
+    if (definition === null) return asString(payload.link)
+    return definition.link({
+        aggregateId: event.aggregateId,
+        payload: payload,
+    })
 }
 
 /** A one-line summary of the facts the payload actually carries. */
@@ -106,7 +103,6 @@ export function buildNotificationMessage(
 
     const payload = payloadOf(event)
     const label = labelFor(event, payload)
-    const link = asString(payload.link)
 
     return {
         eventId: event.eventId,
@@ -117,6 +113,6 @@ export function buildNotificationMessage(
         resourceKey: `${event.aggregateType}:${event.aggregateId}`,
         projectId: asString(payload.projectId),
         occurredAt: event.occurredAt,
-        link,
+        link: linkFor(event, payload),
     }
 }

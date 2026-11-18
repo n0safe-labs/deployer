@@ -2,7 +2,6 @@
 
 import { useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
-import { toast } from 'sonner'
 
 import {
     Dialog,
@@ -21,6 +20,7 @@ import {
 import { attentionEndpoints } from '@/domains/attention/endpoints'
 import { useCan } from '@/lib/access/permissions'
 import { useSession } from '@/lib/auth'
+import { notify } from '@/lib/notify'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 
 /**
@@ -58,8 +58,10 @@ export function ApprovalReviewDialog({
             { params: { id }, body: { decision } },
             {
                 onSuccess: () => {
-                    toast.success(
-                        decision === 'approve' ? 'Approved' : 'Denied'
+                    notify.done(
+                        decision === 'approve'
+                            ? 'Approval granted'
+                            : 'Approval denied'
                     )
                     void queryClient.invalidateQueries({
                         queryKey: attentionEndpoints.list.key(),
@@ -67,7 +69,10 @@ export function ApprovalReviewDialog({
                     onClose()
                 },
                 onError: (error) => {
-                    toast.error(getErrorMessage(error))
+                    notify.failed(
+                        'Could not record the decision',
+                        getErrorMessage(error)
+                    )
                 },
             }
         )

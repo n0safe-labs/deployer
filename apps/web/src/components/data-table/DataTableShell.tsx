@@ -1,8 +1,11 @@
 'use client'
 
-import { Fragment, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
+import { Fragment, type KeyboardEvent, type ReactNode } from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Checkbox } from '@n0safe-labs/ui/components/shadcn/checkbox'
+import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 import {
     Table,
     TableBody,
@@ -13,16 +16,21 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/table'
 
 import { FilteredEmptyState } from '@/components/dashboard/EmptyState'
-import { TableSkeleton } from '@/components/dashboard/Skeletons'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import { cn } from '@/lib/utils'
+
+/** Sort state owned by the caller (the URL); the shell only renders it. */
+export interface DataTableSort {
+    key: string
+    dir: 'asc' | 'desc'
+}
 
 /**
  * One column of a `DataTableShell`. Values are rendered by the caller; the shell
  * owns the chrome (sorting, filtering and URL state are the caller's business,
  * so this file never reads the router).
  */
-export type DataTableColumn<T> = {
+export interface DataTableColumn<T> {
     /** Stable id — the header cell's React key and the column's identity. */
     id: string
     header: ReactNode
@@ -35,14 +43,59 @@ export type DataTableColumn<T> = {
     /** Additional body-cell classes. */
     className?: string
     headerClassName?: string
+    /**
+     * Reading priority, 1..7: 1 is the name, 2 the status, 3–5 the facts shown
+     * at `md`, 6–7 the ones kept for `lg`. Columns above `maxColumns` are
+     * dropped, so a 12-column table becomes two.
+     */
+    priority?: number
+    /** Makes the header a sort button; the shell derives `aria-sort` from it. */
+    sortKey?: string
 }
 
-export type DataTableShellProps<T> = {
+export interface DataTableSelection<T> {
+    selected: ReadonlySet<string>
+    onChange: (next: ReadonlySet<string>) => void
+    /** Rows the actor may act on. Unselectable rows get a disabled checkbox. */
+    isSelectable?: (row: T) => boolean
+    /** Accessible name of a row checkbox; defaults to the row key. */
+    rowLabel?: (row: T) => string
+}
+
+/** Offset pager. `total` is `meta.total` from the API — never `rows.length`. */
+export interface DataTablePager {
+    page: number
+    pageSize: number
+    total: number
+    onPageChange: (page: number) => void
+}
+
+/** Card projection below `md`, declared at the call site, never inferred. */
+export type DataTableMobileFamily = 'A' | 'B' | 'C' | 'E'
+
+export interface DataTableShellProps<T> {
     /** Accessible name of the scroll region; also the table caption. */
     label: string
+    /** Caption text. Defaults to `label`. */
+    caption?: ReactNode
+    /** `false` renders the caption above the table instead of hiding it. */
+    captionHidden?: boolean
     rows: readonly T[]
     columns: readonly DataTableColumn<T>[]
     rowKey: (row: T) => string
+    /** Row height: `compact` is 32px, `default` 40px. */
+    density?: 'compact' | 'default'
+    /** Sort order to render. Omit to keep headers plain even with `sortKey`. */
+    sort?: DataTableSort
+    onSortChange?: (next: DataTableSort) => void
+    /** Selection on `<tr>`; `aria-selected` only exists when this is passed. */
+    selection?: DataTableSelection<T>
+    /** Column budget, clamped to 7. Crossing it drops the lowest priority. */
+    maxColumns?: number
+    /** Offset pager. The shell never slices `rows`. */
+    pager?: DataTablePager
+    /** Card projection below `md`. `C` keeps one scroll region instead. */
+    mobileFamily?: DataTableMobileFamily
     /** First load with no rows yet — renders the skeleton with the real column count. */
     isLoading?: boolean
     /** Background refetch with rows kept — marks the region busy, no skeleton. */
@@ -66,16 +119,86 @@ export type DataTableShellProps<T> = {
     className?: string
 }
 
+const MAX_COLUMNS = 7
+/** Below `md` only priorities 1–5 survive; 6–7 appear from `lg`. */
+const MD_COLUMNS = 5
+
+/** `1284` → `1 284`. Narrow no-break space, matching `Intl`'s fr-FR grouping. */
+function formatCount(value: number): string {
+    return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f')
+}
+
+function Pager({ pager }: { pager: DataTablePager }) {
+    const pageSize = Math.max(1, Math.floor(pager.pageSize))
+    const total = Math.max(0, Math.floor(pager.total))
+    const pages = Math.max(1, Math.ceil(total / pageSize))
+    const page = Math.min(pages, Math.max(1, Math.floor(pager.page)))
+    const start = total === 0 ? 0 : (page - 1) * pageSize + 1
+    const end = Math.min(page * pageSize, total)
+
+    return (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-muted-foreground text-sm tabular-nums">
+                {total === 0
+                    ? '0 of 0'
+                    : `${formatCount(start)}–${formatCount(end)} of ${formatCount(total)}`}
+            </p>
+            <div className="flex items-center gap-1">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label="Previous page"
+                    disabled={page <= 1}
+                    onClick={() => {
+                        pager.onPageChange(page - 1)
+                    }}
+                >
+                    Previous
+                </Button>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label="Next page"
+                    disabled={page >= pages}
+                    onClick={() => {
+                        pager.onPageChange(page + 1)
+                    }}
+                >
+                    Next
+                </Button>
+            </div>
+        </div>
+    )
+}
+
+function sortIcon(
+    active: boolean,
+    dir: 'asc' | 'desc' | undefined
+): typeof ArrowUp {
+    if (!active) return ArrowUpDown
+    return dir === 'asc' ? ArrowUp : ArrowDown
+}
+
 /**
- * The one table renderer for list pages: labelled focusable scroll region,
- * sticky header, and the four states (loading, error, empty, filtered-empty)
- * declared once instead of re-invented per route.
+ * The one table renderer for list pages: caption, `scope="col"`, `aria-sort`,
+ * labelled focusable scroll region, density, selection, offset pager, card
+ * projection below `md`, and the five states declared once instead of
+ * re-invented per route. Header survives every state, so the page never jumps.
  */
 export function DataTableShell<T>({
     label,
+    caption,
+    captionHidden = true,
     rows,
     columns,
     rowKey,
+    density = 'compact',
+    sort,
+    onSortChange,
+    selection,
+    maxColumns = MAX_COLUMNS,
+    pager,
+    mobileFamily,
     isLoading = false,
     isFetching = false,
     error,
@@ -89,15 +212,95 @@ export function DataTableShell<T>({
     skeletonRows = 6,
     className,
 }: DataTableShellProps<T>) {
-    const columnCount = columns.length + (rowActions ? 1 : 0)
-    const isEmpty = rows.length === 0
+    const budget = Math.min(MAX_COLUMNS, Math.max(1, maxColumns))
+    const visible = columns
+        .map((column, index) => ({
+            column,
+            priority: column.priority ?? index + 1,
+        }))
+        .filter((entry) => entry.priority <= budget)
+        .slice(0, budget)
 
-    return (
-        <div className={cn('space-y-3', className)}>
-            {error && isEmpty ? (
+    const isEmpty = rows.length === 0
+    const showError = Boolean(error) && isEmpty
+    const showSkeleton = isLoading && isEmpty
+    const showEmpty = isEmpty && !showError && !showSkeleton
+
+    const selectable = selection
+        ? rows.filter((row) => selection.isSelectable?.(row) ?? true)
+        : []
+    const selectedCount = selection
+        ? selectable.filter((row) => selection.selected.has(rowKey(row))).length
+        : 0
+    const allSelected =
+        selectable.length > 0 && selectedCount === selectable.length
+
+    const dataCells = visible.length
+    const columnCount = dataCells + (selection ? 1 : 0) + (rowActions ? 1 : 0)
+
+    const familyFacts = mobileFamily === 'A' ? 3 : mobileFamily === 'B' ? 6 : 7
+    const showCards = mobileFamily !== undefined && mobileFamily !== 'C'
+    const titleColumn = visible[0]?.column
+    const statusColumn = visible[1]?.column
+    const factColumns = visible.slice(2, 2 + familyFacts)
+
+    const toggleAll = (checked: boolean) => {
+        if (!selection) return
+        const next = new Set(selection.selected)
+        for (const row of selectable) {
+            const key = rowKey(row)
+            if (checked) next.add(key)
+            else next.delete(key)
+        }
+        selection.onChange(next)
+    }
+
+    const toggleRow = (row: T, checked: boolean) => {
+        if (!selection) return
+        const next = new Set(selection.selected)
+        const key = rowKey(row)
+        if (checked) next.add(key)
+        else next.delete(key)
+        selection.onChange(next)
+    }
+
+    const headCellClass = (priority: number) =>
+        cn(
+            'h-[var(--table-head-height)] whitespace-normal',
+            priority > MD_COLUMNS && 'hidden lg:table-cell'
+        )
+    const bodyCellClass = (priority: number, nowrap?: boolean) =>
+        cn(
+            'h-[var(--table-row-height)] whitespace-normal',
+            density === 'compact' ? 'py-1.5' : 'py-2',
+            nowrap && 'whitespace-nowrap',
+            priority > MD_COLUMNS && 'hidden lg:table-cell'
+        )
+
+    const stateCell = (
+        <TableRow className="hover:bg-transparent">
+            <TableCell colSpan={columnCount} className="whitespace-normal">
+                <div className="flex min-h-64 items-center justify-center py-6">
+                    {/* `empty` is a full panel (EmptyState); filtered swaps it. */}
+                    {filtered?.active ? (
+                        <FilteredEmptyState
+                            onClear={filtered.onClear}
+                            label={filtered.label}
+                        />
+                    ) : (
+                        empty
+                    )}
+                </div>
+            </TableCell>
+        </TableRow>
+    )
+
+    const errorCell = (
+        <TableRow className="hover:bg-transparent">
+            <TableCell colSpan={columnCount} className="whitespace-normal">
                 <div
                     role="alert"
-                    className="border-destructive/40 bg-destructive/5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
+                    className="border-destructive/40 bg-destructive/5 mx-auto flex min-h-64 max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
                 >
                     <div>
                         <p className="text-sm font-medium">
@@ -108,118 +311,398 @@ export function DataTableShell<T>({
                         </p>
                     </div>
                     {onRetry ? (
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={onRetry}
-                        >
+                        <Button size="sm" variant="outline" onClick={onRetry}>
                             Try again
                         </Button>
                     ) : null}
                 </div>
-            ) : isLoading && isEmpty ? (
-                <TableSkeleton
-                    rows={skeletonRows}
-                    columns={columnCount}
-                    label={`Loading ${label.toLowerCase()}…`}
-                />
-            ) : isEmpty ? (
-                filtered?.active ? (
-                    <FilteredEmptyState
-                        onClear={filtered.onClear}
-                        label={filtered.label}
-                    />
-                ) : (
-                    empty
-                )
-            ) : (
-                <div
-                    role="region"
-                    aria-label={`${label} (scrolls horizontally)`}
-                    aria-busy={isFetching || undefined}
-                    tabIndex={0}
-                    className={cn(
-                        'focus-visible:outline-ring max-w-full overflow-auto rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-2',
-                        stickyHeader && 'max-h-[70vh]'
-                    )}
+            </TableCell>
+        </TableRow>
+    )
+
+    const skeletonBody = (
+        <>
+            {Array.from({ length: skeletonRows }, (_, rowIndex) => (
+                <TableRow
+                    key={`skeleton-${String(rowIndex)}`}
+                    className="hover:bg-transparent"
                 >
-                    <Table
-                        stickyHeader={stickyHeader}
-                        containerClassName="overflow-visible"
+                    {selection ? (
+                        <TableCell className={bodyCellClass(1)} aria-hidden>
+                            <Skeleton className="size-4 rounded" />
+                        </TableCell>
+                    ) : null}
+                    {visible.map(({ column, priority }) => (
+                        <TableCell
+                            key={column.id}
+                            className={bodyCellClass(priority)}
+                        >
+                            <Skeleton
+                                className={cn(
+                                    'h-3',
+                                    priority === 1 ? 'w-2/3' : 'w-1/3'
+                                )}
+                            />
+                        </TableCell>
+                    ))}
+                    {rowActions ? (
+                        <TableCell className={bodyCellClass(1)}>
+                            <Skeleton className="ml-auto h-3 w-12" />
+                        </TableCell>
+                    ) : null}
+                </TableRow>
+            ))}
+        </>
+    )
+
+    const bodyRows = rows.map((row) => {
+        const detail = subRow?.(row)
+        const selected = selection?.selected.has(rowKey(row)) ?? false
+        const selectableRow =
+            selection?.isSelectable?.(row) ?? selection !== undefined
+        const cells = visible.map(({ column, priority }) => {
+            const priorityClass = bodyCellClass(priority, column.nowrap)
+            return (
+                <TableCell
+                    key={column.id}
+                    data-numeric={column.align === 'end' ? '' : undefined}
+                    className={cn(priorityClass, column.className)}
+                >
+                    {column.cell(row)}
+                </TableCell>
+            )
+        })
+
+        return (
+            <Fragment key={rowKey(row)}>
+                <TableRow
+                    data-state={selected ? 'selected' : undefined}
+                    aria-selected={selection ? selected : undefined}
+                >
+                    {selection ? (
+                        <TableCell className={bodyCellClass(1)}>
+                            <Checkbox
+                                checked={selected}
+                                disabled={!selectableRow}
+                                aria-label={
+                                    selection.rowLabel
+                                        ? `Select ${selection.rowLabel(row)}`
+                                        : `Select row ${rowKey(row)}`
+                                }
+                                onCheckedChange={(value) => {
+                                    toggleRow(row, value === true)
+                                }}
+                            />
+                        </TableCell>
+                    ) : null}
+                    {cells}
+                    {rowActions ? (
+                        <TableCell className={bodyCellClass(1)}>
+                            <div className="flex justify-end gap-1">
+                                {rowActions(row)}
+                            </div>
+                        </TableCell>
+                    ) : null}
+                </TableRow>
+                {detail ? (
+                    <TableRow>
+                        <TableCell
+                            colSpan={columnCount}
+                            className="bg-muted/40 whitespace-normal"
+                        >
+                            {detail}
+                        </TableCell>
+                    </TableRow>
+                ) : null}
+            </Fragment>
+        )
+    })
+
+    const cards =
+        showCards && !isEmpty
+            ? rows.map((row) => (
+                  <article
+                      key={rowKey(row)}
+                      data-state={
+                          selection?.selected.has(rowKey(row))
+                              ? 'selected'
+                              : undefined
+                      }
+                      className="border-border/70 bg-card rounded-lg border p-3"
+                  >
+                      <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                              {titleColumn ? titleColumn.cell(row) : null}
+                          </div>
+                          {statusColumn ? (
+                              <div className="shrink-0">
+                                  {statusColumn.cell(row)}
+                              </div>
+                          ) : null}
+                      </div>
+                      {factColumns.length > 0 ? (
+                          <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                              {factColumns.map(({ column }) => (
+                                  <div key={column.id} className="min-w-0">
+                                      <dt className="text-muted-foreground truncate">
+                                          {column.header}
+                                      </dt>
+                                      <dd className="truncate">
+                                          {column.cell(row)}
+                                      </dd>
+                                  </div>
+                              ))}
+                          </dl>
+                      ) : null}
+                      {rowActions ? (
+                          <div className="mt-2 flex flex-wrap justify-end gap-1">
+                              {rowActions(row)}
+                          </div>
+                      ) : null}
+                  </article>
+              ))
+            : null
+
+    const mobileState = showError ? null : showSkeleton ? (
+        Array.from({ length: skeletonRows }, (_, index) => (
+            <div
+                key={`card-skeleton-${String(index)}`}
+                aria-hidden
+                className="border-border/70 bg-card space-y-2 rounded-lg border p-3"
+            >
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-3 w-1/3" />
+            </div>
+        ))
+    ) : showEmpty ? (
+        filtered?.active ? (
+            <FilteredEmptyState
+                onClear={filtered.onClear}
+                label={filtered.label}
+            />
+        ) : (
+            empty
+        )
+    ) : null
+
+    const onScrollKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+        if (event.target !== event.currentTarget) return
+        const element = event.currentTarget
+        const pageStep = element.clientHeight * 0.9
+        const scroll: Record<string, (() => void) | undefined> = {
+            ArrowDown: () => {
+                element.scrollBy({ top: 40 })
+            },
+            ArrowUp: () => {
+                element.scrollBy({ top: -40 })
+            },
+            ArrowLeft: () => {
+                element.scrollBy({ left: -40 })
+            },
+            ArrowRight: () => {
+                element.scrollBy({ left: 40 })
+            },
+            PageDown: () => {
+                element.scrollBy({ top: pageStep })
+            },
+            PageUp: () => {
+                element.scrollBy({ top: -pageStep })
+            },
+            Home: () => {
+                element.scrollTo({ top: 0 })
+            },
+            End: () => {
+                element.scrollTo({ top: element.scrollHeight })
+            },
+        }
+        const action = scroll[event.key]
+        if (!action) return
+        event.preventDefault()
+        action()
+    }
+
+    return (
+        <div
+            className={cn('space-y-3', className)}
+            data-density={density}
+            data-pending={isFetching ? '' : undefined}
+        >
+            {showCards ? (
+                <div className="grid gap-2 md:hidden">
+                    {showError ? (
+                        <div
+                            role="alert"
+                            className="border-destructive/40 bg-destructive/5 space-y-2 rounded-xl border px-4 py-3"
+                        >
+                            <p className="text-sm font-medium">
+                                Could not load {label.toLowerCase()}.
+                            </p>
+                            <p className="text-muted-foreground text-sm">
+                                {getErrorMessage(error)}
+                            </p>
+                            {onRetry ? (
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={onRetry}
+                                >
+                                    Try again
+                                </Button>
+                            ) : null}
+                        </div>
+                    ) : showEmpty ? (
+                        <div className="min-h-64">{mobileState}</div>
+                    ) : (
+                        mobileState
+                    )}
+                    {cards}
+                </div>
+            ) : null}
+
+            <div
+                role="region"
+                aria-label={`${label} (scrolls horizontally)`}
+                aria-busy={isFetching || undefined}
+                tabIndex={0}
+                onKeyDown={onScrollKeyDown}
+                className={cn(
+                    'focus-visible:outline-ring max-w-full overflow-auto rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-2',
+                    showCards && 'hidden md:block',
+                    stickyHeader && 'max-h-[70vh]',
+                    isFetching && 'opacity-60 transition-opacity',
+                    density === 'compact'
+                        ? '[--table-head-height:2rem] [--table-row-height:2rem]'
+                        : '[--table-head-height:2.25rem] [--table-row-height:2.5rem]'
+                )}
+            >
+                <Table
+                    stickyHeader={stickyHeader}
+                    containerClassName="max-h-none overflow-visible"
+                >
+                    <caption
+                        className={cn(
+                            captionHidden
+                                ? 'sr-only'
+                                : 'text-muted-foreground px-3 py-2 text-left text-sm'
+                        )}
                     >
-                        <caption className="sr-only">{label}</caption>
-                        <TableHeader>
-                            <TableRow>
-                                {columns.map((column) => (
+                        {caption ?? label}
+                    </caption>
+                    <TableHeader>
+                        <TableRow>
+                            {selection ? (
+                                <TableHead
+                                    className={cn(headCellClass(1), 'w-8 pr-0')}
+                                    scope="col"
+                                >
+                                    <Checkbox
+                                        aria-label={`Select all ${label.toLowerCase()}`}
+                                        checked={
+                                            allSelected
+                                                ? true
+                                                : selectedCount > 0
+                                                  ? 'indeterminate'
+                                                  : false
+                                        }
+                                        disabled={selectable.length === 0}
+                                        onCheckedChange={(value) => {
+                                            toggleAll(value === true)
+                                        }}
+                                    />
+                                </TableHead>
+                            ) : null}
+                            {visible.map(({ column, priority }) => {
+                                const sortable = Boolean(
+                                    column.sortKey && onSortChange
+                                )
+                                const active =
+                                    sort !== undefined &&
+                                    column.sortKey === sort.key
+                                const Icon = sortIcon(active, sort?.dir)
+                                return (
                                     <TableHead
                                         key={column.id}
+                                        scope="col"
+                                        aria-sort={
+                                            sortable
+                                                ? active
+                                                    ? sort.dir === 'asc'
+                                                        ? 'ascending'
+                                                        : 'descending'
+                                                    : 'none'
+                                                : undefined
+                                        }
                                         className={cn(
+                                            headCellClass(priority),
                                             column.align === 'end' &&
                                                 'text-right',
                                             column.headerClassName
                                         )}
                                     >
-                                        {column.header}
+                                        {sortable && column.sortKey ? (
+                                            <button
+                                                type="button"
+                                                className={cn(
+                                                    'hover:text-foreground focus-visible:ring-ring/60 inline-flex items-center gap-1 rounded-sm focus-visible:ring-2 focus-visible:outline-none',
+                                                    active
+                                                        ? 'text-foreground'
+                                                        : 'text-muted-foreground'
+                                                )}
+                                                onClick={() => {
+                                                    if (
+                                                        !column.sortKey ||
+                                                        !onSortChange
+                                                    )
+                                                        return
+                                                    const nextDir =
+                                                        active &&
+                                                        sort.dir === 'asc'
+                                                            ? 'desc'
+                                                            : 'asc'
+                                                    onSortChange({
+                                                        key: column.sortKey,
+                                                        dir: nextDir,
+                                                    })
+                                                }}
+                                            >
+                                                {column.header}
+                                                <Icon
+                                                    className="size-3"
+                                                    aria-hidden
+                                                />
+                                            </button>
+                                        ) : (
+                                            column.header
+                                        )}
                                     </TableHead>
-                                ))}
-                                {rowActions ? (
-                                    <TableHead className="text-right">
-                                        {rowActionsHeader}
-                                    </TableHead>
-                                ) : null}
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {rows.map((row) => {
-                                const detail = subRow?.(row)
-                                return (
-                                    <Fragment key={rowKey(row)}>
-                                        <TableRow>
-                                            {columns.map((column) => (
-                                                <TableCell
-                                                    key={column.id}
-                                                    data-numeric={
-                                                        column.align === 'end'
-                                                            ? ''
-                                                            : undefined
-                                                    }
-                                                    className={cn(
-                                                        // The vendor cell defaults to `nowrap`; a list cell
-                                                        // wraps so the region does not scroll for prose.
-                                                        'whitespace-normal',
-                                                        column.nowrap &&
-                                                            'whitespace-nowrap',
-                                                        column.className
-                                                    )}
-                                                >
-                                                    {column.cell(row)}
-                                                </TableCell>
-                                            ))}
-                                            {rowActions ? (
-                                                <TableCell className="text-right">
-                                                    <div className="flex justify-end gap-1">
-                                                        {rowActions(row)}
-                                                    </div>
-                                                </TableCell>
-                                            ) : null}
-                                        </TableRow>
-                                        {detail ? (
-                                            <TableRow>
-                                                <TableCell
-                                                    colSpan={columnCount}
-                                                    className="bg-muted/40"
-                                                >
-                                                    {detail}
-                                                </TableCell>
-                                            </TableRow>
-                                        ) : null}
-                                    </Fragment>
                                 )
                             })}
-                        </TableBody>
-                    </Table>
-                </div>
-            )}
+                            {rowActions ? (
+                                <TableHead
+                                    scope="col"
+                                    className={cn(
+                                        headCellClass(1),
+                                        'text-right'
+                                    )}
+                                >
+                                    {rowActionsHeader}
+                                </TableHead>
+                            ) : null}
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        {showError
+                            ? errorCell
+                            : showSkeleton
+                              ? skeletonBody
+                              : showEmpty
+                                ? stateCell
+                                : bodyRows}
+                    </TableBody>
+                </Table>
+            </div>
+
+            {pager ? <Pager pager={pager} /> : null}
         </div>
     )
 }

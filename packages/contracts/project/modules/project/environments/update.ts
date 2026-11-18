@@ -26,6 +26,12 @@ export const projectUpdateEnvironmentContract = projectEnvironmentOps
                     description: z.string().optional(),
                     /** Pause/resume: false stops new deploys here; running services keep running. */
                     isActive: z.boolean().optional(),
+                    /**
+                     * The environment's own approval gate, honoured at deploy time: a
+                     * deploy to an environment with this on needs an approval for the
+                     * service, whatever the environment is called.
+                     */
+                    requireApproval: z.boolean().optional(),
                     domainConfig: b.entitySchema.shape.domainConfig.optional(),
                     deploymentConfig:
                         b.entitySchema.shape.deploymentConfig.optional(),

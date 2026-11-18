@@ -2,9 +2,10 @@
 
 import { Bell } from 'lucide-react'
 
+import { useAttention } from '@/domains/attention/hooks'
 import { AuthDashboardOperations } from '@/routes'
 
-import { useAttention } from '@/domains/attention/hooks'
+import { bellCopy } from './bell-copy'
 
 /**
  * Header bell: the same query key as the inbox, so the count cannot drift from
@@ -12,39 +13,38 @@ import { useAttention } from '@/domains/attention/hooks'
  * "unread": a derived alert has no read state, it has a fix (46:146-148).
  *
  * No count is rendered until the payload exists — a placeholder `0` would be a
- * fake claim about an unread queue.
+ * fake claim about an unread queue. `bell-copy.ts` owns the wording.
  */
 export function AttentionBell() {
     const attention = useAttention('open')
-    const count = attention.data?.items.length
+    const copy = bellCopy({
+        count: attention.data?.items.length,
+        isError: attention.isError,
+    })
 
     return (
         <AuthDashboardOperations.Link
             className="hover:bg-accent focus-visible:bg-accent focus-visible:outline-ring inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2"
-            aria-label={
-                count === undefined
-                    ? 'Open the operations inbox'
-                    : `${String(count)} items need you. Open the operations inbox`
-            }
-            title={
-                attention.isError
-                    ? 'The attention queue could not be read'
-                    : 'Open the operations inbox'
-            }
+            aria-label={copy.ariaLabel}
+            title={copy.title}
         >
             <Bell className="size-4" aria-hidden />
-            {count === undefined ? (
-                <span className="text-muted-foreground hidden text-xs sm:inline">
-                    Inbox
-                </span>
-            ) : (
-                <>
-                    <span className="font-medium tabular-nums">{count}</span>
+            <span aria-live="polite" aria-atomic="true" className="contents">
+                {copy.count === null ? (
                     <span className="text-muted-foreground hidden text-xs sm:inline">
-                        need you
+                        {copy.label}
                     </span>
-                </>
-            )}
+                ) : (
+                    <>
+                        <span className="font-medium tabular-nums">
+                            {copy.count}
+                        </span>
+                        <span className="text-muted-foreground hidden text-xs sm:inline">
+                            {copy.label}
+                        </span>
+                    </>
+                )}
+            </span>
         </AuthDashboardOperations.Link>
     )
 }

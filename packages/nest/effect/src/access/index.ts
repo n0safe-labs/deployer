@@ -1,6 +1,12 @@
 export { Authorized } from './authorized'
 export { AccessDenied, Forbidden, Unauthenticated } from './errors'
+export { resolveAuthzMode } from './decision'
 export { AccessPolicy } from './policy'
+export {
+    scopeCapabilityStore,
+    type ScopeCapabilityQuery,
+    type ScopeCapabilitySource,
+} from './scope-capability-source'
 export { DecisionLedger, trackDecisions } from './ledger'
 export {
     accessOfProcedure,

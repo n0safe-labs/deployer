@@ -1,8 +1,8 @@
 'use client'
 
-import { ChevronRight, Plus, Search } from 'lucide-react'
+import { ChevronRight, Plus } from 'lucide-react'
 import Link from 'next/link'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import {
     Collapsible,
@@ -16,7 +16,7 @@ import {
     SidebarMenuSubItem,
 } from '@n0safe-labs/ui/components/shadcn/sidebar'
 
-import { useProjectList } from '@/domains/project/hooks'
+import { useProject, useProjectList } from '@/domains/project/hooks'
 import { useServiceList } from '@/domains/service/hooks'
 import {
     AuthDashboardProjects,
@@ -24,7 +24,7 @@ import {
     AuthDashboardProjectsProjectIdServicesServiceId,
 } from '@/routes'
 
-import { fuzzyMatch } from './fuzzy'
+import { useStoredStringList } from './persisted-state'
 
 interface NamedRow {
     id: string
@@ -37,59 +37,93 @@ interface ServiceRow extends NamedRow {
     project_id?: string
 }
 
-/** Show the filter box only once the list is long enough to need one. */
-const FILTER_THRESHOLD = 6
+/** The pins slot: `{kind,id}` land in wave 3, the rail only reads it. */
+const PINNED_PROJECTS_KEY = 'deployer.sidebar.pinnedProjects'
 
 /**
- * The live project list, drawn under the Workloads entries.
+ * Row budget. The rail is 14 destinations in groups of at most 7 visible rows;
+ * the tree is a slot INSIDE the Workloads group, which already spends 4 rows on
+ * Projects, Services, Deployments and Analytics. Three project rows keep the
+ * group at 7.
+ */
+const MAX_PROJECT_ROWS = 3
+/** Services under an expanded project: a peek, not a second inventory. */
+const MAX_SERVICE_ROWS = 3
+/** One page of names is enough to fill the slot and resolve its pins. */
+const PROJECT_PAGE_LIMIT = 20
+
+/**
+ * The live project tree, drawn under the Workloads rows.
  *
- * It is a labelled sub-section ("Your projects"), not a second navigation
- * entry: the "Projects" entry above opens the list page, this tree jumps
- * straight into one project or service. The row name is a link; the chevron
- * only expands its services.
+ * Not a second navigation entry: the `Projects` row opens the list, this slot
+ * jumps straight into the project (or service) you were last in. Pins first,
+ * then the project that owns the current route, then the rest by recency — and
+ * `All N projects` carries the real total, so the cap is never mistaken for the
+ * inventory. There is no filter field: ⌘K is the one search (REWORK §2.1).
  */
 export function SidebarProjectTree({ pathname }: { pathname: string }) {
-    const [projectFilter, setProjectFilter] = useState('')
+    const [pinned] = useStoredStringList(PINNED_PROJECTS_KEY)
     const [expandedProject, setExpandedProject] = useState<string | null>(null)
-    const filterInputRef = useRef<HTMLInputElement>(null)
 
     const { data: projectsData, isPending } = useProjectList({
-        query: { limit: 50, offset: 0 },
+        query: { limit: PROJECT_PAGE_LIMIT, offset: 0 },
     })
     const { data: servicesData } = useServiceList({
-        query: { limit: 50, offset: 0 },
+        query: { limit: PROJECT_PAGE_LIMIT, offset: 0 },
     })
 
-    const allProjects = useMemo(
-        () => (projectsData as { data?: NamedRow[] } | undefined)?.data ?? [],
-        [projectsData]
-    )
-    const projects = useMemo(
-        () =>
-            projectFilter
-                ? allProjects.filter((p) => fuzzyMatch(p.name, projectFilter))
-                : allProjects,
-        [allProjects, projectFilter]
-    )
+    const page = projectsData as
+        | { data?: NamedRow[]; meta?: { total?: number } }
+        | undefined
+    const allProjects = useMemo(() => page?.data ?? [], [page])
+    const total = page?.meta?.total ?? allProjects.length
     const services = useMemo(
-        () => (servicesData as { data?: ServiceRow[] } | undefined)?.data ?? [],
+        () =>
+            (servicesData as { data?: ServiceRow[] } | undefined)?.data ?? [],
         [servicesData]
     )
 
-    // The project that owns the current route stays expanded.
+    // The project that owns the current route is always one of the rows, even
+    // when it fell off the first page of names.
     const activeProjectId =
         /^\/dashboard\/projects\/([^/]+)/.exec(pathname)?.[1] ?? null
+    const { data: activeProject } = useProject(activeProjectId ?? '')
     const openProject = expandedProject ?? activeProjectId
+
+    const rows = useMemo(() => {
+        const byId = new Map(allProjects.map((project) => [project.id, project]))
+        if (activeProject != null) {
+            byId.set(activeProject.id, {
+                id: activeProject.id,
+                name: activeProject.name,
+            })
+        }
+        const ordered: NamedRow[] = []
+        const add = (id: string | undefined) => {
+            if (id === undefined || ordered.length >= MAX_PROJECT_ROWS) return
+            const project = byId.get(id)
+            if (project === undefined) return
+            if (ordered.some((row) => row.id === project.id)) return
+            ordered.push(project)
+        }
+        pinned.forEach(add)
+        add(activeProjectId ?? undefined)
+        allProjects.forEach((project) => {
+            add(project.id)
+        })
+        return ordered
+    }, [allProjects, activeProject, activeProjectId, pinned])
 
     return (
         <SidebarMenuItem className="group-data-[collapsible=icon]:hidden">
             <div className="flex items-center justify-between gap-2 px-2 pt-3 pb-1">
-                <span className="text-sidebar-foreground/70 text-xs font-medium">
-                    Your projects
-                    {allProjects.length > 0
-                        ? ` (${String(allProjects.length)})`
-                        : ''}
-                </span>
+                <AuthDashboardProjects.Link
+                    title={`All ${String(total)} projects`}
+                    className="text-sidebar-foreground/70 hover:text-sidebar-foreground truncate text-xs font-medium"
+                >
+                    Projects
+                    {total > 0 ? ` (${String(total)})` : ''}
+                </AuthDashboardProjects.Link>
                 <AuthDashboardProjects.Link
                     aria-label="New project"
                     title="New project — opens the Projects page"
@@ -100,56 +134,33 @@ export function SidebarProjectTree({ pathname }: { pathname: string }) {
                 </AuthDashboardProjects.Link>
             </div>
 
-            {allProjects.length >= FILTER_THRESHOLD ? (
-                <div className="px-2 pb-1">
-                    <div className="relative">
-                        <Search
-                            className="text-muted-foreground absolute top-1/2 left-2 size-3.5 -translate-y-1/2"
-                            aria-hidden
-                        />
-                        <input
-                            ref={filterInputRef}
-                            aria-label="Filter projects"
-                            placeholder="Filter projects…"
-                            value={projectFilter}
-                            onChange={(e) => {
-                                setProjectFilter(e.target.value)
-                            }}
-                            className="border-input bg-background placeholder:text-muted-foreground focus-visible:ring-ring flex h-8 w-full rounded-md border px-3 pl-7 text-xs focus-visible:ring-2 focus-visible:outline-none"
-                        />
-                    </div>
-                </div>
-            ) : null}
-
             {isPending ? (
                 // Rows, not the word "loading": the tree sits in the PPR shell,
                 // and a sentence there reads as a stuck page.
                 <div className="space-y-1 px-2 py-1" aria-hidden>
-                    {[0, 1, 2, 3].map((i) => (
+                    {[0, 1, 2].map((i) => (
                         <div
                             key={i}
                             className="bg-sidebar-accent/60 h-7 w-full animate-pulse rounded-md"
                         />
                     ))}
                 </div>
-            ) : allProjects.length === 0 ? (
+            ) : rows.length === 0 ? (
                 <p className="text-muted-foreground px-2 py-1 text-xs">
                     No projects yet. Create one to see it here.
                 </p>
-            ) : projects.length === 0 ? (
-                <p className="text-muted-foreground px-2 py-1 text-xs">
-                    No project matches “{projectFilter}”.
-                </p>
             ) : (
                 <SidebarMenuSub className="mx-2 px-1.5">
-                    {projects.map((project) => {
-                        const projectServices = services.filter(
-                            (s) =>
-                                (s.projectId === project.id ||
-                                    s.project_id === project.id) &&
-                                s.parentId == null &&
-                                s.parent_id == null
-                        )
+                    {rows.map((project) => {
+                        const projectServices = services
+                            .filter(
+                                (s) =>
+                                    (s.projectId === project.id ||
+                                        s.project_id === project.id) &&
+                                    s.parentId == null &&
+                                    s.parent_id == null
+                            )
+                            .slice(0, MAX_SERVICE_ROWS)
                         const href = AuthDashboardProjectsProjectId({
                             projectId: project.id,
                         })

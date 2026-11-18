@@ -14,7 +14,6 @@ import {
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { ENV_NAMES, type EnvName } from '@deployer/contracts-common'
 import {
     Alert,
     AlertDescription,
@@ -31,7 +30,8 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
-import { RelativeTime } from '@/components/dashboard/relative-time'
+import { ENV_NAMES, type EnvName } from '@deployer/contracts-common'
+
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
 import { SECRET_COPY } from '@/app/dashboard/projects/_utils/deploy-action-copy'
 import {
@@ -43,8 +43,11 @@ import {
     isEnvironmentPaused,
 } from '@/app/dashboard/projects/_utils/environment-deployability'
 import { environmentIdsForService } from '@/app/dashboard/projects/_utils/environment-link'
-import { EnvironmentBadge, PageSkeleton } from '@/components/dashboard'
+import { EnvironmentBadge } from '@/components/dashboard'
+import { Time } from '@/components/dashboard/relative-time'
+import { ContentReserve } from '@/components/dashboard/Skeletons'
 import { FormSaveBar, useDirtyGuard } from '@/components/forms'
+import { useReportServiceConfigDirty } from '@/domains/deployment/config-dirty'
 import {
     useProjectVariableTemplates,
     useProjectEnvironments,
@@ -67,6 +70,7 @@ import { useParams } from '@/routes/hooks'
 
 import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
 import { ConfigurationReadOnlyNote } from '../_components/configuration-read-only-note'
+
 import { EnvEditorToolbar } from './_components/env-editor-toolbar'
 
 type ServiceData = NonNullable<ReturnType<typeof useService>['data']>
@@ -100,11 +104,7 @@ export function DashboardServiceConfigurationEnvironmentView() {
 
     if (query.isLoading)
         return (
-            <PageSkeleton
-                blocks={3}
-                withStrip={false}
-                label="Loading service environment"
-            />
+            <ContentReserve shape="form" label="Loading service environment" />
         )
     if (query.error)
         return (
@@ -193,11 +193,7 @@ function EnvironmentForm({
 
     if (!envLinksData)
         return (
-            <PageSkeleton
-                blocks={3}
-                withStrip={false}
-                label="Loading service environment"
-            />
+            <ContentReserve shape="form" label="Loading service environment" />
         )
 
     return (
@@ -249,6 +245,8 @@ function EnvironmentEditor({
     const [query, setQuery] = useState('')
     const [submitError, setSubmitError] = useState<string | null>(null)
     const { dirtyCount } = useDirtyGuard(baseline, values)
+    // The deploy confirm reads this: a dirty buffer ships the SAVED config.
+    useReportServiceConfigDirty(serviceId, dirtyCount)
 
     const keyErrors = useMemo(() => {
         const errors = new Map<number, string>()
@@ -344,6 +342,15 @@ function EnvironmentEditor({
               .map((entry, index) => ({ entry, index }))
               .filter(({ entry }) => entry.key.toLowerCase().includes(needle))
         : values.vars.map((entry, index) => ({ entry, index }))
+
+    // Filename scope: one env name when a single target is enabled, otherwise
+    // say it applies to every enabled target. Values are still shared.
+    const envScope =
+        values.enabledEnvs.length === 1
+            ? (values.enabledEnvs[0] ?? 'no-env')
+            : values.enabledEnvs.length === 0
+              ? 'no-env'
+              : 'all-envs'
 
     const toggleRevealAll = () => {
         const next = !revealAll
@@ -550,7 +557,7 @@ function EnvironmentEditor({
                             the API has no per-environment layer yet. Values are
                             masked in this page, but the API still returns them
                             in clear on read. {SECRET_COPY.lastChanged}{' '}
-                            <RelativeTime value={service.updatedAt} />.
+                            <Time iso={service.updatedAt} />.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3">
@@ -578,10 +585,15 @@ function EnvironmentEditor({
 
                         <EnvEditorToolbar
                             entries={values.vars}
+                            visibleEntries={visibleVars.map(
+                                ({ entry }) => entry
+                            )}
                             query={query}
                             onQueryChange={setQuery}
                             revealAll={revealAll}
                             onToggleRevealAll={toggleRevealAll}
+                            route={`projects/${projectId}/services/${serviceId}/configuration/environment`}
+                            filename={`service-env-${projectId.slice(0, 8)}-${envScope}`}
                             onApplyImport={(next, counts) => {
                                 setValues((prev) => ({ ...prev, vars: next }))
                                 toast.success('Variables staged from .env', {

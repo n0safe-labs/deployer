@@ -1,10 +1,6 @@
 'use client'
 
-import { ExternalLink } from 'lucide-react'
-
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
-
-import { AuthDashboardAdminProvidersCodeGithub } from '@/routes'
 
 import { SearchableSelect } from '../steps/searchable-select'
 
@@ -61,10 +57,6 @@ export function GitHubRepoPicker({
                         No repositories found. Connect a GitHub App to access
                         your repositories.
                     </p>
-                    <AuthDashboardAdminProvidersCodeGithub.Link className="text-primary inline-flex items-center gap-1 underline">
-                        Configure GitHub provider{' '}
-                        <ExternalLink className="size-3" />
-                    </AuthDashboardAdminProvidersCodeGithub.Link>
                 </div>
             ) : null}
         </div>

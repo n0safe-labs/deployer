@@ -35,7 +35,10 @@ const MUTATION_NAME =
 /** Named like a mutation but consumed as a query. */
 const QUERY_NAMES = new Set(['useCheckDomainGate'])
 /** Mutations whose name does not start with a verb. */
-const MUTATION_NAMES = new Set(['useDomainReachabilityCheck'])
+const MUTATION_NAMES = new Set([
+    'useDomainReachabilityCheck',
+    'useReachabilityCheck',
+])
 
 export function isMutationName(name: string): boolean {
     if (QUERY_NAMES.has(name)) return false

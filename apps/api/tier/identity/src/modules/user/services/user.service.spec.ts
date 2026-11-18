@@ -21,9 +21,11 @@ import {
     UserForbidden,
     UserInvalid,
     UserNotFound,
+    UserOwnsProjects,
 } from '../domain/user.errors'
 import { UserRepository } from '../repositories/user.repository'
 
+import { GrantsService } from './grants.service'
 import {
     UserService,
     type UserFailure,
@@ -65,11 +67,14 @@ function makeRepository() {
         exportFor: vi.fn(),
         countByRole: vi.fn(),
         countActiveByRole: vi.fn(),
+        findOwnedProjects: vi.fn(),
     }
     for (const fn of Object.values(repo))
         fn.mockImplementation(() => Effect.succeed(undefined))
     // A deployment with more than one owner: a test that exercises the lock-out guard overrides this.
     repo.countActiveByRole.mockImplementation(() => Effect.succeed(2))
+    // Any account may be removed until a test says it owns a project.
+    repo.findOwnedProjects.mockImplementation(() => Effect.succeed([]))
     repo.applySecurityChange.mockImplementation((id: string, patch: object) =>
         Effect.succeed(userRow({ id, ...patch }))
     )
@@ -99,7 +104,7 @@ describe('UserService', () => {
         get:
             (_target, key: keyof UserServiceShape) =>
             (actor: Acting, ...args: unknown[]) => {
-                const method = new UserService.live(repo)[key] as (
+                const method = new UserService.live()[key] as (
                     ...a: unknown[]
                 ) => Effect.Effect<
                     unknown,
@@ -115,6 +120,12 @@ describe('UserService', () => {
                 >
                 return method(...args).pipe(
                     Effect.provideService(UserRepository, repo),
+                    // The role writer reads the same repository and the ambient actor; the service yields it like
+                    // any other collaborator.
+                    Effect.provideService(
+                        GrantsService,
+                        new GrantsService.live()
+                    ),
                     Effect.provideService(
                         CurrentActor,
                         Actor.user(actor.userId, actor.role)
@@ -247,7 +258,7 @@ describe('UserService', () => {
 
     describe('deleteSelf', () => {
         const asSystem = () =>
-            new UserService.live(repo).deleteSelf().pipe(
+            new UserService.live().deleteSelf().pipe(
                 Effect.provideService(UserRepository, repo),
                 Effect.provideService(CurrentActor, Actor.system('scheduler')),
                 Effect.provideService(Correlation, { id: 'test' }),
@@ -305,6 +316,22 @@ describe('UserService', () => {
             expect(repo.revokeCredentials).toHaveBeenCalledWith('root-2')
             expect(repo.delete).toHaveBeenCalledWith('root-2')
         })
+
+        /** `P0-1`: the account row cascades to projects, so self-deletion names them instead. */
+        it('refuses to delete an account that still owns a project', async () => {
+            repo.findById.mockReturnValue(Effect.succeed(userRow()))
+            repo.findOwnedProjects.mockReturnValue(
+                Effect.succeed([{ id: 'proj-1', name: 'Billing' }])
+            )
+
+            const failure = await run(
+                Effect.flip(service.deleteSelf({ userId: 'user-1', role: 'user' }))
+            )
+
+            expect(failure).toBeInstanceOf(UserOwnsProjects)
+            expect(repo.findOwnedProjects).toHaveBeenCalledWith('user-1')
+            expect(repo.delete).not.toHaveBeenCalled()
+        })
     })
 
     describe('exportSelf', () => {
@@ -345,7 +372,7 @@ describe('UserService', () => {
         })
 
         it('refuses a system actor: it has no data of its own', async () => {
-            const effect = new UserService.live(repo).exportSelf().pipe(
+            const effect = new UserService.live().exportSelf().pipe(
                 Effect.provideService(UserRepository, repo),
                 Effect.provideService(CurrentActor, Actor.system('scheduler')),
                 Effect.provideService(Correlation, { id: 'test' }),
@@ -376,10 +403,14 @@ describe('UserService', () => {
                 Effect.succeed(userRow({ role: 'user' }))
             )
 
-            const effect = new UserService.live(repo)
+            const effect = new UserService.live()
                 .setRole('user-1', 'admin')
                 .pipe(
                     Effect.provideService(UserRepository, repo),
+                    Effect.provideService(
+                        GrantsService,
+                        new GrantsService.live()
+                    ),
                     Effect.provideService(
                         CurrentActor,
                         Actor.user('admin-1', 'superAdmin')
@@ -407,7 +438,7 @@ describe('UserService', () => {
         })
 
         it('refuses to create a privileged account without a fresh passkey proof', async () => {
-            const effect = new UserService.live(repo)
+            const effect = new UserService.live()
                 .create({
                     name: 'New Admin',
                     email: 'admin@example.com',
@@ -415,6 +446,10 @@ describe('UserService', () => {
                 })
                 .pipe(
                     Effect.provideService(UserRepository, repo),
+                    Effect.provideService(
+                        GrantsService,
+                        new GrantsService.live()
+                    ),
                     Effect.provideService(
                         CurrentActor,
                         Actor.user('admin-1', 'superAdmin')
@@ -449,10 +484,14 @@ describe('UserService', () => {
                 Effect.succeed(userRow({ email: 'old@example.com' }))
             )
 
-            const effect = new UserService.live(repo)
+            const effect = new UserService.live()
                 .update('user-1', { email: 'new@example.com' }, {})
                 .pipe(
                     Effect.provideService(UserRepository, repo),
+                    Effect.provideService(
+                        GrantsService,
+                        new GrantsService.live()
+                    ),
                     Effect.provideService(
                         CurrentActor,
                         Actor.user('admin-1', 'superAdmin')
@@ -484,7 +523,7 @@ describe('UserService', () => {
                 Effect.succeed(userRow({ role: 'viewer' }))
             )
 
-            const effect = new UserService.live(repo).delete('user-1').pipe(
+            const effect = new UserService.live().delete('user-1').pipe(
                 Effect.provideService(UserRepository, repo),
                 Effect.provideService(
                     CurrentActor,
@@ -523,10 +562,14 @@ describe('UserService', () => {
                 Effect.succeed(userRow({ role: 'user' }))
             )
 
-            const effect = new UserService.live(repo)
+            const effect = new UserService.live()
                 .setRole('user-1', 'admin')
                 .pipe(
                     Effect.provideService(UserRepository, repo),
+                    Effect.provideService(
+                        GrantsService,
+                        new GrantsService.live()
+                    ),
                     Effect.provideService(
                         CurrentActor,
                         Actor.user('admin-1', 'superAdmin')
@@ -991,6 +1034,28 @@ describe('UserService', () => {
             await expect(
                 failureOf(service.delete(member, 'user-2'))
             ).resolves.toBeInstanceOf(UserForbidden)
+        })
+
+        /** `P0-1`: removing a person must not silently delete the projects they own. */
+        it('refuses while the account still owns a project', async () => {
+            repo.findById.mockReturnValue(Effect.succeed(userRow()))
+            repo.findOwnedProjects.mockReturnValue(
+                Effect.succeed([{ id: 'proj-1', name: 'Billing' }])
+            )
+
+            const failure = await failureOf(service.delete(admin, 'user-1'))
+
+            expect(failure).toBeInstanceOf(UserOwnsProjects)
+            expect(repo.delete).not.toHaveBeenCalled()
+        })
+
+        it('deletes once every owned project has been transferred or deleted', async () => {
+            repo.findById.mockReturnValue(Effect.succeed(userRow()))
+            repo.findOwnedProjects.mockReturnValue(Effect.succeed([]))
+
+            await run(service.delete(admin, 'user-1'))
+
+            expect(repo.delete).toHaveBeenCalledWith('user-1')
         })
     })
 

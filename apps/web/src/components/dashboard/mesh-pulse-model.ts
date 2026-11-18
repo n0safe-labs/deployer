@@ -1,6 +1,6 @@
 import type { ClusterNodeInventoryRow } from '@deployer/fleet-contracts'
 
-import { formatRelative } from '@/lib/format/relative'
+import { formatRelative } from '@/lib/format/time'
 
 /** A node silent for this long is stale, not live. One threshold for every surface. */
 export const NODE_STALE_MS = 5 * 60 * 1000

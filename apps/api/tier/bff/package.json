@@ -77,7 +77,8 @@
         "rxjs": "catalog:api:nest",
         "sonner": "catalog:ui",
         "zod": "catalog:utils",
-        "@deployer/orchestrator": "*"
+        "@deployer/orchestrator": "*",
+        "@deployer/docker": "*"
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",

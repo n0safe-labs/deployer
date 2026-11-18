@@ -76,9 +76,11 @@ export class AuthModule extends createGlobalModule(
             // Better Auth answers `getSession`; the oRPC auth plugin asks through this Effect service.
             {
                 provide: SessionResolver,
-                useFactory: (core: AuthCoreServiceShape) =>
-                    new SessionResolver.live(core.instance),
-                inject: [AuthCoreService],
+                useFactory: (
+                    core: AuthCoreServiceShape,
+                    db: NodePgDatabase
+                ) => new SessionResolver.live(core.instance, db),
+                inject: [AuthCoreService, GLOBAL_DATABASE_CONNECTION],
             },
             // How access is decided in this process: every access check depends on it, so an app cannot run unprotected by omission.
             { provide: AccessPolicy, useFactory: accessPolicy },

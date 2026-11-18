@@ -29,6 +29,8 @@ export const projectCreateEnvironmentContract = projectEnvironmentOps
                     /** The primitive TYPE: stable | preview | ephemeral. */
                     kind: environmentKindSchema.default('stable'),
                     description: z.string().optional(),
+                    /** Require an approval before a deploy into this environment. */
+                    requireApproval: z.boolean().optional(),
                     /** Per-env rules (profiles, autoDeploy, strategy…). */
                     rules: environmentRulesSchema.optional(),
                     /** Trigger for preview/ephemeral envs (PR, branch, webhook…). */

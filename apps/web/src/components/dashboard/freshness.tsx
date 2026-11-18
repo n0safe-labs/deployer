@@ -1,7 +1,7 @@
 'use client'
 
 import { formatDateTime, formatTime } from '@/lib/format/date'
-import { formatRelative } from '@/lib/format/relative'
+import { formatRelative } from '@/lib/format/time'
 import { cn } from '@/lib/utils'
 
 import { useNow } from './use-now'
@@ -24,7 +24,7 @@ function hasTimestamp(value: number | null | undefined): value is number {
     return typeof value === 'number' && value > 0
 }
 
-/** `"just now"`, `"12s ago"`, `"3 min ago"`, `"2 h ago"`, `"4 d ago"` — wording lives in `lib/format/relative`. */
+/** `"just now"`, `"3 min ago"`, `"2 h ago"`, `"in 2 h"` — wording lives in `lib/format/time`. */
 export function formatTimeAgo(
     updatedAt: number | null | undefined,
     now: number

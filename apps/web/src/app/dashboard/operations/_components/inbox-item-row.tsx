@@ -25,6 +25,7 @@ const ACTION_LABEL: Record<AttentionItem['kind'], string> = {
     approval: 'Review',
     admission: 'Open nodes',
     deployment: 'Open deployments',
+    node: 'Open node',
     edge: 'Open network',
     mesh: 'Open network',
 }

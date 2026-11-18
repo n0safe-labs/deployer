@@ -8,3 +8,5 @@ export type StorageBreakdown = 'project' | 'service' | 'type' | 'user'
 export type ReportStatus = 'pending' | 'generating' | 'completed' | 'failed'
 /** Compare the range against the equal-length window before it. */
 export type CompareMode = 'none' | 'previous'
+/** Fold the deployment series per service or per project. */
+export type DeploymentGroupBy = 'none' | 'service' | 'project'

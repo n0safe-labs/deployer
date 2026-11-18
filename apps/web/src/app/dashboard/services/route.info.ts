@@ -6,4 +6,8 @@ export const layout = false
 export const Route = {
     name: 'AuthDashboardServices',
     params: z.object({}),
+    search: z.object({
+        /** Scope the index to one project: `/projects/[id]/services` and the project tab. */
+        project: z.string().optional(),
+    }),
 }

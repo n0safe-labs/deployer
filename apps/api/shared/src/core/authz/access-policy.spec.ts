@@ -1,95 +1,101 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import '@orpc/effect/extensions/effect'
+
+import { oc } from '@orpc/contract'
+import { call } from '@orpc/server'
+import { Context, Effect } from 'effect'
+import { describe, expect, it } from 'vitest'
+import z from 'zod/v4'
+
+import { Actor as CoreActor, CurrentActor } from '@n0safe-labs/effect-core'
+
+import {
+    AccessPolicy,
+    accessRequired,
+    defineResource,
+    procedure,
+    ProjectScope,
+    type AuthenticatedContext,
+    type ScopeResolverShape,
+} from '@deployer/nest-effect'
 
 import { roleTableStore } from './access-policy'
-import { clearRoleSnapshot, installRoleSnapshot } from './role-catalog'
-
 
 /**
- * The gate's capability source (`SEC-062`), which is where an enforcement flip actually gets its answers.
+ * The stop condition for `AUTHZ_MODE=enforce`: can a project member exercise a project-scoped capability?
  *
- * Two failure modes are worth a test each: a custom role being refused because the store only knew the shipped table
- * (a lockout), and a platform role being mistaken for a project capability (privilege escalation).
+ * `roleTableStore()` is the capability source the gate uses. It answers from the ROLES table for the platform scope
+ * and, deliberately, from nothing for project scope (`SEC-059`): project membership lives in
+ * `project_collaborators`, owned by the project service. A project requirement's lineage is `[project, platform]`, so
+ * the only grant it can collect today is the caller's PLATFORM role. A project owner's platform role is the account
+ * default (`user`, no bundles) — so under `enforce` the decision is a denial, and the project tier's 40 declared
+ * requirements refuse every member who is not a platform superAdmin.
+ *
+ * These tests state that as a fact, through the real middleware, so nobody ships `enforce` without the membership
+ * resolution landing first.
  */
-const actor = (role: string) => ({ id: 'u1', role })
+const Project = defineResource('project', { scope: 'project', idKey: 'id' })
 
-describe('roleTableStore', () => {
-    afterEach(() => {
-        clearRoleSnapshot()
-    })
+/** A project owner: the project role is in the owner/collaborator row, the platform account is the default (`user`). */
+const owner = 'u-owner'
 
-    it('answers a platform role from the shipped table before any snapshot exists', async () => {
-        const store = roleTableStore()
+const resolvedProject: ScopeResolverShape = {
+    kind: 'project',
+    lineage: (id) => Effect.succeed([{ kind: 'project', id }]),
+    facts: () => Effect.succeed({}),
+}
 
-        const admin = await store.capabilities(actor('superAdmin'), {
-            kind: 'platform',
-        })
-        const viewer = await store.capabilities(actor('viewer'), {
-            kind: 'platform',
-        })
+type Ctx = AuthenticatedContext & {
+    readonly 'effect/context'?: Context.Context<never>
+}
 
-        expect(admin.permissions).toContain('user:delete')
-        expect(viewer.permissions).not.toContain('user:delete')
-        expect(viewer.permissions).toContain('cluster:read')
-    })
+const contract = oc.input(z.object({ id: z.string() }))
 
-    it('honours a CUSTOM role once the catalogue snapshot is installed', async () => {
-        installRoleSnapshot(9, [
-            { name: 'support', permissions: ['audit:read', 'user:list'] },
-        ])
-
-        const capabilities = await roleTableStore().capabilities(
-            actor('support'),
-            { kind: 'platform' }
-        )
-
-        expect(capabilities.permissions).toEqual(['audit:read', 'user:list'])
-    })
-
-    it("grants nothing for a project scope: membership is the project service's fact, not a platform role's", async () => {
-        const store = roleTableStore()
-
-        // Even the highest platform role gets no project capability from here. A project-scoped declaration under
-        // `enforce` is therefore a denial — fail-closed, and the reason those routes stay with their owning service.
-        const superAdmin = await store.capabilities(actor('superAdmin'), {
-            kind: 'project',
-            id: 'p-1',
+const readProject = () =>
+    procedure<typeof contract, Ctx>(contract)
+        .use(accessRequired(Project.can('read')))
+        .effect(function* ({ context }) {
+            yield* Effect.void
+            const entry = context.access.project
+            return { allowed: entry.allowed, via: entry.via }
         })
 
-        expect(superAdmin.permissions).toEqual([])
-        expect(superAdmin.sources).toEqual([])
+/** The request context `requireAuth()` would leave: an actor, the policy under test, and the project's own resolver. */
+const contextFor = (mode: 'shadow' | 'enforce'): Ctx => ({
+    auth: { isLoggedIn: true, user: { id: owner } },
+    'effect/context': Context.make(AccessPolicy, {
+        store: roleTableStore(),
+        mode,
+    }).pipe(
+        Context.add(CurrentActor, CoreActor.user(owner, 'user')),
+        Context.add(ProjectScope, resolvedProject)
+    ),
+})
+
+const run = (mode: 'shadow' | 'enforce') =>
+    call(readProject(), { id: 'p1' }, { context: contextFor(mode) })
+
+describe('project scope resolution (the enforce blocker)', () => {
+    it('the role table answers NOTHING for a project scope', async () => {
+        await expect(
+            roleTableStore().capabilities(
+                { id: owner, role: 'user' },
+                { kind: 'project', id: 'p1' }
+            )
+        ).resolves.toEqual({ permissions: [], sources: [] })
     })
 
-    it('grants nothing to a role the catalogue does not list', async () => {
-        installRoleSnapshot(9, [
-            { name: 'support', permissions: ['audit:read'] },
-        ])
-
-        const capabilities = await roleTableStore().capabilities(
-            actor('deleted-role'),
-            { kind: 'platform' }
-        )
-
-        expect(capabilities.permissions).toEqual([])
+    it('enforce DENIES a project owner, because there is no project grant to read', async () => {
+        await expect(run('enforce')).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        })
     })
 
-    it('carries the snapshot and its epoch, so the refresher reads the policy through the port (AUTHZ-019)', async () => {
-        const readSnapshot = roleTableStore().snapshot
-        expect(readSnapshot).toBeDefined()
-        if (readSnapshot === undefined) throw new Error('no snapshot source')
-
-        const before = await readSnapshot()
-        expect(before.epoch).toBe(0)
-        expect(before.roles.some((role) => role.name === 'superAdmin')).toBe(
-            true
-        )
-
-        installRoleSnapshot(11, [
-            { name: 'support', permissions: ['audit:read'] },
-        ])
-        const after = await readSnapshot()
-        expect(after).toEqual({
-            epoch: 11,
-            roles: [{ name: 'support', permissions: ['audit:read'] }],
+    it('shadow does not lock the same member out: it reports the would-deny instead', async () => {
+        // A denial, not a pass — but no refusal. That is why `shadow` is the only safe default until project
+        // membership resolves in the decision path: `enforce` here refuses every non-superAdmin project member.
+        await expect(run('shadow')).resolves.toEqual({
+            allowed: false,
+            via: 'permission',
         })
     })
 })

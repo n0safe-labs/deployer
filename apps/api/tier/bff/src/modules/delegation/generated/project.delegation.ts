@@ -170,6 +170,46 @@ export class ProjectDelegationController {
 		});
 	}
 
+	@Implement(projectContract.listEnvironmentVariables)
+	listEnvironmentVariables() {
+		return procedure(projectContract.listEnvironmentVariables).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", projectContract).listEnvironmentVariables(input);
+		});
+	}
+
+	@Implement(projectContract.createEnvironmentVariable)
+	createEnvironmentVariable() {
+		return procedure(projectContract.createEnvironmentVariable).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", projectContract).createEnvironmentVariable(input);
+		});
+	}
+
+	@Implement(projectContract.updateEnvironmentVariable)
+	updateEnvironmentVariable() {
+		return procedure(projectContract.updateEnvironmentVariable).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", projectContract).updateEnvironmentVariable(input);
+		});
+	}
+
+	@Implement(projectContract.deleteEnvironmentVariable)
+	deleteEnvironmentVariable() {
+		return procedure(projectContract.deleteEnvironmentVariable).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", projectContract).deleteEnvironmentVariable(input);
+		});
+	}
+
+	@Implement(projectContract.resolveEnvironmentVariables)
+	resolveEnvironmentVariables() {
+		return procedure(projectContract.resolveEnvironmentVariables).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", projectContract).resolveEnvironmentVariables(input);
+		});
+	}
+
 	@Implement(projectContract.listServiceEnvironmentLinks)
 	listServiceEnvironmentLinks() {
 		return procedure(projectContract.listServiceEnvironmentLinks).effect(function* ({ input }) {

@@ -52,3 +52,14 @@ export class DeploymentRepositoryPort extends Context.Service<
     DeploymentRepositoryPort,
     DeploymentRepository
 >()('runtime/DeploymentRepositoryPort') {}
+
+/**
+ * The two rows a health probe reads and writes (`36 §4.5`).
+ *
+ * Narrow on purpose: the probe must not reach `updateStatus` or the outbox, and a spec
+ * can supply the two methods without casting the whole repository.
+ */
+export class DeploymentProbePort extends Context.Service<
+    DeploymentProbePort,
+    Pick<DeploymentRepository, 'findById' | 'recordHealthProbe'>
+>()('runtime/DeploymentProbePort') {}

@@ -24,6 +24,7 @@ import {
 import {
     deployNotStartedCopy,
     planFirstDeployment,
+    type FirstDeploymentRequest,
 } from '../_utils/create-and-deploy'
 
 export interface CreateServiceOptions {
@@ -31,21 +32,30 @@ export interface CreateServiceOptions {
     deployAfterCreate: boolean
 }
 
-/** The fields of the create response the post-create steps read. */
-interface CreatedService {
-    id?: string
-    name?: string
-    providerId?: string
-    providerConfig?: Record<string, unknown> | null
+/**
+ * What the create gesture actually produced. `serviceId` is always a real row;
+ * `deploymentId` is the run the trigger returned, `null` when no run started.
+ */
+export interface CreateServiceResult {
+    serviceId: string
+    serviceName: string
+    domainsAttached: number
+    deploymentId: string | null
+    environment: FirstDeploymentRequest['environment'] | null
+}
+
+function shortId(id: string): string {
+    return id.slice(0, 8)
 }
 
 /**
- * Create a service from the wizard's output, then either attach the selected
- * domains and stop, or attach them and trigger the first deployment and go to
- * the service's deployments page so the operator watches the real run.
+ * Create a service from the wizard's output, then attach the selected domains
+ * and, when asked, trigger the first deployment and open the run it returned.
  *
- * Failure is reported per step: a failed deploy never pretends the service was
- * not created, and the toast links to the service that does exist.
+ * Returns `null` only when nothing was created — the wizard keeps the operator's
+ * input in that case. A created service always yields a result, with
+ * `deploymentId: null` when the first run did not start, because the service
+ * exists and the operator must be told where it is.
  */
 export function useCreateServiceFlow(projectId: string) {
     const router = useRouter()
@@ -57,60 +67,72 @@ export function useCreateServiceFlow(projectId: string) {
     const submit = async (
         formData: unknown,
         options: CreateServiceOptions
-    ): Promise<boolean> => {
+    ): Promise<CreateServiceResult | null> => {
         setCreating(true)
         try {
             const data = formData as CreateWizardPayload
-            const created = (await createService.mutateAsync(
-                buildCreateServiceInput(data, projectId)
-            )) as CreatedService
+            // The create contract declares a status-keyed body, so unwrap it.
+            const created = (
+                await createService.mutateAsync(
+                    buildCreateServiceInput(data, projectId)
+                )
+            ).body
             const serviceId = created.id
+            const serviceName = created.name
+            const openService = () => {
+                router.push(
+                    AuthDashboardProjectsProjectIdServicesServiceId({
+                        projectId,
+                        serviceId,
+                    })
+                )
+            }
 
             const entries = data.network?.domainEntries ?? []
-            if (serviceId && entries.length > 0) {
-                let attached = 0
-                for (const entry of entries) {
-                    try {
-                        await addServiceDomain.mutateAsync({
-                            params: { serviceId },
-                            body: {
-                                projectDomainId: entry.projectDomainId,
-                                subdomain: entry.subdomain,
-                                basePath: entry.basePath,
-                                isPrimary: entry.isPrimary,
-                                sslEnabled: entry.sslEnabled,
-                                sslProvider: 'letsencrypt',
-                            },
-                        })
-                        attached += 1
-                    } catch (err) {
-                        toast.error('Failed to attach one domain', {
-                            description: isDefinedORPCError(err)
-                                ? getErrorMessage(err, 'Unknown error')
-                                : UNKNOWN_ORPC_ERROR_MESSAGE,
-                        })
-                    }
-                }
-                if (attached > 0) {
-                    toast.success(
-                        `Service created with ${String(attached)} domain${attached > 1 ? 's' : ''}`
-                    )
+            let attached = 0
+            for (const entry of entries) {
+                try {
+                    await addServiceDomain.mutateAsync({
+                        params: { serviceId },
+                        body: {
+                            projectDomainId: entry.projectDomainId,
+                            subdomain: entry.subdomain,
+                            basePath: entry.basePath,
+                            isPrimary: entry.isPrimary,
+                            sslEnabled: entry.sslEnabled,
+                            sslProvider: 'letsencrypt',
+                        },
+                    })
+                    attached += 1
+                } catch {
+                    // Counted below; one gesture gets one message.
                 }
             }
+            const lostDomains = entries.length - attached
+            const notes = [
+                attached > 0
+                    ? `${String(attached)} domain${attached === 1 ? '' : 's'} attached`
+                    : null,
+                lostDomains > 0
+                    ? `${String(lostDomains)} of ${String(entries.length)} domains could not be attached`
+                    : null,
+            ].filter((note): note is string => note !== null)
+            const withNotes = (base: string) =>
+                notes.length > 0 ? `${base} — ${notes.join('; ')}` : base
 
             if (!options.deployAfterCreate) {
-                toast.success('Service created successfully')
-                return true
-            }
-
-            const openService = () => {
-                if (serviceId) {
-                    router.push(
-                        AuthDashboardProjectsProjectIdServicesServiceId({
-                            projectId,
-                            serviceId,
-                        })
-                    )
+                toast.success('Service created', {
+                    description: withNotes(
+                        `“${serviceName}” is ready. Opening it now.`
+                    ),
+                })
+                openService()
+                return {
+                    serviceId,
+                    serviceName,
+                    domainsAttached: attached,
+                    deploymentId: null,
+                    environment: null,
                 }
             }
 
@@ -120,40 +142,69 @@ export function useCreateServiceFlow(projectId: string) {
                 providerConfig: created.providerConfig,
             })
             if (!request) {
-                const copy = deployNotStartedCopy(created.name)
-                toast.error(copy.title, { description: copy.description })
-                return true
+                const copy = deployNotStartedCopy(serviceName)
+                toast.error(copy.title, {
+                    description: withNotes(copy.description),
+                    action: { label: 'Open service', onClick: openService },
+                })
+                openService()
+                return {
+                    serviceId,
+                    serviceName,
+                    domainsAttached: attached,
+                    deploymentId: null,
+                    environment: null,
+                }
             }
 
             try {
-                await triggerDeployment.mutateAsync(request)
+                const run = await triggerDeployment.mutateAsync(request)
+                toast.success(`Deployment queued for ${request.environment}`, {
+                    description: withNotes(
+                        `“${serviceName}” is building. Opening run ${shortId(run.deploymentId)}.`
+                    ),
+                })
+                router.push(
+                    AuthDashboardDeployments(undefined, {
+                        project: projectId,
+                        service: serviceId,
+                        deploymentId: run.deploymentId,
+                        environment: request.environment,
+                    })
+                )
+                return {
+                    serviceId,
+                    serviceName,
+                    domainsAttached: attached,
+                    deploymentId: run.deploymentId,
+                    environment: request.environment,
+                }
             } catch (err) {
-                const copy = deployNotStartedCopy(created.name)
+                const copy = deployNotStartedCopy(serviceName)
                 toast.error(copy.title, {
                     description: isDefinedORPCError(err)
-                        ? `${copy.description} ${getErrorMessage(err, 'Unknown error')}`
-                        : copy.description,
-                    action: serviceId
-                        ? { label: 'Open service', onClick: openService }
-                        : undefined,
+                        ? withNotes(
+                              `${copy.description} ${getErrorMessage(err, 'Unknown error')}`
+                          )
+                        : withNotes(copy.description),
+                    action: { label: 'Open service', onClick: openService },
                 })
-                return true
+                openService()
+                return {
+                    serviceId,
+                    serviceName,
+                    domainsAttached: attached,
+                    deploymentId: null,
+                    environment: null,
+                }
             }
-
-            toast.success('Deployment started', {
-                description: 'The service is building now — the live run is below.',
-            })
-            router.push(
-                `${AuthDashboardDeployments()}?project=${projectId}&service=${request.serviceId}`
-            )
-            return true
         } catch (err) {
             toast.error('Failed to create service', {
                 description: isDefinedORPCError(err)
                     ? getErrorMessage(err, 'Unknown error')
                     : UNKNOWN_ORPC_ERROR_MESSAGE,
             })
-            return false
+            return null
         } finally {
             setCreating(false)
         }

@@ -12,6 +12,7 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
+import { DeploymentProbeService } from '../services/deployment-probe.service'
 import { DeploymentScaleService } from '../services/deployment-scale.service'
 import { DeploymentService } from '../services/deployment.service'
 import { OrphanReconciliationService } from '../services/orphan-reconciliation.service'
@@ -303,6 +304,28 @@ export class DeploymentController {
                     retryDeploymentId: retry.id,
                     message: 'Retry deployment queued successfully',
                 }
+            })
+    }
+
+    /**
+     * Re-probe the recorded health URL (`36 §4.5`). A read of the deployment plus one
+     * outbound request, so the scope check is the read scope: whoever can see the run
+     * may learn whether it answers.
+     */
+    @Implement(deploymentContract.probeHealth)
+    probeHealth() {
+        return procedure(deploymentContract.probeHealth)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+                const probe = yield* DeploymentProbeService
+                return yield* probe.probe(input.params.id)
             })
     }
 

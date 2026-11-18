@@ -9,6 +9,7 @@ import {
     session,
     user,
 } from '@deployer/nest-schema/global/identity/auth'
+import { projects } from '@deployer/nest-schema/global/project/deployment'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 
@@ -24,6 +25,7 @@ import {
 import { attempt } from './user.repository.utils'
 
 import type {
+    OwnedProject,
     UserFilter,
     UserListFilter,
     UserPage,
@@ -100,6 +102,15 @@ export type UserRepositoryShape = {
     readonly countActiveByRole: (
         role: string
     ) => Effect.Effect<number, UserRepositoryFailure, DatabasePort>
+    /**
+     * The projects whose `ownerId` is this user (`P0-1`).
+     *
+     * The column is `onDelete: 'cascade'`, so the account-delete refusal has to see these rows
+     * BEFORE the delete: it is a read, not the identity service writing another aggregate.
+     */
+    readonly findOwnedProjects: (
+        userId: string
+    ) => Effect.Effect<OwnedProject[], UserRepositoryFailure, DatabasePort>
     readonly exportFor: (
         userId: string
     ) => Effect.Effect<SelfExportData, UserRepositoryFailure, DatabasePort>
@@ -184,6 +195,22 @@ export class UserRepository extends Context.Service<
                             )
                         )
                     return rows[0]?.value ?? 0
+                })
+            })
+        }
+
+        findOwnedProjects(
+            userId: string
+        ): ReturnType<UserRepositoryShape['findOwnedProjects']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const rows = await db
+                        .select({ id: projects.id, name: projects.name })
+                        .from(projects)
+                        .where(eq(projects.ownerId, userId))
+                        .orderBy(asc(projects.name))
+                    return rows
                 })
             })
         }

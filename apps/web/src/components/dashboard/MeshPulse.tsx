@@ -9,7 +9,7 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { useClusterNodes } from '@/domains/cluster/hooks'
 import { formatBytes } from '@/lib/format/quantity'
-import { formatRelative } from '@/lib/format/relative'
+import { formatRelative } from '@/lib/format/time'
 import { cn } from '@/lib/utils'
 import { AuthDashboardNodes, AuthDashboardNodesNodeId } from '@/routes'
 

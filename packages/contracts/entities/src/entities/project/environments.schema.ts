@@ -93,6 +93,12 @@ export const projectEnvironmentSchema = z.object({
     /** How a preview/ephemeral env is triggered (PR, branch, webhook, schedule). */
     trigger: environmentTriggerSchema.nullable().default(null),
     isActive: z.boolean().default(true),
+    /**
+     * The environment's own approval gate. Read by the deploy path: when true, a
+     * deploy to this environment consumes a `deployment:create` approval before
+     * anything is queued (regardless of the environment's name).
+     */
+    requireApproval: z.boolean().default(false),
     domainConfig: z
         .object({
             baseDomain: z.string().optional(),
@@ -112,7 +118,11 @@ export const projectEnvironmentSchema = z.object({
         })
         .nullable(),
     metadata: z.record(z.string(), z.unknown()).nullable(),
-    createdBy: z.string(),
+    /**
+     * Provenance, not ownership: the author row is deleted with `ON DELETE set null`, so an
+     * environment (or variable) outlives its creator and the reader renders "Unknown user".
+     */
+    createdBy: z.string().nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
 })

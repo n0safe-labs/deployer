@@ -92,6 +92,11 @@ describe('DeploymentController authorization', () => {
         ],
         ['findById', () => controller.findById(), { params: { id: ID } }],
         [
+            'probeHealth',
+            () => controller.probeHealth(),
+            { params: { id: ID } },
+        ],
+        [
             'getLogs',
             () => controller.getLogs(),
             { params: { id: ID }, query: { limit: 10, offset: 0 } },
@@ -210,7 +215,7 @@ describe('DeploymentController authorization', () => {
 
         expect(violations).toEqual([])
         expect(stale).toEqual([])
-        expect(audit.declared).toHaveLength(51)
+        expect(audit.declared).toHaveLength(52)
         expect(audit.publicSurface).toEqual([])
     })
 })

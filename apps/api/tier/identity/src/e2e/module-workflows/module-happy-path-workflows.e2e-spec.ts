@@ -36,6 +36,7 @@ import {
     AnalyticsService,
     type AnalyticsServiceShape,
 } from '@/modules/analytics/services/analytics.service'
+import { GrantsService } from '@/modules/user/services/grants.service'
 import { UserRepository } from '@/modules/user/repositories/user.repository'
 import {
     UserService,
@@ -70,6 +71,7 @@ function runUsers<T>(
         | AuditService
         | HttpRequest
         | ApprovalService
+        | GrantsService
     >
 ): Promise<T> {
     return Effect.runPromise(
@@ -77,10 +79,8 @@ function runUsers<T>(
             const users = yield* UserService
             return yield* use(users)
         }).pipe(
-            Effect.provideService(
-                UserService,
-                new UserService.live(new UserRepository.live())
-            ),
+            Effect.provideService(UserService, new UserService.live()),
+            Effect.provideService(GrantsService, new GrantsService.live()),
             Effect.provideService(UserRepository, new UserRepository.live()),
             Effect.provideService(DatabasePort, database),
             Effect.provideService(
@@ -263,7 +263,11 @@ describe('Identity happy-path workflows e2e: the domains this service owns', () 
             analytics.resourceMetrics({ timeRange: '1d', granularity: 'hour' })
         )
         const deployments = await runAnalytics(database, (analytics) =>
-            analytics.deploymentMetrics({ timeRange: '7d', granularity: 'day' })
+            analytics.deploymentMetrics({
+                timeRange: '7d',
+                granularity: 'day',
+                compare: 'none',
+            })
         )
 
         // The bucket count IS the contract: a series that does not cover the window would make

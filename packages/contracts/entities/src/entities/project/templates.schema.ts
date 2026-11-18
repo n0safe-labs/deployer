@@ -15,7 +15,8 @@ export const variableTemplateSchema = z.object({
     description: z.string().nullable(),
     variables: z.array(templateVariableSchema),
     isSystem: z.boolean(),
-    createdBy: z.string(),
+    /** Provenance, not ownership: `ON DELETE set null`, so a template outlives its creator. */
+    createdBy: z.string().nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
 })

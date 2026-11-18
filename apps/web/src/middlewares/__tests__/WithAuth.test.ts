@@ -129,39 +129,53 @@ describe('WithAuth middleware', () => {
             ).toBe('allow')
         })
 
-        it('refuses a viewer the user-administration page', async () => {
+        it('refuses a viewer the platform-wide settings pages', async () => {
             const { authGateDecision } = await import('../WithAuth')
 
             expect(
                 authGateDecision({
                     hasSessionCookie: true,
                     session: { user: { role: 'viewer' } },
-                    path: '/settings/users',
+                    path: '/dashboard/settings/node',
                 })
             ).toBe('forbidden')
             expect(
                 authGateDecision({
                     hasSessionCookie: true,
                     session: { user: { role: 'user' } },
-                    path: '/settings/users/42',
+                    path: '/dashboard/settings/secrets',
                 })
             ).toBe('forbidden')
         })
 
-        it('lets an administrator through the user-administration page', async () => {
+        it('lets an administrator through the platform-wide settings pages', async () => {
             const { authGateDecision } = await import('../WithAuth')
 
             expect(
                 authGateDecision({
                     hasSessionCookie: true,
                     session: { user: { role: 'admin' } },
-                    path: '/settings/users',
+                    path: '/dashboard/settings/node',
                 })
             ).toBe('allow')
             expect(
                 authGateDecision({
                     hasSessionCookie: true,
                     session: { user: { role: 'superAdmin' } },
+                    path: '/dashboard/settings/secrets',
+                })
+            ).toBe('allow')
+        })
+
+        it('does not gate the deleted user-administration path', async () => {
+            const { authGateDecision } = await import('../WithAuth')
+
+            // `/settings/users` has no page; a viewer reaching it is redirected
+            // away by `WithLegacyRedirects` long before this gate.
+            expect(
+                authGateDecision({
+                    hasSessionCookie: true,
+                    session: { user: { role: 'viewer' } },
                     path: '/settings/users',
                 })
             ).toBe('allow')
@@ -196,7 +210,6 @@ describe('WithAuth middleware', () => {
             '/dashboard/services',
             '/dashboard/projects/42/deployments',
             '/settings',
-            '/settings/users',
             '/device',
             '/manage',
             '/manage/web-app',

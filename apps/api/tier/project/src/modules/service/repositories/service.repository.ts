@@ -1,7 +1,9 @@
 import * as crypto from 'node:crypto'
 
+import { Logger } from '@nestjs/common'
 import { and, eq, ilike, asc, isNull, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
+import { ZodError } from 'zod/v4'
 
 import { isRecord } from '@n0safe-labs/type-guards'
 
@@ -38,6 +40,36 @@ type ServiceRow = typeof services.$inferSelect
 /** The query builder bound to the transaction's connection (see `ProjectDb`). */
 type DbTransaction = GlobalDatabase
 
+/**
+ * Parse a stored config through its contract schema. A failure is damaged data,
+ * not "no config": returning `null` silently would hide the damage and let the
+ * next save build on nothing. The write path rejects an invalid replacement
+ * (see `planServiceConfigWrite`); here we name what is wrong and stay readable.
+ */
+const configLogger = new Logger('ServiceRepository')
+
+function storedConfig<T>(
+    field: string,
+    serviceId: string,
+    parse: () => T
+): T | null {
+    try {
+        return parse()
+    } catch (error) {
+        if (!(error instanceof ZodError)) throw error
+        const detail = error.issues
+            .map(
+                (issue) =>
+                    `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`
+            )
+            .join('; ')
+        configLogger.warn(
+            `Service ${serviceId} has an invalid stored ${field} — ${detail}`
+        )
+        return null
+    }
+}
+
 function toDto(row: ServiceRow) {
     // The schema package's column is typed `unknown` (it cannot name this app's
     // builder), so the type is re-applied here through the package's generic
@@ -48,15 +80,17 @@ function toDto(row: ServiceRow) {
           ).build()
         : undefined
     // Parse configs through the contract union schemas so the DTO type IS the
-    // entity schema's inferred type (Zod-as-source-of-truth). Invalid legacy
-    // configs degrade to null rather than crashing the whole list.
+    // entity schema's inferred type (Zod-as-source-of-truth). An invalid stored
+    // config is surfaced, never degraded to `null`.
     const providerConfig = row.providerConfig
-        ? (serviceProviderConfigUnionSchema.safeParse(row.providerConfig)
-              .data ?? null)
+        ? storedConfig('providerConfig', row.id, () =>
+              serviceProviderConfigUnionSchema.parse(row.providerConfig)
+          )
         : null
     const builderConfig = row.builderConfig
-        ? (serviceRunnerConfigUnionSchema.safeParse(row.builderConfig).data ??
-          null)
+        ? storedConfig('builderConfig', row.id, () =>
+              serviceRunnerConfigUnionSchema.parse(row.builderConfig)
+          )
         : null
     const implementsContract = row.implementsContract
         ? (implementedContractSchema.safeParse(row.implementsContract).data ??
@@ -384,8 +418,23 @@ export class ServiceStoreImpl {
                                     return ilike(services.name, `%${value}%`)
                             }
                         },
-                        type: ({ value }) => {
-                            return eq(services.type, value)
+                        type: ({ operator, value }) => {
+                            // The column is a pg enum: the filter builder widens its value to
+                            // string | string[], which the enum comparator refuses. Narrow here.
+                            const allowed =
+                                services.type.enumValues as readonly string[]
+                            if (operator === 'in') {
+                                return inArray(
+                                    services.type,
+                                    (value as readonly string[]).filter((v) =>
+                                        allowed.includes(v)
+                                    ) as never
+                                )
+                            }
+                            if (!allowed.includes(String(value))) {
+                                return inArray(services.type, [] as never)
+                            }
+                            return eq(services.type, value as never)
                         },
                         parentId: ({ operator, value }) => {
                             switch (operator) {

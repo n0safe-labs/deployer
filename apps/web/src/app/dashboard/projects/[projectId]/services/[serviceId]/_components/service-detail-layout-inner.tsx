@@ -433,6 +433,7 @@ export function ServiceDetailLayoutInner({
                     <ServiceActions
                         projectId={projectId}
                         serviceId={serviceId}
+                        serviceName={serviceName}
                         providerId={service.providerId}
                         providerConfig={service.providerConfig}
                         deployments={scopedDeployments}

@@ -341,6 +341,7 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
             input: NodeAgentJoinTokenInput
         ): ReturnType<MeshViewShape['issueToken']> {
             return Effect.gen({ self: this }, function* () {
+                const issued = this.issued
                 const link = (yield* MeshAgent).link()
                 if (link === undefined) {
                     return yield* new FleetInvalid({
@@ -358,7 +359,7 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
                     )
                 )
                 const id = randomUUID()
-                self.issued.set(id, {
+                issued.set(id, {
                     id,
                     token: token.token,
                     issuedAt: Date.now(),
@@ -395,7 +396,8 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
             id: string
         ): ReturnType<MeshViewShape['revokeJoinToken']> {
             return Effect.gen({ self: this }, function* () {
-                const entry = self.issued.get(id)
+                const issued = this.issued
+                const entry = issued.get(id)
                 // Revoking what this node never issued is not a failure it can rule on.
                 if (entry === undefined) {
                     return {

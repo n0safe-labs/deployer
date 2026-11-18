@@ -5,7 +5,6 @@ import {
     Boxes,
     Layers3,
     Rocket,
-    Users,
     Settings2,
     type LucideIcon,
 } from 'lucide-react'
@@ -13,10 +12,9 @@ import {
 import {
     AuthDashboardDeployments,
     AuthDashboardProjectsProjectId,
-    AuthDashboardProjectsProjectIdServices,
     AuthDashboardProjectsProjectIdEnvironments,
     AuthDashboardProjectsProjectIdSettings,
-    AuthDashboardProjectsProjectIdTeam,
+    AuthDashboardServices,
 } from '@/routes'
 
 import {
@@ -30,7 +28,6 @@ type ProjectSection =
     | 'deployments'
     | 'environments'
     | 'settings'
-    | 'team'
 
 interface ProjectSectionNavProps {
     projectId: string
@@ -47,15 +44,12 @@ const sections: readonly {
     { key: 'deployments', title: 'Deployments', icon: Rocket },
     { key: 'environments', title: 'Environments', icon: Layers3 },
     { key: 'settings', title: 'Settings', icon: Settings2 },
-    { key: 'team', title: 'Team', icon: Users },
 ]
 
 const sectionRoute = {
     overview: AuthDashboardProjectsProjectId,
-    services: AuthDashboardProjectsProjectIdServices,
     environments: AuthDashboardProjectsProjectIdEnvironments,
     settings: AuthDashboardProjectsProjectIdSettings,
-    team: AuthDashboardProjectsProjectIdTeam,
 } as const
 
 /** Project section tabs: same tab strip as every other section, scrolls horizontally at 375 px. */
@@ -73,8 +67,8 @@ export function ProjectSectionNav({
             children,
             'aria-current': ariaCurrent,
         }) => {
-            // Deployments is the global run list scoped by query, not a project
-            // route.
+            // Deployments and Services are the global lists scoped by query,
+            // not project routes: one paged owner per table.
             if (key === 'deployments') {
                 return (
                     <AuthDashboardDeployments.Link
@@ -84,6 +78,17 @@ export function ProjectSectionNav({
                     >
                         {children}
                     </AuthDashboardDeployments.Link>
+                )
+            }
+            if (key === 'services') {
+                return (
+                    <AuthDashboardServices.Link
+                        search={{ project: projectId }}
+                        className={className}
+                        aria-current={ariaCurrent}
+                    >
+                        {children}
+                    </AuthDashboardServices.Link>
                 )
             }
             const Route = sectionRoute[key]

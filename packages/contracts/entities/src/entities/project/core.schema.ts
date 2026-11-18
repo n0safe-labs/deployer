@@ -17,12 +17,19 @@ export const projectSchema = z.object({
     updatedAt: z.string(),
 })
 
-/** Extended project with aggregated stats — used by findById */
+/**
+ * Extended project with aggregated stats — used by both list and findById.
+ *
+ * The counts are computed in SQL for the whole row, never by joining a client
+ * window: a project with 250 services reports 250 even when the page holds 20.
+ * `members` is the team table's row count (collaborators + the owner, who is
+ * not a collaborator row).
+ */
 export const projectWithStatsSchema = projectSchema.extend({
     _count: z.object({
         services: z.number(),
-        deployments: z.number(),
-        collaborators: z.number(),
+        environments: z.number(),
+        members: z.number(),
     }),
     latestDeployment: z
         .object({

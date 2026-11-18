@@ -30,4 +30,9 @@ export class Authorized<
     get minted(): true {
         return this.#proof
     }
+
+    /** Whether the entry records a real grant. `false` under `AUTHZ_MODE=off` (dev-only, nothing decided) and under shadow. */
+    get allowed(): boolean {
+        return this.entry.allowed
+    }
 }

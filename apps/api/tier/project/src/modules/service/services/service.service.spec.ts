@@ -550,6 +550,117 @@ describe('ServiceService', () => {
                 )
             ).rejects.toBeInstanceOf(ResourceNotFound)
         })
+
+        it('merges a build-config save over the stored runner contract', async () => {
+            // What the entity stores: the full runner contract.
+            const storedRunner = {
+                strategy: 'recreate' as const,
+                startCommand: 'node server.js',
+                args: ['--port', '3000'],
+                ports: [3000],
+                volumeMounts: ['/data:/data'],
+                secretRefs: ['db-password'],
+                networkMode: 'bridge' as const,
+                gracefulShutdownSeconds: 20,
+            }
+            store.findById = vi.fn(() =>
+                Effect.succeed(mockService({ builderConfig: storedRunner }))
+            )
+
+            // What a schema-shaped form sends: only the edited builder field.
+            await run(
+                service.updateService(
+                    'svc-1',
+                    {
+                        builderConfig: {
+                            startCommand: 'node next.js',
+                        } as Service['builderConfig'],
+                    },
+                    'user-1'
+                )
+            )
+
+            expect(store.update).toHaveBeenCalledWith('svc-1', {
+                builderConfig: {
+                    ...storedRunner,
+                    startCommand: 'node next.js',
+                },
+            })
+        })
+
+        it('keeps provider-config keys the form does not render', async () => {
+            const storedProvider = {
+                sourceUrl: 'https://github.com/acme/api',
+                branch: 'main',
+                rootPath: '.',
+                buildContext: '.',
+                dockerfilePath: 'Dockerfile',
+                image: '',
+                autoSyncEnabled: true,
+                webhookEnabled: true,
+                authSecretRef: 'default',
+            }
+            store.findById = vi.fn(() =>
+                Effect.succeed(mockService({ providerConfig: storedProvider }))
+            )
+
+            await run(
+                service.updateService(
+                    'svc-1',
+                    {
+                        providerConfig: {
+                            branch: 'release',
+                        } as Service['providerConfig'],
+                    },
+                    'user-1'
+                )
+            )
+
+            expect(store.update).toHaveBeenCalledWith('svc-1', {
+                providerConfig: { ...storedProvider, branch: 'release' },
+            })
+        })
+
+        it('rejects a config that breaks the runner contract, with the field path', async () => {
+            store.findById = vi.fn(() =>
+                Effect.succeed(
+                    mockService({
+                        builderConfig: {
+                            strategy: 'recreate',
+                            startCommand: 'node server.js',
+                            args: [],
+                            ports: [3000],
+                            volumeMounts: [],
+                            secretRefs: [],
+                            networkMode: 'bridge',
+                            gracefulShutdownSeconds: 20,
+                        },
+                    })
+                )
+            )
+
+            const failing = run(
+                service.updateService(
+                    'svc-1',
+                    { builderConfig: { ports: [0] } as Service['builderConfig'] },
+                    'user-1'
+                )
+            )
+
+            await expect(failing).rejects.toBeInstanceOf(ProjectInvalid)
+            await expect(failing).rejects.toThrow(/builderConfig\.ports/)
+            expect(store.update).not.toHaveBeenCalled()
+        })
+
+        it('leaves the stored configs untouched when the edit names none', async () => {
+            await run(
+                service.updateService('svc-1', { name: 'renamed' }, 'user-1')
+            )
+
+            expect(store.update).toHaveBeenCalledWith('svc-1', {
+                name: 'renamed',
+            })
+        })
     })
 
     // ========================================

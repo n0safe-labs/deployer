@@ -79,7 +79,7 @@ export const publicLaneSchema = z.object({
      * absence of a lane is `lanes.public === null` ("never configured"), which is
      * a different state and the only one that has no edge at all.
      */
-    enabled: z.boolean().default(true),
+    enabled: z.boolean().optional(),
     provider: edgeProviderIdSchema,
     /** Apps are published as `<label>.<domain>`; the edge routes `*.<domain>`. */
     domain: domainSchema,
@@ -157,7 +157,7 @@ export function defaultIngressLanes(
  * nothing, and every reader (routers, exposure, console URLs, DNS) asks here.
  */
 export function publicLaneServing(lanes: IngressLanes): boolean {
-    return lanes.public !== null && lanes.public.enabled
+    return lanes.public !== null && lanes.public.enabled !== false
 }
 
 /** The lanes currently enabled, least-exposed first. `local` is always among them. */

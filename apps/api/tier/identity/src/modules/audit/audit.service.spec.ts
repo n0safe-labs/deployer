@@ -28,7 +28,7 @@ const row = (overrides: Partial<AuditRow> = {}): AuditRow => ({
 
 const page = (rows: AuditRow[], hasMore = false): AuditPage => ({
     data: rows,
-    meta: { limit: 50, hasMore },
+    meta: { total: rows.length, page: 1, pageSize: 50, hasMore },
 })
 
 describe('AuditService', () => {

@@ -1,4 +1,4 @@
-import { and, desc, eq, or, sql } from 'drizzle-orm'
+import { and, desc, eq, ne, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { serviceHealthConfigs } from '@deployer/nest-schema/global/health/health'
@@ -119,6 +119,18 @@ export type NotificationRepositoryShape = {
         readonly serviceId?: unknown
         readonly deploymentId?: unknown
     }) => Effect.Effect<EventContext, StorageFailure>
+    /**
+     * The most recent FAILED run before this one, for the same service.
+     *
+     * `deployment.recovered` is derived from it: a recovery must carry the failed
+     * run's id as its aggregate, because that is the `resourceKey` the failure
+     * opened. A recovery keyed by the new run would resolve nothing and every
+     * later failure would re-alert as new.
+     */
+    readonly findPreviousFailedDeployment: (input: {
+        readonly serviceId: string
+        readonly deploymentId: string
+    }) => Effect.Effect<string | null, StorageFailure>
     /**
      * Project the persisted notification settings onto the managed channels the dispatcher
      * can dedupe (`OBS-020`). Returns how many email recipients the settings name.
@@ -495,6 +507,28 @@ export class NotificationRepository extends Context.Service<
                     serviceName: null,
                 }
             })
+        }
+
+        findPreviousFailedDeployment(input: {
+            readonly serviceId: string
+            readonly deploymentId: string
+        }): ReturnType<
+            NotificationRepositoryShape['findPreviousFailedDeployment']
+        > {
+            return storage(this.database, () =>
+                this.database.db
+                    .select({ id: deployments.id })
+                    .from(deployments)
+                    .where(
+                        and(
+                            eq(deployments.serviceId, input.serviceId),
+                            eq(deployments.status, 'failed'),
+                            ne(deployments.id, input.deploymentId)
+                        )
+                    )
+                    .orderBy(desc(deployments.createdAt))
+                    .limit(1)
+            ).pipe(Effect.map((rows) => rows[0]?.id ?? null))
         }
 
         syncAlertRules(

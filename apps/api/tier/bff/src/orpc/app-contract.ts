@@ -26,6 +26,7 @@ import { oc } from '@orpc/contract'
 import {
     bffAttentionContract,
     bffConsoleContract,
+    bffIncidentContract,
     bffOrchestrationContract,
     setupContract,
     templateContract,
@@ -41,6 +42,10 @@ export const appContract = oc.router({
     // The operations inbox: one derived queue across approvals, admissions,
     // deployments and the edge/mesh, plus the caller's per-user state.
     attention: bffAttentionContract,
+
+    // The incident strip: one object per outage, composed on read from the
+    // notification campaign, the runs, the rollbacks, the notes and one verdict.
+    incident: bffIncidentContract,
 
     // The management console's control panel. Separate from the screens above: those
     // JOIN several services, these expose one and exist because the BFF owns the page.

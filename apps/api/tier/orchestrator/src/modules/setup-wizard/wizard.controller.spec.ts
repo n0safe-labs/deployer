@@ -72,6 +72,8 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
             mocks.state as never,
             {} as never,
             {} as never,
+            {} as never,
+            {} as never,
             {} as never
         )
     })

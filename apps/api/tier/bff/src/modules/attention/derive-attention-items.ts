@@ -30,6 +30,17 @@ export type AttentionSources = {
         createdAt: string
     }[]
     services: readonly { id: string; name: string }[]
+    /**
+     * The fleet registry. `status`/`healthy` describe the registry ROW, not the
+     * machine: a node dead for days still reads `active`, so presence is derived
+     * from `lastSeenAt` only (same rule as the dashboard's `node-presence.ts`).
+     */
+    nodes: readonly {
+        nodeId: string
+        displayName: string | null
+        status: string
+        lastSeenAt: string | null
+    }[]
     deployments: readonly {
         id: string
         serviceId: string
@@ -69,6 +80,13 @@ const SEVERITY_RANK: Record<AttentionItem['severity'], number> = {
 }
 
 /**
+ * A node silent for longer than this is an outage, not a slow heartbeat.
+ * Exported so the producer (`NODE_SILENCE_MS` in the fleet subscriber) and this
+ * derivation cannot drift: the same 5 minutes, one meaning.
+ */
+export const NODE_SILENCE_MS = 5 * 60_000
+
+/**
  * Fold every source into ONE de-duplicated queue.
  *
  * ── WHY DEDUPE BY FINGERPRINT ───────────────────────────────────────────────
@@ -91,7 +109,8 @@ const SEVERITY_RANK: Record<AttentionItem['severity'], number> = {
  */
 export function deriveAttentionItems(
     sources: AttentionSources,
-    firstSeenAt: (fingerprint: string) => string
+    firstSeenAt: (fingerprint: string) => string,
+    nowMs: number = Date.now()
 ): AttentionItem[] {
     const items = new Map<string, AttentionItem>()
 
@@ -102,12 +121,14 @@ export function deriveAttentionItems(
     for (const approval of sources.approvals) {
         add({
             id: `approval:${approval.id}`,
-            fingerprint: `approval:${approval.id}:${approval.approvals}/${approval.requiredApprovals}`,
+            fingerprint: `approval:${approval.id}:${String(approval.approvals)}/${String(approval.requiredApprovals)}`,
             kind: 'approval',
             // A decision that expires blocks an action somebody asked for.
             severity: 'blocking',
             title: `Approve ${approval.permission}`,
-            detail: `${approval.requesterName ?? 'Unknown requester'} · ${approval.approvals}/${approval.requiredApprovals} · expires ${approval.expiresAt.toISOString()}`,
+            detail: `${approval.requesterName ?? 'Unknown requester'} · ${String(approval.approvals)}/${String(approval.requiredApprovals)} · expires ${approval.expiresAt.toISOString()}`,
+            // The inbox filter, not a dialog: the sheet is addressed by the
+            // notification's `?approval=<id>` link (33 §3, route 02 owns it).
             href: '/dashboard/operations?type=approval',
             owner: { capability: 'approval:approve' },
             createdAt: approval.createdAt.toISOString(),
@@ -125,7 +146,7 @@ export function deriveAttentionItems(
             kind: 'admission',
             severity: 'action',
             title: 'Capacity request waiting',
-            detail: `${cpu} vCPU / ${memory} GiB${admission.requestedServerNodeId === null ? '' : ` on ${admission.requestedServerNodeId}`}`,
+            detail: `${String(cpu)} vCPU / ${String(memory)} GiB${admission.requestedServerNodeId === null ? '' : ` on ${admission.requestedServerNodeId}`}`,
             // The decision needs a reviewer note and a placement node, so the row
             // links to the panel that can take them instead of approving inline.
             href: '/dashboard/nodes',
@@ -176,13 +197,42 @@ export function deriveAttentionItems(
         })
     }
 
+    // A node that stops answering is the most common outage and the one nobody
+    // used to hear about. The fingerprint is the node, not the minute: it enters
+    // once and disappears when the node reports again.
+    for (const node of sources.nodes) {
+        if (node.status === 'revoked') continue
+        if (node.lastSeenAt === null) continue
+        const lastSeen = Date.parse(node.lastSeenAt)
+        if (Number.isNaN(lastSeen) || nowMs - lastSeen <= NODE_SILENCE_MS)
+            continue
+        const silentMinutes = Math.max(
+            1,
+            Math.round((nowMs - lastSeen) / 60_000)
+        )
+        add({
+            id: `node:${node.nodeId}`,
+            fingerprint: `node:${node.nodeId}:silent`,
+            kind: 'node',
+            severity: 'action',
+            title: `${node.displayName ?? node.nodeId} — not answering`,
+            detail: `No report for ${String(silentMinutes)} min (last: ${node.lastSeenAt}). The registry still lists it as ${node.status}.`,
+            href: `/dashboard/nodes/${encodeURIComponent(node.nodeId)}`,
+            owner: { capability: 'node:operate' },
+            // The condition began one threshold after the last evidence.
+            createdAt: new Date(lastSeen + NODE_SILENCE_MS).toISOString(),
+            seenAt: null,
+            snoozedUntil: null,
+        })
+    }
+
     const edge = sources.ingress?.edge.active
     if (
         edge !== null &&
         edge !== undefined &&
         edge.status.health !== 'healthy'
     ) {
-        const fingerprint = `edge:${edge.providerId}:${edge.status.health}:${edge.status.provisioned}`
+        const fingerprint = `edge:${edge.providerId}:${edge.status.health}:${String(edge.status.provisioned)}`
         add({
             id: `edge:${edge.providerId}`,
             fingerprint,
@@ -202,7 +252,7 @@ export function deriveAttentionItems(
     }
 
     const mesh = sources.ingress?.mesh
-    if (mesh !== null && mesh !== undefined) {
+    if (mesh !== undefined) {
         if (mesh.lastError !== null && mesh.lastError.length > 0) {
             const fingerprint = `mesh:error:${mesh.lastError}`
             add({

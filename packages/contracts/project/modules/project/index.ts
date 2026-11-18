@@ -38,6 +38,13 @@ import {
     projectDeleteEnvironmentContract,
     projectCloneEnvironmentContract,
 } from './environments'
+import {
+    projectListEnvironmentVariablesContract,
+    projectCreateEnvironmentVariableContract,
+    projectUpdateEnvironmentVariableContract,
+    projectDeleteEnvironmentVariableContract,
+    projectResolveEnvironmentVariablesContract,
+} from './environment-variables'
 import { projectFindByIdContract } from './findById'
 import { projectListContract } from './list'
 import {
@@ -85,6 +92,12 @@ export const projectContract = oc
         updateEnvironment: projectUpdateEnvironmentContract,
         deleteEnvironment: projectDeleteEnvironmentContract,
         cloneEnvironment: projectCloneEnvironmentContract,
+        // Environment variables (the per-environment layer of project → env → service)
+        listEnvironmentVariables: projectListEnvironmentVariablesContract,
+        createEnvironmentVariable: projectCreateEnvironmentVariableContract,
+        updateEnvironmentVariable: projectUpdateEnvironmentVariableContract,
+        deleteEnvironmentVariable: projectDeleteEnvironmentVariableContract,
+        resolveEnvironmentVariables: projectResolveEnvironmentVariablesContract,
         // Service × environment links (which services participate in which env)
         listServiceEnvironmentLinks: projectListServiceEnvironmentLinksContract,
         upsertServiceEnvironmentLink:
@@ -132,6 +145,7 @@ export * from './update'
 export * from './delete'
 export * from './collaborators'
 export * from './environments'
+export * from './environment-variables'
 export * from './service-environment-links'
 export * from './templates'
 export * from './config'

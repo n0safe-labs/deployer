@@ -31,6 +31,7 @@ export const attentionKindSchema = z.enum([
     'approval',
     'admission',
     'deployment',
+    'node',
     'edge',
     'mesh',
 ])

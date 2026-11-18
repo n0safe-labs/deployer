@@ -10,11 +10,7 @@ import { useGitHubApps } from '@/domains/github-apps/hooks'
 import { useProjectList } from '@/domains/project/hooks'
 import { useIngress } from '@/domains/reachability/hooks'
 import { cn } from '@/lib/utils'
-import {
-    AuthDashboardAdminProvidersCodeGithub,
-    AuthDashboardNetworkDns,
-    AuthDashboardProjects,
-} from '@/routes'
+import { AuthDashboardNetworkDns, AuthDashboardProjects } from '@/routes'
 
 import {
     ONBOARDING_DISMISSED_KEY,
@@ -47,13 +43,10 @@ function subscribeDismissed(onChange: () => void): () => void {
 
 function StepLink({ step }: { step: OnboardingStep }) {
     if (step.done) return null
-    if (step.id === 'git') {
-        return (
-            <AuthDashboardAdminProvidersCodeGithub.Link className="text-primary text-xs font-medium hover:underline">
-                Connect GitHub
-            </AuthDashboardAdminProvidersCodeGithub.Link>
-        )
-    }
+    // No link for the git step: the provider hub (`/admin/providers`) is deleted
+    // and `/settings/integrations` is a wave-2 route. The sentence names the step;
+    // the checklist never offers a destination that does not exist.
+    if (step.id === 'git') return null
     if (step.id === 'domain') {
         return (
             <AuthDashboardNetworkDns.Link className="text-primary text-xs font-medium hover:underline">

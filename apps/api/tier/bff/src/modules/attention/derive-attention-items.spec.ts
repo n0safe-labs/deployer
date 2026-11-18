@@ -13,6 +13,7 @@ const sources = (
     approvals: [],
     admissions: [],
     services: [],
+    nodes: [],
     deployments: [],
     ingress: {
         edge: { active: null },
@@ -146,5 +147,76 @@ describe('deriveAttentionItems', () => {
         expect(items.find((item) => item.id === 'mesh:error')?.createdAt).toBe(
             FIRST_SEEN
         )
+    })
+})
+
+describe('deriveAttentionItems — node silence', () => {
+    const NOW = Date.parse('2026-11-17T10:00:00.000Z')
+
+    const node = (
+        nodeId: string,
+        lastSeenAt: string | null,
+        status = 'active'
+    ) => ({ nodeId, displayName: `${nodeId}.local`, status, lastSeenAt })
+
+    it('admits one row per node silent past five minutes', () => {
+        const items = deriveAttentionItems(
+            sources({
+                nodes: [
+                    node('n1', '2026-11-17T09:52:00.000Z'),
+                    node('n2', '2026-11-17T09:58:00.000Z'),
+                ],
+            }),
+            firstSeen,
+            NOW
+        )
+
+        expect(items).toHaveLength(1)
+        expect(items[0]).toMatchObject({
+            kind: 'node',
+            fingerprint: 'node:n1:silent',
+            href: '/dashboard/nodes/n1',
+            severity: 'action',
+        })
+        expect(items[0]?.detail).toContain('8 min')
+    })
+
+    it('keeps the fingerprint stable across reads, so it is one queue entry', () => {
+        const derive = (nowMs: number) =>
+            deriveAttentionItems(
+                sources({ nodes: [node('n1', '2026-11-17T09:52:00.000Z')] }),
+                firstSeen,
+                nowMs
+            )
+        const first = derive(NOW)
+        const later = derive(NOW + 30 * 60_000)
+
+        expect(first[0]?.fingerprint).toBe(later[0]?.fingerprint)
+        expect(first[0]?.id).toBe('node:n1')
+    })
+
+    it('drops the row when the node reports again', () => {
+        const items = deriveAttentionItems(
+            sources({ nodes: [node('n1', '2026-11-17T09:59:30.000Z')] }),
+            firstSeen,
+            NOW
+        )
+
+        expect(items).toEqual([])
+    })
+
+    it('ignores a revoked node and a node that never reported', () => {
+        const items = deriveAttentionItems(
+            sources({
+                nodes: [
+                    node('n1', '2026-11-01T00:00:00.000Z', 'revoked'),
+                    node('n2', null),
+                ],
+            }),
+            firstSeen,
+            NOW
+        )
+
+        expect(items).toEqual([])
     })
 })

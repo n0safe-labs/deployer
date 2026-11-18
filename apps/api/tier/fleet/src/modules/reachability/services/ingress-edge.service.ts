@@ -417,7 +417,7 @@ export class IngressEdgeService extends Context.Service<
 
                 // 1. The new edge must exist before the lanes claim it. A paused lane
                 //    provisions nothing: its edge already exists and stays as it is.
-                if (lanes.public !== null && lanes.public.enabled) {
+                if (lanes.public !== null && lanes.public.enabled !== false) {
                     const resolved = yield* publicEdge.resolve(lanes)
                     if (resolved === null) {
                         return yield* new FleetInvalid({

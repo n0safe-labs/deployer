@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto'
 
-import { and, asc, count, desc, eq, ilike, inArray, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, ilike, inArray, ne, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { environmentRulesSchema } from '@deployer/contracts-entities'
@@ -13,6 +13,7 @@ import {
 } from '@deployer/nest-schema/global/project/deployment'
 import {
     environments,
+    environmentVariables,
     variableTemplates,
     serviceEnvironments,
 } from '@deployer/nest-schema/global/project/environment'
@@ -39,7 +40,10 @@ import type {
     CollaboratorUpdateInput,
     EnvironmentCreateInput,
     EnvironmentUpdateInput,
+    EnvironmentVariableCreateInput,
+    EnvironmentVariableUpdateInput,
     ProjectCreateInput,
+    ProjectStats,
     ProjectUpdateInput,
     TemplateCreateInput,
     TemplateUpdateInput,
@@ -371,75 +375,137 @@ export class ProjectStoreImpl {
     // PROJECT STATISTICS
     // ========================================
 
-    getProjectStats(id: string) {
+    /**
+     * Per-project aggregates for a page of projects, in four grouped queries.
+     *
+     * The count is a property of the project, never of a loaded window: a project
+     * with 250 services reports 250 even when the page holds 20 rows. `members`
+     * counts the owner too (the owner is on the project row, not a collaborator
+     * row), so the team table can size itself from the same payload.
+     */
+    getProjectStatsMany(ids: readonly string[]) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [serviceCountRow] = await db
-                    .select({ count: count() })
-                    .from(services)
-                    .where(eq(services.projectId, id))
+            return yield* attempt(
+                async (): Promise<Map<string, ProjectStats>> => {
+                    const stats = new Map<string, ProjectStats>()
+                    for (const id of ids) {
+                        stats.set(id, {
+                            _count: {
+                                services: 0,
+                                environments: 0,
+                                members: 1,
+                            },
+                            latestDeployment: null,
+                        })
+                    }
+                    if (ids.length === 0) return stats
 
-                const [collaboratorCountRow] = await db
-                    .select({ count: count() })
-                    .from(projectCollaborators)
-                    .where(eq(projectCollaborators.projectId, id))
+                    const [
+                        serviceRows,
+                        environmentRows,
+                        collaboratorRows,
+                        latestRows,
+                    ] = await Promise.all([
+                        db
+                            .select({
+                                projectId: services.projectId,
+                                value: count(),
+                            })
+                            .from(services)
+                            .where(inArray(services.projectId, [...ids]))
+                            .groupBy(services.projectId),
+                        db
+                            .select({
+                                projectId: environments.projectId,
+                                value: count(),
+                            })
+                            .from(environments)
+                            .where(inArray(environments.projectId, [...ids]))
+                            .groupBy(environments.projectId),
+                        // Members = collaborators + the owner. The owner is the
+                        // project row's `ownerId`, so a stray `owner` collaborator
+                        // row (a transfer keeps one) is not counted twice.
+                        db
+                            .select({
+                                projectId: projectCollaborators.projectId,
+                                value: count(),
+                            })
+                            .from(projectCollaborators)
+                            .innerJoin(
+                                projects,
+                                eq(projects.id, projectCollaborators.projectId)
+                            )
+                            .where(
+                                and(
+                                    inArray(
+                                        projectCollaborators.projectId,
+                                        [...ids]
+                                    ),
+                                    ne(
+                                        projectCollaborators.userId,
+                                        projects.ownerId
+                                    )
+                                )
+                            )
+                            .groupBy(projectCollaborators.projectId),
+                        db
+                            .selectDistinctOn([services.projectId], {
+                                projectId: services.projectId,
+                                id: deployments.id,
+                                status: deployments.status,
+                                createdAt: deployments.createdAt,
+                            })
+                            .from(deployments)
+                            .innerJoin(
+                                services,
+                                eq(services.id, deployments.serviceId)
+                            )
+                            .where(inArray(services.projectId, [...ids]))
+                            .orderBy(
+                                services.projectId,
+                                desc(deployments.createdAt)
+                            ),
+                    ])
 
-                // Get deployment count via services
-                const projectServiceIds = await db
-                    .select({ id: services.id })
-                    .from(services)
-                    .where(eq(services.projectId, id))
-
-                let deploymentCount = 0
-                type DeploymentStatus =
-                    | 'pending'
-                    | 'queued'
-                    | 'building'
-                    | 'deploying'
-                    | 'success'
-                    | 'failed'
-                    | 'cancelled'
-                let latestDeployment: {
-                    id: string
-                    status: DeploymentStatus
-                    createdAt: string
-                } | null = null
-
-                if (projectServiceIds.length > 0) {
-                    const ids = projectServiceIds.map((s) => s.id)
-
-                    const [deploymentCountRow] = await db
-                        .select({ count: count() })
-                        .from(deployments)
-                        .where(inArray(deployments.serviceId, ids))
-                    deploymentCount = deploymentCountRow?.count ?? 0
-
-                    const [latestRow] = await db
-                        .select()
-                        .from(deployments)
-                        .where(inArray(deployments.serviceId, ids))
-                        .orderBy(desc(deployments.createdAt))
-                        .limit(1)
-
-                    if (latestRow) {
-                        latestDeployment = {
-                            id: latestRow.id,
-                            status: latestRow.status,
-                            createdAt: latestRow.createdAt.toISOString(),
+                    for (const row of serviceRows) {
+                        const entry = stats.get(row.projectId)
+                        if (entry) entry._count.services = row.value
+                    }
+                    for (const row of environmentRows) {
+                        const entry = stats.get(row.projectId)
+                        if (entry)
+                            entry._count.environments = row.value
+                    }
+                    for (const row of collaboratorRows) {
+                        const entry = stats.get(row.projectId)
+                        if (entry)
+                            entry._count.members = row.value + 1
+                    }
+                    for (const row of latestRows) {
+                        const entry = stats.get(row.projectId)
+                        if (entry) {
+                            entry.latestDeployment = {
+                                id: row.id,
+                                status: row.status,
+                                createdAt: row.createdAt.toISOString(),
+                            }
                         }
                     }
+                    return stats
                 }
+            )
+        })
+    }
 
-                return {
-                    _count: {
-                        services: serviceCountRow?.count ?? 0,
-                        deployments: deploymentCount,
-                        collaborators: collaboratorCountRow?.count ?? 0,
-                    },
-                    latestDeployment,
+    getProjectStats(id: string) {
+        return Effect.map(this.getProjectStatsMany([id]), (stats) => {
+            return (
+                stats.get(id) ?? {
+                    _count: { services: 0, environments: 0, members: 1 },
+                    latestDeployment: null,
                 }
-            })
+            )
         })
     }
 
@@ -552,10 +618,11 @@ export class ProjectStoreImpl {
      * Move `ownerId` from one member to another, in one transaction.
      *
      * The two facts move TOGETHER: the project row's `ownerId` and the membership
-     * rows. The previous owner keeps access as `maintainer` (a hand-over is not an
-     * eviction), and the new owner's collaborator row is dropped — ownership is the
-     * project row, so keeping a `maintainer` row beside it would be a second,
-     * contradictory statement of the same fact.
+     * rows. Every member stays VISIBLE: the new owner keeps their collaborator row
+     * (promoted to `owner` so the team table agrees with `ownerId`) and the previous
+     * owner keeps access as `maintainer` — a hand-over is not an eviction, and
+     * dropping the target's row made the owner disappear from the team list
+     * (`P1-11`).
      */
     transferOwnership(
         projectId: string,
@@ -582,16 +649,39 @@ export class ProjectStoreImpl {
                     // rather than demoting the wrong person.
                     if (!updated) return undefined
 
-                    yield* database.use((tx) =>
+                    // Keep the new owner's row and make it agree with `ownerId`: a hand-over
+                    // must not render as the target disappearing from the team list.
+                    const promoted = yield* database.use((tx) =>
                         tx
-                            .delete(projectCollaborators)
+                            .update(projectCollaborators)
+                            .set({ role: 'owner', updatedAt: new Date() })
                             .where(
                                 and(
                                     eq(projectCollaborators.projectId, projectId),
                                     eq(projectCollaborators.userId, toUserId)
                                 )
                             )
+                            .returning({ id: projectCollaborators.id })
                     )
+                    // A legacy project may have no row for the target; insert one so the
+                    // owner is always listed (ownership is a row fact, but the team table
+                    // reads members).
+                    if (promoted.length === 0) {
+                        yield* database.use((tx) =>
+                            tx.insert(projectCollaborators).values({
+                                id: randomUUID(),
+                                projectId,
+                                userId: toUserId,
+                                role: 'owner',
+                                permissions: null,
+                                invitedBy: fromUserId,
+                                invitedAt: new Date(),
+                                acceptedAt: new Date(),
+                                createdAt: new Date(),
+                                updatedAt: new Date(),
+                            })
+                        )
+                    }
 
                     yield* database.use((tx) =>
                         tx
@@ -779,6 +869,7 @@ export class ProjectStoreImpl {
                         trigger: data.trigger ?? null,
                         status: 'pending',
                         isActive: true,
+                        requireApproval: data.requireApproval ?? false,
                         domainConfig: data.domainConfig ?? null,
                         deploymentConfig: data.deploymentConfig ?? null,
                         metadata: data.metadata ?? null,
@@ -817,6 +908,8 @@ export class ProjectStoreImpl {
                 if (data.trigger !== undefined) updates.trigger = data.trigger
                 if (data.type !== undefined) updates.type = data.type
                 if (data.isActive !== undefined) updates.isActive = data.isActive
+                if (data.requireApproval !== undefined)
+                    updates.requireApproval = data.requireApproval
                 if (data.description !== undefined)
                     updates.description = data.description
                 if (data.domainConfig !== undefined)
@@ -843,6 +936,167 @@ export class ProjectStoreImpl {
                 await db
                     .delete(environments)
                     .where(eq(environments.id, environmentId))
+            })
+        })
+    }
+
+    // ========================================
+    // ENVIRONMENT VARIABLES
+    // ========================================
+
+    /** Every stored variable of one environment. Values arrive DECRYPTED by the codec. */
+    findEnvironmentVariables(environmentId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () =>
+                db
+                    .select()
+                    .from(environmentVariables)
+                    .where(
+                        eq(environmentVariables.environmentId, environmentId)
+                    )
+                    .orderBy(asc(environmentVariables.key))
+            )
+        })
+    }
+
+    /** One variable, scoped to its environment so a foreign id is a not-found. */
+    findEnvironmentVariableById(
+        environmentId: string,
+        variableId: string
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select()
+                    .from(environmentVariables)
+                    .where(
+                        and(
+                            eq(environmentVariables.id, variableId),
+                            eq(
+                                environmentVariables.environmentId,
+                                environmentId
+                            )
+                        )
+                    )
+                    .limit(1)
+                return row ?? null
+            })
+        })
+    }
+
+    findEnvironmentVariableByKey(environmentId: string, key: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select({ id: environmentVariables.id })
+                    .from(environmentVariables)
+                    .where(
+                        and(
+                            eq(environmentVariables.environmentId, environmentId),
+                            eq(environmentVariables.key, key)
+                        )
+                    )
+                    .limit(1)
+                return row ?? null
+            })
+        })
+    }
+
+    createEnvironmentVariable(data: EnvironmentVariableCreateInput) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .insert(environmentVariables)
+                    .values({
+                        id: randomUUID(),
+                        environmentId: data.environmentId,
+                        key: data.key,
+                        value: data.value,
+                        isSecret: data.isSecret,
+                        description: data.description ?? null,
+                        category: data.category ?? null,
+                        createdBy: data.createdBy,
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    })
+                    .returning()
+                return row ?? null
+            })
+        })
+    }
+
+    updateEnvironmentVariable(
+        variableId: string,
+        data: EnvironmentVariableUpdateInput
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const updates: Partial<
+                    typeof environmentVariables.$inferInsert
+                > = { updatedAt: new Date() }
+                if (data.key !== undefined) updates.key = data.key
+                if (data.value !== undefined) updates.value = data.value
+                if (data.isSecret !== undefined)
+                    updates.isSecret = data.isSecret
+                if (data.description !== undefined)
+                    updates.description = data.description
+                if (data.category !== undefined)
+                    updates.category = data.category
+
+                const [row] = await db
+                    .update(environmentVariables)
+                    .set(updates)
+                    .where(eq(environmentVariables.id, variableId))
+                    .returning()
+                return row ?? null
+            })
+        })
+    }
+
+    deleteEnvironmentVariable(variableId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            yield* attempt(async () => {
+                await db
+                    .delete(environmentVariables)
+                    .where(eq(environmentVariables.id, variableId))
+            })
+        })
+    }
+
+    /** The project layer of the resolution order (seeded defaults). */
+    findProjectDefaultEnvironmentVariables(projectId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select({ settings: projects.settings })
+                    .from(projects)
+                    .where(eq(projects.id, projectId))
+                    .limit(1)
+                return row?.settings?.defaultEnvironmentVariables ?? null
+            })
+        })
+    }
+
+    /** The service layer of the resolution order (the service being deployed). */
+    findServiceEnvironmentVariables(serviceId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select({
+                        environmentVariables: services.environmentVariables,
+                    })
+                    .from(services)
+                    .where(eq(services.id, serviceId))
+                    .limit(1)
+                return row?.environmentVariables ?? null
             })
         })
     }

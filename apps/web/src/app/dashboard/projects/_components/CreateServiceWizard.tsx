@@ -13,7 +13,6 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/dialog'
 
 import { useCreateServiceForm } from './CreateService.hook'
-import type { CreateServiceOptions } from './CreateService.flow'
 import { RunnerDetectionProvider } from './steps/runner-detection-context'
 import { validateStep } from './steps/step-validation'
 import { StepAdvanced } from './steps/StepAdvanced'
@@ -25,6 +24,11 @@ import { StepProvider } from './steps/StepProvider'
 import { StepReview } from './steps/StepReview'
 import { StepRunner } from './steps/StepRunner'
 import { StepRuntime } from './steps/StepRuntime'
+
+import type {
+    CreateServiceOptions,
+    CreateServiceResult,
+} from './CreateService.flow'
 
 /* ─── Step config ─── */
 
@@ -140,11 +144,11 @@ interface CreateServiceWizardProps {
     open: boolean
     onOpenChange: (open: boolean) => void
     projectId: string
-    /** Returns false when nothing was created, so the form keeps its input. */
+    /** Returns `null` when nothing was created, so the form keeps its input. */
     onConfirm: (
         data: unknown,
         options: CreateServiceOptions
-    ) => Promise<boolean>
+    ) => Promise<CreateServiceResult | null>
     creating: boolean
 }
 
@@ -161,30 +165,36 @@ function WizardDialog({
     onConfirm: CreateServiceWizardProps['onConfirm']
     creating: boolean
 }) {
-    /** Which final action was chosen — starts as "deploy", the journey's default. */
-    const deployAfterCreate = useRef(true)
-    /** Set by `onConfirm`, so a failed create does not wipe the form. */
-    const created = useRef(false)
+    /** The intent of the submit in flight — set only by an explicit button click. */
+    const deployAfterCreate = useRef(false)
+    /** Set by `onConfirm`: whether the gesture produced a service. */
+    const created = useRef<boolean>(false)
+    /** Read through here: a direct read after the reset is narrowed to `false`. */
+    const didCreate = () => created.current
     const form = useCreateServiceForm(async (data) => {
-        created.current = await onConfirm(data, {
+        const result = await onConfirm(data, {
             deployAfterCreate: deployAfterCreate.current,
         })
+        created.current = result !== null
     })
     const [step, setStep] = useState(0)
 
     const handleReset = () => {
         setStep(0)
-        deployAfterCreate.current = true
+        deployAfterCreate.current = false
+        created.current = false
         form.reset()
     }
     const handleClose = () => {
         onOpenChange(false)
         handleReset()
     }
-    const handleConfirm = async () => {
+    /** The only path to a create request: an explicit click that names its intent. */
+    const handleConfirm = async (deploy: boolean) => {
+        deployAfterCreate.current = deploy
         created.current = false
         await form.handleSubmit()
-        if (created.current) handleReset()
+        if (didCreate()) handleClose()
     }
 
     return (
@@ -243,14 +253,13 @@ function WizardDialog({
                         return (
                             <form
                                 noValidate
+                                aria-label="Create service"
+                                // Enter in any field is a no-op: only an explicit Next or
+                                // Create button submits. There is no `type="submit"`
+                                // control, so implicit submission must not advance a step
+                                // or create anything (D7).
                                 onSubmit={(e) => {
                                     e.preventDefault()
-                                    if (nextDisabled) return
-                                    if (isLast) {
-                                        void handleConfirm()
-                                    } else {
-                                        setStep(safeStep + 1)
-                                    }
                                 }}
                             >
                                 <DialogHeader className="space-y-2 border-b px-6 py-4 text-left">
@@ -325,9 +334,12 @@ function WizardDialog({
                                         </Button>
                                         {!isLast ? (
                                             <Button
-                                                type="submit"
+                                                type="button"
                                                 size="sm"
                                                 disabled={nextDisabled}
+                                                onClick={() => {
+                                                    setStep(safeStep + 1)
+                                                }}
                                             >
                                                 Next{' '}
                                                 <ChevronRight className="ml-1 size-4" />
@@ -342,22 +354,21 @@ function WizardDialog({
                                                         creating || nextDisabled
                                                     }
                                                     onClick={() => {
-                                                        deployAfterCreate.current =
+                                                        void handleConfirm(
                                                             false
-                                                        void handleConfirm()
+                                                        )
                                                     }}
                                                 >
                                                     Create only
                                                 </Button>
                                                 <Button
-                                                    type="submit"
+                                                    type="button"
                                                     size="sm"
                                                     disabled={
                                                         creating || nextDisabled
                                                     }
                                                     onClick={() => {
-                                                        deployAfterCreate.current =
-                                                            true
+                                                        void handleConfirm(true)
                                                     }}
                                                 >
                                                     {creating

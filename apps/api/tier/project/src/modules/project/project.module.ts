@@ -5,6 +5,8 @@ import {
     EnvironmentScope,
     ProjectScope,
 } from '@deployer/nest-effect'
+import { installScopeCapabilitySource } from '@deployer/shared/core/authz/access-policy'
+import { ProjectScopeCapabilitySource } from '@deployer/shared/core/authz/project-scope-capability.source'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
 import {
     PlatformSecret,
@@ -87,6 +89,20 @@ export class ProjectDomainModule extends createModuleContext(
                 provide: EnvironmentScope,
                 useFactory: (database: DatabaseShape) =>
                     new EnvironmentScopeLive(database),
+                inject: [DatabasePort],
+            },
+            // The capability half of the same plugin (`SEC-059`): installs the project-membership source into the
+            // process policy so a project-scoped decision can resolve `owner`/`maintainer`/… from these tables. A
+            // provider factory runs during bootstrap, before the first request.
+            {
+                provide: ProjectScopeCapabilitySource,
+                useFactory: (database: DatabaseShape) => {
+                    const source = new ProjectScopeCapabilitySource.live(
+                        database
+                    )
+                    installScopeCapabilitySource(source)
+                    return source
+                },
                 inject: [DatabasePort],
             },
             {

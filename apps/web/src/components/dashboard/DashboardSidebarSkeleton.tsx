@@ -1,22 +1,11 @@
 'use client'
 
 import {
-    Home,
-    LayoutDashboard,
-    FolderKanban,
-    Server,
-    Rocket,
-    UserCircle,
-} from 'lucide-react'
-
-import {
     Sidebar,
     SidebarContent,
     SidebarFooter,
     SidebarGroup,
     SidebarGroupContent,
-    SidebarGroupLabel,
-    SidebarHeader,
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
@@ -25,97 +14,67 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/sidebar'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
-import { Home as HomeRoute } from '@/routes'
+import { SidebarBrand, RailRow, SectionLabel } from './DashboardSidebar'
+import { visibleHomeRows, visibleSections } from './sections'
 
 /**
- * DashboardSidebarSkeleton - Static skeleton for the dashboard sidebar
+ * DashboardSidebarSkeleton — the rail without a session.
  *
- * Used as a Suspense fallback during prerendering when useSession() is not available.
- * Shows the basic structure without session-dependent content like:
- * - Admin section (requires role check)
- * - User avatar and info in footer
+ * It renders the SAME catalogue rows, labels and links as the live rail, only
+ * without active state, the queue badge and the capability-gated rows: with an
+ * empty capability set, `visibleSections([])` is exactly the set every signed-in
+ * session sees. Hydration therefore only ever ADDS rows (Access, Secrets,
+ * Integrations) — never renames one, which is the `/dashboard`
+ * "Dashboard → Command center" swap the audit found.
  */
 export function DashboardSidebarSkeleton() {
+    const homeRows = visibleHomeRows([])
+    const sections = visibleSections([])
+
     return (
         <Sidebar collapsible="icon">
-            {/* Header */}
-            <SidebarHeader>
-                <SidebarMenu>
-                    <SidebarMenuItem>
-                        <SidebarMenuButton size="lg" asChild>
-                            <HomeRoute.Link>
-                                <div className="bg-primary text-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
-                                    <Home className="size-4" />
-                                </div>
-                                <div className="flex flex-col gap-0.5 leading-none">
-                                    <span className="font-semibold">
-                                        Dashboard
-                                    </span>
-                                    <span className="text-muted-foreground text-xs">
-                                        Manage your workspace
-                                    </span>
-                                </div>
-                            </HomeRoute.Link>
-                        </SidebarMenuButton>
-                    </SidebarMenuItem>
-                </SidebarMenu>
-            </SidebarHeader>
+            <SidebarBrand />
 
             <SidebarContent>
-                {/* Main Navigation - Static items */}
                 <SidebarGroup>
-                    <SidebarGroupLabel>Navigation</SidebarGroupLabel>
                     <SidebarGroupContent>
                         <SidebarMenu>
-                            <SidebarMenuItem>
-                                <SidebarMenuButton tooltip="Overview">
-                                    <LayoutDashboard />
-                                    <span>Overview</span>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            <SidebarMenuItem>
-                                <SidebarMenuButton tooltip="Projects">
-                                    <FolderKanban />
-                                    <span>Projects</span>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            <SidebarMenuItem>
-                                <SidebarMenuButton tooltip="Services">
-                                    <Server />
-                                    <span>Services</span>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            <SidebarMenuItem>
-                                <SidebarMenuButton tooltip="Deployments">
-                                    <Rocket />
-                                    <span>Deployments</span>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
+                            {homeRows.map((row) => (
+                                <RailRow
+                                    key={row.id}
+                                    destination={row}
+                                    pathname=""
+                                    live={false}
+                                />
+                            ))}
                         </SidebarMenu>
                     </SidebarGroupContent>
                 </SidebarGroup>
 
-                {/* Admin Section - Hidden in skeleton (requires session) */}
+                <SidebarSeparator />
 
-                {/* Account Section */}
-                <SidebarGroup>
-                    <SidebarGroupLabel>Account</SidebarGroupLabel>
-                    <SidebarGroupContent>
-                        <SidebarMenu>
-                            <SidebarMenuItem>
-                                <SidebarMenuButton tooltip="Profile">
-                                    <UserCircle />
-                                    <span>Profile</span>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
-                        </SidebarMenu>
-                    </SidebarGroupContent>
-                </SidebarGroup>
+                {sections.map((section) => (
+                    <SidebarGroup key={section.id}>
+                        <SectionLabel section={section} />
+                        <SidebarGroupContent>
+                            <SidebarMenu>
+                                {section.items.map((item) => (
+                                    <RailRow
+                                        key={item.id}
+                                        destination={item}
+                                        pathname=""
+                                        live={false}
+                                    />
+                                ))}
+                            </SidebarMenu>
+                        </SidebarGroupContent>
+                    </SidebarGroup>
+                ))}
             </SidebarContent>
 
             <SidebarSeparator />
 
-            {/* User Footer - Loading skeleton */}
+            {/* Only the session-dependent footer is a placeholder: there is no user yet. */}
             <SidebarFooter>
                 <SidebarMenu>
                     <SidebarMenuItem>

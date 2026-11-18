@@ -194,6 +194,14 @@ export class DeploymentDelegationController {
 		});
 	}
 
+	@Implement(deploymentContract.probeHealth)
+	probeHealth() {
+		return procedure(deploymentContract.probeHealth).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("runtime", deploymentContract).probeHealth(input);
+		});
+	}
+
 	@Implement(deploymentContract.getRollbackHistory)
 	getRollbackHistory() {
 		return procedure(deploymentContract.getRollbackHistory).effect(function* ({ input }) {

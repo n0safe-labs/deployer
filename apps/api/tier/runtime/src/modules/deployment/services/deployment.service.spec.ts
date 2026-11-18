@@ -91,6 +91,7 @@ describe('DeploymentService', () => {
     let mockDomainRoutingService: any
     let mockRuntimeConfigurationAccessor: any
     let mockIngressRefresher: any
+    let mockApprovalRequire: any
 
     const now = '2024-01-01T00:00:00.000Z'
 
@@ -282,6 +283,7 @@ describe('DeploymentService', () => {
             getRuntimeConfigurationSeed: vi.fn(),
             getServiceDependencies: vi.fn(),
             resolveEnvironmentId: vi.fn().mockResolvedValue('env-prod-1'),
+            findEnvironmentById: vi.fn(),
         }
 
         mockProjectAccessService = {
@@ -399,8 +401,9 @@ describe('DeploymentService', () => {
                     )
                 ),
         }
-        const workflow = makeDeploymentExecutionWorkflow({
-            deploymentRepository: mockRepository,
+        // Approval has its own describe below; every other trigger runs as approved.
+        mockApprovalRequire = vi.fn(() => Effect.void)
+        const workflow = makeDeploymentExecutionWorkflow({            deploymentRepository: mockRepository,
             runtimeRunnerRegistry: new RuntimeRunnerRegistry.live(),
             host: runnerHost as never,
             deploymentEventService: mockDeploymentEventService,
@@ -434,8 +437,8 @@ describe('DeploymentService', () => {
                 runUnwrapped: (effect: Effect.Effect<unknown>) =>
                     runPromiseUnwrapped(effect),
             } as never,
-            // Approval has its own spec; this suite's deploys are assumed approved.
-            approvalGuard: { require: () => Effect.void },
+            // Approval has its own describe below; every other trigger runs as approved.
+            approvalGuard: { require: mockApprovalRequire },
         })
         service = awaitable(built)
         vi.clearAllMocks()
@@ -1475,6 +1478,101 @@ describe('DeploymentService', () => {
                 service.triggerDeployment(input, 'user-1')
             ).rejects.toThrow(RuntimeInvalid)
             expect(mockRepository.create).not.toHaveBeenCalled()
+        })
+    })
+
+    /**
+     * The approval gate is the environment's own rule (`require_approval`), not a test
+     * on the environment's NAME. It used to be unread: the mapper selected
+     * `environments.securitySettings`, a column that only exists on
+     * `environment_templates`, so the value was always `undefined`.
+     */
+    describe('approval gate', () => {
+        beforeEach(() => {
+            mockRepository.create.mockResolvedValue(mockDeployment)
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+        })
+
+        it('requires an approval for a custom environment that sets requireApproval', async () => {
+            mockRepository.findEnvironmentById.mockResolvedValue({
+                id: 'env-qa-1',
+                projectId: 'proj-1',
+                name: 'qa',
+                kind: 'stable',
+                requireApproval: true,
+            })
+
+            await service.triggerDeployment(
+                {
+                    serviceId: 'service-1',
+                    environmentId: 'env-qa-1',
+                    source: {
+                        sourceType: 'github',
+                        repositoryUrl: 'https://github.com/acme/repo',
+                        branch: 'main',
+                    },
+                } as any,
+                'user-1'
+            )
+
+            expect(mockApprovalRequire).toHaveBeenCalledWith(
+                'user-1',
+                'deployment:create',
+                'deployment.create',
+                ['service-1']
+            )
+        })
+
+        it('does not require an approval for a non-production environment that does not set it', async () => {
+            mockRepository.findEnvironmentById.mockResolvedValue({
+                id: 'env-qa-2',
+                projectId: 'proj-1',
+                name: 'qa',
+                kind: 'stable',
+                requireApproval: false,
+            })
+
+            await service.triggerDeployment(
+                {
+                    serviceId: 'service-1',
+                    environmentId: 'env-qa-2',
+                    source: {
+                        sourceType: 'github',
+                        repositoryUrl: 'https://github.com/acme/repo',
+                        branch: 'main',
+                    },
+                } as any,
+                'user-1'
+            )
+
+            expect(mockApprovalRequire).not.toHaveBeenCalled()
+        })
+
+        it('still requires an approval for the legacy production name without a row rule', async () => {
+            mockRepository.findEnvironmentById.mockResolvedValue({
+                id: 'env-prod-1',
+                projectId: 'proj-1',
+                name: 'production',
+                kind: 'stable',
+                requireApproval: false,
+            })
+
+            await service.triggerDeployment(
+                {
+                    serviceId: 'service-1',
+                    environmentId: 'env-prod-1',
+                    source: {
+                        sourceType: 'github',
+                        repositoryUrl: 'https://github.com/acme/repo',
+                        branch: 'main',
+                    },
+                } as any,
+                'user-1'
+            )
+
+            expect(mockApprovalRequire).toHaveBeenCalled()
         })
     })
 

@@ -9,8 +9,6 @@ import {
     AuthDashboardProjects,
 } from '@/routes'
 
-import { useIntegrationSummary } from '../admin/providers/_components/integration-list'
-
 import { SettingsCard } from './_components/settings-card'
 import { useSettingsAreas } from './_hooks/use-settings-areas'
 
@@ -42,11 +40,6 @@ function SettingsPage() {
     const platformAreas = areas.filter(
         (area) => area.visible && area.audience === 'platform'
     )
-    const integrations = useIntegrationSummary()
-    const integrationsStatus =
-        integrations.loading || integrations.failed
-            ? null
-            : `${String(integrations.connected)} of ${String(integrations.total)} connected${integrations.attention > 0 ? ` · ${String(integrations.attention)} need a look` : ''}`
 
     return (
         <div className="space-y-8">
@@ -86,11 +79,6 @@ function SettingsPage() {
                             title={area.title}
                             icon={area.icon}
                             route={area.route}
-                            status={
-                                area.key === 'integrations'
-                                    ? integrationsStatus
-                                    : null
-                            }
                             description={area.description}
                         />
                     ))}

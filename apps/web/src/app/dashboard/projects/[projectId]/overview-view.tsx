@@ -28,9 +28,9 @@ import { useServiceList } from '@/domains/service/hooks'
 import {
     AuthDashboardDeployments,
     AuthDashboardProjectsProjectId,
-    AuthDashboardProjectsProjectIdServices,
     AuthDashboardProjectsProjectIdServicesServiceId,
     AuthDashboardProjectsProjectIdEnvironments,
+    AuthDashboardServices,
 } from '@/routes'
 import { useParams, usePush } from '@/routes/hooks'
 
@@ -45,7 +45,7 @@ import { toTime } from '../_utils/workload'
  */
 export function DashboardProjectOverviewView() {
     const params = useParams(AuthDashboardProjectsProjectId)
-    const pushServices = usePush(AuthDashboardProjectsProjectIdServices)
+    const pushServices = usePush(AuthDashboardServices)
     const projectId = params.projectId || ''
 
     const projectQuery = useProject(projectId)
@@ -142,13 +142,13 @@ export function DashboardProjectOverviewView() {
                         <Freshness
                             dataUpdatedAt={deploymentsQuery.dataUpdatedAt}
                         />
-                        <AuthDashboardProjectsProjectIdServices.Link
-                            projectId={projectId}
+                        <AuthDashboardServices.Link
+                            search={{ project: projectId }}
                             className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
                         >
                             Service graph
                             <ArrowUpRight className="size-3.5" aria-hidden />
-                        </AuthDashboardProjectsProjectIdServices.Link>
+                        </AuthDashboardServices.Link>
                     </div>
                 }
             >
@@ -205,11 +205,11 @@ export function DashboardProjectOverviewView() {
                     </div>
                     <div className="flex flex-wrap gap-2">
                         <Button asChild variant="outline" size="sm">
-                            <AuthDashboardProjectsProjectIdServices.Link
-                                projectId={projectId}
+                            <AuthDashboardServices.Link
+                                search={{ project: projectId }}
                             >
                                 Services
-                            </AuthDashboardProjectsProjectIdServices.Link>
+                            </AuthDashboardServices.Link>
                         </Button>
                         <Button asChild variant="outline" size="sm">
                             <AuthDashboardProjectsProjectIdEnvironments.Link
@@ -251,7 +251,7 @@ export function DashboardProjectOverviewView() {
                                         ? 'Create a service'
                                         : 'Open services',
                                 onClick: () => {
-                                    pushServices({ projectId })
+                                    pushServices({}, { project: projectId })
                                 },
                             }}
                             compact

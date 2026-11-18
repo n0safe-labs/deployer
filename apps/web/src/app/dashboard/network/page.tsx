@@ -24,8 +24,8 @@ export default AuthDashboardNetwork.Route(
             fallback: (
                 <PageFrame
                     eyebrow="Platform"
-                    title="Network"
-                    description="How the stack is reached and the mesh it runs on. A lane is one way in (local, private, public); the mesh is the private WireGuard network between nodes. No node needs a public IP or an open port unless you choose an edge that opens one."
+                    title="Lanes"
+                    description="How the stack is reached. A lane is one way in (local, private, public); the mesh is the private WireGuard network between nodes. No node needs a public IP or an open port unless you choose an edge that opens one."
                 />
             ),
             loader: async ({ queryClient }) => {

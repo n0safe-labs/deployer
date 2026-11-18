@@ -73,8 +73,8 @@ const customContracts = {
             return {
                 users: page.data,
                 total: page.meta.total,
-                limit: page.meta.limit,
-                offset: page.meta.offset,
+                page: page.meta.page,
+                pageSize: page.meta.pageSize,
             }
         },
         staleTime: STALE_TIME.DEFAULT,

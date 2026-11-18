@@ -33,22 +33,50 @@ import type {
     ScopeServicesOf,
 } from './resource'
 
-/**
- * What a passed check leaves in `context.access.<name>`: the proof, typed with what was checked.
- *
- * Only the access middlewares in this file create one, so a handler that holds an entry knows a decision was made (or
- * that the mode was `off`, which is recorded rather than hidden).
- */
-export type AccessEntry<P extends Permission, K extends ScopeKind> = {
+/** What a check reports: the permission it asked for, the scope it asked on, and the id that located the scope. */
+type AccessSubject<P extends Permission, K extends ScopeKind> = {
     readonly permission: P
     /** The scope that was checked; the platform when the requirement was platform-wide. */
     readonly scope: ScopeRef & { readonly kind: K }
     /** The id from the input, when the requirement was located by one. */
     readonly id: string | undefined
-    /** `permission` when the catalog decided, `self` for an id that is the caller's, `off` when `AUTHZ_MODE=off`. */
-    readonly via: 'permission' | 'self' | 'off'
-    readonly decision: Decision | null
 }
+
+/**
+ * What a check leaves in `context.access.<name>`, discriminated by `allowed`.
+ *
+ * The discriminant is `allowed`, not `via`, so reading the result cannot skip the question: a caller that inspects
+ * `via` or `decision` without narrowing sees a union, and `allowed` is present on every member. There is no member that
+ * means "unknown, carry on": `AUTHZ_MODE=off` is the second arm with `allowed: false` and a `reason`, because no
+ * decision was made and `off` is a dev-only bypass, never a grant.
+ */
+export type AccessEntry<P extends Permission, K extends ScopeKind> =
+    | (AccessSubject<P, K> & {
+          readonly allowed: true
+          /** The catalog granted the permission in the checked scope. */
+          readonly via: 'permission'
+          readonly decision: Decision
+      })
+    | (AccessSubject<P, K> & {
+          readonly allowed: true
+          /** The id in the input is the caller's own: identity, not a rollout. */
+          readonly via: 'self'
+          readonly decision: null
+      })
+    | (AccessSubject<P, K> & {
+          readonly allowed: false
+          /** The catalog refused it: `shadow` logs and continues, `enforce` also drops the request. */
+          readonly via: 'permission'
+          readonly decision: Decision
+          readonly reason: string
+      })
+    | (AccessSubject<P, K> & {
+          readonly allowed: false
+          /** `AUTHZ_MODE=off` (dev-only): nothing was decided, so this is a bypass and never a pass. */
+          readonly via: 'off'
+          readonly decision: null
+          readonly reason: string
+      })
 
 /** `context.access` for a requirement list: one entry per requirement, keyed by its name. */
 export type AccessRecord<Rs extends readonly AnyRequirement[]> = {

@@ -9,13 +9,8 @@ import { StepUpDomainModule } from '../step-up/step-up.module'
 
 import { UserController } from './controllers/user.controller'
 import { UserRepository } from './repositories/user.repository'
-import {
-    GrantsService,
-    type GrantsServiceShape,
-} from './services/grants.service'
+import { GrantsService } from './services/grants.service'
 import { UserService } from './services/user.service'
-
-import type { UserRepositoryShape } from './repositories/user.repository'
 
 /**
  * The user domain.
@@ -33,16 +28,7 @@ export class UserDomainModule extends createModuleContext(
             ApprovalDomainModule,
         ],
         providers: [
-            // The service takes its repository and the only role writer as constructor arguments
-            // (see the class doc).
-            {
-                provide: UserService,
-                useFactory: (
-                    users: UserRepositoryShape,
-                    grants: GrantsServiceShape
-                ) => new UserService.live(users, grants),
-                inject: [UserRepository, GrantsService],
-            },
+            { provide: UserService, useClass: UserService.live },
             { provide: UserRepository, useClass: UserRepository.live },
             { provide: GrantsService, useClass: GrantsService.live },
         ],

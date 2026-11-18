@@ -39,12 +39,6 @@ function makeRepository() {
         latestDeploymentPerService: vi
             .fn()
             .mockReturnValue(Effect.succeed(new Map())),
-        latestHealthCheckPerService: vi
-            .fn()
-            .mockReturnValue(Effect.succeed(new Map())),
-        healthCheckStatsSince: vi
-            .fn()
-            .mockReturnValue(Effect.succeed(new Map())),
         projectNamesByIds: vi.fn().mockReturnValue(Effect.succeed(new Map())),
         insertReport: vi.fn(),
         findReport: vi.fn(),
@@ -242,7 +236,10 @@ describe('AnalyticsService', () => {
 
         it('restricts the deployments to the named services', async () => {
             repo.serviceRows.mockReturnValue(
-                Effect.succeed([{ id: 's-1', name: 'web', projectId: 'p-1' }])
+                Effect.succeed([
+                    { id: 's-1', name: 'web', projectId: 'p-1' },
+                    { id: 's-2', name: 'worker', projectId: 'p-1' },
+                ])
             )
 
             await run(
@@ -252,12 +249,229 @@ describe('AnalyticsService', () => {
                 } as never)
             )
 
-            expect(repo.serviceRows).toHaveBeenCalledWith(['web'])
             expect(repo.deploymentsInRange).toHaveBeenCalledWith(
                 expect.any(Date),
                 expect.any(Date),
                 ['s-1']
             )
+        })
+
+        it('reports nothing when the scope names no known service', async () => {
+            repo.serviceRows.mockReturnValue(
+                Effect.succeed([{ id: 's-1', name: 'web', projectId: 'p-1' }])
+            )
+
+            const result = await run(
+                service.deploymentMetrics({
+                    ...(query as object),
+                    services: ['ghost'],
+                } as never)
+            )
+
+            // Passing an empty id list would mean "every service", which would show the
+            // whole platform under a filter that matched nothing.
+            expect(repo.deploymentsInRange).not.toHaveBeenCalled()
+            expect(result.data.every((b) => b.deploymentsCount === 0)).toBe(
+                true
+            )
+        })
+
+        it('names every run in the window, so the marker lane needs no second read', async () => {
+            repo.serviceRows.mockReturnValue(
+                Effect.succeed([{ id: 's-1', name: 'web', projectId: 'p-1' }])
+            )
+            repo.deploymentsInRange.mockReturnValue(
+                Effect.succeed([
+                    deployment({ id: 'd-1', status: 'success' }),
+                    deployment({ id: 'd-2', status: 'failed' }),
+                ])
+            )
+
+            const result = await run(service.deploymentMetrics(query))
+
+            expect(result.runs).toEqual([
+                expect.objectContaining({
+                    id: 'd-1',
+                    serviceName: 'web',
+                    status: 'success',
+                }),
+                expect.objectContaining({ id: 'd-2', status: 'failed' }),
+            ])
+        })
+    })
+
+    describe('deploymentMetrics compare', () => {
+        it('reads the preceding equal-length window and returns its totals', async () => {
+            repo.deploymentsInRange
+                // current window
+                .mockReturnValueOnce(
+                    Effect.succeed([
+                        deployment({ id: 'd-1', status: 'success' }),
+                        deployment({ id: 'd-2', status: 'failed' }),
+                    ])
+                )
+                // preceding window
+                .mockReturnValueOnce(
+                    Effect.succeed([
+                        deployment({ id: 'p-1', status: 'success' }),
+                        deployment({ id: 'p-2', status: 'success' }),
+                        deployment({ id: 'p-3', status: 'success' }),
+                    ])
+                )
+            repo.rollbacksInRange
+                .mockReturnValueOnce(Effect.succeed([]))
+                .mockReturnValueOnce(
+                    Effect.succeed([
+                        {
+                            deploymentId: 'p-1',
+                            status: 'completed',
+                            createdAt: minutesAgo(24 * 60 + 5),
+                        },
+                    ])
+                )
+
+            const result = await run(
+                service.deploymentMetrics({
+                    timeRange: '1d',
+                    granularity: 'hour',
+                    compare: 'previous',
+                } as never)
+            )
+
+            expect(result.previous).toEqual({
+                deploymentsCount: 3,
+                rollbackCount: 1,
+                successRate: 100,
+            })
+            const [current, previous] = repo.deploymentsInRange.mock.calls
+            const currentStart = (current?.[0] as Date).getTime()
+            const currentEnd = (current?.[1] as Date).getTime()
+            expect((previous?.[1] as Date).getTime()).toBe(currentStart - 1)
+            expect((previous?.[0] as Date).getTime()).toBe(
+                currentStart - (currentEnd - currentStart)
+            )
+        })
+
+        it('omits `previous` when no comparison was asked for', async () => {
+            const result = await run(
+                service.deploymentMetrics({
+                    timeRange: '1d',
+                    granularity: 'hour',
+                    compare: 'none',
+                } as never)
+            )
+
+            expect(result.previous).toBeUndefined()
+            // One read per window, not two: asking for no comparison costs nothing.
+            expect(repo.deploymentsInRange).toHaveBeenCalledTimes(1)
+        })
+
+        it('says "no prior data" with a null rate rather than a 0% collapse', async () => {
+            const result = await run(
+                service.deploymentMetrics({
+                    timeRange: '1d',
+                    granularity: 'hour',
+                    compare: 'previous',
+                } as never)
+            )
+
+            expect(result.previous).toEqual({
+                deploymentsCount: 0,
+                rollbackCount: 0,
+                successRate: null,
+            })
+        })
+    })
+
+    describe('deploymentMetrics groupBy', () => {
+        it('splits runs per service and attributes a rollback to its own service', async () => {
+            repo.serviceRows.mockReturnValue(
+                Effect.succeed([
+                    { id: 's-1', name: 'web', projectId: 'p-1' },
+                    { id: 's-2', name: 'worker', projectId: 'p-2' },
+                ])
+            )
+            repo.deploymentsInRange.mockReturnValue(
+                Effect.succeed([
+                    deployment({ id: 'd-1', serviceId: 's-1' }),
+                    deployment({ id: 'd-2', serviceId: 's-1' }),
+                    deployment({ id: 'd-3', serviceId: 's-2' }),
+                ])
+            )
+            repo.rollbacksInRange.mockReturnValue(
+                Effect.succeed([
+                    {
+                        deploymentId: 'd-3',
+                        status: 'completed',
+                        createdAt: minutesAgo(20),
+                    },
+                ])
+            )
+
+            const result = await run(
+                service.deploymentMetrics({
+                    timeRange: '1d',
+                    granularity: 'hour',
+                    groupBy: 'service',
+                } as never)
+            )
+
+            expect(result.breakdown).toEqual([
+                { key: 'web', deploymentsCount: 2, rollbackCount: 0 },
+                { key: 'worker', deploymentsCount: 1, rollbackCount: 1 },
+            ])
+        })
+
+        it('splits per project, and keeps a rollback of an out-of-window run unattributed', async () => {
+            repo.serviceRows.mockReturnValue(
+                Effect.succeed([
+                    { id: 's-1', name: 'web', projectId: 'p-1' },
+                    { id: 's-2', name: 'worker', projectId: 'p-1' },
+                ])
+            )
+            repo.projectNamesByIds.mockReturnValue(
+                Effect.succeed(new Map([['p-1', 'Storefront']]))
+            )
+            repo.deploymentsInRange.mockReturnValue(
+                Effect.succeed([
+                    deployment({ id: 'd-1', serviceId: 's-1' }),
+                    deployment({ id: 'd-2', serviceId: 's-2' }),
+                ])
+            )
+            repo.rollbacksInRange.mockReturnValue(
+                Effect.succeed([
+                    {
+                        deploymentId: 'old-1',
+                        status: 'completed',
+                        createdAt: minutesAgo(10),
+                    },
+                ])
+            )
+
+            const result = await run(
+                service.deploymentMetrics({
+                    timeRange: '1d',
+                    granularity: 'hour',
+                    groupBy: 'project',
+                } as never)
+            )
+
+            expect(result.breakdown).toEqual([
+                { key: 'Storefront', deploymentsCount: 2, rollbackCount: 0 },
+                { key: 'unattributed', deploymentsCount: 0, rollbackCount: 1 },
+            ])
+        })
+
+        it('returns no breakdown when the caller did not group', async () => {
+            const result = await run(
+                service.deploymentMetrics({
+                    timeRange: '1d',
+                    granularity: 'hour',
+                    compare: 'none',
+                } as never)
+            )
+
+            expect(result.breakdown).toBeUndefined()
         })
     })
 
@@ -272,7 +486,7 @@ describe('AnalyticsService', () => {
 
             const result = await run(service.serviceHealth())
 
-            expect(result.dataSource).toBe('services')
+            expect(result.dataSource).toBe('deployments')
             expect(result.data).toHaveLength(1)
             expect(result.data[0]).toMatchObject({
                 serviceName: 'web',
@@ -313,79 +527,35 @@ describe('AnalyticsService', () => {
             expect(result.data[0]?.checks[0]?.status).toBe('fail')
         })
 
-        it('prefers the latest health probe and computes uptime from the window', async () => {
+        it('names its source as deployments, with the latest check age and no uptime claim', async () => {
             repo.serviceRows.mockReturnValue(
-                Effect.succeed([{ id: 's-1', name: 'web', projectId: 'p-1' }])
+                Effect.succeed([
+                    { id: 's-1', name: 'web', projectId: 'p-1' },
+                    { id: 's-2', name: 'fresh', projectId: 'p-1' },
+                ])
             )
-            repo.latestHealthCheckPerService.mockReturnValue(
+            repo.latestDeploymentPerService.mockReturnValue(
                 Effect.succeed(
                     new Map([
-                        [
-                            's-1',
-                            {
-                                status: 'healthy',
-                                message: 'HTTP 200',
-                                checkedAt: minutesAgo(2),
-                                responseTime: 12,
-                            },
-                        ],
+                        ['s-1', deployment({ createdAt: minutesAgo(4) })],
                     ])
                 )
-            )
-            repo.healthCheckStatsSince.mockReturnValue(
-                Effect.succeed(new Map([['s-1', { total: 4, healthy: 3 }]]))
             )
 
             const result = await run(service.serviceHealth())
 
-            expect(result.dataSource).toBe('probes')
-            expect(result.data[0]).toMatchObject({
-                serviceName: 'web',
-                status: 'healthy',
-                uptime: 75,
-                lastCheck: minutesAgo(2),
-            })
-            expect(result.data[0]?.checks[0]).toMatchObject({
-                name: 'health-probe',
-                status: 'pass',
-                message: 'HTTP 200',
-            })
-            // The deployment row exists but the probe is the more recent truth.
-            expect(repo.latestDeploymentPerService).toHaveBeenCalledWith([
-                's-1',
-            ])
-        })
-
-        it('maps a starting probe to degraded and an unhealthy one to unhealthy', async () => {
-            repo.serviceRows.mockReturnValue(
-                Effect.succeed([{ id: 's-1', name: 'web', projectId: 'p-1' }])
+            // Nothing writes `health_checks`, so the payload must not pretend a probe ran.
+            expect(result.dataSource).toBe('deployments')
+            expect(result.data.find((r) => r.serviceName === 'web')).toEqual(
+                expect.objectContaining({
+                    lastCheck: minutesAgo(4),
+                    uptime: null,
+                })
             )
-            repo.latestHealthCheckPerService.mockReturnValue(
-                Effect.succeed(
-                    new Map([
-                        [
-                            's-1',
-                            {
-                                status: 'unhealthy',
-                                message: 'connection refused',
-                                checkedAt: minutesAgo(1),
-                                responseTime: null,
-                            },
-                        ],
-                    ])
-                )
-            )
-            repo.healthCheckStatsSince.mockReturnValue(
-                Effect.succeed(new Map([['s-1', { total: 2, healthy: 0 }]]))
-            )
-
-            const result = await run(service.serviceHealth())
-
-            expect(result.data[0]).toMatchObject({
-                status: 'unhealthy',
-                uptime: 0,
-            })
-            expect(result.data[0]?.checks[0]?.status).toBe('fail')
+            // Never deployed: `null`, because "no check" is not "0%".
+            expect(
+                result.data.find((r) => r.serviceName === 'fresh')
+            ).toEqual(expect.objectContaining({ lastCheck: null, uptime: null }))
         })
     })
 

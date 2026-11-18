@@ -21,6 +21,11 @@ export * from './modules/orchestration'
 // derived from approvals, admissions, deployments and the edge/mesh.
 export * from './modules/attention'
 
+// The incident read model: one object per outage, composed from the notification
+// campaign, the affected service's deployments/rollbacks, the audit notes and one
+// recovery verdict (`35`).
+export * from './modules/incident'
+
 // NOTE: the SERVICE SURFACE is deliberately NOT exported from this package.
 // A function returning a 315-procedure router has an inferred type that exceeds
 // TypeScript's declaration serialization limit (TS7056), and this package emits

@@ -57,8 +57,23 @@ import {
     CardHeader,
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@n0safe-labs/ui/components/shadcn/dialog'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@n0safe-labs/ui/components/shadcn/select'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 import {
     Table,
@@ -87,6 +102,7 @@ import {
     usePasskeys,
     useTwoFactor,
 } from '@/domains/account/hooks'
+import { useRoles } from '@/domains/role/hooks'
 import { useSession } from '@/lib/auth'
 
 /** Shown when a plugin endpoint fails, with the server's own explanation. */
@@ -529,20 +545,59 @@ function apiKeyState(key: {
     return 'active'
 }
 
+/** The lifetimes an operator can pick. Anything shorter than a day would be a session, not a key. */
+const API_KEY_EXPIRY_CHOICES = [
+    { days: 7, label: '7 days' },
+    { days: 30, label: '30 days' },
+    { days: 90, label: '90 days' },
+    { days: 365, label: '365 days' },
+] as const
+
+/** Mask a one-shot secret: the first characters stay so the operator can tell keys apart. */
+function maskSecret(value: string): string {
+    const visible = Math.min(10, value.length)
+    return `${value.slice(0, visible)}${'•'.repeat(Math.max(8, value.length - visible))}`
+}
+
 /**
- * API keys owned by this account.
+ * API keys owned by this account (`AUTH-021`).
  *
- * The raw key is shown exactly once, immediately after creation, because the
- * API never returns it again. The copy action lives next to it for that reason.
+ * A key is not a session: the API resolves it to this account CAPPED to the platform role chosen here, so a CI key
+ * cannot read every service variable or rotate the platform secret. The lifetime is chosen, never "forever", and the
+ * raw value is shown exactly once in a copy-once dialog because neither the database nor the API can return it again.
  */
 export function ApiKeysCard() {
     const { data, error, isLoading, reload } = useApiKeys()
+    const { data: session } = useSession()
+    const roleQuery = useRoles('platform')
+    const scopeRoles = roleQuery.data?.data ?? []
     const [name, setName] = React.useState('')
+    const [role, setRole] = React.useState('')
+    const [expiryDays, setExpiryDays] =
+        React.useState<(typeof API_KEY_EXPIRY_CHOICES)[number]['days']>(90)
     const [creating, setCreating] = React.useState(false)
     const [busy, setBusy] = React.useState<string | null>(null)
-    const [freshKey, setFreshKey] = React.useState<string | null>(null)
+    const [freshKey, setFreshKey] = React.useState<{
+        readonly key: string
+        readonly name: string
+    } | null>(null)
+    const [revealed, setRevealed] = React.useState(false)
 
     const keys = data ?? []
+    const ownRank =
+        scopeRoles.find((candidate) => candidate.name === session?.user.role)
+            ?.rank ?? Number.NEGATIVE_INFINITY
+    // A key may never be minted at or above the account's own role; the API enforces the same rule.
+    const ceilings = scopeRoles.filter(
+        (candidate) => candidate.rank < ownRank && candidate.name !== 'superAdmin'
+    )
+    const effectiveRole =
+        role !== '' && ceilings.some((candidate) => candidate.name === role)
+            ? role
+            : (ceilings[0]?.name ?? '')
+    const selected = ceilings.find(
+        (candidate) => candidate.name === effectiveRole
+    )
 
     const handleCreate = async () => {
         const trimmed = name.trim()
@@ -550,13 +605,17 @@ export function ApiKeysCard() {
             toast.error('Give the key a name so you can identify it later')
             return
         }
+        if (effectiveRole === '') {
+            toast.error('No role is available to cap this key below your own')
+            return
+        }
 
         setCreating(true)
         try {
             const { key, error: createError } = await createApiKey({
                 name: trimmed,
-                // 90 days: long enough for CI, short enough to expire on its own.
-                expiresIn: 90 * 24 * 60 * 60,
+                role: effectiveRole,
+                expiresInDays: expiryDays,
             })
             if (createError || !key) {
                 toast.error('Could not create key', {
@@ -564,7 +623,8 @@ export function ApiKeysCard() {
                 })
                 return
             }
-            setFreshKey(key)
+            setFreshKey({ key, name: trimmed })
+            setRevealed(false)
             setName('')
             await reload()
         } finally {
@@ -572,11 +632,11 @@ export function ApiKeysCard() {
         }
     }
 
-    const handleRevoke = async (id: string, keyName: string | null) => {
+    const handleRevoke = async (id: string, keyName: string) => {
         setBusy(id)
         try {
             await revokeApiKey(id)
-            toast.success(`Revoked ${keyName ?? 'key'}`)
+            toast.success(`Revoked ${keyName}`)
             await reload()
         } catch (err) {
             toast.error('Could not revoke key', {
@@ -588,12 +648,12 @@ export function ApiKeysCard() {
     }
 
     const copyKey = async () => {
-        if (!freshKey) return
+        if (freshKey === null) return
         try {
-            await navigator.clipboard.writeText(freshKey)
+            await navigator.clipboard.writeText(freshKey.key)
             toast.success('Key copied')
         } catch {
-            toast.error('Could not copy — select the text manually')
+            toast.error('Could not copy — reveal it and copy manually')
         }
     }
 
@@ -605,45 +665,13 @@ export function ApiKeysCard() {
                     API keys
                 </CardTitle>
                 <CardDescription>
-                    Credentials for the CLI, scripts and CI. Keys expire after
-                    90 days.
+                    Credentials for the CLI, scripts and CI. Each key is capped
+                    to a role below yours and expires on the date you choose.
                 </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-                {freshKey && (
-                    <Alert>
-                        <Check className="size-4" />
-                        <AlertTitle>
-                            Copy this key now — it will not be shown again
-                        </AlertTitle>
-                        <AlertDescription className="space-y-2">
-                            <div className="flex items-center gap-2">
-                                <code className="bg-muted flex-1 overflow-x-auto rounded px-2 py-1 font-mono text-xs">
-                                    {freshKey}
-                                </code>
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => void copyKey()}
-                                >
-                                    <Copy className="size-4" />
-                                </Button>
-                            </div>
-                            <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => {
-                                    setFreshKey(null)
-                                }}
-                            >
-                                Done
-                            </Button>
-                        </AlertDescription>
-                    </Alert>
-                )}
-
                 <div className="flex flex-wrap items-end gap-2">
-                    <div className="min-w-[200px] flex-1 space-y-1">
+                    <div className="min-w-48 flex-1 space-y-1">
                         <Label htmlFor="api-key-name">New key name</Label>
                         <Input
                             id="api-key-name"
@@ -657,9 +685,63 @@ export function ApiKeysCard() {
                             }}
                         />
                     </div>
+                    <div className="space-y-1">
+                        <Label htmlFor="api-key-role">Capability</Label>
+                        <Select
+                            value={effectiveRole}
+                            onValueChange={setRole}
+                        >
+                            <SelectTrigger
+                                id="api-key-role"
+                                className="w-48"
+                                disabled={ceilings.length === 0}
+                            >
+                                <SelectValue placeholder="No cap available" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {ceilings.map((candidate) => (
+                                    <SelectItem
+                                        key={candidate.name}
+                                        value={candidate.name}
+                                    >
+                                        {candidate.label} (
+                                        {candidate.permissions.length})
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    <div className="space-y-1">
+                        <Label htmlFor="api-key-expiry">Expires</Label>
+                        <Select
+                            value={String(expiryDays)}
+                            onValueChange={(value) => {
+                                const choice = API_KEY_EXPIRY_CHOICES.find(
+                                    (candidate) =>
+                                        String(candidate.days) === value
+                                )
+                                if (choice !== undefined)
+                                    setExpiryDays(choice.days)
+                            }}
+                        >
+                            <SelectTrigger id="api-key-expiry" className="w-32">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {API_KEY_EXPIRY_CHOICES.map((choice) => (
+                                    <SelectItem
+                                        key={choice.days}
+                                        value={String(choice.days)}
+                                    >
+                                        {choice.label}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
                     <Button
                         onClick={() => void handleCreate()}
-                        disabled={creating}
+                        disabled={creating || ceilings.length === 0}
                     >
                         {creating ? (
                             <Loader2 className="size-4 animate-spin" />
@@ -669,6 +751,13 @@ export function ApiKeysCard() {
                         <span className="ml-2">Create key</span>
                     </Button>
                 </div>
+                {selected !== undefined && (
+                    <p className="text-muted-foreground text-xs">
+                        This key can do what the {selected.label} role grants (
+                        {selected.permissions.length} permissions) and nothing
+                        more. The API checks that ceiling on every request.
+                    </p>
+                )}
 
                 {isLoading && <ListSkeleton rows={2} />}
 
@@ -692,7 +781,8 @@ export function ApiKeysCard() {
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>Name</TableHead>
-                                    <TableHead>Preview</TableHead>
+                                    <TableHead>Prefix</TableHead>
+                                    <TableHead>Capability</TableHead>
                                     <TableHead>Status</TableHead>
                                     <TableHead>Expires</TableHead>
                                     <TableHead>Last used</TableHead>
@@ -705,10 +795,13 @@ export function ApiKeysCard() {
                                     return (
                                         <TableRow key={k.id}>
                                             <TableCell className="font-medium">
-                                                {k.name ?? '—'}
+                                                {k.name}
                                             </TableCell>
                                             <TableCell className="font-mono text-xs">
                                                 {k.start ? `${k.start}…` : '—'}
+                                            </TableCell>
+                                            <TableCell className="text-xs">
+                                                {k.role}
                                             </TableCell>
                                             <TableCell>
                                                 {state === 'expired' ? (
@@ -733,7 +826,7 @@ export function ApiKeysCard() {
                                                 )}
                                             </TableCell>
                                             <TableCell className="text-xs">
-                                                {relativeTime(k.lastRequest)}
+                                                {relativeTime(k.lastUsedAt)}
                                             </TableCell>
                                             <TableCell>
                                                 <AlertDialog>
@@ -745,7 +838,7 @@ export function ApiKeysCard() {
                                                                 !k.enabled ||
                                                                 busy === k.id
                                                             }
-                                                            aria-label={`Revoke ${k.name ?? 'key'}`}
+                                                            aria-label={`Revoke ${k.name}`}
                                                         >
                                                             {busy === k.id ? (
                                                                 <Loader2 className="size-4 animate-spin" />
@@ -757,10 +850,7 @@ export function ApiKeysCard() {
                                                     <AlertDialogContent>
                                                         <AlertDialogHeader>
                                                             <AlertDialogTitle>
-                                                                Revoke{' '}
-                                                                {k.name ??
-                                                                    'this key'}
-                                                                ?
+                                                                Revoke {k.name}?
                                                             </AlertDialogTitle>
                                                             <AlertDialogDescription>
                                                                 Anything using
@@ -770,8 +860,9 @@ export function ApiKeysCard() {
                                                                 authenticating
                                                                 immediately. The
                                                                 key cannot be
-                                                                recovered; issue a
-                                                                new one instead.
+                                                                recovered; issue
+                                                                a new one
+                                                                instead.
                                                             </AlertDialogDescription>
                                                         </AlertDialogHeader>
                                                         <AlertDialogFooter>
@@ -801,10 +892,74 @@ export function ApiKeysCard() {
                     </div>
                 )}
             </CardContent>
+
+            <Dialog
+                open={freshKey !== null}
+                onOpenChange={(open) => {
+                    // Closing discards the only copy of the secret; the row keeps a digest, not the key.
+                    if (!open) {
+                        setFreshKey(null)
+                        setRevealed(false)
+                    }
+                }}
+            >
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Copy “{freshKey?.name}” now</DialogTitle>
+                        <DialogDescription>
+                            This is the only time the key is shown. Closing this
+                            dialog discards it, and only a digest remains.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="flex items-center gap-2">
+                        <code className="bg-muted min-w-0 flex-1 overflow-x-auto rounded px-2 py-1 font-mono text-xs">
+                            {freshKey === null
+                                ? ''
+                                : revealed
+                                  ? freshKey.key
+                                  : maskSecret(freshKey.key)}
+                        </code>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            aria-pressed={revealed}
+                            onClick={() => {
+                                setRevealed((current) => !current)
+                            }}
+                        >
+                            {revealed ? 'Hide' : 'Reveal'}
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void copyKey()}
+                        >
+                            <Copy className="size-4" />
+                            Copy
+                        </Button>
+                    </div>
+                    <p className="text-muted-foreground text-xs">
+                        Anything using this key authenticates as you, limited to
+                        the capability you chose.
+                    </p>
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            onClick={() => {
+                                setFreshKey(null)
+                                setRevealed(false)
+                            }}
+                        >
+                            Done — discard
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </Card>
     )
 }
-
 // ---------------------------------------------------------------------------
 // Connected accounts
 // ---------------------------------------------------------------------------

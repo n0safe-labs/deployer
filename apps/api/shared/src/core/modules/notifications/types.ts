@@ -1,37 +1,34 @@
+import {
+    eventDefinition,
+    NOTIFIABLE_EVENT_TYPES,
+    RECOVERY_EVENT_TYPES,
+    type NotifiableEventType,
+    type NotificationSeverity,
+} from './events.registry'
+
 import type { Effect } from 'effect'
 
+
 /**
- * The event types a notification may be built from (`OBS-004` emits more over time;
- * this list is what the dispatcher understands TODAY).
+ * The event vocabulary and the recovery flag live in `events.registry.ts`; this
+ * module re-exports them so every consumer keeps one import path.
  *
  * Success events are deliberately not notifiable by default: a deployment that
  * succeeded is a state, not an incident, and a channel that only wants failures
  * should not have to filter it. They exist so a rule can opt in.
  */
-export const NOTIFIABLE_EVENT_TYPES = [
-    'deployment.failed',
-    'deployment.succeeded',
-    'service.down',
-    'service.up',
-    'node.down',
-    'node.up',
-] as const
-
-export type NotifiableEventType = (typeof NOTIFIABLE_EVENT_TYPES)[number]
-
-/** Recovery events close an incident instead of opening one. */
-export const RECOVERY_EVENT_TYPES: readonly string[] = [
-    'service.up',
-    'deployment.recovered',
-    'node.up',
-]
+export {
+    eventDefinition,
+    NOTIFIABLE_EVENT_TYPES,
+    RECOVERY_EVENT_TYPES,
+    type NotifiableEventType,
+    type NotificationSeverity,
+}
 
 export type ChannelKind = 'slack' | 'discord' | 'webhook' | 'push'
 
 /** Platform channels see every project; project channels only their own. */
 export type ChannelScope = 'platform' | 'project'
-
-export type NotificationSeverity = 'critical' | 'warning' | 'info' | 'resolved'
 
 /** What an adapter renders. Adapter-specific formatting is the adapter's business. */
 export type NotificationMessage = {
@@ -83,5 +80,5 @@ export function isNotifiableEvent(
 }
 
 export function isRecoveryEvent(eventType: string): boolean {
-    return RECOVERY_EVENT_TYPES.includes(eventType)
+    return (RECOVERY_EVENT_TYPES as readonly string[]).includes(eventType)
 }

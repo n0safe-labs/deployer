@@ -64,6 +64,7 @@ import { DockerfileBuilderStrategy } from './builders/strategies/dockerfile-buil
 import { DeploymentController } from './controllers/deployment.controller'
 import {
     DeploymentLogsPort,
+    DeploymentProbePort,
     DeploymentRepositoryPort,
     DeploymentStreamsPort,
     OrphanedDeploymentsPort,
@@ -81,6 +82,7 @@ import { DeploymentQueueWorker } from './queue/deployment-queue.worker.service'
 import { DeploymentQueueRepository } from './queue/repositories/deployment-queue.repository'
 import { DeploymentRepository } from './repositories/deployment.repository'
 import { DeploymentContainerLinkService } from './services/container-link.service'
+import { DeploymentProbeService } from './services/deployment-probe.service'
 import {
     DEPLOYMENT_RETENTION,
     DeploymentRetentionService,
@@ -419,6 +421,16 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: DeploymentScaleService,
             useClass: DeploymentScaleService.live,
+        },
+        // `36 §4.5`: the server-side health re-probe. Yields its port and the egress
+        // policy per call, so it needs no constructor wiring.
+        {
+            provide: DeploymentProbeService,
+            useClass: DeploymentProbeService.live,
+        },
+        {
+            provide: DeploymentProbePort,
+            useExisting: DeploymentRepository,
         },
         // FEAT-050 / FEAT-052: the two sweeps. Each is a service plus a fork
         // registration; `host.fork` owns interruption, so shutdown awaits it.
