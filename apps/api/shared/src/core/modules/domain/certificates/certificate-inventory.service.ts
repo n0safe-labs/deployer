@@ -117,7 +117,7 @@ export class CertificateInventoryService extends Context.Service<
                 const domains = yield* this.domains.findVerified()
                 yield* Effect.forEach(
                     domains,
-                    (domain) => this.inspect(domain.id, domain.domain),
+                    (domain) => this.inspect(domain),
                     { concurrency: 4 }
                 )
             }).pipe(
@@ -129,13 +129,21 @@ export class CertificateInventoryService extends Context.Service<
             )
         }
 
-        private inspect(
-            projectDomainId: string,
-            host: string
-        ): Effect.Effect<void, StorageFailure, DatabasePort> {
+        private inspect(domain: {
+            readonly id: string
+            readonly projectId: string
+            readonly domain: string
+        }): Effect.Effect<void, StorageFailure, DatabasePort> {
             const { probe } = this
             return Effect.gen({ self: this }, function* () {
                 const now = this.now()
+                const { id: projectDomainId, domain: host } = domain
+                // Read before writing: recovery is a transition, and the new row already
+                // says `valid`, so the previous status is the only evidence it was alerted.
+                const previous = yield* this.certificates.find(
+                    projectDomainId,
+                    host
+                )
                 const result = yield* probe.probe(host)
                 const isPresent = result.status === 'present'
                 const status = isPresent
@@ -154,14 +162,23 @@ export class CertificateInventoryService extends Context.Service<
                     updatedAt: now,
                 })
 
-                // A healthy certificate is not an incident; only the two failing states alert.
-                if (status !== 'expiring' && status !== 'expired') return
-                if (this.publisher === null) return
+                const wasAlerting =
+                    previous !== null &&
+                    (previous.status === 'expiring' ||
+                        previous.status === 'expired')
 
+                // A healthy certificate is not an incident; only a transition alerts.
                 const eventType =
                     status === 'expired'
                         ? 'certificate.expired'
-                        : 'certificate.expiring'
+                        : status === 'expiring'
+                          ? 'certificate.expiring'
+                          : status === 'valid' && wasAlerting
+                            ? 'certificate.renewed'
+                            : null
+                if (eventType === null) return
+                if (this.publisher === null) return
+
                 const notAfter = isPresent ? result.notAfter : null
                 yield* this.publisher
                     .enqueue({
@@ -176,6 +193,8 @@ export class CertificateInventoryService extends Context.Service<
                             payload: {
                                 certificateId: row.id,
                                 host,
+                                // Lets a project-scoped channel receive its own domain's alert.
+                                projectId: domain.projectId,
                                 status,
                                 notAfter: asIso(notAfter),
                                 link: '/dashboard/network/certificates',

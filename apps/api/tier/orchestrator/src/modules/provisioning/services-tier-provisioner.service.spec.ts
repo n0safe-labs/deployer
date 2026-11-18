@@ -21,7 +21,25 @@ const IMAGES = {
 
 type CreatedSpec = {
     Name: string
-    TaskTemplate: { ContainerSpec: { Env: string[]; Image: string } }
+    TaskTemplate: {
+        ContainerSpec: {
+            Env: string[]
+            Image: string
+            HealthCheck?: {
+                Test?: string[]
+                Interval?: number
+                Timeout?: number
+                Retries?: number
+                StartPeriod?: number
+            }
+        }
+    }
+    UpdateConfig?: {
+        Parallelism?: number
+        Delay?: number
+        Order?: string
+        FailureAction?: string
+    }
 }
 
 /** A door that answers once with `status`, or not at all (null) — the two states the provisioner must handle. */
@@ -107,6 +125,46 @@ describe('ServicesTierProvisioner', () => {
         await expect(
             schedule({ DEPLOYER_SVC_FLEET_IMAGE: '' })
         ).rejects.toThrow(/svc-fleet/)
+    })
+
+    describe('every app is health-checked and rolled forward', () => {
+        const NANOS_PER_MS = 1_000_000
+
+        it("health-checks the app's OWN liveness on its own port, not the tier's readiness", async () => {
+            const { apps, created } = await schedule({})
+
+            for (const app of apps) {
+                const healthCheck = created.find((s) => s.Name === app.name)
+                    ?.TaskTemplate.ContainerSpec.HealthCheck
+                expect(healthCheck).toEqual({
+                    Test: [
+                        'CMD',
+                        'wget',
+                        '--no-verbose',
+                        '--tries=1',
+                        '--spider',
+                        `http://127.0.0.1:${String(app.port)}/health`,
+                    ],
+                    Interval: 10_000 * NANOS_PER_MS,
+                    Timeout: 5_000 * NANOS_PER_MS,
+                    Retries: 3,
+                    StartPeriod: 30_000 * NANOS_PER_MS,
+                })
+            }
+        })
+
+        it('updates start-first with a rollback, one task at a time', async () => {
+            const { created } = await schedule({})
+
+            for (const spec of created) {
+                expect(spec.UpdateConfig).toEqual({
+                    Parallelism: 1,
+                    Delay: 0,
+                    Order: 'start-first',
+                    FailureAction: 'rollback',
+                })
+            }
+        })
     })
 
     describe('environment every app inherits (a swarm task inherits nothing)', () => {

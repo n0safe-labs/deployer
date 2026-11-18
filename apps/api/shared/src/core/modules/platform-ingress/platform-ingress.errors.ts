@@ -29,3 +29,13 @@ export class IngressLanesInvalid extends domainError(
         return `Invalid ingress lanes: ${this.reason}`
     }
 }
+
+/** Another writer changed the lanes between this one's read and its compare-and-set (NET-049). */
+export class IngressLanesConflict extends domainError(
+    'IngressLanesConflict',
+    'conflict'
+)<{ readonly currentRevision: number | null }>() {
+    override publicMessage() {
+        return 'The ingress lanes changed meanwhile; reload and try again.'
+    }
+}

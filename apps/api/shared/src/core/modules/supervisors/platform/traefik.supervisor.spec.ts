@@ -224,7 +224,10 @@ function makeSupervisor(
         ),
     } as unknown as IngressLanesServiceShape
     const writeSetting = vi.fn(options.meshWrite ?? (() => Effect.void))
-    const settings = { write: writeSetting } as unknown as ClusterSettingsShape
+    const settings = {
+        readEntry: vi.fn(() => Effect.succeed(null)),
+        write: writeSetting,
+    } as unknown as ClusterSettingsShape
     const webTarget = {
         resolveWebTarget: vi.fn(() => Effect.succeed('deployer-managed-web')),
     } as unknown as PlatformWebTargetServiceShape
@@ -496,7 +499,8 @@ describe('traefik supervisor registration', () => {
                         port: 3000,
                     },
                 ],
-            })
+            }),
+            null
         )
     })
 
@@ -529,7 +533,8 @@ describe('traefik supervisor registration', () => {
             expect.objectContaining({
                 namePrefix: 'deployer-acme',
                 upstream: 'deployer-traefik-acme',
-            })
+            }),
+            null
         )
     })
 

@@ -1,5 +1,7 @@
 import { domainError } from '@n0safe-labs/effect-core'
 
+import type { JoinTokenFault } from '@deployer/node-agent-contracts'
+
 /** No live replica of the service is known to the directory. */
 export class MeshNoReplica extends domainError('MeshNoReplica', 'not_found')<{
     readonly service: string
@@ -31,17 +33,34 @@ export class MeshNoNode extends domainError('MeshNoNode', 'not_found')<{
     }
 }
 
-/** A join token could not be redeemed: it is not one of ours, or it has expired. */
+/** A join token could not be redeemed: it is not one of ours, it is spent, or it was issued for another node. */
 export class MeshJoinRejected extends domainError(
     'MeshJoinRejected',
     'validation'
 )<{
-    readonly reason: 'malformed' | 'expired' | 'revoked'
+    readonly reason: JoinTokenFault
 }>() {
     override publicMessage() {
-        if (this.reason === 'expired') return 'The join token has expired'
-        if (this.reason === 'revoked') return 'The join token has been revoked'
-        return 'The join token is not valid'
+        switch (this.reason) {
+            case 'expired':
+                return 'The join token has expired'
+            case 'revoked':
+                return 'The join token has been revoked'
+            case 'used':
+                return 'The join token has already been redeemed'
+            case 'wrong-node':
+                return 'The join token was issued for another node'
+            case 'bad-signature':
+                return 'The join token was not signed by this swarm'
+            case 'wrong-swarm':
+                return 'The join token is for another swarm'
+            case 'unreachable':
+                return 'The agent that issued the join token could not be reached'
+            case 'blocked':
+                return 'This node is blocked from the swarm until an operator unblocks it'
+            case 'malformed':
+                return 'The join token is not valid'
+        }
     }
 }
 

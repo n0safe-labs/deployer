@@ -9,6 +9,9 @@ import { nodeAgentContract } from '@deployer/node-agent-contracts'
 
 import { requireNodeDoor } from '../../core/orpc/node-door.guard'
 import { serveMeshPeer } from '../../core/orpc/serve'
+import { recordAudit } from '../mesh/services/audit-record'
+import { NodeIdentity } from '../mesh/services/node-identity.service'
+import { WireguardTick } from '../../network/wireguard-tick.service'
 
 import { ImageDistribution } from './services/image-distribution.service'
 import { NodeLabels } from './services/node-labels.service'
@@ -84,6 +87,12 @@ export class NodeDoorController extends MeshController {
             key: 'pullImage',
             contract: node.pullImage,
         },
+        retryOverlayAdmission: {
+            door: 'node',
+            group: 'node',
+            key: 'retryOverlayAdmission',
+            contract: node.retryOverlayAdmission,
+        },
     })
 
     state() {
@@ -104,7 +113,15 @@ export class NodeDoorController extends MeshController {
                 Effect.gen(function* () {
                     yield* requireNodeDoor(context)
                     const service = yield* NodeState
-                    return yield* service.configure(input)
+                    const state = yield* service.configure(input)
+                    // F-15: the write that creates or changes this node's record is an audit entry like a membership
+                    // change. The payload is the patch's KEY SET, never its values: `databaseUrl` is a credential.
+                    yield* recordAudit({
+                        kind: 'node.configure',
+                        subject: (yield* NodeIdentity).nodeId,
+                        payload: Object.keys(input).sort().join(','),
+                    })
+                    return state
                 })
             )
         })
@@ -202,6 +219,19 @@ export class NodeDoorController extends MeshController {
                     yield* requireNodeDoor(context)
                     const distribution = yield* ImageDistribution
                     return yield* distribution.acquire(input.digest)
+                })
+            )
+        })
+    }
+
+    /** Re-settles the overlay address from the next salt after an address collision (NET-059). Admin door only. */
+    retryOverlayAdmission() {
+        return procedure(node.retryOverlayAdmission).effect(function* ({ context }) {
+            return yield* serveMeshPeer(context)(
+                Effect.gen(function* () {
+                    yield* requireNodeDoor(context)
+                    const tick = yield* WireguardTick
+                    return yield* tick.retryAdmission()
                 })
             )
         })

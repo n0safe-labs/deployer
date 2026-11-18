@@ -150,7 +150,8 @@ describe('joinMesh', () => {
             open: () =>
                 Promise.resolve(
                     openWebSocketConnection({
-                        url: `${address}?credential=${credential}`,
+                        url: address,
+                        credential,
                         reconnectDelayMs: 10,
                     })
                 ),

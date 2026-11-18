@@ -14,11 +14,19 @@ export type Credentials = {
 
 /** `$XDG_CONFIG_HOME/deployer/credentials.json`, or `~/.config/...`. */
 export function credentialsPath(env: NodeJS.ProcessEnv = process.env): string {
-    const base =
-        env.XDG_CONFIG_HOME !== undefined && env.XDG_CONFIG_HOME !== ''
-            ? env.XDG_CONFIG_HOME
-            : join(homedir(), '.config')
+    const base = configDirectory(env)
     return join(base, 'deployer', 'credentials.json')
+}
+
+/** `$XDG_CONFIG_HOME/deployer/mesh.json`: the admission a laptop redeemed, for its sidecar to read. */
+export function meshProfilePath(env: NodeJS.ProcessEnv = process.env): string {
+    return join(configDirectory(env), 'deployer', 'mesh.json')
+}
+
+function configDirectory(env: NodeJS.ProcessEnv): string {
+    return env.XDG_CONFIG_HOME !== undefined && env.XDG_CONFIG_HOME !== ''
+        ? env.XDG_CONFIG_HOME
+        : join(homedir(), '.config')
 }
 
 export async function readCredentials(

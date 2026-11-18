@@ -10,6 +10,7 @@ import { contractId } from './contract-id'
 import { grantFollowingLink } from './grant-link'
 import { type PooledLink, pooledLink } from './pooled-link'
 import { relayLink } from './relay-link'
+import { SWARM_CIDR } from './swarm-cidr'
 import { openWebSocketConnection } from './websocket-link'
 
 import type { ClientContext, ClientLink } from '@orpc/client'
@@ -77,6 +78,11 @@ export type ServiceLinkOptions = {
     /** The caller's credentials, read at every call. */
     readonly headers?: () => Readonly<Record<string, string>>
     /**
+     * The prefix a granted replica address must be in before this link dials it. Defaults to the swarm overlay; a test
+     * serving replicas on loopback narrows it.
+     */
+    readonly swarmCidr?: string
+    /**
      * Transforms applied to every call, in order.
      *
      * A bare `ClientLink` has no interceptor chain of its own — it is only `{ call }` — so this is the seam
@@ -135,6 +141,12 @@ export function serviceLink<C extends ClientContext>(
 
     const followed = grantFollowingLink<C>({
         agent: prefixed,
+        // The deployment's prefix, when it sets one: a swarm whose replicas answer on the LAN names that range instead of
+        // the overlay, and every caller of this link honours it without threading an option through the client layer.
+        swarmCidr:
+            options.swarmCidr ??
+            process.env.MESH_SWARM_CIDR ??
+            SWARM_CIDR,
         direct: (grant) =>
             pooledLink<C>({
                 target: grant.replicaId,
@@ -144,7 +156,8 @@ export function serviceLink<C extends ClientContext>(
                 open: () =>
                     Promise.resolve(
                         openWebSocketConnection<C>({
-                            url: `${grant.address}?credential=${encodeURIComponent(grant.token)}`,
+                            url: grant.address,
+                            credential: grant.token,
                             reconnectDelayMs: 250,
                         })
                     ),

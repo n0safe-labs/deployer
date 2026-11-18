@@ -3,11 +3,15 @@ import { Effect } from 'effect'
 
 import { procedure } from '@deployer/nest-effect'
 import { declareProcedures, MeshController } from '@deployer/nest-mesh'
-import { nodeAgentContract } from '@deployer/node-agent-contracts'
+import {
+    type MeshRosterView,
+    nodeAgentContract,
+} from '@deployer/node-agent-contracts'
 
 import { requireNodeDoor } from '../../../core/orpc/node-door.guard'
 import { serveMeshPeer } from '../../../core/orpc/serve'
 import { AgentStore } from '../../../local/agent-store'
+import { readJoinTokenClaims } from '../../../local/join-token'
 import { ROTATION_GRACE_MS } from '../../../local/swarm-credential'
 import {
     OVERLAY_SELF_SECRET,
@@ -18,19 +22,26 @@ import {
 import { NodeLabels } from '../../node/services/node-labels.service'
 import { NodeState } from '../../node/services/node-state.service'
 import { MeshNotAuthorized, MeshQuorumNotReached } from '../mesh.errors'
+import { settingWriterCapability } from '../rules/replicated-setting'
+import { nextStamp, stampOf } from '../rules/roster-clock'
 import { isSecretSettingKey } from '../rules/roster-settings'
+import { AuditTrail } from '../services/audit-trail.service'
+import { recordAudit } from '../services/audit-record'
 import { CredentialRotation } from '../services/credential-rotation.service'
 import { FleetSecrets } from '../services/fleet-secrets.service'
 import { JoinTokens } from '../services/join-tokens.service'
+import { MeshClock } from '../services/mesh-clock.service'
 import { NodeAgents } from '../services/node-agents.service'
 import { NodeIdentity } from '../services/node-identity.service'
 import { PlatformSecretOps } from '../services/platform-secret-ops.service'
 import { RosterAuthority } from '../services/roster-authority.service'
 import {
     AdvertisedAddress,
+    GossipSettings,
     RosterGossip,
 } from '../services/roster-gossip.service'
 import { RosterQuorum } from '../services/roster-quorum.service'
+import { SettingSigner } from '../services/setting-signer.service'
 
 const roster = nodeAgentContract.roster
 
@@ -64,6 +75,7 @@ const clampRotation = (
 @Controller()
 export class RosterController extends MeshController {
     static readonly procedures = declareProcedures({
+        audit: { door: 'peer', group: 'roster', contract: roster.audit },
         exchange: { door: 'peer', group: 'roster', contract: roster.exchange },
         join: { door: 'peer', group: 'roster', contract: roster.join },
         check: { door: 'peer', group: 'roster', contract: roster.check },
@@ -78,6 +90,16 @@ export class RosterController extends MeshController {
         },
         setting: { door: 'peer', group: 'roster', contract: roster.setting },
         view: { door: 'peer', group: 'roster', contract: roster.view },
+        admissions: {
+            door: 'peer',
+            group: 'roster',
+            contract: roster.admissions,
+        },
+        describeAdmission: {
+            door: 'peer',
+            group: 'roster',
+            contract: roster.describeAdmission,
+        },
         secrets: { door: 'peer', group: 'roster', contract: roster.secrets },
         platformSecret: {
             door: 'peer',
@@ -231,6 +253,18 @@ export class RosterController extends MeshController {
                     yield* requireNodeDoor(context)
                     const tokens = yield* JoinTokens
                     const { learned } = yield* tokens.redeem(input.token)
+                    const self = yield* NodeIdentity
+                    yield* recordAudit({
+                        kind: 'member.join',
+                        subject: self.nodeId,
+                        // Hashed, never stored: the trail proves which token admitted this node, not the token itself.
+                        payload: input.token,
+                    })
+                    yield* recordAudit({
+                        kind: 'admission.redeem',
+                        subject: self.nodeId,
+                        payload: input.token,
+                    })
                     const known = yield* (yield* NodeAgents).known()
                     return {
                         learned,
@@ -273,7 +307,41 @@ export class RosterController extends MeshController {
             return yield* serveMeshPeer(context)(
                 Effect.gen(function* () {
                     const tokens = yield* JoinTokens
-                    return yield* tokens.issue(input.ttlMs)
+                    const issued = yield* tokens.issue(input)
+                    const jti = readJoinTokenClaims(issued.token)?.jti
+                    yield* recordAudit({
+                        kind: 'admission.issue',
+                        subject: `token:${jti ?? 'unknown'}`,
+                        payload: `${input.kind}:${String(input.ttlMs)}`,
+                    })
+                    return issued
+                })
+            )
+        })
+    }
+
+    /** Every admission this agent knows of, with the local audit trail (NET-075). */
+    admissions() {
+        return procedure(roster.admissions).effect(function* ({ context }) {
+            return yield* serveMeshPeer(context)(
+                Effect.gen(function* () {
+                    const gossip = yield* RosterGossip
+                    return yield* gossip.admissions()
+                })
+            )
+        })
+    }
+
+    /** What a token would admit, for a laptop that has not redeemed it yet. Never reveals the credential. */
+    describeAdmission() {
+        return procedure(roster.describeAdmission).effect(function* ({
+            input,
+            context,
+        }) {
+            return yield* serveMeshPeer(context)(
+                Effect.gen(function* () {
+                    const tokens = yield* JoinTokens
+                    return yield* tokens.describe(input.token)
                 })
             )
         })
@@ -302,6 +370,11 @@ export class RosterController extends MeshController {
                     const rotation = yield* CredentialRotation
                     if (input.secret === undefined) {
                         const { validUntil, epoch } = yield* rotation.rotate()
+                        yield* recordAudit({
+                            kind: 'credential.rotate',
+                            subject: (yield* NodeIdentity).nodeId,
+                            payload: String(epoch),
+                        })
                         return { rotated: true, validUntil, epoch }
                     }
                     const { validUntil, epoch } = clampRotation(
@@ -311,6 +384,14 @@ export class RosterController extends MeshController {
                     const before = (yield* rotation.currentForPeer()).epoch
                     yield* rotation.adopt(input.secret, validUntil, epoch)
                     const after = yield* rotation.currentForPeer()
+                    // Only a rotation that actually moved the epoch is worth an entry: a re-adopted one is the same change.
+                    if (after.epoch !== before) {
+                        yield* recordAudit({
+                            kind: 'credential.rotate',
+                            subject: (yield* NodeIdentity).nodeId,
+                            payload: String(after.epoch),
+                        })
+                    }
                     return {
                         rotated: after.epoch !== before,
                         validUntil: after.validUntil,
@@ -339,6 +420,17 @@ export class RosterController extends MeshController {
             return yield* serveMeshPeer(context)(
                 Effect.gen(function* () {
                     yield* requireNodeDoor(context)
+                    // F-01: only an allowlisted key may be replicated at all, so a caller cannot invent state a reader
+                    // would later treat as platform configuration.
+                    if (settingWriterCapability(input.key) === null) {
+                        return yield* Effect.fail(
+                            new MeshNotAuthorized({
+                                action: 'write setting',
+                                subject: input.key,
+                                reason: 'that key is not an allowlisted replicated setting',
+                            })
+                        )
+                    }
                     // IDEA-004: when a policy exists, the node that writes a setting must hold its prefix capability.
                     const self = yield* NodeIdentity
                     const authority = yield* RosterAuthority
@@ -351,10 +443,67 @@ export class RosterController extends MeshController {
                             })
                         )
                     }
+                    // F-01: the value is signed as this node, and the signed envelope is what gossip carries, so a peer
+                    // can verify who wrote it instead of trusting whichever member relayed it.
+                    // NET-076: the stamp is a hybrid logical clock above the row this node already holds, so a write is
+                    // always newer than what it replaces even when the clock stepped back, and the counter (not a second
+                    // `Date.now()`) orders two writes in the same millisecond.
+                    const signer = yield* SettingSigner
+                    const node = yield* NodeIdentity
                     const store = yield* AgentStore
-                    const updatedAt = Date.now()
-                    yield* store.putSetting(input.key, input.value, updatedAt)
-                    return { key: input.key, value: input.value, updatedAt }
+                    const clock = yield* MeshClock
+                    const current = (yield* store.settings()).find(
+                        (setting) => setting.key === input.key
+                    )
+                    const stamp = nextStamp(
+                        current === undefined ? null : stampOf(current),
+                        clock.now(),
+                        node.nodeId
+                    )
+                    const setting = yield* signer.sign({
+                        key: input.key,
+                        value: input.value,
+                        updatedAt: stamp.wall,
+                        counter: stamp.counter,
+                        // NET-049: the new revision is signed together with the value, so a relay cannot re-stamp a value
+                        // to change the compare-and-set order. A stale expectation below discards this envelope entirely.
+                        revision: (current?.revision ?? 0) + 1,
+                        writer: node.nodeId,
+                    })
+                    const result =
+                        input.expectedRevision === undefined
+                            ? yield* store
+                                  .putSetting(
+                                      setting.key,
+                                      setting.value,
+                                      setting.updatedAt,
+                                      setting.writer,
+                                      setting.signature,
+                                      setting.counter,
+                                      setting.revision
+                                  )
+                                  .pipe(
+                                      Effect.as({
+                                          applied: true as const,
+                                          setting,
+                                      })
+                                  )
+                            : yield* store.compareAndSetSetting(
+                                  input.expectedRevision,
+                                  setting
+                              )
+                    // A stale writer is told what the key holds now; nothing is written and no audit entry is invented.
+                    if (!result.applied) return result
+                    // NET-078: the setting row keeps one value; this entry is the record that it changed, by whom.
+                    yield* recordAudit({
+                        kind: 'setting.write',
+                        subject: setting.key,
+                        // A credential-bearing value is not hashed either: a digest of a secret is still an oracle.
+                        ...(isSecretSettingKey(setting.key)
+                            ? {}
+                            : { payload: setting.value }),
+                    })
+                    return result
                 })
             )
         })
@@ -381,31 +530,75 @@ export class RosterController extends MeshController {
                             .secret(RELAY_FRESH_LINKS_SECRET)
                             .pipe(Effect.catch(() => Effect.succeed(undefined)))
                     )
-                    const known = yield* (yield* NodeAgents).known()
+                    const signer = yield* SettingSigner
+                    const signingKey = yield* signer.publicKey()
+                    const agents = yield* NodeAgents
+                    const known = yield* agents.known()
+                    // F-11: the current blocks, tombstones omitted: the status the dashboard shows.
+                    const blocked = yield* store.blockEntries()
+                    // NET-072: a member this agent only knows through someone else has no `lastSeenAt`: it is listed,
+                    // but the dashboard can show that it was never heard from rather than calling it active.
+                    const views: MeshRosterView['agents'] = []
+                    for (const agent of known) {
+                        const lastSeenAt = yield* agents.seenAt(agent.nodeId)
+                        views.push({
+                            nodeId: agent.nodeId,
+                            address: agent.address,
+                            overlay: agent.overlay,
+                            labels: agent.labels,
+                            signingKey: agent.signingKey,
+                            freshLinks: agent.freshLinks,
+                            admission: agent.admission,
+                            ...(lastSeenAt === undefined
+                                ? {}
+                                : { lastSeenAt }),
+                        })
+                    }
                     return {
                         self: {
                             nodeId: self.nodeId,
                             address: advertised.address,
                             overlay,
                             labels,
+                            signingKey,
                             freshLinks,
+                            lastSeenAt: Date.now(),
                         },
-                        agents: known.map(
-                            ({
-                                nodeId,
-                                address,
-                                overlay: theirs,
-                                labels: theirLabels,
-                                freshLinks: theirFreshLinks,
-                            }) => ({
-                                nodeId,
-                                address,
-                                overlay: theirs,
-                                labels: theirLabels,
-                                freshLinks: theirFreshLinks,
-                            })
-                        ),
+                        // F-26: the same members with `live`/`stale`/`unreachable` and the reason, so the dashboard can
+                        // say why a node is not answering instead of inferring it from a timestamp.
+                        presence: [
+                            ...(yield* agents.presence(
+                                (yield* GossipSettings).agentTtlMs,
+                                (yield* MeshClock).now()
+                            )),
+                        ],
+                        blocked: blocked
+                            .filter((entry) => entry.blocked)
+                            .map((entry) => ({
+                                ...entry,
+                                approvedBy: [...entry.approvedBy],
+                            })),
+                        agents: views,
                     }
+                })
+            )
+        })
+    }
+
+    /**
+     * Verifies every actor's chain held by this agent and, when asked, returns the whole trail as JSON Lines. Peer door:
+     * every member already stores the entries, so this exposes no value a peer does not hold.
+     */
+    audit() {
+        return procedure(roster.audit).effect(function* ({ input, context }) {
+            return yield* serveMeshPeer(context)(
+                Effect.gen(function* () {
+                    const trail = yield* AuditTrail
+                    const report = yield* trail.verify({ checkpoint: true })
+                    const jsonl = input.export
+                        ? yield* trail.exportJsonl()
+                        : null
+                    return { ...report, jsonl }
                 })
             )
         })
@@ -461,6 +654,8 @@ export class RosterController extends MeshController {
                         )
                     }
                     const required = yield* authority.revokeQuorum(input.nodeId)
+                    // The initiator is one approval; a catastrophic revoke adds the capable members that cosigned.
+                    let approved: readonly string[] = [self.nodeId]
                     if (required > 1) {
                         const outcome = yield* (yield* RosterQuorum).collect(
                             self.nodeId,
@@ -476,15 +671,37 @@ export class RosterController extends MeshController {
                                 })
                             )
                         }
+                        approved = [...outcome.approved]
                     }
 
                     const store = yield* AgentStore
-                    yield* store.blockNode(input.nodeId)
+                    // The entry carries who wrote it and who cosigned: gossip needs both to apply it on every member.
+                    yield* store.blockNode(
+                        input.nodeId,
+                        self.nodeId,
+                        approved
+                    )
                     yield* (yield* NodeAgents).forget(input.nodeId)
+                    // NET-075: the admission ends with the revoke, and the trail says who ended it.
+                    yield* recordAudit({
+                        kind: 'admission.revoke',
+                        subject: input.nodeId,
+                    })
+                    // NET-078: the removal itself, with the quorum it took, and the local secrets it dropped.
+                    yield* recordAudit({
+                        kind: 'member.leave',
+                        subject: input.nodeId,
+                        payload: String(required),
+                    })
                     // NET-007 interim: the revoked node's token must not stay in this node's roster store.
                     for (const setting of yield* store.settings()) {
                         if (isSecretSettingKey(setting.key)) {
                             yield* store.deleteSetting(setting.key)
+                            yield* recordAudit({
+                                kind: 'setting.delete',
+                                subject: setting.key,
+                                // No payload: the value was a credential, and a digest of it is still an oracle.
+                            })
                         }
                     }
                     // NET-007: rotate what the revoked node still holds. Gossip carries the new epoch to every member
@@ -504,13 +721,34 @@ export class RosterController extends MeshController {
         })
     }
 
-    /** Lifts a block: the node may be learned again the next time it gossips. */
+    /** Lifts a block, swarm-wide: the node may be learned again the next time it gossips, and may join again. */
     unblock() {
         return procedure(roster.unblock).effect(function* ({ input, context }) {
             return yield* serveMeshPeer(context)(
                 Effect.gen(function* () {
+                    const self = yield* NodeIdentity
+                    // Who may lift a block is who may write one: without this, any member could undo a revocation.
+                    if (
+                        !(yield* (yield* RosterAuthority).mayInitiateRevoke(
+                            self.nodeId,
+                            input.nodeId
+                        ))
+                    ) {
+                        return yield* Effect.fail(
+                            new MeshNotAuthorized({
+                                action: 'unblock',
+                                subject: input.nodeId,
+                                reason: `${self.nodeId} holds no capability to lift its block`,
+                            })
+                        )
+                    }
                     const store = yield* AgentStore
-                    yield* store.unblockNode(input.nodeId)
+                    // A tombstone, not a delete: the newer stamp is what lifts the block on every other member.
+                    yield* store.unblockNode(input.nodeId, self.nodeId)
+                    yield* recordAudit({
+                        kind: 'member.unblock',
+                        subject: input.nodeId,
+                    })
                     return { blocked: [...(yield* store.blockedNodes())] }
                 })
             )

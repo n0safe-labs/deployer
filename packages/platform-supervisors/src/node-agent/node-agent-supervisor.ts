@@ -2,9 +2,10 @@
  * The node's mesh agent as a swarm GLOBAL service — the opt-in shape of the agent's deployment.
  *
  * Everything the agent IS lives in `@deployer/node-agent-container` and `node-agent-swarm-spec.ts`; this
- * supervisor only decides where it runs and keeps it there. It converges the service, removes a
- * platform-managed host container it is replacing (two owners would fight for the run volume's socket and
- * the host's `deployer-mesh` interface), and reports whether THIS node's task is running.
+ * supervisor only decides where it runs and keeps it there. It converges the service, STOPS a platform-managed host
+ * container that holds the node's agent port, and REMOVES it only once this node's task is running — two owners
+ * would fight for the run volume's socket and the host's `deployer-mesh` interface, but a node whose predecessor was
+ * deleted before its replacement existed has no agent at all.
  *
  * The default remains the host container: the agent must exist before Swarm. See
  * `docs/architecture/node-agent-service.md`.
@@ -48,7 +49,18 @@ export type NodeAgentSwarmConfig = {
     readonly image: () => string
     /** The `SUPERVISOR_RUNTIME` override. */
     readonly runtimeOverride: () => string | undefined
+    /**
+     * How long one convergence attempt waits for this node's task to run before handing the node back to the host
+     * container. Defaults to {@link DEFAULT_TASK_HEALTH_WAIT_MS}; a spec compresses it.
+     */
+    readonly taskHealthWaitMs?: () => number
 }
+
+/** How long the node's task has to come up before its predecessor is restarted. */
+export const DEFAULT_TASK_HEALTH_WAIT_MS = 60_000
+
+/** Cadence of the task poll: the engine's own scheduling latency is seconds, not milliseconds. */
+const TASK_POLL_MS = 2_000
 
 export type NodeAgentSwarmDeps = {
     readonly engine: DockerEngineShape
@@ -97,75 +109,109 @@ export function makeNodeAgentSwarmSupervisor({
     })
 
     /**
-     * Removes the host container this service replaces. Only when it carries the agent's role label: a
+     * The host container this service replaces, when it is still there AND the platform started it. A
      * container squatting the name that the platform did not start is left alone (as the container path
-     * refuses to replace it). Best effort — if it cannot be removed the task reports why instead.
+     * refuses to replace it).
      */
-    const releaseHostContainer: Effect.Effect<void> = Effect.suspend(() =>
-        engine.containers.inspect(NODE_AGENT_CONTAINER_NAME).pipe(
-            Effect.flatMap((container) =>
-                container.Config.Labels[NODE_AGENT_ROLE_LABEL] ===
-                NODE_AGENT_ROLE
-                    ? engine.containers
-                          .removeIfExists(NODE_AGENT_CONTAINER_NAME)
-                          .pipe(
-                              Effect.tap(() =>
-                                  Effect.sync(() => {
-                                      logger.log(
-                                          `Removed the host ${NODE_AGENT_CONTAINER_NAME} container — the swarm service now owns this node's agent`
-                                      )
-                                  })
+    const hostContainer: Effect.Effect<{ readonly running: boolean } | null> =
+        Effect.suspend(() =>
+            engine.containers.inspect(NODE_AGENT_CONTAINER_NAME).pipe(
+                Effect.map((container) =>
+                    container.Config.Labels[NODE_AGENT_ROLE_LABEL] ===
+                    NODE_AGENT_ROLE
+                        ? { running: container.State.Running }
+                        : null
+                ),
+                Effect.catchTag('DockerNotFound', () => Effect.succeed(null)),
+                Effect.catch((error) =>
+                    Effect.sync(() => {
+                        logger.warn(
+                            `Could not read the host ${NODE_AGENT_CONTAINER_NAME} container (${error instanceof Error ? error.message : String(error)}) — it is left as it is`
+                        )
+                        return null
+                    })
+                )
+            )
+        )
+
+    /**
+     * Stop the predecessor, KEEPING it.
+     *
+     * Stopping is what releases the node's agent port, and a stopped container is recoverable: if the task never
+     * comes up, `startHostContainer` hands the node its agent back. DELETING it is the irreversible step, so it
+     * happens only after the replacement is proven to run.
+     */
+    const stopHostContainer = (
+        host: { readonly running: boolean } | null
+    ): Effect.Effect<void> =>
+        host === null || !host.running
+            ? Effect.void
+            : engine.containers
+                  .stop(NODE_AGENT_CONTAINER_NAME)
+                  .pipe(
+                      Effect.tap(() =>
+                          Effect.sync(() => {
+                              logger.log(
+                                  `Stopped the host ${NODE_AGENT_CONTAINER_NAME} container — its port is now the task's to bind`
                               )
+                          })
+                      ),
+                      Effect.catch((error) =>
+                          Effect.sync(() => {
+                              logger.warn(
+                                  `Host ${NODE_AGENT_CONTAINER_NAME} container not stopped (${error instanceof Error ? error.message : String(error)}) — it and the swarm task would fight for the node's port`
+                              )
+                          })
+                      )
+                  )
+
+    /** Give the node back its agent when the replacement did not come up. Idempotent, best effort. */
+    const startHostContainer = (
+        host: { readonly running: boolean } | null
+    ): Effect.Effect<void> =>
+        host === null || host.running
+            ? Effect.void
+            : engine.containers.start(NODE_AGENT_CONTAINER_NAME).pipe(
+                  Effect.tap(() =>
+                      Effect.sync(() => {
+                          logger.log(
+                              `Restarted the host ${NODE_AGENT_CONTAINER_NAME} container — the swarm task did not run`
                           )
-                    : Effect.void
-            ),
-            Effect.catchTag('DockerNotFound', () => Effect.void),
-            Effect.catch((error) =>
-                Effect.sync(() => {
-                    logger.warn(
-                        `Host mesh agent container not removed (${error instanceof Error ? error.message : String(error)}) — it and the swarm task would fight for the node's interface`
-                    )
-                })
-            )
-        )
-    )
+                      })
+                  ),
+                  Effect.catch((error) =>
+                      Effect.sync(() => {
+                          logger.warn(
+                              `Host ${NODE_AGENT_CONTAINER_NAME} container not restarted (${error instanceof Error ? error.message : String(error)})`
+                          )
+                      })
+                  )
+              )
 
-    const converge: Effect.Effect<void, unknown> = Effect.gen(function* () {
-        const { runtime } = resolveSupervisorRuntime({
-            managed: false,
-            rawRuntime: config.runtimeOverride(),
-            swarmActive: yield* engine.swarmCluster.isActive(),
-            scope: 'node-local',
-        })
-        if (runtime === 'unavailable') {
-            return yield* Effect.fail(
-                new SupervisedResourceUnavailable({
-                    resource: 'Mesh agent (swarm)',
-                    reason: 'requires an active swarm engine — NODE_AGENT_SWARM_MODE is for clusters; the host container is the pre-swarm shape',
-                })
-            )
-        }
+    /** Delete the predecessor: the task on this node owns the agent from here. */
+    const removeHostContainer = (
+        host: { readonly running: boolean } | null
+    ): Effect.Effect<void> =>
+        host === null
+            ? Effect.void
+            : engine.containers.removeIfExists(NODE_AGENT_CONTAINER_NAME).pipe(
+                  Effect.tap(() =>
+                      Effect.sync(() => {
+                          logger.log(
+                              `Removed the host ${NODE_AGENT_CONTAINER_NAME} container — the swarm service now owns this node's agent`
+                          )
+                      })
+                  ),
+                  Effect.catch((error) =>
+                      Effect.sync(() => {
+                          logger.warn(
+                              `Host mesh agent container not removed (${error instanceof Error ? error.message : String(error)}) — it is stopped, so it no longer competes`
+                          )
+                      })
+                  )
+              )
 
-        yield* withBackoff(
-            'Mesh agent (swarm) convergence',
-            Effect.gen(function* () {
-                yield* releaseHostContainer
-                const spec = desiredSpec()
-                yield* engine.swarmServices.reconcile(spec)
-                const service = yield* engine.swarmServices.inspect(spec.name)
-                if (service.ID === '') {
-                    return yield* Effect.fail(
-                        new SupervisedResourceMissing({
-                            resource: `mesh agent swarm service '${spec.name}'`,
-                        })
-                    )
-                }
-            }),
-            { maxAttempts: 5 }
-        )
-    })
-
-    /** Health: THIS node's task runs. Another node's task being down is not this node's problem. */
+    /** This node's task state, or null when the service has no task here (or cannot be listed). */
     const localTask = (
         serviceName: string
     ): Effect.Effect<LocalTask | null, DockerError> =>
@@ -187,6 +233,85 @@ export function makeNodeAgentSwarmSupervisor({
                 : { serviceId: service.ID ?? null, state: local.Status.State }
         }).pipe(Effect.orElseSucceed(() => null))
 
+    /**
+     * Wait until THIS node's task runs — the supervisor's own definition of healthy, and the same one `probe`
+     * reports — or until the budget runs out. Another node's task is not this node's concern.
+     */
+    const waitForLocalTaskRunning = (
+        serviceName: string
+    ): Effect.Effect<boolean> =>
+        Effect.gen(function* () {
+            const deadline =
+                Date.now() +
+                (config.taskHealthWaitMs?.() ?? DEFAULT_TASK_HEALTH_WAIT_MS)
+            for (;;) {
+                const task = yield* localTask(serviceName)
+                if (task?.state === 'running') return true
+                if (Date.now() >= deadline) return false
+                yield* Effect.sleep(TASK_POLL_MS)
+            }
+        })
+
+    const converge: Effect.Effect<void, unknown> = Effect.gen(function* () {
+        const { runtime } = resolveSupervisorRuntime({
+            managed: false,
+            rawRuntime: config.runtimeOverride(),
+            swarmActive: yield* engine.swarmCluster.isActive(),
+            scope: 'node-local',
+        })
+        if (runtime === 'unavailable') {
+            return yield* Effect.fail(
+                new SupervisedResourceUnavailable({
+                    resource: 'Mesh agent (swarm)',
+                    reason: 'requires an active swarm engine — NODE_AGENT_SWARM_MODE is for clusters; the host container is the pre-swarm shape',
+                })
+            )
+        }
+
+        yield* withBackoff(
+            'Mesh agent (swarm) convergence',
+            Effect.gen(function* () {
+                const spec = desiredSpec()
+                // 1. THE REPLACEMENT FIRST. Removing the predecessor before the service existed left the node with
+                //    no agent at all when the reconcile failed.
+                yield* engine.swarmServices.reconcile(spec)
+                const service = yield* engine.swarmServices.inspect(spec.name)
+                if (service.ID === '') {
+                    return yield* Effect.fail(
+                        new SupervisedResourceMissing({
+                            resource: `mesh agent swarm service '${spec.name}'`,
+                        })
+                    )
+                }
+                // 2. The predecessor holds the agent's port, so the task cannot bind while it runs. Stop it, keep it.
+                const host = yield* hostContainer
+                yield* stopHostContainer(host)
+                // 3. HEALTHY BEFORE THE DELETION. Nothing is removed until this node's task is running.
+                const healthy = yield* waitForLocalTaskRunning(spec.name)
+                if (!healthy) {
+                    yield* startHostContainer(host)
+                    return yield* Effect.fail(
+                        new SupervisedResourceUnavailable({
+                            resource: `mesh agent task on this node ('${spec.name}')`,
+                            reason:
+                                'the task did not run within the budget — the host agent container was restarted so the node keeps its agent, and the next attempt retries the switch',
+                        })
+                    )
+                }
+                // 4. Only now, with a running replacement on this node, delete the predecessor.
+                yield* removeHostContainer(host)
+            }),
+            {
+                maxAttempts: 5,
+                // A budget already spent is deterministic for THIS pass: the supervisor converges again on its next
+                // tick, which is the retry that can see a scheduler that has moved on.
+                isFatal: (error) =>
+                    error instanceof SupervisedResourceUnavailable,
+            }
+        )
+    })
+
+    /** Health: THIS node's task runs. */
     const probe: Effect.Effect<
         ProbeResult<NodeAgentSwarmSupervisorPayload>,
         unknown

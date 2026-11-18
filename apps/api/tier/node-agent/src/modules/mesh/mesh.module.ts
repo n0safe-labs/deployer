@@ -6,6 +6,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import {
     type NodeAgentEnv,
     resolveAdvertisedAddress,
+    resolveAgentTtlMs,
     resolveCallTimeoutMs,
     resolveDataDir,
     resolveDeclaredAddresses,
@@ -14,10 +15,12 @@ import {
     resolveRelayForwarder,
     resolveRelaySettings,
     resolveStunServers,
+    resolveSwarmCidr,
     resolveWireguardPort,
 } from '../../config/node-agent.env'
 import { AgentLocalModule } from '../../local/agent-local.module'
 import { SwarmCredential } from '../../local/swarm-credential'
+import { NodeAgentObservabilityModule } from '../../observability/observability.module'
 import {
     DockerEngine,
     DockerSocket,
@@ -57,6 +60,7 @@ import {
     agentLinkFactoryOver,
 } from './services/agent-link-factory.service'
 import { AgentLoad } from './services/agent-load.service'
+import { AuditTrail } from './services/audit-trail.service'
 import { MeshBroker } from './services/broker.service'
 import { CredentialRotation } from './services/credential-rotation.service'
 import { MeshDirectory } from './services/directory.service'
@@ -65,6 +69,7 @@ import { JoinTokens } from './services/join-tokens.service'
 import { KeyHints } from './services/key-hints.service'
 import { LeaseSigner, leaseSignerOver } from './services/lease-signer.service'
 import { MeshClock } from './services/mesh-clock.service'
+import { MeshDns } from './services/mesh-dns.service'
 import { NodeAgents } from './services/node-agents.service'
 import { PlatformSecretOps } from './services/platform-secret-ops.service'
 import { PlatformSecretSync } from './services/platform-secret-sync.service'
@@ -73,17 +78,18 @@ import { RelayMetrics } from './services/relay-metrics.service'
 import { RelaySettings } from './services/relay-settings.service'
 import { MeshRelay } from './services/relay.service'
 import { RosterAuthority } from './services/roster-authority.service'
+import { RosterCheckpoints } from './services/roster-checkpoints.service'
 import { RosterQuorum } from './services/roster-quorum.service'
 import {
     ReplicaLinks,
     replicaLinksOver,
-    withCredential,
 } from './services/replica-links.service'
 import {
     AdvertisedAddress,
     GossipSettings,
     RosterGossip,
 } from './services/roster-gossip.service'
+import { SettingSigner } from './services/setting-signer.service'
 
 import type { NodeAgentsShape } from './services/node-agents.service'
 
@@ -108,7 +114,7 @@ export const meshBootOverrides: {
  * at the moment they connect, not at boot: a node that joins a swarm changes it.
  */
 export class MeshDomainModule extends createModuleContext({
-    imports: [AgentLocalModule],
+    imports: [AgentLocalModule, NodeAgentObservabilityModule],
     controllers: [
         AccessController,
         DirectoryController,
@@ -124,6 +130,7 @@ export class MeshDomainModule extends createModuleContext({
         },
         { provide: MeshClock, useClass: MeshClock.live },
         { provide: KeyHints, useClass: KeyHints.live },
+        { provide: MeshDns, useClass: MeshDns.live },
         { provide: MeshDirectory, useClass: MeshDirectory.live },
         { provide: MeshBroker, useClass: MeshBroker.live },
         { provide: MeshRelay, useClass: MeshRelay.live },
@@ -160,9 +167,12 @@ export class MeshDomainModule extends createModuleContext({
                 new NodeAgents.live(),
         },
         { provide: AgentLoad, useClass: AgentLoad.live },
+        { provide: AuditTrail, useClass: AuditTrail.live },
         { provide: RosterGossip, useClass: RosterGossip.live },
         { provide: RosterAuthority, useClass: RosterAuthority.live },
         { provide: RosterQuorum, useClass: RosterQuorum.live },
+        { provide: RosterCheckpoints, useClass: RosterCheckpoints.live },
+        { provide: SettingSigner, useClass: SettingSigner.live },
         { provide: FleetSecrets, useClass: FleetSecrets.live },
         { provide: PlatformSecretSync, useClass: PlatformSecretSync.live },
         { provide: PlatformSecretOps, useClass: PlatformSecretOps.live },
@@ -267,6 +277,11 @@ export class MeshDomainModule extends createModuleContext({
                         { infer: true }
                     ),
                 }),
+                agentTtlMs: resolveAgentTtlMs({
+                    MESH_AGENT_TTL_MS: config.get('MESH_AGENT_TTL_MS', {
+                        infer: true,
+                    }),
+                }),
             }),
         },
         {
@@ -275,21 +290,31 @@ export class MeshDomainModule extends createModuleContext({
             useFactory: (credential: SwarmCredential['Service']) =>
                 agentLinkFactoryOver((address) =>
                     openWebSocketConnection({
-                        url: withCredential(address, credential.current()),
+                        url: address,
+                        credential: credential.current(),
                     })
                 ),
         },
         {
             provide: ReplicaLinks,
-            inject: [SwarmCredential],
-            useFactory: (credential: SwarmCredential['Service']) =>
-                replicaLinksOver((replica) =>
-                    openWebSocketConnection({
-                        url: withCredential(
-                            replica.address,
-                            credential.current()
-                        ),
-                    })
+            inject: [SwarmCredential, ConfigService],
+            useFactory: (
+                credential: SwarmCredential['Service'],
+                config: ConfigService<NodeAgentEnv, true>
+            ) =>
+                replicaLinksOver(
+                    (replica) =>
+                        openWebSocketConnection({
+                            url: replica.address,
+                            credential: credential.current(),
+                        }),
+                    {
+                        swarmCidr: resolveSwarmCidr({
+                            MESH_SWARM_CIDR: config.get('MESH_SWARM_CIDR', {
+                                infer: true,
+                            }),
+                        }),
+                    }
                 ),
         },
         {

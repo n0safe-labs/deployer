@@ -1,11 +1,14 @@
 /**
  * Asks ONE UDP socket what public address it has, from each server named (NET-099).
  *
- * The agent's own `stunReflexiveAddress` opens a socket per server, which is right for discovery but cannot tell
- * NAT behaviours apart: a symmetric NAT then looks the same as a full-cone one. This probe holds the socket open
- * across every question, so the mapped PORTS it prints are the NAT's mapping decision. It prints JSON:
+ * The agent's own `discoverReflexiveEndpoint` asks every configured server from one socket too, so the mapped PORTS
+ * printed here are the same decision it makes; the probe exists so the NAT harness can print the raw answers and prove
+ * a profile really is symmetric before the planner assertions run. It prints JSON:
  *
- *   {"a":{"address":"…","port":34780},"b":{"address":"…","port":40123}}
+ *   {"local":47777,"a":{"address":"…","port":34780},"b":{"address":"…","port":40123}}
+ *
+ * `local` is the source port the socket bound (`[bindPort]`, else ephemeral). The harness binds the WireGuard listen
+ * port there: the agent only trusts a reflexive port when the answers agree from that port.
  *
  * Imported helpers are the agent's own STUN codec, so the probe and the agent cannot disagree about the wire format.
  */
@@ -67,17 +70,26 @@ async function ask(
     })
 }
 
-const [first, second] = process.argv.slice(2)
+const [first, second, bindArg] = process.argv.slice(2)
 if (first === undefined || second === undefined) {
-    console.error('usage: bun nat-probe.ts <stun1:host:port> <stun2:host:port>')
+    console.error(
+        'usage: bun nat-probe.ts <stun1:host:port> <stun2:host:port> [bindPort]'
+    )
     process.exit(2)
 }
 
 const socket = createSocket('udp4')
 try {
+    if (bindArg !== undefined) {
+        await new Promise<void>((resolve) => {
+            socket.bind(Number(bindArg), resolve)
+        })
+    }
     const a = await ask(socket, first, 3_000)
     const b = await ask(socket, second, 3_000)
-    console.log(JSON.stringify({ a, b }))
+    console.log(
+        JSON.stringify({ local: socket.address().port, a, b })
+    )
 } finally {
     socket.close()
 }

@@ -181,7 +181,8 @@ describe('joinServiceMeshOnNode', () => {
                 open: () =>
                     Promise.resolve(
                         openWebSocketConnection({
-                            url: `${address}?credential=swarm`,
+                            url: address,
+                            credential: 'swarm',
                             reconnectDelayMs: 10,
                         })
                     ),

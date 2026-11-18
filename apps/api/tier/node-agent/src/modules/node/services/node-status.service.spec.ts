@@ -15,6 +15,7 @@ import {
     WireguardDriver,
     WireguardPaths,
 } from '../../../network/wireguard.service'
+import { OverlaySettings } from '../../../network/wireguard-tick.service'
 import { AgentLoad } from '../../mesh/services/agent-load.service'
 import {
     NodeAgents,
@@ -50,12 +51,17 @@ const dump = (latestHandshakeAt: number | null): WireguardDump => ({
     },
 })
 
-const agent = (nodeId: string, overlay: KnownAgent['overlay']): KnownAgent => ({
+const agent = (
+    nodeId: string,
+    overlay: KnownAgent['overlay'],
+    freshLinks: readonly string[] = []
+): KnownAgent => ({
     nodeId,
     address: `ws://${nodeId}.example:4000`,
     overlay,
     labels: {},
-    freshLinks: [],
+    signingKey: '',
+    freshLinks: [...freshLinks],
 })
 
 /** A node with a real (in-memory) store; the kernel and the roster are the two things a test replaces. */
@@ -63,12 +69,18 @@ function statusFixture(
     options: {
         readonly dump?: WireguardDump | null
         readonly agents?: readonly KnownAgent[]
+        readonly unreachable?: readonly string[]
+        /** The operator's declared public addresses (`MESH_DECLARED_ADDRESSES`). */
+        readonly declared?: readonly string[]
     } = {}
 ) {
     const store = agentStoreOver(new DatabaseSync(':memory:') as never)
     const agents = new NodeAgents.live(
         new Map((options.agents ?? []).map((known) => [known.nodeId, known]))
     )
+    for (const nodeId of options.unreachable ?? []) {
+        Effect.runSync(agents.markUnreachable(nodeId, 60_000))
+    }
     const driver = {
         dump: () => Effect.succeed(options.dump ?? null),
     } as unknown as WireguardDriver['Service']
@@ -87,6 +99,7 @@ function statusFixture(
             | AgentLoad
             | RelayMetrics
             | AdvertisedAddress
+            | OverlaySettings
         >
     ) => {
         const provided = effect.pipe(
@@ -111,7 +124,13 @@ function statusFixture(
                 new AgentLoad.live({ now: () => 0, eventLoopLagMs: () => 3 })
             ),
             Effect.provideService(RelayMetrics, new RelayMetrics.live()),
-            Effect.provideService(AdvertisedAddress, { address: ADVERTISED })
+            Effect.provideService(AdvertisedAddress, { address: ADVERTISED }),
+            Effect.provideService(OverlaySettings, {
+                listenPort: 51_820,
+                declared: options.declared ?? [],
+                stunServers: [],
+                relayForwarder: false,
+            })
         )
         return Effect.runPromise(withPorts)
     }
@@ -137,6 +156,7 @@ describe('NodeStatus', () => {
         expect(status).toEqual({
             agentId: 'node-a',
             swarmId: 'swarm-1',
+            version: expect.any(String),
             advertiseAddress: ADVERTISED,
             load: { eventLoopLagMs: 3, bytesPerSecond: 0, openStreams: 0 },
             relay: {
@@ -147,17 +167,118 @@ describe('NodeStatus', () => {
                 udpDropped: 0,
             },
             interfaceUp: false,
+            // No overlay identity was ever applied: the node has not configured a listener, which is not port 51820.
+            overlayState: 'unconfigured',
             meshAddress: null,
-            listenPort: 51_820,
+            listenPort: null,
+            endpoint: null,
+            declaredAddresses: [],
+            declaredAddressInUse: false,
             peers: [
                 {
                     nodeId: 'node-b',
                     meshAddress: '10.88.0.2',
                     endpoint: '203.0.113.9:51820',
                     latestHandshakeAt: null,
-                    relayed: false,
+                    // An endpoint exists and nothing has handshaken: it is being tried, not silently not-relayed.
+                    path: 'trying',
                 },
             ],
+        })
+    })
+
+    it('says the overlay is down when an identity exists but the kernel has no interface', async () => {
+        const node = statusFixture({ dump: null })
+        await Effect.runPromise(
+            node.store.putSecret(
+                OVERLAY_SELF_SECRET,
+                JSON.stringify(ourOverlay)
+            )
+        )
+
+        const status = await node.run(new NodeStatus.live().status())
+
+        expect(status).toMatchObject({
+            interfaceUp: false,
+            overlayState: 'down',
+            meshAddress: '10.88.0.1',
+            listenPort: 51_820,
+        })
+    })
+
+    it('reports an unreachable peer as unreachable, and a relayed one as relayed', async () => {
+        const peer = agent('node-b', {
+            wireguardKey: 'peer-a-key',
+            meshAddress: '10.88.0.2',
+            endpoint: '203.0.113.9:51820',
+            listenPort: 51_820,
+        })
+        const unreachable = statusFixture({
+            dump: null,
+            agents: [peer],
+            unreachable: ['node-b'],
+        })
+        expect(
+            (await unreachable.run(new NodeStatus.live().status())).peers[0]
+                ?.path
+        ).toBe('unreachable')
+
+        // A relay fresh to both sides is chosen for the unreachable target; the peer's path is the relay.
+        const relayed = statusFixture({
+            dump: null,
+            agents: [
+                peer,
+                agent(
+                    'relay',
+                    {
+                        wireguardKey: 'relay-key',
+                        meshAddress: '10.88.0.3',
+                        endpoint: '198.51.100.3:51820',
+                        listenPort: 51_820,
+                    },
+                    ['node-a', 'node-b']
+                ),
+            ],
+            unreachable: ['node-b'],
+        })
+        expect(
+            (await relayed.run(new NodeStatus.live().status())).peers.find(
+                (candidate) => candidate.nodeId === 'node-b'
+            )?.path
+        ).toBe('relayed')
+    })
+
+    it('reports the endpoint it advertises and whether it is the address the operator declared (NET-057)', async () => {
+        const inUse = statusFixture({ declared: ['198.51.100.1'] })
+        await Effect.runPromise(
+            inUse.store.putSecret(
+                OVERLAY_SELF_SECRET,
+                JSON.stringify(ourOverlay)
+            )
+        )
+        expect(
+            await inUse.run(new NodeStatus.live().status())
+        ).toMatchObject({
+            endpoint: '198.51.100.1:51820',
+            declaredAddresses: ['198.51.100.1'],
+            declaredAddressInUse: true,
+        })
+
+        // A declaration the agent refused (or an older one it superseded): the operator must be able to see that the
+        // address in the network page is not the one peers are dialling.
+        const refused = statusFixture({ declared: ['203.0.113.7'] })
+        await Effect.runPromise(
+            refused.store.putSecret(
+                OVERLAY_SELF_SECRET,
+                JSON.stringify(ourOverlay)
+            )
+        )
+        expect(
+            await refused.run(new NodeStatus.live().status())
+        ).toMatchObject({
+            endpoint: '198.51.100.1:51820',
+            declaredAddresses: ['203.0.113.7'],
+            declaredAddressInUse: false,
         })
     })
 
@@ -184,9 +305,16 @@ describe('NodeStatus', () => {
 
         expect(status).toMatchObject({
             interfaceUp: true,
+            overlayState: 'up',
             meshAddress: '10.88.0.1',
             listenPort: 51_820,
-            peers: [{ nodeId: 'node-b', latestHandshakeAt: 1_700_000_000_000 }],
+            peers: [
+                {
+                    nodeId: 'node-b',
+                    latestHandshakeAt: 1_700_000_000_000,
+                    path: 'direct',
+                },
+            ],
         })
     })
 
@@ -203,7 +331,8 @@ describe('NodeStatus', () => {
                 meshAddress: null,
                 endpoint: null,
                 latestHandshakeAt: null,
-                relayed: false,
+                // Nothing to dial yet: an unknown path, not a quiet "not relayed".
+                path: 'unknown',
             },
         ])
 

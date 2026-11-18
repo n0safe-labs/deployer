@@ -18,7 +18,10 @@ const domain = {
     verificationStatus: 'verified' as const,
 }
 
-function world(probeResult: unknown) {
+function world(
+    probeResult: unknown,
+    previous: Record<string, unknown> | null = null
+) {
     const upsert = vi.fn((data: Record<string, unknown>) =>
         Effect.succeed({
             id: 'c1',
@@ -26,19 +29,20 @@ function world(probeResult: unknown) {
             lastCheckedAt: now,
         })
     )
+    const find = vi.fn(() => Effect.succeed(previous))
     const enqueue = vi.fn(() => Effect.succeed(undefined))
     const service = new CertificateInventoryService.live(
         {
             findVerified: () => Effect.succeed([domain]),
         } as never,
-        { upsert, list: vi.fn(() => Effect.succeed([])) } as never,
+        { upsert, find, list: vi.fn(() => Effect.succeed([])) } as never,
         {} as never,
         { enqueue },
         { probe: () => Effect.succeed(probeResult as never) },
         0,
         () => now
     )
-    return { upsert, enqueue, service }
+    return { upsert, find, enqueue, service }
 }
 
 const run = <A, E>(effect: Effect.Effect<A, E, DatabasePort>): Promise<A> =>
@@ -149,5 +153,50 @@ describe('CertificateInventoryService.refresh', () => {
         expect(t.enqueue).toHaveBeenCalledWith(
             expect.objectContaining({ topic: 'certificate.expired' })
         )
+    })
+
+    it('resolves an expiry alert when the renewed certificate is valid again', async () => {
+        const t = world(
+            {
+                status: 'present',
+                issuer: 'LE',
+                subject: 'app.example.com',
+                notBefore: new Date(now.getTime() - 1000),
+                notAfter: new Date(
+                    now.getTime() + 90 * 24 * 60 * 60 * 1000
+                ),
+            },
+            { id: 'c1', status: 'expiring' }
+        )
+        await run(t.service.refresh())
+
+        // Same aggregate id as the fire, so the dispatcher closes the open incident.
+        expect(t.enqueue).toHaveBeenCalledWith(
+            expect.objectContaining({
+                topic: 'certificate.renewed',
+                payload: expect.objectContaining({
+                    aggregateId: 'c1',
+                    eventType: 'certificate.renewed',
+                }),
+            })
+        )
+    })
+
+    it('does not announce a recovery for a certificate that never alerted', async () => {
+        const t = world(
+            {
+                status: 'present',
+                issuer: 'LE',
+                subject: 'app.example.com',
+                notBefore: new Date(now.getTime() - 1000),
+                notAfter: new Date(
+                    now.getTime() + 90 * 24 * 60 * 60 * 1000
+                ),
+            },
+            { id: 'c1', status: 'valid' }
+        )
+        await run(t.service.refresh())
+
+        expect(t.enqueue).not.toHaveBeenCalled()
     })
 })

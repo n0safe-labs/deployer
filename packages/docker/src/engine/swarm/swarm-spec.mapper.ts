@@ -37,6 +37,16 @@ export function toDockerServiceSpec(
         ...(Object.keys(input.containerLabels).length > 0
             ? { Labels: input.containerLabels }
             : {}),
+        // Sandboxing: the task identity, the rootfs immutability and the capability set. `CapabilityDrop` is applied
+        // before `CapabilityAdd` by the engine, so `['ALL']` + an explicit add is a default-deny task.
+        ...(input.user === undefined ? {} : { User: input.user }),
+        ...(input.groups === undefined ? {} : { Groups: input.groups }),
+        ...(input.readOnlyRootfs === undefined
+            ? {}
+            : { ReadOnly: input.readOnlyRootfs }),
+        ...((input.capabilitiesDrop?.length ?? 0) > 0
+            ? { CapabilityDrop: input.capabilitiesDrop }
+            : {}),
         ...((input.capabilitiesAdd?.length ?? 0) > 0
             ? { CapabilityAdd: input.capabilitiesAdd }
             : {}),
@@ -44,9 +54,19 @@ export function toDockerServiceSpec(
             ? {
                   Mounts: input.mounts.map((m) => ({
                       Type: m.type,
+                      // A tmpfs has no source; the engine ignores it, and the empty string is what the Docker CLI
+                      // sends for `--mount type=tmpfs`.
                       Source: m.source,
                       Target: m.target,
                       ReadOnly: m.readOnly,
+                      ...(m.tmpfs === undefined
+                          ? {}
+                          : {
+                                TmpfsOptions: {
+                                    SizeBytes: m.tmpfs.sizeBytes,
+                                    Mode: m.tmpfs.mode,
+                                },
+                            }),
                   })),
               }
             : {}),
@@ -64,7 +84,8 @@ export function toDockerServiceSpec(
     const resources: Docker.ResourceRequirements = {}
     if (
         input.resourcesLimits.nanoCpus !== undefined ||
-        input.resourcesLimits.memoryBytes !== undefined
+        input.resourcesLimits.memoryBytes !== undefined ||
+        input.resourcesLimits.pids !== undefined
     ) {
         resources.Limits = {
             ...(input.resourcesLimits.nanoCpus !== undefined
@@ -72,6 +93,9 @@ export function toDockerServiceSpec(
                 : {}),
             ...(input.resourcesLimits.memoryBytes !== undefined
                 ? { MemoryBytes: input.resourcesLimits.memoryBytes }
+                : {}),
+            ...(input.resourcesLimits.pids !== undefined
+                ? { Pids: input.resourcesLimits.pids }
                 : {}),
         }
     }

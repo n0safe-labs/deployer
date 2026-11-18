@@ -1,6 +1,11 @@
 import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 
+import { meshRosterAuditContract } from './audit'
+import {
+    meshAdmissionsContract,
+    meshDescribeAdmissionContract,
+} from './member-admission'
 import { meshRosterBlockContract, meshRosterUnblockContract } from './block'
 import { meshCheckContract } from './check'
 import { meshCosignContract } from './cosign'
@@ -22,10 +27,13 @@ import { meshViewContract } from './view'
 export const meshRosterContract = oc
     .meta(openapi({ tags: ['Mesh roster'], prefix: '/mesh/roster' }))
     .router({
+        admissions: meshAdmissionsContract,
+        audit: meshRosterAuditContract,
         block: meshRosterBlockContract,
         check: meshCheckContract,
         cosign: meshCosignContract,
         credential: meshCredentialContract,
+        describeAdmission: meshDescribeAdmissionContract,
         exchange: meshRosterExchangeContract,
         join: meshJoinContract,
         revoke: meshRevokeContract,
@@ -41,11 +49,16 @@ export const meshRosterContract = oc
 
 export type MeshRosterContract = typeof meshRosterContract
 
+export * from './audit'
+export * from './join-admission'
+export * from './member-admission'
 export * from './block'
 export * from './check'
+export * from './checkpoint'
 export * from './cosign'
 export * from './credential'
 export * from './exchange'
+export * from './hlc'
 export * from './join'
 export * from './revoke'
 export * from './platform-secret'

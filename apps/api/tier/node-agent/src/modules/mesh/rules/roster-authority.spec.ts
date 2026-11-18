@@ -5,6 +5,7 @@ import {
     CAP_REVOKE,
     ROSTER_AUTHORITY_SETTING,
     capabilitiesOf,
+    blockEntryAuthorized,
     cosignVerdict,
     mayInitiateRevoke,
     mayWriteSetting,
@@ -98,6 +99,86 @@ describe('roster authority (IDEA-004)', () => {
         expect(cosignVerdict(state, 'operator', 'operator', 'admin')).toEqual({
             approve: false,
             reason: 'operator may not revoke admin',
+        })
+    })
+
+    describe('replicated block entries (F-11)', () => {
+        const entry = (overrides: Record<string, unknown> = {}) => ({
+            nodeId: 'worker',
+            by: 'operator',
+            approvedBy: [] as readonly string[],
+            ...overrides,
+        })
+
+        it('applies whatever a legacy roster carries, and refuses everything when the policy is invalid', () => {
+            expect(
+                blockEntryAuthorized(parseRosterAuthority(undefined), entry())
+            ).toBe(true)
+            expect(
+                blockEntryAuthorized(parseRosterAuthority('{not-json'), entry())
+            ).toBe(false)
+        })
+
+        it('accepts a block from a writer allowed to revoke the subject, and refuses one from a member that is not', () => {
+            const state = policy()
+            expect(blockEntryAuthorized(state, entry())).toBe(true)
+            expect(
+                blockEntryAuthorized(state, entry({ by: 'worker' }))
+            ).toBe(false)
+        })
+
+        it('needs the policy quorum of distinct capable cosigners to block an admitter', () => {
+            const state = policy()
+            // A single operator may not cut off an admin, whatever it claims.
+            expect(
+                blockEntryAuthorized(
+                    state,
+                    entry({ nodeId: 'admin', by: 'admin', approvedBy: [] })
+                )
+            ).toBe(false)
+            // One capable cosigner makes the quorum of two: the writer plus the operator.
+            expect(
+                blockEntryAuthorized(
+                    state,
+                    entry({
+                        nodeId: 'admin',
+                        by: 'admin',
+                        approvedBy: ['operator'],
+                    })
+                )
+            ).toBe(true)
+            // A cosigner that holds no revoke capability does not count.
+            expect(
+                blockEntryAuthorized(
+                    state,
+                    entry({
+                        nodeId: 'admin',
+                        by: 'admin',
+                        approvedBy: ['worker'],
+                    })
+                )
+            ).toBe(false)
+        })
+
+        it('lets the same authority lift a block, and nobody else', () => {
+            const state = policy()
+            // Unblocking is authorized by the same rule: a member may only lift what it could have written.
+            expect(mayInitiateRevoke(state, 'operator', 'worker')).toBe(true)
+            expect(mayInitiateRevoke(state, 'worker', 'worker')).toBe(false)
+            expect(
+                mayInitiateRevoke(
+                    parseRosterAuthority(undefined),
+                    'anyone',
+                    'x'
+                )
+            ).toBe(true)
+            expect(
+                mayInitiateRevoke(
+                    parseRosterAuthority('{not-json'),
+                    'admin',
+                    'x'
+                )
+            ).toBe(false)
         })
     })
 })

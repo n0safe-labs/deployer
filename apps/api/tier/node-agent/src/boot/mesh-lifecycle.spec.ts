@@ -51,7 +51,8 @@ describe('mesh lifecycle over real sockets', () => {
             open: () =>
                 Promise.resolve(
                     openWebSocketConnection({
-                        url: `${agent.ws}?credential=${credential}`,
+                        url: agent.ws,
+                        credential,
                         reconnectDelayMs: 20,
                     })
                 ),

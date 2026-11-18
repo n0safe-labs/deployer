@@ -2,25 +2,59 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 import z from 'zod/v4'
 
-import type { NodeDoorClient, NodeDoorSetting } from '@deployer/mesh-client'
+import type {
+    NodeDoorClient,
+    NodeDoorSetting,
+    NodeDoorWriteResult,
+} from '@deployer/mesh-client'
 
-import { ClusterSettingsUnavailable, ClusterSettings } from './cluster-settings'
+import {
+    ClusterSettingsConflict,
+    ClusterSettingsUnavailable,
+    ClusterSettings,
+} from './cluster-settings'
 
 /**
  * The real door JSON-encodes on write and hands back the stored strings; the fake does the same so the
- * tests assert the format the agent actually keeps.
+ * tests assert the format the agent actually keeps. A write is a compare-and-set over `stored`, as the
+ * agent's own CAS is.
  */
 function fakeDoor(stored: readonly NodeDoorSetting[] | null) {
     const writes: NodeDoorSetting[] = []
+    const current = (key: string) =>
+        stored?.find((setting) => setting.key === key) ?? null
     const door: NodeDoorClient = {
         status: () => Promise.resolve(null),
         settings: vi.fn(() => Promise.resolve(stored)),
         view: () => Promise.resolve(null),
-        writeSetting: vi.fn((key: string, value: unknown) => {
-            const written = { key, value: JSON.stringify(value), updatedAt: 1 }
-            writes.push(written)
-            return Promise.resolve(written)
-        }),
+        writeSetting: vi.fn(
+            (
+                key: string,
+                value: unknown,
+                expectedRevision: number | null
+            ): Promise<NodeDoorWriteResult> => {
+                const before = current(key)
+                const matches =
+                    expectedRevision === null
+                        ? before === null
+                        : before?.revision === expectedRevision
+                if (!matches) {
+                    return Promise.resolve({
+                        applied: false as const,
+                        current: before,
+                    })
+                }
+                const written = {
+                    key,
+                    value: JSON.stringify(value),
+                    updatedAt: 1,
+                    revision: (before?.revision ?? 0) + 1,
+                    writer: 'A',
+                }
+                writes.push(written)
+                return Promise.resolve({ applied: true as const, setting: written })
+            }
+        ),
         issueJoinToken: () => Promise.resolve(null),
         joinWithToken: () => Promise.resolve(null),
         checkJoinToken: () => Promise.resolve(null),
@@ -40,6 +74,8 @@ const setting = (key: string, value: unknown): NodeDoorSetting => ({
     key,
     value: JSON.stringify(value),
     updatedAt: 1,
+    revision: 1,
+    writer: 'A',
 })
 const portSchema = z.object({ port: z.number() })
 
@@ -88,6 +124,20 @@ describe('ClusterSettings', () => {
         ).toBe(true)
     })
 
+    it('reads the entry with the revision a compare-and-set writer needs', async () => {
+        const { door } = fakeDoor([setting('ingress.lanes', { entryPort: 80 })])
+        expect(
+            await Effect.runPromise(
+                new ClusterSettings.live(door).readEntry('ingress.lanes')
+            )
+        ).toEqual({
+            value: { entryPort: 80 },
+            revision: 1,
+            updatedAt: 1,
+            writer: 'A',
+        })
+    })
+
     it('validates through the schema when one is given', async () => {
         const { door } = fakeDoor([setting('k', { port: 'eighty' })])
         expect(
@@ -108,20 +158,60 @@ describe('ClusterSettings', () => {
         ).toEqual({ port: 'eighty' })
     })
 
-    it('writes the value as JSON through the door', async () => {
+    it('writes the value as JSON through the door, with the revision it read', async () => {
         const { door, writes } = fakeDoor([])
         await Effect.runPromise(
-            new ClusterSettings.live(door).write('node.doors', {
-                namePrefix: 'deployer',
-            })
+            new ClusterSettings.live(door).write(
+                'node.doors',
+                { namePrefix: 'deployer' },
+                null
+            )
+        )
+        expect(door.writeSetting).toHaveBeenCalledWith(
+            'node.doors',
+            { namePrefix: 'deployer' },
+            null
         )
         expect(writes).toEqual([
             {
                 key: 'node.doors',
                 value: '{"namePrefix":"deployer"}',
                 updatedAt: 1,
+                revision: 1,
+                writer: 'A',
             },
         ])
+    })
+
+    it('refuses a stale write with the current value instead of overwriting it', async () => {
+        const { door, writes } = fakeDoor([
+            {
+                key: 'ingress.lanes',
+                value: '{"entryPort":8080}',
+                updatedAt: 7,
+                revision: 3,
+                writer: 'B',
+            },
+        ])
+        const failure = await Effect.runPromise(
+            Effect.flip(
+                new ClusterSettings.live(door).write(
+                    'ingress.lanes',
+                    { entryPort: 80 },
+                    2
+                )
+            )
+        )
+        expect(failure).toBeInstanceOf(ClusterSettingsConflict)
+        expect((failure as ClusterSettingsConflict).key).toBe('ingress.lanes')
+        expect((failure as ClusterSettingsConflict).expectedRevision).toBe(2)
+        expect((failure as ClusterSettingsConflict).current).toEqual({
+            value: { entryPort: 8080 },
+            revision: 3,
+            updatedAt: 7,
+            writer: 'B',
+        })
+        expect(writes).toEqual([])
     })
 
     it('fails a write when no agent owns the door, never dropping the choice silently', async () => {
@@ -131,7 +221,7 @@ describe('ClusterSettings', () => {
         }
         const failure = await Effect.runPromise(
             Effect.flip(
-                new ClusterSettings.live(door).write('ingress.lanes', {})
+                new ClusterSettings.live(door).write('ingress.lanes', {}, null)
             )
         )
         expect(failure).toBeInstanceOf(ClusterSettingsUnavailable)

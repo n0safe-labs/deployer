@@ -42,3 +42,16 @@ export class EdgeStateFailure extends domainError(
         return `The edge provider state could not be ${this.operation}.`
     }
 }
+
+/** Another writer changed the provider's state between this one's read and its compare-and-set (NET-049). */
+export class EdgeStateConflict extends domainError(
+    'EdgeStateConflict',
+    'conflict'
+)<{
+    readonly providerId: string
+    readonly currentRevision: number | null
+}>() {
+    override publicMessage() {
+        return `The edge provider state for '${this.providerId}' changed meanwhile; reload and try again.`
+    }
+}

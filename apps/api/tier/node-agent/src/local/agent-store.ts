@@ -6,6 +6,8 @@ import { Context, Effect } from 'effect'
 
 import { domainError } from '@n0safe-labs/effect-core'
 
+import type { AuditCheckpoint, MeshRosterEvent } from '@deployer/node-agent-contracts'
+
 import { type SqliteHandle, openSqlite } from './sqlite'
 
 /** The node's local store could not be read or written. */
@@ -29,7 +31,20 @@ export type StoredSetting = {
     readonly key: string
     readonly value: string
     readonly updatedAt: number
+    /** The counter half of the writer's hybrid logical clock (NET-076): orders two writes in one millisecond. */
+    readonly counter: number
+    /** The per-key compare-and-set revision (NET-049). Zero on a row written without one. */
+    readonly revision: number
+    /** The node that signed the value. Empty for a row written before settings were signed. */
+    readonly writer: string
+    /** Ed25519 signature over the canonical content, base64url. Empty for an unsigned legacy row. */
+    readonly signature: string
 }
+/** The answer to a compare-and-set: the new row, or the row that made the expectation stale. */
+export type SettingWriteResult =
+    | { readonly applied: true; readonly setting: StoredSetting }
+    | { readonly applied: false; readonly current: StoredSetting | null }
+
 export type StoredCredential = {
     readonly secret: string
     readonly swarmId: string | null
@@ -43,6 +58,40 @@ export type StoredCredential = {
 export type StoredNodeConfig = {
     readonly config: string
     readonly updatedAt: number
+}
+
+/** One join token this node refuses, by the id it carries and not by its bytes (F-10). */
+export type StoredJoinTokenRejection = {
+    readonly jti: string
+    readonly kind: 'revoked' | 'used'
+    /** The token's own expiry: past it the refusal is unnecessary, because the token is refused anyway. */
+    readonly expiresAt: number
+}
+
+/**
+ * One replicated roster block, as this node stores it. `blocked: false` is a tombstone, kept so the unblock outranks the
+ * block it lifts on every member instead of being re-learned from a node that has not converged yet.
+ */
+export type StoredBlock = {
+    readonly nodeId: string
+    readonly blocked: boolean
+    /** The writer's clock, epoch ms: the newest entry per node id wins. */
+    readonly updatedAt: number
+    /** The member that wrote the entry. Empty on a row migrated from the pre-replication blocklist. */
+    readonly by: string
+    /** The capable members that cosigned the block. */
+    readonly approvedBy: readonly string[]
+}
+
+/** The admission this member holds (NET-075): what it is, what it may reach and when it stops being a member. */
+export type StoredAdmission = {
+    readonly nodeId: string
+    readonly kind: 'node' | 'operator'
+    readonly scope: readonly string[]
+    readonly issuedAt: number
+    /** Epoch ms; null means no expiry. */
+    readonly expiresAt: number | null
+    readonly issuer: string
 }
 
 export type AgentStoreShape = {
@@ -88,29 +137,107 @@ export type AgentStoreShape = {
     readonly putSetting: (
         key: string,
         value: string,
-        updatedAt?: number
+        updatedAt?: number,
+        writer?: string,
+        signature?: string,
+        counter?: number,
+        revision?: number
     ) => Effect.Effect<void, AgentStoreError>
+    /**
+     * Per-key compare-and-set (NET-049): stores the signed envelope only when the current revision is exactly
+     * `expectedRevision` (`null` meaning "the key must not exist"). A stale expectation is refused with the row that was
+     * there, so a writer never overwrites a value it did not read.
+     */
+    readonly compareAndSetSetting: (
+        expectedRevision: number | null,
+        setting: {
+            readonly key: string
+            readonly value: string
+            readonly updatedAt: number
+            readonly counter: number
+            readonly revision: number
+            readonly writer: string
+            readonly signature: string
+        }
+    ) => Effect.Effect<SettingWriteResult, AgentStoreError>
     /** Removes one setting. Used to drop a node's local copy of a secret when a member is revoked (NET-007). */
     readonly deleteSetting: (
         key: string
     ) => Effect.Effect<void, AgentStoreError>
-    /** Marks a join token as revoked, so `roster.check` and `roster.join` refuse it even before it expires. */
-    readonly revokeToken: (
-        token: string
-    ) => Effect.Effect<void, AgentStoreError>
-    readonly isTokenRevoked: (
-        token: string
+    /**
+     * Records a join token as refused for good (F-10): `revoked` by an operator, or `used` because it was redeemed. The
+     * key is the token's `jti`, never the token, so the row says nothing about the credential a v1 token used to carry.
+     * Returns `false` when it was already recorded, which is what makes a replay race lose.
+     */
+    readonly rejectJoinToken: (
+        rejection: StoredJoinTokenRejection
     ) => Effect.Effect<boolean, AgentStoreError>
+    /** Why this `jti` is refused, or undefined when it is not. Expired rows are ignored, not trusted. */
+    readonly joinTokenRejection: (
+        jti: string,
+        now: number
+    ) => Effect.Effect<StoredJoinTokenRejection['kind'] | undefined, AgentStoreError>
+    /** Every refusal still in force: what gossip publishes. */
+    readonly joinTokenRejections: (
+        now: number
+    ) => Effect.Effect<readonly StoredJoinTokenRejection[], AgentStoreError>
+    /** Drops refusals whose token has expired: the list stays bounded by what was issued, not by time passed. */
+    readonly pruneJoinTokenRejections: (
+        now: number
+    ) => Effect.Effect<void, AgentStoreError>
     /**
      * Nodes this agent refuses: it forgets them and absorbs nothing they gossip, whatever credential they hold. Unlike a
      * revoked join token, a block outlives the token, so a revoked node cannot rejoin by minting a new one.
+     *
+     * The block is a replicated roster entry, not a local list: `by` names the writer and `approvedBy` carries the
+     * cosigners, so gossip can propagate the block (and the unblock that lifts it) to every member.
      */
-    readonly blockNode: (nodeId: string) => Effect.Effect<void, AgentStoreError>
+    readonly blockNode: (
+        nodeId: string,
+        by?: string,
+        approvedBy?: readonly string[]
+    ) => Effect.Effect<void, AgentStoreError>
     readonly unblockNode: (
-        nodeId: string
+        nodeId: string,
+        by?: string
     ) => Effect.Effect<void, AgentStoreError>
     readonly blockedNodes: () => Effect.Effect<
         readonly string[],
+        AgentStoreError
+    >
+    /** Every replicated block entry, tombstones included: what gossip publishes and the status exposes. */
+    readonly blockEntries: () => Effect.Effect<
+        readonly StoredBlock[],
+        AgentStoreError
+    >
+    /** Merges one entry from gossip: the newest stamp per node id wins, in both directions. Returns whether it was stored. */
+    readonly putBlockEntry: (
+        entry: StoredBlock
+    ) => Effect.Effect<boolean, AgentStoreError>
+    /** The admission this member holds, or null when it joined before admissions existed. */
+    readonly admission: () => Effect.Effect<StoredAdmission | null, AgentStoreError>
+    readonly putAdmission: (
+        admission: StoredAdmission
+    ) => Effect.Effect<void, AgentStoreError>
+    /** Forgets the local admission: a revoke (or a re-join that replaces it). */
+    readonly deleteAdmission: () => Effect.Effect<void, AgentStoreError>
+    /**
+     * The audit trail (NET-078): a grow-only map of signed, hash-chained entries. Appending an entry that already exists
+     * changes nothing and returns `false`, which is what makes a gossip receiver idempotent.
+     */
+    readonly appendEvent: (
+        event: MeshRosterEvent
+    ) => Effect.Effect<boolean, AgentStoreError>
+    readonly events: () => Effect.Effect<
+        readonly MeshRosterEvent[],
+        AgentStoreError
+    >
+    /** Pins every actor's chain head, so a pruned trail can still be verified from its cut-off. */
+    readonly putCheckpoint: (
+        checkpoint: AuditCheckpoint
+    ) => Effect.Effect<void, AgentStoreError>
+    readonly checkpoints: () => Effect.Effect<
+        readonly AuditCheckpoint[],
         AgentStoreError
     >
     /**
@@ -135,6 +262,20 @@ export type AgentStoreShape = {
         name: string,
         value: string
     ) => Effect.Effect<void, AgentStoreError>
+    /**
+     * Stores a secret only when the name is absent, and says whether this call stored it. Two concurrent first uses of
+     * a generated key (a settings write and a gossip view on a fresh node) therefore converge on one key, not two.
+     */
+    readonly putSecretIfAbsent: (
+        name: string,
+        value: string
+    ) => Effect.Effect<boolean, AgentStoreError>
+    /** Drops a secret this agent generated (NET-062: the overlay identity of a revoked member is removed). */
+    readonly deleteSecret: (
+        name: string
+    ) => Effect.Effect<void, AgentStoreError>
+    /** A read that touches nothing: the readiness probe's "the file is open and answers". */
+    readonly ping: () => Effect.Effect<void, AgentStoreError>
     readonly close: () => Effect.Effect<void>
 }
 
@@ -155,6 +296,40 @@ const MIGRATIONS: readonly string[] = [
     // opens its connection.
     `ALTER TABLE credential ADD COLUMN previous_secret TEXT;
    ALTER TABLE credential ADD COLUMN previous_valid_until INTEGER;`,
+    // F-01: every replicated setting records who signed it. A pre-signing row keeps two empty strings and is refused by
+    // a peer's ingest check rather than silently trusted.
+    `ALTER TABLE settings ADD COLUMN writer TEXT NOT NULL DEFAULT '';
+   ALTER TABLE settings ADD COLUMN signature TEXT NOT NULL DEFAULT '';`,
+    // NET-075: the member's own admission (kind, scope, expiry). The audit of issue/redeem/revoke lives in the signed
+    // roster audit trail (NET-078), not in a second log.
+    `CREATE TABLE admission (id INTEGER PRIMARY KEY CHECK (id = 1), node_id TEXT NOT NULL, kind TEXT NOT NULL, scope TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER, issuer TEXT NOT NULL);`,
+    // F-11: a block is a replicated roster entry, so the local list becomes a row with its writer, cosigners and stamp,
+    // and an unblock is a tombstone rather than a delete. Existing blocks migrate as legacy rows (`by` empty).
+    `CREATE TABLE roster_blocks (
+       node_id TEXT PRIMARY KEY, blocked INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+       by TEXT NOT NULL DEFAULT '', approved_by TEXT NOT NULL DEFAULT '[]');
+   INSERT OR IGNORE INTO roster_blocks (node_id, blocked, updated_at, by)
+       SELECT node_id, 1, blocked_at, '' FROM blocked_nodes;
+   DROP TABLE blocked_nodes;`,
+    // NET-076: the hybrid logical clock's counter and NET-049's revision, both part of what a writer signs. A row written
+    // before them keeps 0, which is exactly how the merge orders it (oldest of its millisecond).
+    `ALTER TABLE settings ADD COLUMN counter INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE settings ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;`,
+    // NET-078: the audit trail. `(actor, seq)` is the key, so the same entry arriving twice is a no-op and an actor's
+    // chain can never fork; the payload is a digest, never the value.
+    `CREATE TABLE audit_events (
+       actor TEXT NOT NULL, seq INTEGER NOT NULL, prev TEXT NOT NULL, kind TEXT NOT NULL,
+       subject TEXT NOT NULL, payload_hash TEXT NOT NULL, issued_at INTEGER NOT NULL,
+       public_key TEXT NOT NULL, hash TEXT NOT NULL, signature TEXT NOT NULL,
+       PRIMARY KEY (actor, seq));
+   CREATE TABLE audit_checkpoints (digest TEXT PRIMARY KEY, heads TEXT NOT NULL, created_at INTEGER NOT NULL);`,
+    // F-10: a join token is refused by its `jti`, and for two reasons: an operator revoked it, or a first redemption spent
+    // it. The old table keyed rows by the whole token, which only ever held a v1 token — and a v1 token carried the swarm
+    // secret, so it is refused as malformed after this migration anyway. Dropping it loses nothing worth keeping.
+    `CREATE TABLE join_token_rejections (
+       jti TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('revoked', 'used')),
+       expires_at INTEGER NOT NULL, recorded_at INTEGER NOT NULL);
+   DROP TABLE IF EXISTS revoked_tokens;`,
 ]
 
 function migrate(handle: SqliteHandle): void {
@@ -183,6 +358,47 @@ const attempt = <A>(operation: string, run: () => A) =>
         try: run,
         catch: (cause) => new AgentStoreError({ operation, cause }),
     })
+
+/** One replicated block row, written as-is: the caller already decided that its stamp wins. */
+function putBlock(handle: SqliteHandle, entry: StoredBlock): void {
+    handle
+        .prepare(
+            `INSERT INTO roster_blocks (node_id, blocked, updated_at, by, approved_by) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (node_id) DO UPDATE SET blocked = excluded.blocked, updated_at = excluded.updated_at,
+               by = excluded.by, approved_by = excluded.approved_by`
+        )
+        .run(
+            entry.nodeId,
+            entry.blocked ? 1 : 0,
+            entry.updatedAt,
+            entry.by,
+            JSON.stringify(entry.approvedBy)
+        )
+}
+
+/** A local write is always newer than the row it replaces, even when both land in the same millisecond. */
+function nextBlockStamp(
+    handle: SqliteHandle,
+    nodeId: string,
+    now: () => number
+): number {
+    const row = handle
+        .prepare('SELECT updated_at FROM roster_blocks WHERE node_id = ?')
+        .get(nodeId) as { updated_at: number } | undefined
+    return Math.max(now(), (row?.updated_at ?? -1) + 1)
+}
+
+/** The cosigners a row carries. A damaged value reads as none rather than stopping the roster. */
+function parseApprovers(raw: string): readonly string[] {
+    try {
+        const value: unknown = JSON.parse(raw)
+        return Array.isArray(value)
+            ? value.filter((id): id is string => typeof id === 'string')
+            : []
+    } catch {
+        return []
+    }
+}
 
 /** Store over an open handle. Separate from `openAgentStore` so a test gives it an in-memory database. */
 export function agentStoreOver(
@@ -323,12 +539,16 @@ export function agentStoreOver(
                 () =>
                     handle
                         .prepare(
-                            'SELECT key, value, updated_at FROM settings ORDER BY key'
+                            'SELECT key, value, updated_at, counter, revision, writer, signature FROM settings ORDER BY key'
                         )
                         .all() as {
                         key: string
                         value: string
                         updated_at: number
+                        counter: number
+                        revision: number
+                        writer: string
+                        signature: string
                     }[]
             ).pipe(
                 Effect.map((rows) =>
@@ -336,18 +556,112 @@ export function agentStoreOver(
                         key: row.key,
                         value: row.value,
                         updatedAt: row.updated_at,
+                        counter: row.counter,
+                        revision: row.revision,
+                        writer: row.writer,
+                        signature: row.signature,
                     }))
                 )
             ),
 
-        putSetting: (key, value, updatedAt) =>
+        putSetting: (
+            key,
+            value,
+            updatedAt,
+            writer,
+            signature,
+            counter,
+            revision
+        ) =>
             attempt('putSetting', () => {
                 handle
                     .prepare(
-                        `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-             ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+                        `INSERT INTO settings (key, value, updated_at, counter, revision, writer, signature) VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at,
+               counter = excluded.counter, revision = excluded.revision,
+               writer = excluded.writer, signature = excluded.signature`
                     )
-                    .run(key, value, updatedAt ?? now())
+                    .run(
+                        key,
+                        value,
+                        updatedAt ?? now(),
+                        counter ?? 0,
+                        revision ?? 0,
+                        writer ?? '',
+                        signature ?? ''
+                    )
+            }),
+
+        compareAndSetSetting: (expectedRevision, setting) =>
+            attempt('compareAndSetSetting', () => {
+                const row = handle
+                    .prepare(
+                        'SELECT key, value, updated_at, counter, revision, writer, signature FROM settings WHERE key = ?'
+                    )
+                    .get(setting.key) as
+                    | {
+                          key: string
+                          value: string
+                          updated_at: number
+                          counter: number
+                          revision: number
+                          writer: string
+                          signature: string
+                      }
+                    | undefined
+                const current: StoredSetting | null =
+                    row === undefined
+                        ? null
+                        : {
+                              key: row.key,
+                              value: row.value,
+                              updatedAt: row.updated_at,
+                              counter: row.counter,
+                              revision: row.revision,
+                              writer: row.writer,
+                              signature: row.signature,
+                          }
+                const matches =
+                    expectedRevision === null
+                        ? current === null
+                        : current?.revision === expectedRevision
+                // The caller signs the revision it expects to install; a mismatch means it read another row than the one
+                // this store holds, so the write is the stale one — refuse it instead of relabelling the signature.
+                if (
+                    !matches ||
+                    setting.revision !== (current?.revision ?? 0) + 1
+                ) {
+                    return { applied: false as const, current }
+                }
+                handle
+                    .prepare(
+                        `INSERT INTO settings (key, value, updated_at, counter, revision, writer, signature)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at,
+               counter = excluded.counter, revision = excluded.revision,
+               writer = excluded.writer, signature = excluded.signature`
+                    )
+                    .run(
+                        setting.key,
+                        setting.value,
+                        setting.updatedAt,
+                        setting.counter,
+                        setting.revision,
+                        setting.writer,
+                        setting.signature
+                    )
+                return {
+                    applied: true as const,
+                    setting: {
+                        key: setting.key,
+                        value: setting.value,
+                        updatedAt: setting.updatedAt,
+                        counter: setting.counter,
+                        revision: setting.revision,
+                        writer: setting.writer,
+                        signature: setting.signature,
+                    },
+                }
             }),
 
         deleteSetting: (key) =>
@@ -355,40 +669,81 @@ export function agentStoreOver(
                 handle.prepare('DELETE FROM settings WHERE key = ?').run(key)
             }),
 
-        revokeToken: (token) =>
-            attempt('revokeToken', () => {
-                handle
+        rejectJoinToken: (rejection) =>
+            attempt('rejectJoinToken', () => {
+                const result = handle
                     .prepare(
-                        'INSERT OR IGNORE INTO revoked_tokens (token, revoked_at) VALUES (?, ?)'
+                        'INSERT OR IGNORE INTO join_token_rejections (jti, kind, expires_at, recorded_at) VALUES (?, ?, ?, ?)'
                     )
-                    .run(token, now())
+                    .run(
+                        rejection.jti,
+                        rejection.kind,
+                        rejection.expiresAt,
+                        now()
+                    ) as { readonly changes?: number } | undefined
+                return (result?.changes ?? 0) > 0
             }),
 
-        isTokenRevoked: (token) =>
-            attempt('isTokenRevoked', () => {
+        joinTokenRejection: (jti, at) =>
+            attempt('joinTokenRejection', () => {
                 const row = handle
                     .prepare(
-                        'SELECT 1 AS revoked FROM revoked_tokens WHERE token = ?'
+                        'SELECT kind FROM join_token_rejections WHERE jti = ? AND expires_at > ?'
                     )
-                    .get(token) as { revoked: number } | null | undefined
-                // `bun:sqlite` returns null for no row, `node:sqlite` undefined: both mean "not revoked".
-                return row !== null && row !== undefined
+                    .get(jti, at) as { kind: string } | null | undefined
+                // `bun:sqlite` returns null for no row, `node:sqlite` undefined: both mean "not refused".
+                if (row === null || row === undefined) return undefined
+                return row.kind === 'revoked' ? 'revoked' : 'used'
             }),
 
-        blockNode: (nodeId) =>
-            attempt('blockNode', () => {
+        joinTokenRejections: (at) =>
+            attempt('joinTokenRejections', () =>
+                (
+                    handle
+                        .prepare(
+                            'SELECT jti, kind, expires_at FROM join_token_rejections WHERE expires_at > ? ORDER BY expires_at'
+                        )
+                        .all(at) as {
+                        jti: string
+                        kind: string
+                        expires_at: number
+                    }[]
+                ).map((row) => ({
+                    jti: row.jti,
+                    kind: row.kind === 'revoked' ? 'revoked' : 'used',
+                    expiresAt: row.expires_at,
+                }))
+            ),
+
+        pruneJoinTokenRejections: (at) =>
+            attempt('pruneJoinTokenRejections', () => {
                 handle
                     .prepare(
-                        'INSERT OR IGNORE INTO blocked_nodes (node_id, blocked_at) VALUES (?, ?)'
+                        'DELETE FROM join_token_rejections WHERE expires_at <= ?'
                     )
-                    .run(nodeId, now())
+                    .run(at)
             }),
 
-        unblockNode: (nodeId) =>
+        blockNode: (nodeId, by, approvedBy) =>
+            attempt('blockNode', () => {
+                putBlock(handle, {
+                    nodeId,
+                    blocked: true,
+                    updatedAt: nextBlockStamp(handle, nodeId, now),
+                    by: by ?? '',
+                    approvedBy: approvedBy ?? [],
+                })
+            }),
+
+        unblockNode: (nodeId, by) =>
             attempt('unblockNode', () => {
-                handle
-                    .prepare('DELETE FROM blocked_nodes WHERE node_id = ?')
-                    .run(nodeId)
+                putBlock(handle, {
+                    nodeId,
+                    blocked: false,
+                    updatedAt: nextBlockStamp(handle, nodeId, now),
+                    by: by ?? '',
+                    approvedBy: [],
+                })
             }),
 
         blockedNodes: () =>
@@ -396,10 +751,207 @@ export function agentStoreOver(
                 (
                     handle
                         .prepare(
-                            'SELECT node_id FROM blocked_nodes ORDER BY node_id'
+                            'SELECT node_id FROM roster_blocks WHERE blocked = 1 ORDER BY node_id'
                         )
                         .all() as { node_id: string }[]
                 ).map((row) => row.node_id)
+            ),
+
+        blockEntries: () =>
+            attempt('blockEntries', () =>
+                (
+                    handle
+                        .prepare(
+                            'SELECT node_id, blocked, updated_at, by, approved_by FROM roster_blocks ORDER BY node_id'
+                        )
+                        .all() as {
+                        node_id: string
+                        blocked: number
+                        updated_at: number
+                        by: string
+                        approved_by: string
+                    }[]
+                ).map((row) => ({
+                    nodeId: row.node_id,
+                    blocked: row.blocked === 1,
+                    updatedAt: row.updated_at,
+                    by: row.by,
+                    approvedBy: parseApprovers(row.approved_by),
+                }))
+            ),
+
+        putBlockEntry: (entry) =>
+            attempt('putBlockEntry', () => {
+                const current = handle
+                    .prepare(
+                        'SELECT updated_at FROM roster_blocks WHERE node_id = ?'
+                    )
+                    .get(entry.nodeId) as { updated_at: number } | undefined
+                // Newest wins, in both directions: an unblock only lands over the block it replaces, and a replayed
+                // block never resurrects itself over a newer tombstone.
+                if (
+                    current !== undefined &&
+                    current.updated_at >= entry.updatedAt
+                ) {
+                    return false
+                }
+                putBlock(handle, entry)
+                return true
+            }),
+
+        admission: () =>
+            attempt('admission', () => {
+                const row = handle
+                    .prepare(
+                        'SELECT node_id, kind, scope, issued_at, expires_at, issuer FROM admission WHERE id = 1'
+                    )
+                    .get() as
+                    | {
+                          node_id: string
+                          kind: string
+                          scope: string
+                          issued_at: number
+                          expires_at: number | null
+                          issuer: string
+                      }
+                    | undefined
+                return row === undefined
+                    ? null
+                    : {
+                          nodeId: row.node_id,
+                          kind: row.kind === 'operator' ? 'operator' : 'node',
+                          scope: JSON.parse(row.scope) as string[],
+                          issuedAt: row.issued_at,
+                          expiresAt: row.expires_at,
+                          issuer: row.issuer,
+                      }
+            }),
+
+        putAdmission: (admission) =>
+            attempt('putAdmission', () => {
+                handle
+                    .prepare(
+                        `INSERT INTO admission (id, node_id, kind, scope, issued_at, expires_at, issuer)
+                         VALUES (1, ?, ?, ?, ?, ?, ?)
+                         ON CONFLICT (id) DO UPDATE SET node_id = excluded.node_id, kind = excluded.kind,
+                           scope = excluded.scope, issued_at = excluded.issued_at,
+                           expires_at = excluded.expires_at, issuer = excluded.issuer`
+                    )
+                    .run(
+                        admission.nodeId,
+                        admission.kind,
+                        JSON.stringify(admission.scope),
+                        admission.issuedAt,
+                        admission.expiresAt,
+                        admission.issuer
+                    )
+            }),
+
+        deleteAdmission: () =>
+            attempt('deleteAdmission', () => {
+                handle.prepare('DELETE FROM admission WHERE id = 1').run()
+            }),
+
+        appendEvent: (event) =>
+            attempt('appendEvent', () => {
+                const result = handle
+                    .prepare(
+                        `INSERT OR IGNORE INTO audit_events
+               (actor, seq, prev, kind, subject, payload_hash, issued_at, public_key, hash, signature)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                    )
+                    .run(
+                        event.actor,
+                        event.seq,
+                        event.prev,
+                        event.kind,
+                        event.subject,
+                        event.payloadHash,
+                        event.issuedAt,
+                        event.publicKey,
+                        event.hash,
+                        event.signature
+                    ) as { changes?: number | bigint }
+                return Number(result.changes ?? 0) > 0
+            }),
+
+        events: () =>
+            attempt(
+                'events',
+                () =>
+                    handle
+                        .prepare(
+                            `SELECT actor, seq, prev, kind, subject, payload_hash, issued_at, public_key, hash, signature
+               FROM audit_events ORDER BY actor, seq`
+                        )
+                        .all() as {
+                        actor: string
+                        seq: number
+                        prev: string
+                        kind: MeshRosterEvent['kind']
+                        subject: string
+                        payload_hash: string
+                        issued_at: number
+                        public_key: string
+                        hash: string
+                        signature: string
+                    }[]
+            ).pipe(
+                Effect.map((rows) =>
+                    rows.map(
+                        (row): MeshRosterEvent => ({
+                            actor: row.actor,
+                            seq: row.seq,
+                            prev: row.prev,
+                            kind: row.kind,
+                            subject: row.subject,
+                            payloadHash: row.payload_hash,
+                            issuedAt: row.issued_at,
+                            publicKey: row.public_key,
+                            hash: row.hash,
+                            signature: row.signature,
+                        })
+                    )
+                )
+            ),
+
+        putCheckpoint: (checkpoint) =>
+            attempt('putCheckpoint', () => {
+                handle
+                    .prepare(
+                        `INSERT OR REPLACE INTO audit_checkpoints (digest, heads, created_at) VALUES (?, ?, ?)`
+                    )
+                    .run(
+                        checkpoint.digest,
+                        JSON.stringify(checkpoint.heads),
+                        checkpoint.createdAt
+                    )
+            }),
+
+        checkpoints: () =>
+            attempt(
+                'checkpoints',
+                () =>
+                    handle
+                        .prepare(
+                            'SELECT digest, heads, created_at FROM audit_checkpoints ORDER BY created_at DESC'
+                        )
+                        .all() as {
+                        digest: string
+                        heads: string
+                        created_at: number
+                    }[]
+            ).pipe(
+                Effect.map((rows) =>
+                    rows.map(
+                        (row): AuditCheckpoint => ({
+                            digest: row.digest,
+                            // A row this store wrote is JSON by construction; a corrupt value is not a checkpoint.
+                            heads: JSON.parse(row.heads) as AuditCheckpoint['heads'],
+                            createdAt: row.created_at,
+                        })
+                    )
+                )
             ),
 
         nodeConfig: () =>
@@ -440,6 +992,26 @@ export function agentStoreOver(
              ON CONFLICT (name) DO UPDATE SET value = excluded.value`
                     )
                     .run(name, value, now())
+            }),
+
+        putSecretIfAbsent: (name, value) =>
+            attempt('putSecretIfAbsent', () => {
+                const result = handle
+                    .prepare(
+                        'INSERT OR IGNORE INTO secrets (name, value, created_at) VALUES (?, ?, ?)'
+                    )
+                    .run(name, value, now()) as { changes?: number | bigint }
+                return Number(result.changes ?? 0) > 0
+            }),
+
+        deleteSecret: (name) =>
+            attempt('deleteSecret', () => {
+                handle.prepare('DELETE FROM secrets WHERE name = ?').run(name)
+            }),
+
+        ping: () =>
+            attempt('ping', () => {
+                handle.prepare('SELECT 1 AS ok').get()
             }),
 
         close: () =>

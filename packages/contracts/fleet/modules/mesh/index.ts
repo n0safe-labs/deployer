@@ -1,4 +1,12 @@
 export * from './enrollment'
+export * from './admissions'
+
+import {
+    meshDescribeAdmissionContract,
+    meshIssueAdmissionContract,
+    meshListAdmissionsContract,
+    meshRevokeAdmissionContract,
+} from './admissions'
 
 import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
@@ -12,6 +20,7 @@ import {
     nodeAgentLookupResultSchema,
     nodeAgentJoinTokenInputSchema,
     nodeAgentJoinTokenResultSchema,
+    nodeAgentOverlayAdmissionSchema,
     coreEventStreamDefinitionSchema,
     coreSyncedEventEnvelopeSchema,
     meshPingResultSchema,
@@ -188,6 +197,37 @@ export const meshIssueJoinTokenContract = nodeAgentJoinTokenOps
     .errors((e) => meshDomainErrorContracts(e))
     .build()
 
+const nodeAgentAdmissionOps = standard.zod(
+    nodeAgentOverlayAdmissionSchema,
+    'meshRetryOverlayAdmission'
+)
+
+/**
+ * The overlay address admission this node is on now (NET-059), read from the agent's own status. Null with no agent, or
+ * when the agent predates the field. Read-only: `retryOverlayAdmission` is the act.
+ */
+export const meshOverlayAdmissionContract = standard
+    .zod(nodeAgentOverlayAdmissionSchema.nullable(), 'meshOverlayAdmission')
+    .list()
+    .path('/overlay-admission')
+    .input(z.object({}))
+    .output(nodeAgentOverlayAdmissionSchema.nullable())
+    .errors((e) => meshDomainErrorContracts(e))
+    .build()
+
+/**
+ * Settles this node's overlay address from the salt after the one it holds (NET-059): the operator's response to an
+ * address collision the automatic retry could not clear. Answered with the outcome of the new admission; the agent
+ * applies it on its next overlay pass. Operator action: `Node.can('operate')`.
+ */
+export const meshRetryOverlayAdmissionContract = nodeAgentAdmissionOps
+    .create()
+    .path('/overlay-admission/retry')
+    .input((b) => b.body(z.object({})))
+    .output(nodeAgentOverlayAdmissionSchema)
+    .errors((e) => meshDomainErrorContracts(e))
+    .build()
+
 export const meshGetNodeConfigContract = meshNodeConfigOps
     .list()
     .path('/node/config')
@@ -226,6 +266,12 @@ export const meshContract = oc
         streamTopology: meshTopologyStreamContract,
         lookupResource: meshLookupResourceContract,
         issueJoinToken: meshIssueJoinTokenContract,
+        overlayAdmission: meshOverlayAdmissionContract,
+        retryOverlayAdmission: meshRetryOverlayAdmissionContract,
+        issueAdmission: meshIssueAdmissionContract,
+        listAdmissions: meshListAdmissionsContract,
+        revokeAdmission: meshRevokeAdmissionContract,
+        describeAdmission: meshDescribeAdmissionContract,
         getNodeConfig: meshGetNodeConfigContract,
         updateNodeConfig: meshUpdateNodeConfigContract,
         testNodeConfigDb: meshTestNodeConfigDbContract,

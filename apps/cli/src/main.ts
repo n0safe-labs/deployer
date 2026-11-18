@@ -7,7 +7,13 @@ import {
     exec,
     login,
     logs,
+    meshAdmission,
+    meshConnect,
+    meshIssueAdmission,
+    meshListAdmissions,
+    meshRevokeAdmission,
     requireCredentials,
+    retryMeshAdmission,
     rollback,
     setEnv,
     status,
@@ -74,6 +80,20 @@ program
         process.stdout.write(await exec(containerId, command))
     })
 
+const mesh = program
+    .command('mesh')
+    .description('Mesh membership: connect a laptop, admit guests, re-settle the overlay')
+mesh.command('admission')
+    .description('Show this node’s overlay address admission')
+    .action(async () => {
+        console.log(await meshAdmission())
+    })
+mesh.command('retry-admission')
+    .description('Re-settle this node’s overlay address after a collision')
+    .action(async () => {
+        console.log(await retryMeshAdmission())
+    })
+
 const env = program.command('env').description('Environment variables')
 env.command('set <projectId> <environmentId> <pairs...>')
     .description('Set KEY=VALUE pairs on an environment')
@@ -91,6 +111,57 @@ program
         console.log(
             `${credentials.apiUrl} (token: ${credentials.token !== undefined ? 'yes' : 'cookie'})`
         )
+    })
+
+mesh.command('connect <token>')
+    .description('Redeem an invite and write the mesh profile for the sidecar')
+    .action(async (token: string) => {
+        const parent = program.opts<{ api?: string }>()
+        console.log(await meshConnect(token, { apiUrl: parent.api }))
+    })
+
+const admissions = mesh
+    .command('admissions')
+    .description('Issued operator admissions (time-boxed guests)')
+
+admissions
+    .command('list')
+    .description('List admissions and the admissions audit')
+    .action(async () => {
+        console.log(await meshListAdmissions())
+    })
+
+admissions
+    .command('issue')
+    .description('Issue an operator admission')
+    .option(
+        '-t, --ttl <hours>',
+        'how long the guest is admitted, in hours',
+        '4'
+    )
+    .option('-s, --scope <resource...>', 'what the guest may reach', [])
+    .option('-n, --node <nodeId>', 'bind the token to a node')
+    .action(
+        async (options: {
+            ttl: string
+            scope: string[]
+            node?: string
+        }) => {
+            console.log(
+                await meshIssueAdmission({
+                    ttlMs: Number(options.ttl) * 60 * 60 * 1000,
+                    scope: options.scope,
+                    nodeId: options.node,
+                })
+            )
+        }
+    )
+
+admissions
+    .command('revoke <nodeId>')
+    .description('End an admission now')
+    .action(async (nodeId: string) => {
+        console.log(await meshRevokeAdmission(nodeId))
     })
 
 program.parseAsync(process.argv).catch((error: unknown) => {

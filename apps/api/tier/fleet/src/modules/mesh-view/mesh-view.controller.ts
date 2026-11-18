@@ -2,10 +2,10 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { meshContract } from '@deployer/fleet-contracts'
-import { accessRequired, procedure } from '@deployer/nest-effect'
+import { accessPublic, accessRequired, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { Cluster, Mesh } from '../../core/access/fleet.resources'
+import { Cluster, Mesh, Node } from '../../core/access/fleet.resources'
 
 import { MeshView } from './mesh-view.service'
 
@@ -75,6 +75,76 @@ export class MeshViewController {
             .effect(function* ({ input }) {
                 const view = yield* MeshView
                 return yield* view.issueToken(input)
+            })
+    }
+
+    @Implement(meshContract.overlayAdmission)
+    overlayAdmission() {
+        return procedure(meshContract.overlayAdmission)
+            .use(requireAuth())
+            .use(accessRequired(Mesh.can('read')))
+            .effect(function* () {
+                const view = yield* MeshView
+                return yield* view.overlayAdmission()
+            })
+    }
+
+    @Implement(meshContract.retryOverlayAdmission)
+    retryOverlayAdmission() {
+        return procedure(meshContract.retryOverlayAdmission)
+            .use(requireAuth())
+            .use(accessRequired(Node.can('operate')))
+            .effect(function* () {
+                const view = yield* MeshView
+                return yield* view.retryOverlayAdmission()
+            })
+    }
+
+    @Implement(meshContract.issueAdmission)
+    issueAdmission() {
+        return procedure(meshContract.issueAdmission)
+            .use(requireAuth())
+            .use(accessRequired(Cluster.can('join-token:reveal')))
+            .effect(function* ({ input }) {
+                const view = yield* MeshView
+                return yield* view.issueAdmission(input)
+            })
+    }
+
+    @Implement(meshContract.listAdmissions)
+    listAdmissions() {
+        return procedure(meshContract.listAdmissions)
+            .use(requireAuth())
+            .use(accessRequired(Mesh.can('read')))
+            .effect(function* () {
+                const view = yield* MeshView
+                return yield* view.listAdmissions()
+            })
+    }
+
+    @Implement(meshContract.revokeAdmission)
+    revokeAdmission() {
+        return procedure(meshContract.revokeAdmission)
+            .use(requireAuth())
+            .use(accessRequired(Node.can('revoke')))
+            .effect(function* ({ input }) {
+                const view = yield* MeshView
+                return yield* view.revokeAdmission(input)
+            })
+    }
+
+    @Implement(meshContract.describeAdmission)
+    describeAdmission() {
+        return procedure(meshContract.describeAdmission)
+            // A laptop that holds only a join token has no session yet; the token is the key it presents.
+            .use(
+                accessPublic(
+                    'redeeming a join token: the caller is not a member and has no session'
+                )
+            )
+            .effect(function* ({ input }) {
+                const view = yield* MeshView
+                return yield* view.describeAdmission(input)
             })
     }
 }

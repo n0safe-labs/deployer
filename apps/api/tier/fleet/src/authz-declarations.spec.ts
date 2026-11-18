@@ -118,10 +118,11 @@ describe('fleet authz declarations', () => {
             'platform:platform.state',
             'providers:providers.receive',
         ])
-        // `mesh` is the separate router; its six procedures all declare too (`ping`, in the shared
-        // controller, is the only public one and is audited by its own spec).
-        expect(mesh.declared).toHaveLength(6)
-        expect(mesh.publicSurface).toEqual([])
+        // `mesh` is the separate router; every procedure declares, and the invite preview is the only public one.
+        expect(mesh.declared).toHaveLength(10)
+        expect(mesh.publicSurface.map((entry) => entry.path)).toEqual([
+            'mesh.describeAdmission',
+        ])
     })
 
     it('keeps the converted surface whole: a dropped method fails here before the boot does', () => {

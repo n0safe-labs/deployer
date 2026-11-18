@@ -23,6 +23,7 @@ import {
 
 import { ClusterSettings } from '../../mesh-node/cluster-settings'
 import {
+    IngressLanesConflict,
     IngressLanesInvalid,
     IngressLanesUnavailable,
 } from '../platform-ingress.errors'
@@ -73,7 +74,7 @@ export type IngressLanesServiceShape = {
         next: IngressLanes
     ) => Effect.Effect<
         IngressLanes,
-        IngressLanesUnavailable | IngressLanesInvalid,
+        IngressLanesUnavailable | IngressLanesInvalid | IngressLanesConflict,
         ClusterSettings
     >
 }
@@ -114,9 +115,34 @@ export class IngressLanesService extends Context.Service<
             return Effect.gen(function* () {
                 yield* assertLanesValid(next)
                 const settings = yield* ClusterSettings
+                // NET-049: the lanes are a compare-and-set register. A stale writer is told so instead of overwriting a
+                // newer plan another operator (or edge switch) just committed.
+                const current = yield* settings
+                    .readEntry(INGRESS_LANES_SETTING)
+                    .pipe(Effect.mapError(failed('read')))
                 yield* settings
-                    .write(INGRESS_LANES_SETTING, next)
-                    .pipe(Effect.mapError(failed('written')))
+                    .write(
+                        INGRESS_LANES_SETTING,
+                        next,
+                        current?.revision ?? null
+                    )
+                    .pipe(
+                        Effect.catchTag(
+                            'ClusterSettingsConflict',
+                            (conflict) =>
+                                Effect.fail(
+                                    new IngressLanesConflict({
+                                        currentRevision:
+                                            conflict.current?.revision ?? null,
+                                    })
+                                )
+                        ),
+                        Effect.mapError((error) =>
+                            error instanceof IngressLanesConflict
+                                ? error
+                                : failed('written')(error)
+                        )
+                    )
                 yield* Effect.logInfo(
                     `Ingress lanes set — local${next.private.enabled ? ` + private (${next.private.domain})` : ''}${
                         next.public === null

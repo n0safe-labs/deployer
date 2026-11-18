@@ -11,14 +11,16 @@
  * written once:
  *
  *   - no agent, or an agent in no cluster yet, reads as the caller's default; and writes FAIL: an operator's choice is
- *     never silently dropped.
+ *     never silently dropped;
+ *   - a write is a compare-and-set on the key's revision (NET-049). A writer that supplies a stale revision is refused
+ *     with the value it missed, so two concurrent writers cannot silently lose one write.
  */
 
 import { Context, Effect } from 'effect'
 
 import { domainError } from '@n0safe-labs/effect-core'
 
-import type { NodeDoorClient } from '@deployer/mesh-client'
+import type { NodeDoorClient, NodeDoorSetting } from '@deployer/mesh-client'
 
 import type z from 'zod/v4'
 
@@ -34,6 +36,29 @@ export class ClusterSettingsUnavailable extends domainError(
     }
 }
 
+/** The writer's revision was stale: the value below is what the key holds now. */
+export class ClusterSettingsConflict extends domainError(
+    'ClusterSettingsConflict',
+    'conflict'
+)<{
+    readonly key: string
+    readonly expectedRevision: number | null
+    readonly current: ClusterSettingEntry | null
+}>() {
+    override publicMessage() {
+        return `The cluster setting ${this.key} changed since revision ${String(this.expectedRevision)}; reload and try again.`
+    }
+}
+
+/** One setting as stored: the decoded value plus the stamp a compare-and-set writer needs. */
+export type ClusterSettingEntry = {
+    readonly value: unknown
+    /** Zero on a key that predates compare-and-set. */
+    readonly revision: number
+    readonly updatedAt: number
+    readonly writer: string
+}
+
 export type ClusterSettingsShape = {
     /** Whether the cluster store is reachable at all (an agent in a cluster). */
     readonly available: () => Effect.Effect<boolean, ClusterSettingsUnavailable>
@@ -43,6 +68,13 @@ export type ClusterSettingsShape = {
         ClusterSettingsUnavailable
     >
     /**
+     * One setting with its revision, decoded. `null` when it is unset, when there is no cluster yet, or when the stored
+     * value is not JSON (logged: a malformed value must not take a plane down).
+     */
+    readonly readEntry: (
+        key: string
+    ) => Effect.Effect<ClusterSettingEntry | null, ClusterSettingsUnavailable>
+    /**
      * One setting, validated when a schema is given. `fallback` when it is unset, when there is no cluster yet, or when the
      * stored value does not match `schema` (logged: a malformed value must not take a plane down).
      */
@@ -51,11 +83,19 @@ export type ClusterSettingsShape = {
         schema: z.ZodType<T> | null,
         fallback: T
     ) => Effect.Effect<T, ClusterSettingsUnavailable>
-    /** Write one setting. Fails when there is no agent to write to, so a choice is never dropped. */
+    /**
+     * Compare-and-set one setting. `expectedRevision` is the revision the caller read (`null` when the key must not
+     * exist). Fails with `ClusterSettingsConflict` — carrying the current value — when it changed meanwhile, and with
+     * `ClusterSettingsUnavailable` when there is no agent to write to, so a choice is never dropped.
+     */
     readonly write: (
         key: string,
-        value: unknown
-    ) => Effect.Effect<void, ClusterSettingsUnavailable>
+        value: unknown,
+        expectedRevision: number | null
+    ) => Effect.Effect<
+        void,
+        ClusterSettingsUnavailable | ClusterSettingsConflict
+    >
 }
 
 export class ClusterSettings extends Context.Service<
@@ -81,12 +121,12 @@ export class ClusterSettings extends Context.Service<
             })
         }
 
-        private readAllSettings(): Effect.Effect<
-            Record<string, unknown>,
+        private readEntries(): Effect.Effect<
+            Record<string, ClusterSettingEntry>,
             ClusterSettingsUnavailable
         > {
             return Effect.gen({ self: this }, function* () {
-                const settings: Record<string, unknown> = {}
+                const entries: Record<string, ClusterSettingEntry> = {}
                 for (const setting of (yield* this.lift('read', () =>
                     this.door.settings()
                 )) ?? []) {
@@ -101,10 +141,36 @@ export class ClusterSettings extends Context.Service<
                             ).pipe(Effect.as({ ok: false as const }))
                         )
                     )
-                    if (decoded.ok) settings[setting.key] = decoded.value
+                    if (decoded.ok) {
+                        entries[setting.key] = {
+                            value: decoded.value,
+                            revision: setting.revision ?? 0,
+                            updatedAt: setting.updatedAt,
+                            writer: setting.writer ?? '',
+                        }
+                    }
                 }
-                return settings
+                return entries
             })
+        }
+
+        /** A refusal arrives as a stored row, so the conflict can carry the value the writer missed. */
+        private decodeCurrent(
+            setting: NodeDoorSetting | null
+        ): ClusterSettingEntry | null {
+            if (setting === null) return null
+            let value: unknown = setting.value
+            try {
+                value = JSON.parse(setting.value) as unknown
+            } catch {
+                // A malformed stored value is reported as the raw string: the conflict still tells the writer what won.
+            }
+            return {
+                value,
+                revision: setting.revision ?? 0,
+                updatedAt: setting.updatedAt,
+                writer: setting.writer ?? '',
+            }
         }
 
         available(): Effect.Effect<boolean, ClusterSettingsUnavailable> {
@@ -117,7 +183,27 @@ export class ClusterSettings extends Context.Service<
             Record<string, unknown>,
             ClusterSettingsUnavailable
         > {
-            return this.readAllSettings()
+            return this.readEntries().pipe(
+                Effect.map((entries) =>
+                    Object.fromEntries(
+                        Object.entries(entries).map(([key, entry]) => [
+                            key,
+                            entry.value,
+                        ])
+                    )
+                )
+            )
+        }
+
+        readEntry(
+            key: string
+        ): Effect.Effect<
+            ClusterSettingEntry | null,
+            ClusterSettingsUnavailable
+        > {
+            return this.readEntries().pipe(
+                Effect.map((entries) => entries[key] ?? null)
+            )
         }
 
         read<T>(
@@ -126,10 +212,10 @@ export class ClusterSettings extends Context.Service<
             fallback: T
         ): Effect.Effect<T, ClusterSettingsUnavailable> {
             return Effect.gen({ self: this }, function* () {
-                const raw = (yield* this.readAllSettings())[key]
-                if (raw === undefined) return fallback
-                if (schema === null) return raw as T
-                const parsed = schema.safeParse(raw)
+                const entry = (yield* this.readEntries())[key]
+                if (entry === undefined) return fallback
+                if (schema === null) return entry.value as T
+                const parsed = schema.safeParse(entry.value)
                 if (parsed.success) return parsed.data
                 yield* Effect.logError(
                     `Ignoring malformed cluster setting ${key}: ${parsed.error.message}`
@@ -140,20 +226,32 @@ export class ClusterSettings extends Context.Service<
 
         write(
             key: string,
-            value: unknown
-        ): Effect.Effect<void, ClusterSettingsUnavailable> {
+            value: unknown,
+            expectedRevision: number | null
+        ): Effect.Effect<
+            void,
+            ClusterSettingsUnavailable | ClusterSettingsConflict
+        > {
             return this.lift('written', () =>
-                this.door.writeSetting(key, value)
+                this.door.writeSetting(key, value, expectedRevision)
             ).pipe(
-                Effect.flatMap((written) =>
-                    written === null
-                        ? Effect.fail(
-                              new ClusterSettingsUnavailable({
-                                  operation: `no mesh agent on this node — cluster setting ${key} was not written`,
-                              })
-                          )
-                        : Effect.void
-                )
+                Effect.flatMap((result) => {
+                    if (result === null) {
+                        return Effect.fail(
+                            new ClusterSettingsUnavailable({
+                                operation: `no mesh agent on this node — cluster setting ${key} was not written`,
+                            })
+                        )
+                    }
+                    if (result.applied) return Effect.void
+                    return Effect.fail(
+                        new ClusterSettingsConflict({
+                            key,
+                            expectedRevision,
+                            current: this.decodeCurrent(result.current),
+                        })
+                    )
+                })
             )
         }
     }

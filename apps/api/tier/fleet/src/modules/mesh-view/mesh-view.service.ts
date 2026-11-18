@@ -3,6 +3,7 @@ import z from 'zod/v4'
 
 import {
     nodeAgentLookupResultSchema,
+    nodeAgentOverlayAdmissionSchema,
     nodeAgentReplicaSchema,
     type NodeAgentJoinTokenInput,
     type NodeAgentJoinTokenResult,
@@ -11,9 +12,22 @@ import {
     type NodeAgentLookupResult,
     type NodeAgentNode,
     type NodeAgentNodesResult,
+    type NodeAgentOverlayAdmission,
     type NodeAgentSnapshot,
 } from '@deployer/contracts-entities'
-import { NODE_ID_LABEL } from '@deployer/mesh-client'
+import { AGENT_VERSION_LABEL, NODE_ID_LABEL } from '@deployer/mesh-client'
+import {
+    meshAdmissionsListOutput,
+    meshDescribeAdmissionOutput,
+    meshRevokeAdmissionOutput,
+    type MeshAdmissionsListOutput,
+    type MeshDescribeAdmissionInput,
+    type MeshDescribeAdmissionOutput,
+    type MeshIssueAdmissionInput,
+    type MeshIssueAdmissionOutput,
+    type MeshRevokeAdmissionInput,
+    type MeshRevokeAdmissionOutput,
+} from '@deployer/fleet-contracts'
 import { domainError } from '@n0safe-labs/effect-core'
 
 import { FleetInvalid } from '../../core/fleet.errors'
@@ -57,6 +71,11 @@ const platformNodeIdOf = (agent: {
     readonly labels: Readonly<Record<string, string>>
 }): string => agent.labels[NODE_ID_LABEL] ?? agent.nodeId
 
+/** The build a member reports, or `''` for a node whose API has not published it yet. */
+const agentVersionOf = (agent: {
+    readonly labels: Readonly<Record<string, string>>
+}): string => agent.labels[AGENT_VERSION_LABEL] ?? ''
+
 const viewSchema = z.object({
     self: agentInfoSchema,
     agents: z.array(agentInfoSchema),
@@ -67,6 +86,10 @@ const directorySnapshotSchema = z.object({
 const resolveSchema = z.object({
     replica: nodeAgentReplicaSchema,
     reason: nodeAgentLookupResultSchema.shape.reason.unwrap(),
+})
+/** The slice of `node.status` an admission read needs: older agents omit the field, which is "not reported". */
+const statusAdmissionSchema = z.object({
+    overlayAdmission: nodeAgentOverlayAdmissionSchema.nullable().default(null),
 })
 
 type Link = ClientLink<ClientContext>
@@ -121,11 +144,13 @@ const nodesOf = ({ self, agents }: AgentView): NodeAgentNode[] => [
         nodeId: platformNodeIdOf(self),
         address: self.address,
         local: true,
+        version: agentVersionOf(self),
     },
     ...agents.map((agent) => ({
         nodeId: platformNodeIdOf(agent),
         address: agent.address,
         local: false,
+        version: agentVersionOf(agent),
     })),
 ]
 
@@ -149,6 +174,7 @@ const localNodeWith = (agent: MeshAgentShape) =>
                 nodeId: (yield* agent.standalone()).nodeId,
                 address: '',
                 local: true,
+                version: '',
             } satisfies NodeAgentNode
         }
         const { self } = yield* viewOf(link)
@@ -156,8 +182,21 @@ const localNodeWith = (agent: MeshAgentShape) =>
             nodeId: platformNodeIdOf(self),
             address: self.address,
             local: true,
+            version: agentVersionOf(self),
         } satisfies NodeAgentNode
     })
+
+/** A snapshot that says the agent did not answer, instead of an empty one that looks like an empty mesh. */
+const unavailableSnapshot = (error: unknown): NodeAgentSnapshot => ({
+    generatedAt: new Date().toISOString(),
+    nodes: [],
+    replicas: [],
+    available: false,
+    error:
+        error instanceof MeshAgentCallFailed
+            ? `The mesh agent did not give a usable answer for ${error.path}`
+            : 'The mesh agent did not answer',
+})
 
 const snapshotWith = (agent: MeshAgentShape) =>
     Effect.gen(function* () {
@@ -167,6 +206,8 @@ const snapshotWith = (agent: MeshAgentShape) =>
                 generatedAt: new Date().toISOString(),
                 nodes: [yield* localNodeWith(agent)],
                 replicas: [],
+                available: false,
+                error: 'This node has no mesh agent, so it knows only itself',
             } satisfies NodeAgentSnapshot
         }
         const view = yield* viewOf(link)
@@ -189,6 +230,8 @@ const snapshotWith = (agent: MeshAgentShape) =>
                 ...replica,
                 nodeId: platformIds.get(replica.nodeId) ?? replica.nodeId,
             })),
+            available: true,
+            error: null,
         } satisfies NodeAgentSnapshot
     })
 
@@ -223,6 +266,50 @@ export type MeshViewShape = {
         FleetInvalid | MeshAgentCallFailed,
         MeshAgent
     >
+    /**
+     * The overlay address admission this node is on now (NET-059), read from `node.status`. Null when the node has no
+     * agent or the agent predates the field.
+     */
+    readonly overlayAdmission: () => Effect.Effect<
+        NodeAgentOverlayAdmission | null,
+        MeshAgentCallFailed,
+        MeshAgent
+    >
+    /**
+     * Settles this node's overlay address again from the next salt (NET-059). An operator act: it moves the node's own
+     * address, so it goes over the admin door like issuing a token.
+     */
+    readonly retryOverlayAdmission: () => Effect.Effect<
+        NodeAgentOverlayAdmission,
+        FleetInvalid | MeshAgentCallFailed,
+        MeshAgent
+    >
+    /** Issues an operator admission (NET-075): a time-boxed, scoped guest token. Admin door, like a join token. */
+    readonly issueAdmission: (
+        input: MeshIssueAdmissionInput
+    ) => Effect.Effect<
+        MeshIssueAdmissionOutput,
+        FleetInvalid | MeshAgentCallFailed,
+        MeshAgent
+    >
+    /** Every admission this node's agent knows of, with the admissions audit trail. */
+    readonly listAdmissions: () => Effect.Effect<
+        MeshAdmissionsListOutput,
+        MeshAgentCallFailed,
+        MeshAgent
+    >
+    /** Ends an admission now: the member is blocked swarm-wide, not merely dropped on this node. */
+    readonly revokeAdmission: (
+        input: MeshRevokeAdmissionInput
+    ) => Effect.Effect<
+        MeshRevokeAdmissionOutput,
+        FleetInvalid | MeshAgentCallFailed,
+        MeshAgent
+    >
+    /** What a token would admit, for a laptop that has not joined yet. Null when the token is not this swarm's. */
+    readonly describeAdmission: (
+        input: MeshDescribeAdmissionInput
+    ) => Effect.Effect<MeshDescribeAdmissionOutput, never, MeshAgent>
 }
 
 /**
@@ -270,21 +357,26 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
                 // silently. Here the schedule owns the cadence and the comparison is a stream operator.
                 let last = ''
                 const polled = Stream.fromEffectSchedule(
-                    snapshotWith(agent),
+                    // An unreachable agent is a state the dashboard must see: emit an unavailable snapshot rather than
+                    // dropping the tick, so the view can say "agent unreachable" instead of showing stale nodes.
+                    snapshotWith(agent).pipe(
+                        Effect.catch((error) =>
+                            Effect.succeed(unavailableSnapshot(error))
+                        )
+                    ),
                     Schedule.spaced(pollMs)
                 ).pipe(
                     Stream.filter((current) => {
                         const fingerprint = JSON.stringify({
                             nodes: current.nodes,
                             replicas: current.replicas,
+                            available: current.available,
+                            error: current.error,
                         })
                         if (fingerprint === last) return false
                         last = fingerprint
                         return true
-                    }),
-                    // The agent may be unreachable for a tick. Keeping the old behaviour: say nothing
-                    // and look again, rather than ending a live topology view.
-                    Stream.catchCause(() => Stream.empty)
+                    })
                 )
 
                 return polled
@@ -352,6 +444,150 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
                     )
                 )
                 return token
+            })
+        }
+
+        overlayAdmission(): ReturnType<MeshViewShape['overlayAdmission']> {
+            return Effect.gen(function* () {
+                const link = (yield* MeshAgent).link()
+                // No agent is no admission to report, not a failure: the node is a swarm of one.
+                if (link === undefined) return null
+                const status = yield* ask(
+                    link,
+                    ['node', 'status'],
+                    {},
+                    statusAdmissionSchema
+                ).pipe(
+                    Effect.mapError((error) =>
+                        asCallFailure(error, 'node.status')
+                    )
+                )
+                return status.overlayAdmission
+            })
+        }
+
+        retryOverlayAdmission(): ReturnType<MeshViewShape['retryOverlayAdmission']> {
+            return Effect.gen(function* () {
+                // The ADMIN door: moving this node's own address is an operator act, not something every service on the
+                // node may do (the service door does not carry `node.retryOverlayAdmission`).
+                const link = (yield* MeshAgent).adminLink()
+                if (link === undefined) {
+                    return yield* new FleetInvalid({
+                        reason: 'This node has no mesh agent admin door, so it cannot retry its overlay admission',
+                    })
+                }
+                return yield* ask(
+                    link,
+                    ['node', 'retryOverlayAdmission'],
+                    {},
+                    nodeAgentOverlayAdmissionSchema
+                ).pipe(
+                    Effect.mapError((error) =>
+                        asCallFailure(error, 'node.retryOverlayAdmission')
+                    )
+                )
+            })
+        }
+
+        issueAdmission(
+            input: MeshIssueAdmissionInput
+        ): ReturnType<MeshViewShape['issueAdmission']> {
+            return Effect.gen(function* () {
+                const link = (yield* MeshAgent).adminLink()
+                if (link === undefined) {
+                    return yield* new FleetInvalid({
+                        reason: 'This node has no mesh agent admin door, so it cannot issue an admission',
+                    })
+                }
+                return yield* ask(
+                    link,
+                    ['roster', 'token'],
+                    {
+                        ttlMs: input.ttlMs,
+                        nodeId: input.nodeId,
+                        kind: 'operator',
+                        scope: input.scope,
+                    },
+                    nodeAgentJoinTokenResultSchema
+                ).pipe(
+                    Effect.mapError((error) =>
+                        asCallFailure(error, 'roster.token')
+                    )
+                )
+            })
+        }
+
+        listAdmissions(): ReturnType<MeshViewShape['listAdmissions']> {
+            return Effect.gen(function* () {
+                const link = (yield* MeshAgent).adminLink()
+                if (link === undefined) {
+                    return {
+                        admissions: [],
+                        events: [],
+                    } satisfies MeshAdmissionsListOutput
+                }
+                return yield* ask(
+                    link,
+                    ['roster', 'admissions'],
+                    {},
+                    meshAdmissionsListOutput
+                ).pipe(
+                    Effect.mapError((error) =>
+                        asCallFailure(error, 'roster.admissions')
+                    )
+                )
+            })
+        }
+
+        revokeAdmission(
+            input: MeshRevokeAdmissionInput
+        ): ReturnType<MeshViewShape['revokeAdmission']> {
+            return Effect.gen(function* () {
+                const link = (yield* MeshAgent).adminLink()
+                if (link === undefined) {
+                    return yield* new FleetInvalid({
+                        reason: 'This node has no mesh agent admin door, so it cannot revoke an admission',
+                    })
+                }
+                return yield* ask(
+                    link,
+                    ['roster', 'block'],
+                    { nodeId: input.nodeId },
+                    meshRevokeAdmissionOutput
+                ).pipe(
+                    Effect.mapError((error) =>
+                        asCallFailure(error, 'roster.block')
+                    )
+                )
+            })
+        }
+
+        describeAdmission(
+            input: MeshDescribeAdmissionInput
+        ): ReturnType<MeshViewShape['describeAdmission']> {
+            return Effect.gen(function* () {
+                const link = (yield* MeshAgent).adminLink()
+                if (link === undefined) {
+                    return {
+                        admission: null,
+                        address: null,
+                    } satisfies MeshDescribeAdmissionOutput
+                }
+                // A token this swarm did not issue is an answer ("nothing"), not a failure: the caller is a laptop with
+                // no session, and a broken call would only tell it the API is down.
+                return yield* ask(
+                    link,
+                    ['roster', 'describeAdmission'],
+                    { token: input.token },
+                    meshDescribeAdmissionOutput
+                ).pipe(
+                    Effect.catch(() =>
+                        Effect.succeed({
+                            admission: null,
+                            address: null,
+                        } satisfies MeshDescribeAdmissionOutput)
+                    )
+                )
             })
         }
     }

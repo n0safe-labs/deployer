@@ -10,6 +10,8 @@ import {
     DEFAULT_API_PORT,
 } from '@deployer/env/constants'
 
+import { PINNED_DOOR_IMAGE } from './pinned-image'
+
 // ============================================================================
 // Shared Environment Variables
 // ============================================================================
@@ -347,7 +349,15 @@ export const apiEnvSchema = zod.object({
     //
     // The mesh agent (`@deployer/svc-node-agent`) — the only agent there is. The API and setup run this container;
     // it answers on its node door, reached through `NODE_AGENT_SOCKET` above.
+    //
+    // The default is the local build tag: a release MUST set the release tag/digest, and production refuses a floating
+    // one (`productionImageProblems`, NET-045). Development is the only place `:dev` is the answer.
     NODE_AGENT_IMAGE: zod.string().default('deployer-svc-node-agent:dev'),
+    /**
+     * Development-only (default false): allow a floating image tag (`:dev`, `:latest`, `nginx:alpine`) for the agent
+     * and the doors. Production refuses it, and refuses this switch itself, so it cannot weaken a release.
+     */
+    NODE_AGENT_ALLOW_FLOATING_IMAGES: booleanEnv().default(false),
     // Opt-in (default false): the swarm runs the agent as a GLOBAL service (one task per node) instead of the host
     // container setup/the API create. MUTUALLY EXCLUSIVE — both would own the run volume's socket and the host's
     // `deployer-mesh` interface. The default is the container: the agent must exist BEFORE Swarm, which advertises
@@ -357,8 +367,9 @@ export const apiEnvSchema = zod.object({
     // default, which is also this default — so a deployment that mounts the run volume names nothing.
     //
     // Image of the per-node doors (nginx) the mesh agent runs in front of
-    // Traefik's local and private entrypoints.
-    DEPLOYER_DOOR_IMAGE: zod.string().min(1).default('nginx:alpine'),
+    // Traefik's local and private entrypoints. Pinned by version: `nginx:alpine`
+    // is a movable label that a rebuild changes under a running platform.
+    DEPLOYER_DOOR_IMAGE: zod.string().min(1).default(PINNED_DOOR_IMAGE),
     //
     // Connector replicas for the `tunnel` public lane. Cloudflare allows UP TO
     // 25 connectors on ONE tunnel and load-balances across them, so high
@@ -895,6 +906,7 @@ export * from '@deployer/env/constants'
 export * from '@deployer/env/services'
 export * from '@deployer/env/validate'
 export * from './node-id'
+export * from './pinned-image'
 
 /**
  * Resolve the Redis URL from the service topology.

@@ -10,7 +10,7 @@ import { DoorImage } from './doors.setting'
 import type { NodeDoorsSetting } from './doors.types'
 
 const SETTING: NodeDoorsSetting = {
-    image: 'nginx:alpine',
+    image: 'nginx:1.27-alpine',
     network: 'deployer-platform',
     namePrefix: 'deployer',
     entryPort: 80,
@@ -24,7 +24,7 @@ const addresses = { meshAddress: '10.9.0.1', lanAddress: '192.168.1.5' }
 function run(
     raw: string | undefined,
     converge = vi.fn(() => Effect.succeed<readonly never[]>([])),
-    image = 'nginx:alpine'
+    image = 'nginx:1.27-alpine'
 ) {
     const store = {
         setting: () => Effect.succeed(raw),
@@ -89,7 +89,45 @@ describe('DoorsTick', () => {
         )
     })
 
-    it('converges a setting that names the configured image', async () => {
+    it('refuses a setting whose digest is not the pinned one, even for the same tag', async () => {
+        const warn = vi
+            .spyOn(console, 'warn')
+            .mockImplementation(() => undefined)
+        const { result, converge } = run(
+            JSON.stringify({
+                ...SETTING,
+                image: 'nginx:1.27-alpine@sha256:deadbeef',
+            })
+        )
+
+        await expect(result).resolves.toEqual([])
+        expect(converge).not.toHaveBeenCalled()
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('digest'))
+    })
+
+    it('converges a setting that names the pinned image and its digest', async () => {
+        const digest = `sha256:${'a'.repeat(64)}`
+        const { result, converge } = run(
+            JSON.stringify({
+                ...SETTING,
+                image: `nginx:1.27-alpine@${digest}`,
+            }),
+            undefined,
+            `nginx:1.27-alpine@${digest}`
+        )
+
+        await result
+
+        expect(converge).toHaveBeenCalledWith(
+            { ...SETTING, image: `nginx:1.27-alpine@${digest}` },
+            addresses.meshAddress,
+            addresses.lanAddress
+        )
+    })
+
+
+
+    it('accepts a versioned door image', async () => {
         const { result, converge } = run(
             JSON.stringify({ ...SETTING, image: 'nginx:1.27-alpine' }),
             undefined,

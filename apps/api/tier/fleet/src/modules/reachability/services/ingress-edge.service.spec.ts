@@ -56,7 +56,8 @@ async function failure<A, E>(
     return Cause.squash(exit.cause) as E & { kind?: string; message?: string }
 }
 
-const HANDSHAKE = 1_700_000_000_000
+/** A handshake 60 s old: fresh against the agent's 180 s window, whenever the suite runs. */
+const HANDSHAKE = Date.now() - 60_000
 
 const overlay = (meshAddress: string, endpoint: string) => ({
     wireguardKey: `wg-${meshAddress}`,
@@ -263,6 +264,134 @@ describe('IngressEdgeService', () => {
             expect(mesh.members.find((m) => m.memberId === 'm3')?.link).toEqual(
                 { path: 'passive', endpoint: null, latestHandshakeAt: null }
             )
+        })
+
+        it('reports a relayed peer as relay, never as a healthy direct link', async () => {
+            const { service, mesh } = setup()
+            vi.mocked(mesh.status).mockResolvedValue({
+                ...doorStatus,
+                peers: [
+                    {
+                        nodeId: 'm2',
+                        meshAddress: '100.88.0.2',
+                        endpoint: '100.88.0.9:41234',
+                        latestHandshakeAt: HANDSHAKE,
+                        relayed: true,
+                    },
+                ],
+            })
+
+            const { mesh: view } = await run(service.getState())
+
+            expect(view.members.find((m) => m.memberId === 'm2')?.link).toEqual({
+                path: 'relay',
+                // The handshake is with the relay's endpoint, so the detail is not proof of an end-to-end path.
+                endpoint: '100.88.0.9:41234',
+                latestHandshakeAt: new Date(HANDSHAKE).toISOString(),
+            })
+        })
+
+        it("reads the agent's explicit relayed path, not only the older boolean", async () => {
+            const { service, mesh } = setup()
+            vi.mocked(mesh.status).mockResolvedValue({
+                ...doorStatus,
+                peers: [
+                    {
+                        nodeId: 'm2',
+                        meshAddress: '100.88.0.2',
+                        endpoint: '100.88.0.9:41234',
+                        latestHandshakeAt: HANDSHAKE,
+                        path: 'relayed',
+                    },
+                ],
+            })
+
+            const { mesh: view } = await run(service.getState())
+
+            expect(
+                view.members.find((m) => m.memberId === 'm2')?.link.path
+            ).toBe('relay')
+        })
+
+        it('marks a member it has not heard from as stale and reports the roster freshness', async () => {
+            const { service, mesh } = setup()
+            const heardAt = Date.now() - 5_000
+            vi.mocked(mesh.view).mockResolvedValue({
+                ...doorView,
+                agents: doorView.agents.map((agent) =>
+                    agent.nodeId === 'm2'
+                        ? { ...agent, lastSeenAt: heardAt }
+                        : agent
+                ),
+            })
+
+            const { mesh: view } = await run(service.getState())
+
+            expect(view.members.find((m) => m.memberId === 'm2')).toMatchObject(
+                {
+                    lastSeenAt: new Date(heardAt).toISOString(),
+                    stale: false,
+                }
+            )
+            // m3 was listed but has never answered this agent: stale, and never given a timestamp.
+            expect(view.members.find((m) => m.memberId === 'm3')).toMatchObject(
+                { lastSeenAt: null, stale: true }
+            )
+            expect(view.lastGossipAt).toBe(new Date(heardAt).toISOString())
+            expect(view.health).toBe('degraded')
+        })
+
+        it('reports the mesh as unavailable when the agent does not answer at all', async () => {
+            const { service, mesh } = setup()
+            vi.mocked(mesh.status).mockResolvedValue(null)
+            vi.mocked(mesh.view).mockResolvedValue(null)
+
+            const { mesh: view } = await run(service.getState())
+
+            expect(view).toMatchObject({
+                available: false,
+                health: 'unavailable',
+                members: [],
+                lastGossipAt: null,
+                lastError: "This node's mesh agent did not answer.",
+            })
+        })
+
+        it('reports a healthy mesh when every member answered recently', async () => {
+            const { service, mesh } = setup()
+            vi.mocked(mesh.view).mockResolvedValue({
+                ...doorView,
+                agents: doorView.agents.map((agent) => ({
+                    ...agent,
+                    lastSeenAt: Date.now(),
+                })),
+            })
+
+            const { mesh: view } = await run(service.getState())
+
+            expect(view.health).toBe('healthy')
+        })
+
+        it('does not call a stale handshake a live direct link', async () => {
+            const { service, mesh } = setup()
+            vi.mocked(mesh.status).mockResolvedValue({
+                ...doorStatus,
+                peers: [
+                    {
+                        nodeId: 'm2',
+                        meshAddress: '100.88.0.2',
+                        endpoint: '198.51.100.2:51820',
+                        // One millisecond past the agent's 180 s freshness window.
+                        latestHandshakeAt: Date.now() - 180_001,
+                    },
+                ],
+            })
+
+            const { mesh: view } = await run(service.getState())
+
+            expect(
+                view.members.find((m) => m.memberId === 'm2')?.link.path
+            ).toBe('trying')
         })
 
         it('leaves what the door cannot answer null or empty, never fabricated', async () => {

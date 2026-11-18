@@ -15,6 +15,7 @@ import {
 } from '@deployer/swarm'
 
 import {
+    IngressDnsPort,
     MeshMemberRevokePort,
     NodeEventPort,
     NodeInventoryPort,
@@ -155,6 +156,7 @@ describe('ClusterService', () => {
     let mesh: { revokeMeshMember: ReturnType<typeof vi.fn> }
     let networkConfig: { deleteByNodeId: ReturnType<typeof vi.fn> }
     let nodeEvents: { enqueue: ReturnType<typeof vi.fn> }
+    let dns: { reconcileDns: ReturnType<typeof vi.fn> }
     /**
      * The ENGINE's label map, mutated by `updateSwarmNodeLabels` exactly like
      * the daemon replaces `NodeSpec.Labels`. Tests assert against the ENGINE
@@ -288,6 +290,9 @@ describe('ClusterService', () => {
             deleteByNodeId: vi.fn().mockReturnValue(Effect.succeed(1)),
         }
         nodeEvents = { enqueue: vi.fn().mockReturnValue(Effect.void) }
+        dns = {
+            reconcileDns: vi.fn().mockReturnValue(Effect.succeed([])),
+        }
         service = provideTo<ClusterServiceShape, SwarmPortNeeds>(
             new ClusterService.live(),
             (effect) =>
@@ -307,6 +312,7 @@ describe('ClusterService', () => {
                         NodeNetworkConfigPort,
                         networkConfig as never
                     ),
+                    Effect.provideService(IngressDnsPort, dns as never),
                     Effect.provideService(NodeEventPort, nodeEvents as never)
                 )
         )
@@ -599,6 +605,120 @@ describe('ClusterService', () => {
             detail: 'the node door did not answer',
         })
         expect(swarm.removeSwarmNode).toHaveBeenCalledWith('w1', false)
+    })
+
+    it('re-plans lane DNS after the removed node address row is gone (NET-062)', async () => {
+        swarm.listSwarmNodes.mockReturnValue(
+            Effect.succeed([
+                engineNode('n1', 'manager'),
+                engineNode('w1', 'worker'),
+            ])
+        )
+
+        const result = await run(service.removeNode('w1', false))
+
+        expect(result.stages).toContainEqual({
+            step: 'dns-records',
+            status: 'done',
+            detail: null,
+        })
+        expect(dns.reconcileDns).toHaveBeenCalledTimes(1)
+        expect(networkConfig.deleteByNodeId).toHaveBeenCalledWith('w1')
+        expect(result.stages).toContainEqual({
+            step: 'secrets',
+            status: 'done',
+            detail: 'swarm credential rotated; local secret settings dropped',
+        })
+        expect(result.stages).toContainEqual({
+            step: 'agent-teardown',
+            status: 'done',
+            detail: expect.stringContaining('replicated block'),
+        })
+    })
+
+    it('reports a DNS provider error on the checklist without failing the removal', async () => {
+        swarm.listSwarmNodes.mockReturnValue(
+            Effect.succeed([
+                engineNode('n1', 'manager'),
+                engineNode('w1', 'worker'),
+            ])
+        )
+        dns.reconcileDns.mockReturnValue(
+            Effect.succeed([
+                {
+                    lane: 'public',
+                    name: '*.apps.example.com',
+                    type: 'A',
+                    contents: ['203.0.113.1'],
+                    status: 'error',
+                    detail: 'Cloudflare refused the change',
+                },
+            ])
+        )
+
+        const result = await run(service.removeNode('w1', false))
+
+        expect(result.removed).toBe(true)
+        expect(result.stages).toContainEqual({
+            step: 'dns-records',
+            status: 'failed',
+            detail: '*.apps.example.com: Cloudflare refused the change',
+        })
+        // The rest of the saga still ran: the node is out of the swarm and out of the tables.
+        expect(result.stages).toContainEqual({
+            step: 'node-remove',
+            status: 'done',
+            detail: null,
+        })
+        expect(result.stages).toContainEqual({
+            step: 'network-config',
+            status: 'done',
+            detail: null,
+        })
+    })
+
+    it('a re-run after a partial cleanup is idempotent and says so', async () => {
+        swarm.listSwarmNodes.mockReturnValue(
+            Effect.succeed([engineNode('n1', 'manager')])
+        )
+        mesh.revokeMeshMember.mockReturnValue(
+            Effect.fail(new Error('No mesh member w1'))
+        )
+        networkConfig.deleteByNodeId.mockReturnValue(Effect.succeed(0))
+        inventoryRepo.deleteByNodeId.mockReturnValue(Effect.succeed(0))
+
+        const result = await run(service.removeNode('w1', false))
+        const second = await run(service.removeNode('w1', false))
+
+        for (const outcome of [result, second]) {
+            expect(outcome.removed).toBe(true)
+            expect(outcome.stages).toContainEqual({
+                step: 'mesh-revoke',
+                status: 'skipped',
+                detail: 'already absent from the mesh',
+            })
+            expect(outcome.stages).toContainEqual({
+                step: 'network-config',
+                status: 'skipped',
+                detail: 'no network config row',
+            })
+            expect(outcome.stages).toContainEqual({
+                step: 'inventory',
+                status: 'skipped',
+                detail: 'no inventory row',
+            })
+            expect(outcome.stages).toContainEqual({
+                step: 'dns-records',
+                status: 'done',
+                detail: null,
+            })
+            // Nothing was revoked on this run, so nothing is claimed to have been rotated or torn down.
+            expect(outcome.stages).toContainEqual({
+                step: 'secrets',
+                status: 'skipped',
+                detail: 'no revocation ran, so no credential was rotated',
+            })
+        }
     })
 
     it('treats a mesh member the agent already forgot as done on a re-run', async () => {

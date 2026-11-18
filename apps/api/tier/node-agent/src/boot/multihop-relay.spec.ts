@@ -40,7 +40,8 @@ const linkTo = (agent: Agent) =>
         open: () =>
             Promise.resolve(
                 openWebSocketConnection({
-                    url: `${agent.ws}?credential=${SECRET}`,
+                    url: agent.ws,
+                    credential: SECRET,
                     reconnectDelayMs: 20,
                 })
             ),
@@ -92,6 +93,7 @@ describe('multi-hop relay over real sockets', () => {
     ) =>
         bootAgent({
             pin: { nodeId, secret: SECRET, seeds: [...seeds] },
+            env: { MESH_SWARM_CIDR: '127.0.0.0/8' },
             socketPath: join(
                 tmpdir(),
                 `${nodeId}-${String(Date.now())}-${String(Math.random()).slice(2)}.sock`

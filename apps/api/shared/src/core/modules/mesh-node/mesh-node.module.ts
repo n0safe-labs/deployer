@@ -13,6 +13,10 @@ import { createGlobalModule } from '@deployer/nest-effect'
 
 import { EnvModule, EnvService } from '../../../config/env/env.module'
 
+import {
+    AgentRollout,
+    agentRolloutLifecycle,
+} from './agent-rollout.service'
 import { ClusterSettings } from './cluster-settings'
 import {
     NodeAgentBootstrap,
@@ -32,6 +36,8 @@ export const MeshNodeModule = createGlobalModule({
         },
         NodeAgentBootstrap.provider,
         nodeAgentBootstrapLifecycle(),
+        AgentRollout.provider,
+        agentRolloutLifecycle(),
     ],
     exports: [ClusterSettings],
 })

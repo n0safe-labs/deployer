@@ -50,6 +50,7 @@ import {
 
 import { attempt, attemptSync, describeFailure } from '../../../core/effects'
 import {
+    IngressDnsPort,
     MeshMemberRevokePort,
     NodeEventPort,
     NodeInventoryPort,
@@ -182,12 +183,12 @@ export type ClusterServiceShape = {
         SwarmClusterPort | NodeInventoryPort | SwarmPortNeeds
     >
     /**
-     * Ordered removal saga (CLUSTER-018): drain → demote → `node rm` → mesh revoke → row cleanup →
-     * announcement. Idempotent and resumable — an interrupted run is finished by calling it again,
-     * and every step reports what it did in `stages`.
+     * Ordered removal saga (CLUSTER-018 + NET-062): drain → demote → `node rm` → mesh revoke → row cleanup →
+     * DNS re-plan → credential/interface reporting → announcement. Idempotent and resumable — an interrupted run is
+     * finished by calling it again, and every step reports what it did in `stages`.
      *
-     * Cleanup failures (mesh agent down, database error) are REPORTED, not raised: the node is gone
-     * from the swarm either way, and pretending the saga cannot leave work behind would hide it.
+     * Cleanup failures (mesh agent down, database error, DNS provider refusal) are REPORTED, not raised: the node is
+     * gone from the swarm either way, and pretending the saga cannot leave work behind would hide it.
      */
     readonly removeNode: (
         nodeId: string,
@@ -199,6 +200,7 @@ export type ClusterServiceShape = {
         | NodeInventoryPort
         | MeshMemberRevokePort
         | NodeNetworkConfigPort
+        | IngressDnsPort
         | NodeEventPort
         | SwarmPortNeeds
     >
@@ -700,7 +702,51 @@ export class ClusterService extends Context.Service<
                     )
                 )
 
-                // 6. Announce it: a silent removal is invisible to notifications and audit consumers.
+                // 6. NET-062: the lanes' DNS follows the rows that remain. The `direct` edge plans its A record set from
+                // `node_network_config`, so the removed address has to be gone from the zone, not only from the table.
+                const dns = yield* IngressDnsPort
+                const dnsResults = yield* dns.reconcileDns()
+                const dnsFailures = dnsResults.filter(
+                    (result) => result.status === 'error'
+                )
+                record(
+                    'dns-records',
+                    dnsFailures.length === 0 ? 'done' : 'failed',
+                    dnsFailures.length === 0
+                        ? null
+                        : dnsFailures
+                              .map(
+                                  (result) =>
+                                      `${result.name}: ${result.detail ?? 'error'}`
+                              )
+                              .join('; ')
+                )
+
+                // 7. NET-007/NET-062: the revocation rotates the swarm credential and drops this node's local copy of
+                // the secret settings on every trusted member. The provider tunnel token is cluster-wide (one value for
+                // the whole stack), so a per-node revoke has nothing to rotate there — see NET-007 for that target.
+                const meshStatus = stages.find(
+                    (stage) => stage.step === 'mesh-revoke'
+                )?.status
+                record(
+                    'secrets',
+                    meshStatus === 'done' ? 'done' : 'skipped',
+                    meshStatus === 'done'
+                        ? 'swarm credential rotated; local secret settings dropped'
+                        : 'no revocation ran, so no credential was rotated'
+                )
+                // The interface is removed by the revoked member itself when the replicated block reaches it (node
+                // agent, `absorbBlocks`). A host this workflow no longer trusts is not dialled, so the step reports the
+                // request rather than a remote result.
+                record(
+                    'agent-teardown',
+                    meshStatus === 'done' ? 'done' : 'skipped',
+                    meshStatus === 'done'
+                        ? 'requested through the replicated block; the member removes its interface on its next gossip round'
+                        : 'no revocation ran, so the member was not told to tear down'
+                )
+
+                // 8. Announce it: a silent removal is invisible to notifications and audit consumers.
                 const events = yield* NodeEventPort
                 yield* cleanup(
                     'event',

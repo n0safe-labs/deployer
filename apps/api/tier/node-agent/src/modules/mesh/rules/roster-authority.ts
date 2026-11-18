@@ -188,3 +188,37 @@ export function cosignVerdict(
     }
     return { approve: true, reason: null }
 }
+
+/**
+ * Whether a replicated block entry may be applied to this node's roster.
+ *
+ * The writer must be allowed to revoke the subject, and a catastrophic subject needs the policy's quorum of distinct
+ * capable members — the same rule `roster.block` enforced before the entry was published. Without signatures the
+ * `approvedBy` list is as trustworthy as the shared credential that carried it (NET-076/F-01 close that gap): it stops a
+ * member that never cosigned from inventing one, not a member forging names.
+ */
+export function blockEntryAuthorized(
+    state: RosterAuthorityState,
+    entry: {
+        readonly nodeId: string
+        readonly by: string
+        readonly approvedBy: readonly string[]
+    }
+): boolean {
+    if (state.kind === 'invalid') return false
+    // A roster that predates the policy applies whatever it is told, which is how legacy blocks migrate in.
+    if (state.kind === 'absent') return true
+    if (!mayInitiateRevoke(state, entry.by, entry.nodeId)) return false
+    const required = revocationQuorum(state, entry.nodeId)
+    if (required <= 1) return true
+    const approved = new Set<string>([entry.by])
+    for (const approver of entry.approvedBy) {
+        if (approved.size >= required) break
+        if (
+            cosignVerdict(state, approver, entry.by, entry.nodeId).approve
+        ) {
+            approved.add(approver)
+        }
+    }
+    return approved.size >= required
+}

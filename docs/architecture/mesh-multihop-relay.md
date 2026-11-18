@@ -242,6 +242,34 @@ cannot complete a WireGuard handshake still get a tunnel.
 
 Not built yet: the netns/iptables symmetric-NAT e2e (the Done-when of NET-073) and RTT-based relay ordering.
 
+## 7c. NAT limits (NET-061)
+
+The dataplane relay makes a NATed pair *possible*, not guaranteed. What an operator can rely on, and what the Network
+page reports:
+
+| Situation | Path | What makes it work |
+|---|---|---|
+| At least one side has a reachable address (LAN, declared public, or port-forwarded UDP 51820) | `direct` | one side dials the other; persistent keepalive (25 s) keeps the NAT mapping open |
+| Both behind cone NATs | `direct` (hole-punched) | STUN-learned candidate from the WireGuard listen port, so the advertised port is the NAT's mapping |
+| One side behind symmetric NAT/CGNAT, the other reachable | `direct` | the reachable side accepts; the strict side only dials out |
+| Both behind symmetric NAT/CGNAT | `relay` | a third member fresh to BOTH sides with `MESH_RELAY_FORWARDER=1`; no chains |
+| No third member, no inbound path | `passive` | nothing: the pair cannot converge. Open UDP 51820, declare a public address, or add a relay member |
+
+Rules the derivation enforces (`deriveMeshLink` in the fleet reachability service):
+
+- A relayed peer is **never** reported `direct`, even with a fresh handshake: the handshake is with the relay's
+  endpoint. Relayed links are degraded until the symmetric-NAT e2e proves the path; the health monitor keeps such a
+  link in its `relayed` state and raises `mesh.link.relayed` (warning) on the transition. `mesh.link.up` is reserved
+  for a direct link with a fresh handshake.
+- A handshake older than 180 s is `trying`, not `direct`: WireGuard rekeys every ~2 min, so a stale timestamp means
+  traffic stopped.
+- No handshake is `passive` — the peer must dial this node. This is the explicit both-sides-behind-NAT state, and the
+  Network page's link legend names the fix.
+
+Still open, and outside this item: the symmetric-NAT e2e (NET-073), relay selection by RTT (NET-063), and a per-node
+firewall preflight (NET-046). The STUN-side upgrade (NET-058) now asks from the WireGuard listen port and marks a
+per-destination mapping untrusted, but a symmetric NAT still has no dialable candidate.
+
 ## 8. Open questions
 
 1. Should the intermediate agent be allowed to answer from its **own** replica when it cannot reach the target? Not in

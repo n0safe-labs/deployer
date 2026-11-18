@@ -103,6 +103,14 @@ describe('meshNodeStatusSchema', () => {
         })
         // The advertised address was added after the door: an older agent answers without it, and "" means "not advertised".
         expect(meshNodeStatusSchema.parse(status).advertiseAddress).toBe('')
+        // Version reporting came after that: an older agent declares no build, never a claim.
+        expect(meshNodeStatusSchema.parse(status).version).toBe('')
+        // NET-057: an agent that predates declared addresses advertises nothing and declares nothing.
+        expect(meshNodeStatusSchema.parse(status).endpoint).toBeNull()
+        expect(meshNodeStatusSchema.parse(status).declaredAddresses).toEqual([])
+        expect(
+            meshNodeStatusSchema.parse(status).declaredAddressInUse
+        ).toBe(false)
     })
 })
 

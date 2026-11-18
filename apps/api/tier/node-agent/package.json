@@ -13,6 +13,7 @@
         "type-check": "bun check --no-script",
         "test": "bun --bun vitest run",
         "test:watch": "bun --bun vitest",
+        "test:nat-e2e": "bash scripts/nat-e2e.sh",
         "start": "bun --bun src/main.ts",
         "dev": "bun --bun --watch src/main.ts",
         "build": "bun build src/main.ts --target=bun --outdir=dist --packages=external",

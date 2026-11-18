@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { grantDirect, redirectTo } from '@deployer/node-agent-contracts'
 
 import { grantFollowingLink } from './grant-link'
+import { SWARM_CIDR } from './swarm-cidr'
 
 type Link = ClientLink<ClientContext>
 
@@ -167,5 +168,71 @@ describe('grantFollowingLink', () => {
         await expect(
             call(grantFollowingLink({ agent, direct: vi.fn() }))
         ).rejects.toMatchObject({ code: 'MESH_REDIRECT' })
+    })
+
+    it('refuses a granted address outside the swarm prefix, and never builds a link for it', async () => {
+        const agent: Link = {
+            call: vi.fn().mockRejectedValue(
+                grantDirect({
+                    replicaId: 'runtime-2',
+                    address: 'ws://169.254.169.254/latest/meta-data',
+                    token: 't1',
+                    expiresAt: 10_000,
+                })
+            ),
+        }
+        const direct = vi.fn()
+
+        await expect(
+            call(
+                grantFollowingLink({
+                    agent,
+                    direct,
+                    swarmCidr: SWARM_CIDR,
+                    now: () => 1_000,
+                })
+            )
+        ).rejects.toMatchObject({
+            code: 'MESH_REPLICA_REFUSED',
+            replicaId: 'runtime-2',
+            reason: 'address-outside-swarm-cidr',
+        })
+        expect(direct).not.toHaveBeenCalled()
+    })
+
+    it('stops redialling a replica whose link died, with the reason, until the entry expires', async () => {
+        let now = 1_000
+        const agent: Link = {
+            call: vi.fn().mockRejectedValue(grant({ expiresAt: 99_999 })),
+        }
+        const direct = vi
+            .fn()
+            .mockReturnValueOnce({
+                call: vi.fn().mockRejectedValue(new Error('socket closed')),
+            })
+            .mockReturnValue({
+                call: vi.fn().mockResolvedValue('back'),
+            })
+
+        const link = grantFollowingLink({
+            agent,
+            direct,
+            swarmCidr: SWARM_CIDR,
+            refusalTtlMs: 5_000,
+            maxFollows: 1,
+            now: () => now,
+        })
+
+        await expect(call(link)).rejects.toThrow('socket closed')
+        expect(direct).toHaveBeenCalledTimes(1)
+
+        await expect(call(link)).rejects.toMatchObject({
+            reason: 'link-failed',
+        })
+        expect(direct).toHaveBeenCalledTimes(1)
+
+        now = 6_000
+        await expect(call(link)).resolves.toBe('back')
+        expect(direct).toHaveBeenCalledTimes(2)
     })
 })

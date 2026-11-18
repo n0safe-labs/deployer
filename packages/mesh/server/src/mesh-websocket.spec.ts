@@ -73,7 +73,7 @@ describe('attachMeshWebSocket', () => {
         )
     })
 
-    const clientTo = (credential: string, path = '/mesh/ws') => {
+    const clientTo = (credential: string | undefined, path = '/mesh/ws') => {
         const link = pooledLink<ClientContext>({
             target: 'server',
             maxConnections: 1,
@@ -82,7 +82,8 @@ describe('attachMeshWebSocket', () => {
             open: () =>
                 Promise.resolve(
                     openWebSocketConnection({
-                        url: `${origin}${path}?credential=${credential}`,
+                        url: `${origin}${path}`,
+                        credential,
                         reconnectDelayMs: 10,
                     })
                 ),
@@ -92,6 +93,45 @@ describe('attachMeshWebSocket', () => {
             client: createMeshClient<RouterClient<typeof router>>(link),
         }
     }
+
+    it('carries the credential in the upgrade headers, never in the URL', async () => {
+        const presented: { url?: string; authorization?: string } = {}
+        server.on('upgrade', (request) => {
+            presented.url = request.url
+            presented.authorization = request.headers.authorization
+        })
+        const { link, client } = clientTo(SECRET)
+
+        await expect(
+            Effect.runPromise(client.echo({ text: 'hello' }))
+        ).resolves.toEqual({ text: 'hello' })
+
+        expect(presented.url).toBe('/mesh/ws')
+        expect(presented.authorization).toBe(`Bearer ${SECRET}`)
+        await link.closeAll()
+    })
+
+    it('refuses a credential that arrives in the query string instead of the header', async () => {
+        const link = pooledLink<ClientContext>({
+            target: 'server',
+            maxConnections: 1,
+            multiplex: 8,
+            idleMs: 1_000,
+            open: () =>
+                Promise.resolve(
+                    openWebSocketConnection({
+                        url: `${origin}/mesh/ws?credential=${SECRET}`,
+                        reconnectDelayMs: 10,
+                    })
+                ),
+        })
+
+        await expect(
+            link.call(['echo'], { text: 'hello' }, { context: {} })
+        ).rejects.toBeDefined()
+        expect(gateway.size()).toBe(0)
+        await link.closeAll()
+    })
 
     it('answers a call over a real websocket, through a pooled link and an Effect client', async () => {
         const { link, client } = clientTo(SECRET)
@@ -374,7 +414,8 @@ describe('attachMeshWebSocket', () => {
                 open: () =>
                     Promise.resolve(
                         openWebSocketConnection({
-                            url: `${origin}/mesh/ws?credential=x`,
+                            url: `${origin}/mesh/ws`,
+                            credential: 'x',
                             reconnectDelayMs: 10,
                         })
                     ),
@@ -393,6 +434,108 @@ describe('attachMeshWebSocket', () => {
             expect(gateway.size()).toBe(1)
             expect(seen.sort()).toEqual(['session=alice', 'session=bob'])
             await link.closeAll()
+        })
+    })
+
+    describe('drain', () => {
+        /** A promise the test releases: the "call that is still running" no scheduler can guess the end of. */
+        const deferred = () => {
+            let resolve!: () => void
+            const promise = new Promise<void>((done) => {
+                resolve = done
+            })
+            return { promise, resolve }
+        }
+
+        /** A gateway whose call answers only on release, and whose stream never ends. */
+        const drainGateway = (release: Promise<void>): MeshWebSocket =>
+            attachMeshWebSocket<ClientContext>({
+                server,
+                path: '/mesh/ws',
+                router: {
+                    hold: os.handler(async () => {
+                        await release
+                        return 'held'
+                    }),
+                    forever: os.handler(async function* () {
+                        for (;;) {
+                            yield 'tick'
+                            await new Promise((resolve) => setTimeout(resolve, 5))
+                        }
+                    }),
+                } as never,
+                verify: (credential) => credential === SECRET,
+                context: () => ({}),
+            })
+
+        it('waits for the call already open, then resolves, and the call is answered', async () => {
+            await gateway.close()
+            const release = deferred()
+            gateway = drainGateway(release.promise)
+            const { link } = clientTo(SECRET)
+            const answer = link.call(['hold'], undefined, { context: {} })
+
+            await vi.waitFor(() => {
+                expect(gateway.inFlight()).toBe(1)
+            })
+            const drained = gateway.drain(1_000)
+            let finished = false
+            void drained.then(() => {
+                finished = true
+            })
+            // A drain that returned here would have cut the call, which is the behaviour F-21 is about.
+            await new Promise((resolve) => setTimeout(resolve, 20))
+            expect(finished).toBe(false)
+
+            release.resolve()
+            await expect(drained).resolves.toBe(true)
+            await expect(answer).resolves.toBe('held')
+            expect(gateway.inFlight()).toBe(0)
+            await link.closeAll()
+        })
+
+        it('force-closes at the deadline, so a stream that never ends cannot hold shutdown', async () => {
+            await gateway.close()
+            gateway = drainGateway(new Promise<void>(() => undefined))
+            const { link } = clientTo(SECRET)
+            const stream = (await link.call(['forever'], undefined, {
+                context: {},
+            })) as AsyncIterable<string>
+            // One item in, none out: the call is still streaming, which is exactly what a drain must wait for.
+            const first = await stream[Symbol.asyncIterator]().next()
+            expect(first.done).toBe(false)
+            expect(gateway.inFlight()).toBe(1)
+
+            await expect(gateway.drain(50)).resolves.toBe(false)
+            await gateway.close()
+            await vi.waitFor(() => {
+                expect(gateway.size()).toBe(0)
+                expect(gateway.inFlight()).toBe(0)
+            })
+            await link.closeAll()
+        })
+
+        it('refuses a new connection while it drains, and keeps the one open', async () => {
+            await gateway.close()
+            const release = deferred()
+            gateway = drainGateway(release.promise)
+            const { link } = clientTo(SECRET)
+            const held = link.call(['hold'], undefined, { context: {} })
+            await vi.waitFor(() => {
+                expect(gateway.inFlight()).toBe(1)
+            })
+
+            const drained = gateway.drain(1_000)
+            const late = clientTo(SECRET)
+            await expect(
+                late.link.call(['hold'], undefined, { context: {} })
+            ).rejects.toBeDefined()
+            expect(gateway.size()).toBe(1)
+
+            release.resolve()
+            await expect(drained).resolves.toBe(true)
+            await expect(held).resolves.toBe('held')
+            await Promise.all([late.link.closeAll(), link.closeAll()])
         })
     })
 })

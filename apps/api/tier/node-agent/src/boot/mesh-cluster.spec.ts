@@ -27,9 +27,13 @@ const SECRET = 'mesh-cluster-spec-secret-of-at-least-32-chars'
 
 type Agent = BootedAgent
 
-/** A dev agent: its credential is pinned, so the test needs no join. */
+/** A dev agent: its credential is pinned, so the test needs no join. Its replica answers on loopback, so that prefix is
+ * the one the agent admits. */
 const bootAgentNamed = (nodeId: string, seeds: string[] = []) =>
-    bootAgent({ pin: { nodeId, secret: SECRET, seeds } })
+    bootAgent({
+        pin: { nodeId, secret: SECRET, seeds },
+        env: { MESH_SWARM_CIDR: '127.0.0.0/8' },
+    })
 
 const linkTo = (agent: Agent) =>
     pooledLink<ClientContext>({
@@ -40,7 +44,8 @@ const linkTo = (agent: Agent) =>
         open: () =>
             Promise.resolve(
                 openWebSocketConnection({
-                    url: `${agent.ws}?credential=${SECRET}`,
+                    url: agent.ws,
+                    credential: SECRET,
                     reconnectDelayMs: 20,
                 })
             ),
@@ -165,7 +170,8 @@ describe('mesh cluster over real sockets', () => {
                     open: () =>
                         Promise.resolve(
                             openWebSocketConnection({
-                                url: `${grant.address}?credential=${SECRET}`,
+                                url: grant.address,
+                                credential: SECRET,
                                 reconnectDelayMs: 20,
                             })
                         ),

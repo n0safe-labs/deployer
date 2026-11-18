@@ -60,6 +60,9 @@ class NodeAgentLauncherServiceImpl {
         }
         const outcome = await ensureNodeAgentContainer(
             new NodeAgentEngineAdapter(this.docker),
+            // NET-057: no declared public address here on purpose. The operator's value lives in
+            // `node_network_config`, which the wizard has not written yet; the API's bootstrap replaces this container
+            // with it on its next supervision pass (they differ by one env entry).
             { image }
         )
         if (outcome !== 'running') this.logger.log(`Mesh agent ${outcome}`)

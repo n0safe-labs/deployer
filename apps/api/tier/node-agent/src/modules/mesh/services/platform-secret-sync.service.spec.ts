@@ -54,6 +54,7 @@ async function nodeWith(
                 Effect.provideService(GossipSettings, {
                     fanout: 0,
                     callTimeoutMs: 50,
+                    agentTtlMs: 60_000,
                 })
             ) as Effect.Effect<A>
         )

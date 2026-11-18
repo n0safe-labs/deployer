@@ -1,5 +1,5 @@
 import { chmodSync, chownSync, mkdirSync, rmSync } from 'node:fs'
-import { createServer, type IncomingMessage, type Server } from 'node:http'
+import { createServer, type Server } from 'node:http'
 import { dirname } from 'node:path'
 
 import {
@@ -25,31 +25,43 @@ import {
 import { MESH_WEBSOCKET_PATH } from '@deployer/node-agent-contracts'
 import {
     MESH_CREDENTIAL_VERIFIER,
+    SERVICE_DRAIN,
     type MeshCredentialVerifier,
+    type ServiceDrainPort,
 } from '@deployer/shared/server'
 
 import {
     type NodeAgentEnv,
     resolveAdminSocketPath,
+    resolveDataplane,
+    resolveDrainTimeoutMs,
     resolveLocalSocketPath,
+    resolveMeshDnsAddresses,
+    resolveMeshDnsPort,
     resolveSeeds,
     resolveSocketOwnership,
-    wireguardEnabled,
 } from '../config/node-agent.env'
 import { AgentStore } from '../local/agent-store'
 import { AgentLinkFactory } from '../modules/mesh/services/agent-link-factory.service'
 import { AgentLoad } from '../modules/mesh/services/agent-load.service'
+import { MeshDns } from '../modules/mesh/services/mesh-dns.service'
 import { PendingSeeds } from '../modules/mesh/services/pending-seeds.service'
 import { ReplicaLinks } from '../modules/mesh/services/replica-links.service'
 import { PlatformSecretSync } from '../modules/mesh/services/platform-secret-sync.service'
 import { RosterGossip } from '../modules/mesh/services/roster-gossip.service'
+import {
+    type MeshDnsListener,
+    startMeshDnsListener,
+} from '../network/dns/mesh-dns-listener'
 import { DoorsTick } from '../network/doors/doors-tick.service'
 import { WireguardTick } from '../network/wireguard-tick.service'
 
 import { type GossipLoop, startGossipLoop } from './gossip-loop'
+import { mountJoinAdmission } from './join-admission'
 import { startTickLoop } from './tick-loop'
 
 import type { Context, Router } from '@orpc/server'
+import type { Express } from 'express'
 
 const logger = new Logger('MeshTransport')
 
@@ -65,12 +77,12 @@ type Loop = { readonly stop: () => void }
  * read per call from the Effect host, so a call on a connection that lives for hours still sees the services of the
  * moment.
  *
- * Nest owns the lifecycle: bootstrap binds the sockets and starts the loops, destroy stops both. `main.ts` and the
- * boot harness call nothing.
+ * Nest owns the lifecycle: bootstrap binds the sockets and starts the loops, destroy drains and stops both. `stop()` is
+ * the same one call for a spec and for `main.ts`, which awaits it so the process outlives its last in-flight call.
  */
 @Injectable()
 export class MeshTransportService
-    implements OnApplicationBootstrap, OnModuleDestroy
+    implements OnApplicationBootstrap, OnModuleDestroy, ServiceDrainPort
 {
     private path: string | null = null
     private adminPath: string | null = null
@@ -79,8 +91,18 @@ export class MeshTransportService
     private admin: MeshWebSocket | null = null
     private localServer: Server | null = null
     private adminServer: Server | null = null
+    private dns: MeshDnsListener | null = null
     private loops: Loop[] = []
     private stopping: Promise<void> | null = null
+    private drainingPhase = false
+
+    /**
+     * The readiness answer during shutdown: `/health/ready` reports `draining` (503) rather than letting a caller start
+     * work this process is about to close. Bound under `SERVICE_DRAIN` by the transport module.
+     */
+    get draining(): boolean {
+        return this.drainingPhase
+    }
 
     constructor(
         private readonly config: ConfigService<NodeAgentEnv, true>,
@@ -138,8 +160,12 @@ export class MeshTransportService
                 onBytes: (bytes) => {
                     load.bytesMoved(bytes)
                 },
-                context: async (request: IncomingMessage) => ({
-                    request: { headers: request.headers },
+                context: async (request, call) => ({
+                    // The upgrade proves who the peer is; the per-call headers are the caller's own (a relayed cookie,
+                    // a `traceparent`). Both are what a handler reads as `context.request.headers`.
+                    request: {
+                        headers: { ...request.headers, ...call.headers },
+                    },
                     'effect/context': await this.host.context(),
                     nodeDoor,
                 }),
@@ -148,6 +174,13 @@ export class MeshTransportService
         // The mesh, for other agents: on the service's own port, behind the swarm's credential. Nest builds the HTTP server
         // before the bootstrap hook and listens after it, so the upgrade listener is in place before the port opens.
         this.peer = serve(this.getHttpServer(), this.verify, peer, false)
+
+        // The one unauthenticated route (F-10): a node that holds only a join token exchanges it here for the credential,
+        // because it cannot present one at the websocket upgrade yet. Everything else stays behind the credential.
+        mountJoinAdmission(
+            this.adapterHost.httpAdapter.getInstance() as Express,
+            this.host
+        )
 
         // The node, for its own services: a unix socket, behind nothing but the file's permissions. A service on the node
         // reaches its agent here and never holds the swarm's credential, so there is nothing in it to leak or to rotate.
@@ -204,6 +237,31 @@ export class MeshTransportService
         this.admin = boundAdmin.gateway
         this.adminPath = adminPath
 
+        // The mesh names: off unless the deployment names the addresses. Every answer comes from this agent's own plan, so
+        // a partitioned node still serves, and a name outside the mesh zones is REFUSED rather than resolved publicly.
+        const dnsAddresses = resolveMeshDnsAddresses({
+            MESH_DNS_ADDRESSES: this.env('MESH_DNS_ADDRESSES'),
+        })
+        if (dnsAddresses.length > 0) {
+            const dns = await this.host.runUnwrapped(MeshDns)
+            const port = resolveMeshDnsPort({
+                MESH_DNS_PORT: this.env('MESH_DNS_PORT'),
+            })
+            this.dns = startMeshDnsListener({
+                addresses: dnsAddresses,
+                port,
+                onError: (error) => {
+                    logger.warn(
+                        `Mesh DNS failed: ${error instanceof Error ? error.message : String(error)}`
+                    )
+                },
+                resolve: (name) => this.host.runUnwrapped(dns.resolve(name)),
+            })
+            logger.log(
+                `Mesh DNS on ${dnsAddresses.join(', ')}:${String(port)}`
+            )
+        }
+
         // A node that joined a swarm rejoins by itself: the seeds it was given are kept in its store. The environment can
         // add more (dev only), and `roster.join` adds one at any time.
         const remembered = await this.host.runUnwrapped(
@@ -238,12 +296,12 @@ export class MeshTransportService
             })
         )
 
-        // The overlay: only when the deployment says this agent owns the interface. Off by default so a hand-started agent
-        // never touches the host; the container spec turns it on.
+        // The overlay: only when the deployment says this agent owns the interface. `observe` is the dev default; the
+        // container spec asks for `wireguard`, and production refuses `observe` at boot (NET-044).
         if (
-            wireguardEnabled({
-                MESH_WIREGUARD_ENABLED: this.env('MESH_WIREGUARD_ENABLED'),
-            })
+            resolveDataplane({
+                MESH_AGENT_DATAPLANE: this.env('MESH_AGENT_DATAPLANE'),
+            }) === 'wireguard'
         ) {
             this.loops.push(
                 startTickLoop({
@@ -327,23 +385,52 @@ export class MeshTransportService
 
     /**
      * Destroy, not shutdown: Nest closes the HTTP server between the two hooks, and a `server.close()` never completes
-     * while the peer websocket still holds a connection. Terminating the gateways first is what lets the app close.
+     * while the peer websocket still holds a connection. Draining the gateways first is what lets the app close.
+     *
+     * The order is what makes a rolling replacement safe: stop the loops (no new work is produced), stop accepting and
+     * let the calls and streams already open finish, then close. `main.ts` awaits {@link stop}, the same promise.
      */
     async onModuleDestroy(): Promise<void> {
-        this.stopping ??= this.stopOnce()
-        await this.stopping
+        await this.stop()
     }
 
-    /** Idempotent: gates close once, the socket is removed once, and a second call waits on the first. */
+    /** Drain and close, once: a second caller waits on the first. The one shutdown hook for Nest and for `main.ts`. */
+    stop(): Promise<void> {
+        this.stopping ??= this.stopOnce()
+        return this.stopping
+    }
+
+    /** Idempotent: the drain runs once, the sockets close once, and a second call waits on the first. */
     private async stopOnce(): Promise<void> {
+        // First, so a readiness probe answers `draining` for the whole shutdown, not only once the sockets close.
+        this.drainingPhase = true
+
         const loops = this.loops
         this.loops = []
         for (const loop of loops) loop.stop()
+
+        this.dns?.stop()
+        this.dns = null
 
         const gateways = [this.peer, this.local, this.admin]
         this.peer = null
         this.local = null
         this.admin = null
+
+        // No new connection is accepted from here on. A call or stream already open runs to its end, unless the deadline
+        // passes first: then it is cut rather than holding a replacement task open indefinitely.
+        const deadlineMs = resolveDrainTimeoutMs({
+            NODE_AGENT_DRAIN_TIMEOUT_MS: this.env('NODE_AGENT_DRAIN_TIMEOUT_MS'),
+        })
+        const drained = await Promise.all(
+            gateways.map((gateway) => gateway?.drain(deadlineMs) ?? true)
+        )
+        if (drained.some((finished) => !finished)) {
+            logger.warn(
+                `Shutdown drain did not finish within ${String(deadlineMs)}ms: closing with work in flight`
+            )
+        }
+
         await Promise.all(
             gateways.map((gateway) => gateway?.close() ?? Promise.resolve())
         )

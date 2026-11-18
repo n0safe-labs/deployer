@@ -3,6 +3,7 @@ import { openapi } from '@orpc/openapi'
 
 import { meshImagesPullContract, meshImagesPutContract } from '../mesh/images'
 
+import { meshNodeRetryAdmissionContract } from './admission'
 import { meshNodeConfigureContract } from './configure'
 import { meshNodeLabelsContract } from './labels'
 import {
@@ -35,6 +36,7 @@ export const meshNodeContract = oc
         fleetSecrets: meshNodeFleetSecretsContract,
         putImage: meshImagesPutContract,
         pullImage: meshImagesPullContract,
+        retryOverlayAdmission: meshNodeRetryAdmissionContract,
         revokeSealedSecret: meshNodeRevokeSealedSecretContract,
         sealedSecret: meshNodeSealedSecretContract,
         settings: meshNodeSettingsContract,
@@ -44,6 +46,7 @@ export const meshNodeContract = oc
 
 export type MeshNodeContract = typeof meshNodeContract
 
+export * from './admission'
 export * from './configure'
 export * from './labels'
 export * from './platform-secret-ring'

@@ -376,14 +376,42 @@ once (legacy edge rows are not migrated).
 The dev compose files cannot simulate several meshes on one Docker host: the agent
 is a host-network container, one per daemon. `mesh-6` shares one agent.
 
+### Rolling the agent build through a cluster (NET-047)
+
+The agent build a mesh should run is one replicated setting, `agent.image` (write it
+through `ClusterSettings`; the node door's setting write is the API path). Each node's
+API runs the same reconcile (`AgentRollout`) against the same facts:
+
+1. members are ordered by platform node id; the first one whose `deployer.agent-version`
+   label differs from `agent.image` is the next to go, and only that node's API acts, so
+   exactly one member is replaced at a time;
+2. that node labels itself `deployer.agent-drain=true` (peers stop choosing it as a UDP
+   relay, `chooseRelay`) and waits, bounded, for its in-flight streams to finish;
+3. it replaces the host container with the desired image and waits for the node door to
+   answer with that build (`NODE_AGENT_VERSION`, which the container env stamps from the
+   image reference);
+4. on success it publishes `deployer.agent-version` and the next member becomes eligible;
+5. when the new agent never becomes ready it puts the previous image back, publishes
+   `deployer.agent-upgrade-failed=<image>` and that halts the rollout for the rest of the
+   mesh. Writing a different `agent.image` starts a new rollout.
+
+With `NODE_AGENT_SWARM_MODE=true` the swarm owns the task instead: the service spec's
+`parallelism: 1` / `stop-first` / `failureAction: rollback` is the rolling update, and the
+rollout only logs that it is not the owner. `NodeAgentBootstrap` supervises the host
+container: it converges the image/env each half minute, and restarts an agent that is
+running but no longer answers its door (throttled, and never while the member drains).
+The host-container mode recreates the agent when the desired image, the declared
+address env, or any other env entry changes; the kernel keeps the WireGuard interface
+and its address across the replace.
+
 ## Next steps
 
-1. **Relay-over-session** — UDP↔session bridge so two members behind symmetric
-   NATs connect through a third (no equivalent landed with the new agent yet).
+1. **Relay** — the agent has a UDP relay through a third member
+   (`MESH_RELAY_FORWARDER=1`, `docs/architecture/mesh-multihop-relay.md` §7b/§7c);
+   the symmetric-NAT e2e is still missing, so a relayed link is reported as degraded,
+   never as a direct one. NAT limits are documented there.
 2. **`deployer mesh connect`** — operator laptop as a mesh member (CLI stub).
 3. **Replicated platform state** (§5).
-4. **Agent upgrades** pushed through the mesh (today: re-created by setup/API on
-   the node they run on).
-5. **Admit already-joined swarm nodes** into the mesh from the Mesh page (today:
+4. **Admit already-joined swarm nodes** into the mesh from the Mesh page (today:
    re-run the join flow on them).
-6. More edge providers as plugins (e.g. a relay on an operator-owned VPS).
+5. More edge providers as plugins (e.g. a relay on an operator-owned VPS).

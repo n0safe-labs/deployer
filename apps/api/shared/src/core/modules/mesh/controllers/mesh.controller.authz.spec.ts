@@ -1,6 +1,12 @@
+import '@orpc/effect/extensions/effect'
+
+import { Context } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { auditController } from '@deployer/nest-effect'
+import type { Permission } from '@deployer/auth/authz'
+import { AccessPolicy, auditController } from '@deployer/nest-effect'
+import { effectContext } from '@deployer/nest-effect/testing'
+import { callProcedure } from '@deployer/orpc-utils/testing'
 
 import { MeshController } from './mesh.controller'
 
@@ -9,6 +15,10 @@ import { MeshController } from './mesh.controller'
  *
  * `ping` is the one deliberate public route — a node with no credentials must be able to check a peer is reachable
  * before it has any — and it says so instead of merely lacking a check.
+ *
+ * `NET-098` adds the request-level half: a declaration proves a decision is written, these cases prove the caller
+ * experiences it. The mutating routes and the handler-deferred `getNodeConfig` run under `enforce` with an empty store,
+ * so an outsider is refused by the declaration instead of by a missing service.
  */
 describe('shared mesh authz declarations', () => {
     const audit = auditController(new MeshController(), 'mesh')
@@ -33,4 +43,90 @@ describe('shared mesh authz declarations', () => {
     it('defers exactly the procedure whose body is optional', () => {
         expect(audit.deferred).toEqual(['mesh.getNodeConfig'])
     })
+})
+
+const STREAM_ID = '11111111-1111-4111-8111-111111111111'
+
+const controller = new MeshController()
+
+const authedRoutes = [
+    ['getNodeMetrics', () => controller.getNodeMetrics(), {}],
+    ['listEventStreams', () => controller.listEventStreams(), { query: {} }],
+    [
+        'findEventStreamById',
+        () => controller.findEventStreamById(),
+        { params: { id: STREAM_ID } },
+    ],
+    [
+        'subscribeEventStream',
+        () => controller.subscribeEventStream(),
+        { params: { id: STREAM_ID }, query: {} },
+    ],
+    ['getNodeConfig', () => controller.getNodeConfig(), {}],
+    ['updateNodeConfig', () => controller.updateNodeConfig(), {}],
+    [
+        'testNodeConfigDb',
+        () => controller.testNodeConfigDb(),
+        { databaseUrl: 'postgres://user:pass@localhost:5432/deployer' },
+    ],
+] as const
+
+const storeOf = (permissions: readonly Permission[]) => ({
+    capabilities: () => Promise.resolve({ permissions, sources: [] }),
+})
+
+const asRole = (role: string, permissions: readonly Permission[]) => ({
+    ...effectContext(
+        Context.make(AccessPolicy, {
+            store: storeOf(permissions),
+            mode: 'enforce' as const,
+        })
+    ),
+    auth: {
+        isLoggedIn: true,
+        session: { id: 's1' },
+        user: { id: 'u1', role },
+    },
+})
+
+describe('shared mesh request authorization (NET-098)', () => {
+    it('covers every authed procedure the controller mounts', () => {
+        expect(authedRoutes.map(([name]) => `mesh.${name}`).sort()).toEqual(
+            [...auditController(controller, 'mesh').declared].sort()
+        )
+    })
+
+    it.each(authedRoutes)(
+        'refuses %s to an anonymous caller (401)',
+        async (_name, build, input) => {
+            await expect(
+                callProcedure(build(), input, {})
+            ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+        }
+    )
+
+    it.each(authedRoutes)(
+        'refuses %s to an outsider with no grant (403)',
+        async (_name, build, input) => {
+            await expect(
+                callProcedure(build(), input, asRole('user', []))
+            ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        }
+    )
+
+    it.each([
+        ['updateNodeConfig', () => controller.updateNodeConfig(), {}],
+        [
+            'testNodeConfigDb',
+            () => controller.testNodeConfigDb(),
+            { databaseUrl: 'postgres://user:pass@localhost:5432/deployer' },
+        ],
+    ] as const)(
+        'refuses the mutation %s to a viewer that may read the mesh (403)',
+        async (_name, build, input) => {
+            await expect(
+                callProcedure(build(), input, asRole('viewer', ['mesh:read']))
+            ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        }
+    )
 })

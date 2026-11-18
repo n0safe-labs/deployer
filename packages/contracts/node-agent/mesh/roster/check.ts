@@ -7,7 +7,11 @@ export const meshCheckInput = z.object({
 })
 
 export const meshCheckOutput = z.object({
-    /** Whether the token was issued by this agent's swarm and has not expired. */
+    /**
+     * Whether the token was issued by this agent's swarm, has not expired, and has not been revoked. A token that was
+     * already redeemed still answers `true`: the fleet vouches for a node before AND after its join, and redemption is
+     * what spends a token, not this question.
+     */
     valid: z.boolean(),
 })
 

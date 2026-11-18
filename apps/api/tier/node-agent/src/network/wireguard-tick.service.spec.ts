@@ -14,11 +14,25 @@ import { RelayForwarder } from './relay-forwarder'
 import { RELAY_MTU, relayPortFor } from './relay-plan'
 
 // No real interface on the test host: the LAN source is decided by each case.
+const lan = vi.hoisted(() => ({ addresses: [] as string[] }))
 vi.mock('./host-addresses', () => ({
-    lanAddresses: () => [],
+    lanAddresses: () => lan.addresses,
+}))
+
+/**
+ * STUN is the only way a declared address can be confirmed, and the tick caches the first answer for the process: a
+ * test sets the answer here instead of reaching a real server. Ordered first, so the cache holds what this file says.
+ */
+const stun = vi.hoisted(() => ({
+    answer: null as { address: string; port: number; portTrusted: boolean } | null,
+}))
+vi.mock('./endpoint-discovery', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('./endpoint-discovery')>()),
+    discoverReflexiveEndpoint: () => Promise.resolve(stun.answer),
 }))
 
 import {
+    MESH_REVOKED_SECRET,
     OVERLAY_PREFIX_LENGTH,
     OVERLAY_SALT_SECRET,
     OVERLAY_SELF_SECRET,
@@ -85,6 +99,7 @@ function harness(
     const calls: string[] = []
     const configs: string[] = []
     const mtus: (number | undefined)[] = []
+    const removals: string[] = []
     let generated = 0
 
     const driver: WireguardDriverShape = {
@@ -106,7 +121,10 @@ function harness(
                     publicKey: `pub-${String(generated)}`,
                 }
             }),
-        removeInterface: () => Effect.void,
+        removeInterface: () =>
+            Effect.sync(() => {
+                removals.push('remove')
+            }),
     }
 
     const agents = new NodeAgents.live(
@@ -158,6 +176,8 @@ function harness(
         calls,
         configs,
         mtus,
+        removals,
+        store,
         get generated() {
             return generated
         },
@@ -267,6 +287,48 @@ describe('WireguardTick', () => {
         ).toBe('203.0.113.7:51820')
     })
 
+    it('accepts a declared address that is one of this host interfaces, without asking STUN (NET-057)', async () => {
+        lan.addresses = ['203.0.113.7']
+        stun.answer = {
+            address: '198.51.100.9',
+            port: 51820,
+            portTrusted: true,
+        }
+        try {
+            const tick = harness({
+                advertised: 'not-a-url',
+                declared: ['203.0.113.7'],
+            })
+
+            await tick.run()
+
+            expect(
+                parseOverlaySelf(await tick.secret(OVERLAY_SELF_SECRET))
+                    ?.endpoint
+            ).toBe('203.0.113.7:51820')
+        } finally {
+            lan.addresses = []
+        }
+    })
+
+    it('refuses a declared address STUN proves belongs to another host, and advertises the reflexive one (NET-057)', async () => {
+        // The answer is what the agent's own STUN query says about this host; the declaration says something else, so a
+        // peer told to dial it would reach a machine this node is not.
+        stun.answer = { address: '198.51.100.9', port: 51820, portTrusted: true }
+        const tick = harness({
+            advertised: 'not-a-url',
+            declared: ['203.0.113.7'],
+            stunServers: ['stun.example:3478'],
+        })
+
+        const result = await tick.run()
+
+        expect(result.applied).toBe(true)
+        expect(
+            parseOverlaySelf(await tick.secret(OVERLAY_SELF_SECRET))?.endpoint
+        ).toBe('198.51.100.9:51820')
+    })
+
     it('applies nothing when neither the URL nor declared nor LAN nor STUN names an endpoint', async () => {
         const tick = harness({ advertised: '' })
 
@@ -315,6 +377,31 @@ describe('WireguardTick', () => {
         expect(tick.mtus).toContain(RELAY_MTU)
     })
 
+    it('uses a relay even when this member does not forward for others (the two roles are separate)', async () => {
+        const relay: AgentOverlay = {
+            wireguardKey: 'RELAYKEY',
+            meshAddress: '10.88.0.3',
+            endpoint: 'relay.example:51820',
+            listenPort: 51_820,
+        }
+        // `relayForwarder` stays off (the default): this node dials through the relay without serving as one.
+        const tick = harness({
+            nodeId: 'node-self',
+            agents: [
+                agent('peer-1', PEER),
+                agent('relay', relay, ['node-self', 'peer-1']),
+            ],
+            unreachable: ['peer-1'],
+        })
+
+        await tick.run()
+
+        expect(tick.configs[0]).toContain(
+            `Endpoint = 10.88.0.3:${String(relayPortFor(PEER.wireguardKey))}`
+        )
+        expect(tick.mtus).toContain(RELAY_MTU)
+    })
+
     it('keeps the direct endpoint when the target is reachable, even with a candidate relay', async () => {
         const relay: AgentOverlay = {
             wireguardKey: 'RELAYKEY',
@@ -335,5 +422,21 @@ describe('WireguardTick', () => {
 
         expect(tick.configs[0]).toContain(`Endpoint = ${PEER.endpoint}`)
         expect(tick.mtus).toEqual([undefined])
+    })
+
+    it('refuses to rebuild the interface once a peer reported this node revoked (NET-062)', async () => {
+        const tick = harness({ agents: [agent('peer-1', PEER)] })
+        await Effect.runPromise(
+            tick.store.putSecret(MESH_REVOKED_SECRET, String(Date.now()))
+        )
+
+        await expect(tick.run()).resolves.toEqual({
+            applied: false,
+            reason: 'revoked',
+        })
+        // The interface is removed, not merely left alone: a revoked member must not stay on the overlay.
+        expect(tick.removals).toEqual(['remove'])
+        expect(tick.calls).toEqual([])
+        expect(tick.configs).toEqual([])
     })
 })

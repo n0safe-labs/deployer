@@ -13,13 +13,26 @@ import type { ClientContext, ClientLink } from '@orpc/client'
  * agent's contract; they are structural copies so a caller needs no contracts dependency.
  */
 
+/** How this node's traffic reaches one peer (NET-061/NET-073). Absent on an agent that predates the field. */
+export type NodeDoorPeerPath =
+    | 'direct'
+    | 'relayed'
+    | 'unreachable'
+    | 'trying'
+    | 'unknown'
+
 export type NodeDoorStatusPeer = {
     readonly nodeId: string
     readonly meshAddress: string | null
     readonly endpoint: string | null
     /** Null until WireGuard has completed a handshake with this peer, or when the interface is absent. */
     readonly latestHandshakeAt: number | null
-    /** Whether this peer's traffic is planned through another member's UDP relay. Absent on older agents. */
+    /**
+     * One state instead of a `relayed` boolean: `unreachable` is a link that failed and is remembered, `trying` is one
+     * that has not handshaken yet. Absent on older agents, where `relayed` was the only fact.
+     */
+    readonly path?: NodeDoorPeerPath
+    /** Deprecated: read `path` instead. Kept while an older agent may still report it. */
     readonly relayed?: boolean
 }
 
@@ -40,11 +53,24 @@ export type NodeDoorRelay = {
     readonly udpDropped?: number
 }
 
+export type NodeDoorBlock = {
+    readonly nodeId: string
+    readonly blocked: boolean
+    /** The writer's clock, epoch milliseconds: the newest entry per node id wins. */
+    readonly updatedAt: number
+    /** The member that wrote the entry; empty on a row migrated from the pre-replication blocklist. */
+    readonly by?: string
+    /** The capable members that cosigned the block, the writer included. */
+    readonly approvedBy?: readonly string[]
+}
+
 export type NodeDoorStatus = {
     /** The agent's own identity on the mesh (not the platform node id). */
     readonly agentId: string
     /** The swarm this node belongs to, or null while it is standalone. */
     readonly swarmId: string | null
+    /** The build this agent runs (`NODE_AGENT_VERSION`); empty on an agent that predates version reporting. */
+    readonly version?: string
     /**
      * Where this agent says peers reach it (`ws://<host>:<port>/mesh/ws`). Absent on an agent that predates the field,
      * in which case the host it names is unknown — never assume a default address.
@@ -55,23 +81,55 @@ export type NodeDoorStatus = {
     /** Absent on an agent that predates multi-hop relay: the counters were added after the door. */
     readonly relay?: NodeDoorRelay
     readonly interfaceUp: boolean
+    /**
+     * Whether the node has an overlay at all: `unconfigured` before the first pass, `down` when the identity exists but
+     * the kernel interface does not, `up` when both. Absent on older agents (see `interfaceUp`).
+     */
+    readonly overlayState?: 'up' | 'down' | 'unconfigured' | 'unknown'
     readonly meshAddress: string | null
-    readonly listenPort: number
+    /** Null when no overlay identity is stored: there is no listener to name. Absent as a number on older agents. */
+    readonly listenPort: number | null
+    /**
+     * The endpoint peers are told to dial (`host:port`), or null with no overlay. Absent on an agent that predates the
+     * field, in which case a declared address cannot be confirmed as in use.
+     */
+    readonly endpoint?: string | null
+    /** The addresses the deployment declared for this node. Absent on an agent that predates declared addresses. */
+    readonly declaredAddresses?: readonly string[]
+    /** Whether the endpoint in use is one of `declaredAddresses`; `false` is the refused/superseded case (NET-057). */
+    readonly declaredAddressInUse?: boolean
     readonly peers: readonly NodeDoorStatusPeer[]
+    /** The members this node refuses, with who blocked them and when. Absent on an agent that predates replicated blocks. */
+    readonly blocked?: readonly NodeDoorBlock[]
 }
 
 export type NodeDoorSetting = {
     readonly key: string
     readonly value: string
-    /** The writer's clock, in epoch milliseconds: the newest value per key wins. */
+    /** The writer's clock, in epoch milliseconds. */
     readonly updatedAt: number
+    /** The per-key revision, absent on an agent that predates compare-and-set. */
+    readonly revision?: number
+    /** The node that wrote the revision, absent on an agent that predates compare-and-set. */
+    readonly writer?: string
 }
+
+/** A compare-and-set write: applied, or refused with the value the caller's expected revision missed. */
+export type NodeDoorWriteResult =
+    | { readonly applied: true; readonly setting: NodeDoorSetting }
+    | { readonly applied: false; readonly current: NodeDoorSetting | null }
 
 export type NodeDoorAgent = {
     readonly nodeId: string
     readonly address: string
     /** Labels the platform set on this node (at least `deployer.node-id` when the API has booted against it). */
     readonly labels: Readonly<Record<string, string>>
+    /**
+     * When the agent that answered last completed an exchange with this member (epoch ms), or absent when it only knows
+     * of the member through someone else. A view can therefore say "not heard from" instead of reporting every listed
+     * member as active forever.
+     */
+    readonly lastSeenAt?: number
     readonly overlay: {
         readonly wireguardKey: string
         readonly meshAddress: string
@@ -83,6 +141,8 @@ export type NodeDoorAgent = {
 export type NodeDoorView = {
     readonly self: NodeDoorAgent
     readonly agents: readonly NodeDoorAgent[]
+    /** The members this node refuses. Absent on an agent that predates replicated blocks. */
+    readonly blocked?: readonly NodeDoorBlock[]
 }
 
 /** A one-time token another node redeems to join this swarm; `expiresAt` is epoch milliseconds. */
@@ -166,7 +226,8 @@ type NodeDoorApi = {
         readonly setting: (input: {
             readonly key: string
             readonly value: string
-        }) => Promise<NodeDoorSetting>
+            readonly expectedRevision: number | null
+        }) => Promise<NodeDoorWriteResult>
         readonly token: (input: {
             readonly ttlMs?: number
         }) => Promise<NodeDoorJoinToken>
@@ -194,8 +255,12 @@ export type NodeDoorClient = {
     /** The roster settings this node's agent holds, as it stores them (JSON-encoded strings). */
     settings(): Promise<readonly NodeDoorSetting[] | null>
     view(): Promise<NodeDoorView | null>
-    /** Publish one setting; the value is JSON-encoded, which is what the agent stores. */
-    writeSetting(key: string, value: unknown): Promise<NodeDoorSetting | null>
+    /** Compare-and-set one setting; the value is JSON-encoded, which is what the agent stores. */
+    writeSetting(
+        key: string,
+        value: unknown,
+        expectedRevision: number | null
+    ): Promise<NodeDoorWriteResult | null>
     /** Issue a join token; the agent's own default TTL applies when `ttlMs` is omitted. */
     issueJoinToken(ttlMs?: number): Promise<NodeDoorJoinToken | null>
     /** Redeem a join token: the agent joins the swarm the token names. */
@@ -250,10 +315,21 @@ export function nodeDoor(options: NodeDoorOptions = {}): NodeDoorClient {
             (await callDoor(options, (client) => client.node.settings({})))
                 ?.settings ?? null,
         view: () => callDoor(options, (client) => client.roster.view({})),
-        writeSetting: (key, value) =>
-            callDoor(options, (client) =>
-                client.roster.setting({ key, value: JSON.stringify(value) })
-            ),
+        writeSetting: async (key, value, expectedRevision) => {
+            const result = await callDoor(options, (client) =>
+                client.roster.setting({
+                    key,
+                    value: JSON.stringify(value),
+                    expectedRevision,
+                })
+            )
+            if (result === null) return null
+            // An agent that predates compare-and-set answers the stored row itself; its write did apply.
+            if (!('applied' in result)) {
+                return { applied: true, setting: result }
+            }
+            return result
+        },
         // Operator procedures: the ADMIN door, never the one every service on the node can open.
         issueJoinToken: (ttlMs) =>
             callDoor(

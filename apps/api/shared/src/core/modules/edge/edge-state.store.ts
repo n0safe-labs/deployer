@@ -11,7 +11,7 @@
 
 import { Context, Effect } from 'effect'
 
-import { EdgeStateFailure } from './edge.errors'
+import { EdgeStateConflict, EdgeStateFailure } from './edge.errors'
 
 import type { ClusterSettingsShape } from '../mesh-node/cluster-settings'
 import type z from 'zod/v4'
@@ -31,11 +31,11 @@ export type EdgeStateStoreShape = {
         providerId: string,
         schema: T,
         value: z.input<T>
-    ) => Effect.Effect<void, EdgeStateFailure>
+    ) => Effect.Effect<void, EdgeStateFailure | EdgeStateConflict>
     /** Forget the provider's state. Written as `null` so the removal replicates like any write. */
     readonly clear: (
         providerId: string
-    ) => Effect.Effect<void, EdgeStateFailure>
+    ) => Effect.Effect<void, EdgeStateFailure | EdgeStateConflict>
 }
 
 export class EdgeStateStore extends Context.Service<
@@ -46,7 +46,7 @@ export class EdgeStateStore extends Context.Service<
         constructor(
             private readonly settings: Pick<
                 ClusterSettingsShape,
-                'read' | 'write'
+                'read' | 'readEntry' | 'write'
             >
         ) {}
 
@@ -54,6 +54,44 @@ export class EdgeStateStore extends Context.Service<
             (operation: string) =>
             (cause: unknown): EdgeStateFailure =>
                 new EdgeStateFailure({ operation, cause })
+
+        /**
+         * A compare-and-set write of the provider's key (NET-049): the revision is read first, so two operators (or two
+         * API replicas) cannot silently overwrite each other's provider state.
+         */
+        private writeState(
+            providerId: string,
+            value: unknown
+        ): Effect.Effect<
+            void,
+            EdgeStateFailure | EdgeStateConflict
+        > {
+            const key = edgeStateKey(providerId)
+            return this.settings.readEntry(key).pipe(
+                Effect.mapError(this.failed('read')),
+                Effect.flatMap((current) =>
+                    this.settings.write(
+                        key,
+                        value,
+                        current?.revision ?? null
+                    )
+                ),
+                Effect.catchTag('ClusterSettingsConflict', (conflict) =>
+                    Effect.fail(
+                        new EdgeStateConflict({
+                            providerId,
+                            currentRevision:
+                                conflict.current?.revision ?? null,
+                        })
+                    )
+                ),
+                Effect.mapError((error) =>
+                    error instanceof EdgeStateConflict
+                        ? error
+                        : this.failed('written')(error)
+                )
+            )
+        }
 
         read<T extends z.ZodType>(
             providerId: string,
@@ -68,23 +106,21 @@ export class EdgeStateStore extends Context.Service<
             providerId: string,
             schema: T,
             value: z.input<T>
-        ): Effect.Effect<void, EdgeStateFailure> {
+        ): Effect.Effect<void, EdgeStateFailure | EdgeStateConflict> {
             return Effect.try({
                 try: () => schema.parse(value),
                 catch: this.failed('validated'),
             }).pipe(
                 Effect.flatMap((parsed) =>
-                    this.settings
-                        .write(edgeStateKey(providerId), parsed)
-                        .pipe(Effect.mapError(this.failed('written')))
+                    this.writeState(providerId, parsed)
                 )
             )
         }
 
-        clear(providerId: string): Effect.Effect<void, EdgeStateFailure> {
-            return this.settings
-                .write(edgeStateKey(providerId), null)
-                .pipe(Effect.mapError(this.failed('cleared')))
+        clear(
+            providerId: string
+        ): Effect.Effect<void, EdgeStateFailure | EdgeStateConflict> {
+            return this.writeState(providerId, null)
         }
     }
 }

@@ -145,7 +145,8 @@ describe("node creation through the agent's local database", () => {
             open: () =>
                 Promise.resolve(
                     openWebSocketConnection({
-                        url: `${agent.ws}?credential=${secret}`,
+                        url: agent.ws,
+                        credential: secret,
                         reconnectDelayMs: 20,
                     })
                 ),
@@ -169,6 +170,8 @@ describe("node creation through the agent's local database", () => {
         expect(status).toEqual({
             agentId: expect.stringMatching(/^node-/),
             swarmId: null,
+            // The build the deployment declared; a test run declares none.
+            version: process.env.NODE_AGENT_VERSION ?? '',
             // The address this agent advertises: the host in it is what its replicas resolve.
             advertiseAddress: agent.ws,
             load: {
@@ -188,6 +191,13 @@ describe("node creation through the agent's local database", () => {
             interfaceUp: false,
             meshAddress: null,
             listenPort: 51_820,
+            // NET-059: the address the first admission settles on, with the one salt it took to get there.
+            overlayAdmission: {
+                salt: 0,
+                address: expect.stringMatching(/^10\.88\.\d+\.\d+$/),
+                attempts: 1,
+                admitted: true,
+            },
             peers: [],
         })
         expect(await Effect.runPromise(client.node.settings({}))).toEqual({
@@ -203,7 +213,8 @@ describe("node creation through the agent's local database", () => {
             open: () =>
                 Promise.resolve(
                     openWebSocketConnection({
-                        url: `${agent.ws}?credential=${secret}`,
+                        url: agent.ws,
+                        credential: secret,
                         reconnectDelayMs: 20,
                     })
                 ),
@@ -260,7 +271,8 @@ describe("node creation through the agent's local database", () => {
             open: () =>
                 Promise.resolve(
                     openWebSocketConnection({
-                        url: `${agent.ws}?credential=${secret}`,
+                        url: agent.ws,
+                        credential: secret,
                         reconnectDelayMs: 20,
                     })
                 ),
@@ -289,7 +301,8 @@ describe("node creation through the agent's local database", () => {
             open: () =>
                 Promise.resolve(
                     openWebSocketConnection({
-                        url: `${agent.ws}?credential=${secret}`,
+                        url: agent.ws,
+                        credential: secret,
                         reconnectDelayMs: 20,
                     })
                 ),
@@ -314,7 +327,8 @@ describe("node creation through the agent's local database", () => {
                 open: () =>
                     Promise.resolve(
                         openWebSocketConnection({
-                            url: `${agent.ws}?credential=${credential}`,
+                            url: agent.ws,
+                            credential,
                             reconnectDelayMs: 20,
                         })
                     ),

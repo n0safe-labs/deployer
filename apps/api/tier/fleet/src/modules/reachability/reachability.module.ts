@@ -43,6 +43,10 @@ import {
     startIngressDnsReconciler,
 } from './services/ingress-dns-reconciler'
 import { IngressEdgeService } from './services/ingress-edge.service'
+import {
+    MESH_HEALTH_MONITOR,
+    startMeshHealthMonitor,
+} from './services/mesh-health-monitor'
 import { NodeReachabilityService } from './services/node-reachability.service'
 
 import type { Context } from 'effect'
@@ -105,6 +109,12 @@ export class ReachabilityModule extends createModuleContext({
         {
             provide: INGRESS_DNS_RECONCILER,
             useFactory: startIngressDnsReconciler,
+            inject: [EffectHost],
+        },
+        // Watches the overlay's link state and enqueues `NET-064` events on transitions.
+        {
+            provide: MESH_HEALTH_MONITOR,
+            useFactory: startMeshHealthMonitor,
             inject: [EffectHost],
         },
     ],

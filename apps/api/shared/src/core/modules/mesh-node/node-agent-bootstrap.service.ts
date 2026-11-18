@@ -1,20 +1,23 @@
 /**
- * NodeAgentBootstrapService — make sure the node the API runs on has its agent.
+ * NodeAgentBootstrapService — make sure the node the API runs on has its agent, and keep it that way.
  *
- * Setup starts the agent on a fresh install. This covers the other case: a node
- * installed before the mesh existed, or whose agent container was removed. It
- * runs once at boot, best-effort — the API never fails to start over it, because
- * every consumer of the agent already degrades to "local only" without one.
+ * Setup starts the agent on a fresh install. This covers the other cases: a node installed before the mesh existed, a
+ * node whose agent container was removed, and — since NET-047 — a node whose agent is still running but no longer
+ * answers its node door. It runs once at boot and then every half minute, best-effort: the API never fails to start over
+ * it, because every consumer of the agent already degrades to "local only" without one.
  *
- * Once the node is in a cluster it publishes its platform node id as a member
- * label (`deployer.node-id`), so the Network pages can tell which mesh member is
- * which node. Labels merge, so this never clobbers another fact.
+ * Once the node is in a cluster it publishes its platform node id as a member label (`deployer.node-id`) and the build its
+ * agent reports (`deployer.agent-version`), so the Network pages can tell which mesh member is which node, and a rolling
+ * upgrade can tell which members still run the old build.
  */
 
-import { Context, Effect } from 'effect'
+import { Context, Effect, Schedule } from 'effect'
 
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import {
+    AGENT_UPGRADE_FAILED_LABEL,
+    AGENT_VERSION_LABEL,
+    isAgentDraining,
     NODE_DOOR_SOCKET_ENV,
     NODE_ID_LABEL,
     nodeDoorFromEnv,
@@ -25,8 +28,10 @@ import {
     type ServiceLifecycleShape,
 } from '@deployer/nest-effect'
 import {
+    declaredPublicAddress,
     ensureNodeAgentContainer,
     isNodeAgentSwarmMode,
+    NODE_AGENT_CONTAINER_NAME,
     NodeAgentEngineAdapter,
 } from '@deployer/node-agent-container'
 import {
@@ -35,6 +40,19 @@ import {
 } from '@deployer/node-state'
 
 import { EnvService } from '../../../config/env/env.module'
+import {
+    NodeNetworkConfigRepository,
+    type NodeNetworkConfigRepositoryShape,
+} from '../reachability/repositories/node-network-config.repository'
+
+import {
+    AGENT_IMAGE_SETTING,
+    agentImageSettingSchema,
+} from './agent-rollout'
+import {
+    ClusterSettings,
+    type ClusterSettingsShape,
+} from './cluster-settings'
 
 export type NodeAgentBootstrapShape = ServiceLifecycleShape & {
     /** Ensure the node's agent once; resolves with what happened. Never fails: every step is best-effort and logged. */
@@ -58,7 +76,14 @@ export class NodeAgentBootstrap extends Context.Service<
         constructor(
             private readonly docker: DockerEngineShape,
             private readonly nodeConfig: NodeConfigRepositoryShape,
+            /**
+             * `node_network_config` in the global database: the operator's declared public address (NET-057). Absent in
+             * a service that does not load the reachability module (a project/identity process never owns the agent).
+             */
+            private readonly nodeNetworkConfigs: NodeNetworkConfigRepositoryShape | null,
             private readonly door: NodeDoorClient,
+            /** The cluster store: `agent.image` is the build every node's agent should run (NET-047). */
+            private readonly cluster: ClusterSettingsShape,
             /** `NODE_AGENT_SWARM_MODE`, `NODE_AGENT_IMAGE` and the door socket path, read when needed. */
             private readonly settings: {
                 readonly swarmMode: () => unknown
@@ -67,42 +92,105 @@ export class NodeAgentBootstrap extends Context.Service<
             }
         ) {}
 
-        /** Labels this node's roster entry with its platform node id, through the node door. Best-effort: labels are cosmetic. */
-        private labelNode(nodeId: string): Effect.Effect<void, unknown> {
+        /** Logged once per process, not once per supervision pass. */
+        private warnedSwarmMode = false
+        private loggedHealthy = false
+        /** Declared addresses already reported as not advertised: one warning per address, not one per pass. */
+        private readonly warnedDeclared = new Set<string>()
+        /** A restart is a last resort: at most one per this window, so a permanently broken agent is not a restart loop. */
+        private lastRestartAt = 0
+        private static readonly RESTART_EVERY_MS = 120_000
+        private static readonly SUPERVISE_EVERY_MS = 30_000
+
+        /** Labels this node's roster entry with its platform node id and the build its agent reports. Best-effort. */
+        private labelNode(
+            nodeId: string,
+            version: string
+        ): Effect.Effect<void, unknown> {
             const { door } = this
-            return Effect.promise(() =>
-                door.labels({ [NODE_ID_LABEL]: nodeId })
-            ).pipe(
+            const labels: Record<string, string> =
+                version === ''
+                    ? { [NODE_ID_LABEL]: nodeId }
+                    : {
+                          [NODE_ID_LABEL]: nodeId,
+                          [AGENT_VERSION_LABEL]: version,
+                      }
+            return Effect.promise(() => door.labels(labels)).pipe(
                 Effect.flatMap((labelled) =>
                     labelled === null
                         ? Effect.logWarning(
                               'Mesh agent label write failed: the node door did not answer'
                           )
                         : Effect.logInfo(
-                              `Mesh member labelled with node id ${nodeId}`
+                              `Mesh member labelled with node id ${nodeId}${version === '' ? '' : ` on ${version}`}`
                           )
                 )
             )
         }
 
+        /**
+         * The public address this node's operator declared (`node_network_config`), or null (NET-057).
+         *
+         * Best-effort: the pass also runs before the global database is ready on a fresh install, and a node with no
+         * declaration simply keeps its LAN and STUN candidates.
+         */
+        private declaredAddress(nodeId: string): Effect.Effect<string | null> {
+            const rows = this.nodeNetworkConfigs
+            if (rows === null) return Effect.succeed(null)
+            return rows.findByNodeId(nodeId).pipe(
+                Effect.map((row) => declaredPublicAddress(row)),
+                Effect.catchCause(() => Effect.succeed(null))
+            )
+        }
+
         private ensureAgent(): Effect.Effect<void, unknown> {
-            const { docker, nodeConfig, door, settings } = this
+            const { docker, nodeConfig, door, settings, cluster } = this
             return Effect.gen({ self: this }, function* () {
                 const node = yield* nodeConfig.find()
                 if (node?.setupState !== 'setup_done') return
+
+                // NET-057: the operator's declared public address is what makes a public-IP node advertise something a
+                // peer can dial. It is read on every pass, so writing it replaces the container (the env differs) and
+                // clearing it puts the node back on its LAN/STUN candidates.
+                const declaredAddress = isNodeAgentSwarmMode(
+                    settings.swarmMode()
+                )
+                    ? null
+                    : yield* this.declaredAddress(node.nodeId)
 
                 // NODE_AGENT_SWARM_MODE=true: the swarm runs the agent as a GLOBAL service. Creating the host
                 // container too would give the socket and the `deployer-mesh` interface a second owner, so only
                 // the door is read here.
                 if (isNodeAgentSwarmMode(settings.swarmMode())) {
-                    yield* Effect.logInfo(
-                        "NODE_AGENT_SWARM_MODE=true — the swarm owns this node's mesh agent; not creating the host container"
-                    )
+                    if (!this.warnedSwarmMode) {
+                        this.warnedSwarmMode = true
+                        yield* Effect.logInfo(
+                            "NODE_AGENT_SWARM_MODE=true — the swarm owns this node's mesh agent; not creating the host container"
+                        )
+                    }
                 } else {
-                    const image = settings.image()
-                    if (image === undefined || image === '') {
+                    // `agent.image` is the mesh-wide desired build; the deployment's own image is only the default.
+                    // Reading it here and in the rollout is what keeps this pass from reverting a rollout's upgrade.
+                    const image = yield* cluster.read(
+                        AGENT_IMAGE_SETTING,
+                        agentImageSettingSchema,
+                        settings.image() ?? ''
+                    )
+                    if (image === '') {
                         yield* Effect.logWarning(
-                            'No mesh agent image: set NODE_AGENT_IMAGE'
+                            'No mesh agent image: set NODE_AGENT_IMAGE or write the agent.image cluster setting'
+                        )
+                        return
+                    }
+                    // A failed rollout recorded this image on this node: it was rolled back on purpose. Converging to it
+                    // here would retry the bad build every pass, which is exactly what the failure mark prevents.
+                    if (
+                        (yield* this.selfLabels())[
+                            AGENT_UPGRADE_FAILED_LABEL
+                        ] === image
+                    ) {
+                        yield* Effect.logWarning(
+                            `Mesh agent stays where it is — upgrading to ${image} failed on this node; write another ${AGENT_IMAGE_SETTING} to retry`
                         )
                         return
                     }
@@ -111,6 +199,7 @@ export class NodeAgentBootstrap extends Context.Service<
                             new NodeAgentEngineAdapter(docker),
                             {
                                 image,
+                                declaredAddress,
                             }
                         )
                     )
@@ -127,9 +216,26 @@ export class NodeAgentBootstrap extends Context.Service<
                     )
                     return
                 }
-                yield* Effect.logInfo(
-                    `Mesh agent answered: ${status.agentId} — interface ${status.interfaceUp ? 'up' : 'down'}`
-                )
+                if (!this.loggedHealthy) {
+                    this.loggedHealthy = true
+                    yield* Effect.logInfo(
+                        `Mesh agent answered: ${status.agentId} — interface ${status.interfaceUp ? 'up' : 'down'}, build ${status.version ?? '(undeclared)'}`
+                    )
+                }
+
+                // NET-057: a declared address the agent refuses (it is neither on this host nor the address STUN sees) is
+                // not advertised. Say so once, naming both: an operator who expected that address is looking at the
+                // wrong network page otherwise.
+                if (
+                    declaredAddress !== null &&
+                    status.declaredAddressInUse === false &&
+                    !this.warnedDeclared.has(declaredAddress)
+                ) {
+                    this.warnedDeclared.add(declaredAddress)
+                    yield* Effect.logWarning(
+                        `Declared public address ${declaredAddress} is not advertised by this node's agent (endpoint ${status.endpoint ?? '(none)'}): the address does not belong to this node — fix or clear it, or set MESH_STUN_SERVERS so the agent can confirm it`
+                    )
+                }
 
                 // A lone node founds its own mesh; on a multi-node swarm a down interface means the node cannot
                 // reach its peers, which is an operator problem, not something this process can fix by founding a
@@ -145,7 +251,7 @@ export class NodeAgentBootstrap extends Context.Service<
                     }
                 }
 
-                yield* this.labelNode(node.nodeId)
+                yield* this.labelNode(node.nodeId, status.version ?? '')
             })
         }
 
@@ -167,9 +273,83 @@ export class NodeAgentBootstrap extends Context.Service<
             )
         }
 
-        // Fire-and-forget: the API never fails to start over the agent, so boot does not wait for it either.
-        onApplicationBootstrap(): Effect.Effect<void> {
-            return Effect.forkDetach(this.ensure()).pipe(Effect.asVoid)
+        /**
+         * One supervision pass: converge the agent, then restart it when it is running but no longer answers its door.
+         *
+         * A restart is the only thing this can do about a hung process — the interface and its keys live in the kernel, so
+         * a restart keeps the mesh address. It is throttled and skipped while a rollout has the member draining (the
+         * rollout owns that replacement and is already waiting for readiness).
+         */
+        supervise(): Effect.Effect<void> {
+            return Effect.gen({ self: this }, function* () {
+                yield* this.ensure()
+                if (isNodeAgentSwarmMode(this.settings.swarmMode())) return
+                if ((yield* Effect.promise(() => this.door.status())) !== null)
+                    return
+
+                const now = Date.now()
+                if (
+                    now - this.lastRestartAt <
+                    NodeAgentBootstrapImpl.RESTART_EVERY_MS
+                )
+                    return
+                if (yield* this.isDrainingSelf()) {
+                    yield* Effect.logInfo(
+                        'Agent supervision: this node is draining for a rollout; leaving the replacement to it'
+                    )
+                    return
+                }
+                const info = yield* this.docker.containers
+                    .inspect(NODE_AGENT_CONTAINER_NAME)
+                    .pipe(Effect.catchCause(() => Effect.succeed(null)))
+                if (info === null || !info.State.Running) return
+                // A container that just started is still opening its socket: that is a boot, not a hang.
+                const startedAt = Date.parse(info.State.StartedAt)
+                if (
+                    !Number.isFinite(startedAt) ||
+                    now - startedAt < NodeAgentBootstrapImpl.RESTART_EVERY_MS / 2
+                )
+                    return
+
+                this.lastRestartAt = now
+                yield* Effect.logWarning(
+                    `Agent supervision: the agent runs but its door does not answer at ${this.settings.doorSocket() ?? '(unset NODE_AGENT_SOCKET)'}; restarting ${NODE_AGENT_CONTAINER_NAME}`
+                )
+                yield* this.docker.containers.restart(NODE_AGENT_CONTAINER_NAME)
+            }).pipe(
+                Effect.catchCause((cause) =>
+                    Effect.logWarning(
+                        `Agent supervision pass failed: ${String(cause)}`
+                    )
+                )
+            )
+        }
+
+        /** This node's own roster labels: what the API published about it, as the agent stores them. */
+        private selfLabels(): Effect.Effect<Record<string, string>> {
+            return Effect.promise(() => this.door.view()).pipe(
+                Effect.map((view) => (view === null ? {} : { ...view.self.labels })),
+                Effect.catchCause(() => Effect.succeed({}))
+            )
+        }
+
+        /** Whether this node's own roster entry says a rollout is replacing its agent. */
+        private isDrainingSelf(): Effect.Effect<boolean> {
+            return this.selfLabels().pipe(
+                Effect.map((labels) => isAgentDraining(labels))
+            )
+        }
+
+        /** The supervisor: one pass now, then every half minute until the process stops. */
+        run(): Effect.Effect<void> {
+            return this.supervise().pipe(
+                Effect.repeat(
+                    Schedule.spaced(
+                        NodeAgentBootstrapImpl.SUPERVISE_EVERY_MS
+                    )
+                ),
+                Effect.asVoid
+            )
         }
     }
 
@@ -179,19 +359,30 @@ export class NodeAgentBootstrap extends Context.Service<
         useFactory: (
             docker: DockerEngineShape,
             env: EnvService,
-            nodeConfig: NodeConfigRepositoryShape
+            nodeConfig: NodeConfigRepositoryShape,
+            cluster: ClusterSettingsShape,
+            nodeNetworkConfigs: NodeNetworkConfigRepositoryShape | null | undefined
         ) =>
             new NodeAgentBootstrap.live(
                 docker,
                 nodeConfig,
+                nodeNetworkConfigs ?? null,
                 nodeDoorFromEnv(env),
+                cluster,
                 {
                     swarmMode: () => env.get('NODE_AGENT_SWARM_MODE'),
                     image: () => env.get('NODE_AGENT_IMAGE'),
                     doorSocket: () => env.get(NODE_DOOR_SOCKET_ENV),
                 }
             ),
-        inject: [DockerEngine, EnvService, NodeConfigRepository],
+        inject: [
+            DockerEngine,
+            EnvService,
+            NodeConfigRepository,
+            ClusterSettings,
+            // Optional: a service that does not load the reachability module never creates the agent anyway.
+            { token: NodeNetworkConfigRepository, optional: true },
+        ],
     }
 }
 

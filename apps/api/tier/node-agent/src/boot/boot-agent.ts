@@ -48,10 +48,8 @@ export const peerLink = (ws: string, credential?: string) =>
         open: () =>
             Promise.resolve(
                 openWebSocketConnection({
-                    url:
-                        credential === undefined
-                            ? ws
-                            : `${ws}?credential=${credential}`,
+                    url: ws,
+                    credential,
                     reconnectDelayMs: 20,
                 })
             ),
@@ -140,6 +138,10 @@ export async function bootAgent(
         'MESH_GOSSIP_FANOUT',
         'MESH_GOSSIP_INTERVAL_MS',
         'MESH_DOORS_INTERVAL_MS',
+        'MESH_DNS_ADDRESSES',
+        'MESH_DNS_PORT',
+        'MESH_SWARM_CIDR',
+        'NODE_AGENT_DRAIN_TIMEOUT_MS',
     ]) {
         Reflect.deleteProperty(process.env, name)
     }
@@ -150,6 +152,8 @@ export async function bootAgent(
             MESH_ADVERTISE_URL: ws,
             MESH_GOSSIP_INTERVAL_MS: '100',
             MESH_DOORS_INTERVAL_MS: '100',
+            // A spec that leaves a call open must not pay the production drain deadline at teardown.
+            NODE_AGENT_DRAIN_TIMEOUT_MS: '200',
         },
         options.env ?? {}
     )

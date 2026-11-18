@@ -76,6 +76,49 @@ describe('toDockerServiceSpec', () => {
         expect(spec.Mode).toEqual({ Global: {} })
     })
 
+    it('maps the sandbox fields: user, groups, read-only rootfs, dropped capabilities, pids and tmpfs', () => {
+        const spec = toDockerServiceSpec({
+            ...baseInput,
+            user: '1001:1001',
+            groups: ['999'],
+            readOnlyRootfs: true,
+            capabilitiesDrop: ['ALL'],
+            capabilitiesAdd: ['NET_BIND_SERVICE'],
+            resourcesLimits: { ...baseInput.resourcesLimits, pids: 256 },
+            mounts: [
+                {
+                    type: 'tmpfs',
+                    source: '',
+                    target: '/tmp',
+                    readOnly: false,
+                    tmpfs: { sizeBytes: 67_108_864, mode: 0o1777 },
+                },
+            ],
+        })
+        const container = containerSpec(spec)
+
+        expect(container).toMatchObject({
+            User: '1001:1001',
+            Groups: ['999'],
+            ReadOnly: true,
+            CapabilityDrop: ['ALL'],
+            CapabilityAdd: ['NET_BIND_SERVICE'],
+            Mounts: [
+                {
+                    Type: 'tmpfs',
+                    Source: '',
+                    Target: '/tmp',
+                    ReadOnly: false,
+                    TmpfsOptions: { SizeBytes: 67_108_864, Mode: 0o1777 },
+                },
+            ],
+        })
+        // A tmpfs has no source; an empty string is what the engine (and the Docker CLI) expects.
+        expect(spec.TaskTemplate).toMatchObject({
+            Resources: { Limits: { Pids: 256 } },
+        })
+    })
+
     it('maps the restart policy and its ms windows to nanoseconds (DEPLOY-061)', () => {
         const spec = toDockerServiceSpec({
             ...baseInput,

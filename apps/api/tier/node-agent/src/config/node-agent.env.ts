@@ -2,7 +2,12 @@ import { hostname } from 'node:os'
 
 import z from 'zod/v4'
 
-import { apiServicePort } from '@deployer/env'
+import {
+    apiServicePort,
+    imagePinProblem,
+    PINNED_DOOR_IMAGE,
+} from '@deployer/env'
+import { SWARM_CIDR } from '@deployer/mesh-client'
 import { primaryLanAddress } from '@deployer/node-agent-container'
 import {
     MESH_ADMIN_SOCKET_NAME,
@@ -21,6 +26,8 @@ import { DEFAULT_WIREGUARD_PORT } from '../network/overlay'
  * is here only lets a developer or a test pin a value, or a deployment choose where the agent keeps its file.
  */
 export const nodeAgentEnvSchema = z.object({
+    /** The boot mode the dataplane rule keys on: `production` refuses the observe-only override. */
+    NODE_ENV: z.string().optional(),
     /** Where the agent keeps its local store. A deployment mount point, not node configuration. */
     NODE_AGENT_DATA_DIR: z.string().min(1).optional(),
     /**
@@ -48,15 +55,20 @@ export const nodeAgentEnvSchema = z.object({
     /** DEPLOYMENT: addresses peers may reach this node's WireGuard listener on, comma separated IPv4. */
     MESH_DECLARED_ADDRESSES: z.string().optional(),
     /**
-     * DEV: STUN servers to learn this node's reflexive address from, comma separated `host:port`. Empty by default, so a
-     * LAN-only node never waits on the internet.
+     * Where this node learns its reflexive (NAT) endpoint, comma separated `host:port` (port defaults to 3478). Three
+     * valid setups: leave it empty and no STUN is ever asked (a LAN-only node, the default); name a public server; or
+     * name a server the operator hosts themselves (`apps/api/tier/node-agent/scripts/nat-stun-server.ts`) so no third
+     * party is involved. The query leaves the WireGuard listen port when the interface does not hold it yet, so the
+     * port the server reports is the one peers can dial.
      */
     MESH_STUN_SERVERS: z.string().optional(),
     /**
-     * DEPLOYMENT: whether this agent also converges the WireGuard overlay. Off by default so an agent started by hand never
-     * touches the host; the deployment's container spec sets it (`MESH_WIREGUARD_ENABLED=true`).
+     * DEPLOYMENT: which dataplane this agent converges. `wireguard` writes the host kernel interface; `observe` runs the
+     * driver that only reports. REQUIRED in production, where `observe` is refused at boot (NET-044): a node that
+     * answers `node.status` but carries no overlay is exactly the silent no-mesh production failure. The deployment's
+     * container spec sets `wireguard`; a developer must ask for `observe` explicitly and is warned at boot.
      */
-    MESH_WIREGUARD_ENABLED: z.string().optional(),
+    MESH_AGENT_DATAPLANE: z.enum(['wireguard', 'observe']).optional(),
     /** DEPLOYMENT: the port this node's WireGuard listener answers on. */
     MESH_WIREGUARD_PORT: z.coerce.number().int().min(1).max(65_535).optional(),
     /**
@@ -64,6 +76,12 @@ export const nodeAgentEnvSchema = z.object({
      * `0` exchanges with every known agent, which is what a small mesh wants and what the agent used to do.
      */
     MESH_GOSSIP_FANOUT: z.coerce.number().int().min(0).optional(),
+    /**
+     * DEPLOYMENT: how long a roster member may go without an exchange before a gossip round drops it (F-26). A member
+     * learned second-hand is aged from when it was learned, so the fan-out has the same window to reach it. `0` disables
+     * pruning, which is only useful to a test that wants a frozen roster.
+     */
+    MESH_AGENT_TTL_MS: z.coerce.number().int().min(0).optional(),
     /**
      * DEV: how often the agent gossips, converges its doors, converges the overlay and evicts idle links. Unset uses the
      * transport's defaults (5 s / 5 s / 5 s / 30 s); a test sets them fast instead of passing options to a function.
@@ -81,6 +99,14 @@ export const nodeAgentEnvSchema = z.object({
     MESH_RELAY_NEXT_HOP_ATTEMPTS: z.coerce.number().int().min(1).optional(),
     /** DEPLOYMENT: how long a direct link that failed at the transport is remembered as unreachable. */
     MESH_RELAY_UNREACHABLE_MS: z.coerce.number().int().min(0).optional(),
+    /**
+     * DEV: the prefix a gossiped replica address must be in before this agent dials it. Defaults to the swarm overlay;
+     * a spec that serves replicas on loopback narrows it to `127.0.0.0/8` instead of the guard being disabled.
+     */
+    MESH_SWARM_CIDR: z
+        .string()
+        .regex(/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/)
+        .optional(),
     /** DEV: log every forwarding decision. */
     MESH_DEBUG_RELAY: z.string().optional(),
     /**
@@ -89,23 +115,47 @@ export const nodeAgentEnvSchema = z.object({
      */
     MESH_RELAY_FORWARDER: z.string().optional(),
     /**
+     * DEPLOYMENT: addresses the mesh DNS stub binds (comma separated IPv4), e.g. loopback and the overlay address. Unset
+     * means the stub is off: binding :53 needs the privilege, and a host resolver pointing at it is opt-in.
+     */
+    MESH_DNS_ADDRESSES: z.string().optional(),
+    /** DEPLOYMENT: the port the mesh DNS stub listens on. Defaults to 53. */
+    MESH_DNS_PORT: z.coerce.number().int().min(1).max(65_535).optional(),
+    /**
      * DEPLOYMENT: how long one agent-to-agent call may take before it is treated as a transport failure. It bounds the
      * relay's direct hop, gossip's exchange and the credential fetch during a rotation.
      */
     NODE_AGENT_CALL_TIMEOUT_MS: z.coerce.number().int().min(1).optional(),
     /**
+     * DEPLOYMENT: how long shutdown waits for the calls and streams already open before it closes the sockets anyway.
+     * A rolling replacement waits on this, so it is a bound, not a target: streams that outlive it are cut.
+     */
+    NODE_AGENT_DRAIN_TIMEOUT_MS: z.coerce.number().int().min(0).optional(),
+    /**
      * DEPLOYMENT: the only image the agent runs a node door with. A `node.doors` setting that names another one is refused,
      * so a written setting cannot make the node run an arbitrary image.
      */
     NODE_AGENT_DOOR_IMAGE: z.string().min(1).max(256).optional(),
+    /**
+     * DEV: allow a floating image tag (`:dev`, `:latest`, `nginx:alpine`) for the door and for this agent. Off by default
+     * and REFUSED in production, so a development convenience cannot weaken a release.
+     */
+    NODE_AGENT_ALLOW_FLOATING_IMAGES: z.string().optional(),
     /** DEPLOYMENT: the owner of the local socket (default root). Only that user's services reach the agent. */
     NODE_AGENT_SOCKET_UID: z.coerce.number().int().min(0).optional(),
     NODE_AGENT_SOCKET_GID: z.coerce.number().int().min(0).optional(),
     /**
-     * DEPLOYMENT: the interface this agent binds its peer door on. Unset binds every interface (`0.0.0.0`); set it to the
-     * node's LAN/overlay address so the door answers only where peers actually reach this node.
+     * DEPLOYMENT: the interface this agent binds its peer door on (F-04). Never the wildcard: unset serves loopback, or
+     * this host's LAN address when the deployment allows plaintext. Set it to the node's overlay address
+     * (`10.88.x.y`) to put the door behind WireGuard, which needs `MESH_AGENT_DATAPLANE=wireguard` to hold it.
      */
     NODE_AGENT_BIND_ADDRESS: z.string().min(1).optional(),
+    /**
+     * DEPLOYMENT: the explicit allow for a plaintext peer door outside the overlay (F-04). Only `true` and `1` count.
+     * Without it a non-loopback bind is refused at boot: the door carries the swarm credential and relayed caller
+     * cookies, so a plaintext interface is a decision the deployment states, not a default it inherits.
+     */
+    NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT: z.string().optional(),
     /** DEPLOYMENT: the Docker socket the agent converges its doors through. */
     NODE_AGENT_DOCKER_SOCKET: z.string().min(1).default('/var/run/docker.sock'),
     /** DEPLOYMENT: the directory holding the agent's WireGuard config. Defaults to the agent's data dir. */
@@ -124,6 +174,12 @@ export const DEFAULT_DATA_DIR = '/var/lib/deployer/node-agent'
 /** Eight peers per round: a large fleet converges in a few rounds without every agent dialing every other agent. */
 export const DEFAULT_GOSSIP_FANOUT = 8
 
+/**
+ * Ten minutes without an exchange is a member that is gone, not one the rotation has not reached yet: at the 5 s round
+ * rate that is 120 rounds, far more than a full walk of any roster worth gossiping about.
+ */
+export const DEFAULT_AGENT_TTL_MS = 10 * 60_000
+
 /** Two hops is one intermediate agent: enough for a partition one segment deep, bounded enough to be a non-event. */
 export const DEFAULT_RELAY_MAX_HOPS = 2
 /** The contract's own bound: a forwarded call is cloned per hop, so the count is capped rather than trusted. */
@@ -135,11 +191,43 @@ export const DEFAULT_RELAY_UNREACHABLE_MS = 30_000
 /** Five seconds: a peer that has not answered by then is treated as a transport failure, never as an answer. */
 export const DEFAULT_CALL_TIMEOUT_MS = 5_000
 
+/** Ten seconds: long enough for a relayed call or a stream to finish, short enough that a replacement is not delayed. */
+export const DEFAULT_DRAIN_TIMEOUT_MS = 10_000
+
 /** The one image a door may run: a `node.doors` setting that names anything else is refused. */
-export const DEFAULT_DOOR_IMAGE = 'nginx:alpine'
+export const DEFAULT_DOOR_IMAGE = PINNED_DOOR_IMAGE
 
 export function parseNodeAgentEnv(env: Record<string, unknown>): NodeAgentEnv {
-    return nodeAgentEnvSchema.parse(env)
+    const parsed = nodeAgentEnvSchema.parse(env)
+    if (
+        parsed.NODE_ENV === 'production' &&
+        resolveDataplane(parsed) === 'observe'
+    ) {
+        throw new Error(
+            parsed.MESH_AGENT_DATAPLANE === undefined
+                ? 'MESH_AGENT_DATAPLANE is required in production: unset means the observe-only dataplane, which converges no WireGuard interface. Set MESH_AGENT_DATAPLANE=wireguard.'
+                : 'MESH_AGENT_DATAPLANE=observe is refused in production: the observe-only dataplane converges no WireGuard interface, so no mesh traffic flows. Set MESH_AGENT_DATAPLANE=wireguard.'
+        )
+    }
+    return parsed
+}
+
+/**
+ * What to say once at boot about a node that converges no kernel interface, or null when it does.
+ *
+ * Outside production this is the dev default, and it has to be LOUD: an agent that answers calls but carries no overlay
+ * looks healthy from every dashboard while no peer can reach it. Production never reaches here — `parseNodeAgentEnv`
+ * refuses it — so the message is guidance, not a failure.
+ */
+export function dataplaneWarning(env: {
+    readonly NODE_ENV?: string | undefined
+    readonly MESH_AGENT_DATAPLANE?: string | undefined
+}): string | null {
+    if (env.NODE_ENV === 'production' || env.MESH_AGENT_DATAPLANE === 'wireguard')
+        return null
+    return env.MESH_AGENT_DATAPLANE === 'observe'
+        ? 'MESH_AGENT_DATAPLANE=observe: this agent owns no WireGuard interface (explicit dev override). No mesh traffic flows; set MESH_AGENT_DATAPLANE=wireguard to converge the overlay.'
+        : 'MESH_AGENT_DATAPLANE unset: this agent runs the observe-only dataplane and owns no WireGuard interface (dev default). Set MESH_AGENT_DATAPLANE=wireguard to converge the overlay.'
 }
 
 export function resolveDataDir(
@@ -177,14 +265,17 @@ export function resolveSeeds(
         .filter((seed) => seed.length > 0)
 }
 
-/** Only `true` and `1` enable the overlay: a typo must not switch a kernel writer on. */
-export function wireguardEnabled(
-    env: Pick<NodeAgentEnv, 'MESH_WIREGUARD_ENABLED'>
-): boolean {
-    return (
-        env.MESH_WIREGUARD_ENABLED === 'true' ||
-        env.MESH_WIREGUARD_ENABLED === '1'
-    )
+/** Which dataplane the agent converges: a real kernel interface, or the driver that only reports. */
+export type AgentDataplane = 'wireguard' | 'observe'
+
+/**
+ * The dataplane this agent converges. Unset means `observe` — a hand-started agent must never write the host kernel — and
+ * in production `parseNodeAgentEnv` refuses that default instead of letting the node boot into a silent no-mesh state.
+ */
+export function resolveDataplane(
+    env: Pick<NodeAgentEnv, 'MESH_AGENT_DATAPLANE'>
+): AgentDataplane {
+    return env.MESH_AGENT_DATAPLANE ?? 'observe'
 }
 
 export function resolveWireguardPort(
@@ -197,6 +288,20 @@ export function resolveGossipFanout(
     env: Pick<NodeAgentEnv, 'MESH_GOSSIP_FANOUT'>
 ): number {
     return env.MESH_GOSSIP_FANOUT ?? DEFAULT_GOSSIP_FANOUT
+}
+
+/** How long a roster member may go unheard from before a round drops it (F-26). */
+export function resolveAgentTtlMs(
+    env: Pick<NodeAgentEnv, 'MESH_AGENT_TTL_MS'>
+): number {
+    return env.MESH_AGENT_TTL_MS ?? DEFAULT_AGENT_TTL_MS
+}
+
+/** The prefix a gossiped replica address must be in before it is dialled: the swarm overlay unless a spec narrows it. */
+export function resolveSwarmCidr(
+    env: Pick<NodeAgentEnv, 'MESH_SWARM_CIDR'>
+): string {
+    return env.MESH_SWARM_CIDR ?? SWARM_CIDR
 }
 
 /** How far a forwarded call may travel: the deployment's relay settings, bounded by the contract to 0..8 hops. */
@@ -233,6 +338,25 @@ export function resolveRelayForwarder(
     )
 }
 
+/** The standard DNS port: unprivileged setups set `MESH_DNS_PORT` instead of moving the host resolver. */
+export const DEFAULT_DNS_PORT = 53
+
+/** The addresses the mesh DNS stub binds. Empty by default: a node that was not asked serves no names. */
+export function resolveMeshDnsAddresses(
+    env: Pick<NodeAgentEnv, 'MESH_DNS_ADDRESSES'>
+): readonly string[] {
+    return (env.MESH_DNS_ADDRESSES ?? '')
+        .split(',')
+        .map((address) => address.trim())
+        .filter((address) => address.length > 0)
+}
+
+export function resolveMeshDnsPort(
+    env: Pick<NodeAgentEnv, 'MESH_DNS_PORT'>
+): number {
+    return env.MESH_DNS_PORT ?? DEFAULT_DNS_PORT
+}
+
 /** Only `true` and `1` log: a typo must not fill a node's log during a partition. */
 export function relayDebug(): boolean {
     return (
@@ -248,7 +372,10 @@ export function resolveDeclaredAddresses(
     return declaredAddresses(env.MESH_DECLARED_ADDRESSES ?? '')
 }
 
-/** The STUN servers to try for a reflexive address: none unless configured, so the agent stays offline by default. */
+/**
+ * The STUN servers to try for a reflexive endpoint: none unless configured, so a node with no external STUN (or one
+ * that hosts its own, as just another `host:port`) never asks the internet for anything.
+ */
 export function resolveStunServers(
     env: Pick<NodeAgentEnv, 'MESH_STUN_SERVERS'>
 ): readonly string[] {
@@ -277,11 +404,49 @@ export function resolveCallTimeoutMs(
     return env.NODE_AGENT_CALL_TIMEOUT_MS ?? DEFAULT_CALL_TIMEOUT_MS
 }
 
+/** How long shutdown waits for in-flight calls and streams before closing the sockets. */
+export function resolveDrainTimeoutMs(
+    env: Pick<NodeAgentEnv, 'NODE_AGENT_DRAIN_TIMEOUT_MS'>
+): number {
+    return env.NODE_AGENT_DRAIN_TIMEOUT_MS ?? DEFAULT_DRAIN_TIMEOUT_MS
+}
+
 /** The only image a node door may run: the deployment pins it, and a `node.doors` setting cannot choose another. */
 export function resolveDoorImage(
     env: Pick<NodeAgentEnv, 'NODE_AGENT_DOOR_IMAGE'>
 ): string {
     return env.NODE_AGENT_DOOR_IMAGE ?? DEFAULT_DOOR_IMAGE
+}
+
+/** Only `true` and `1` allow a floating image tag: a typo must not loosen the pin. */
+export function allowFloatingImages(
+    env: Pick<NodeAgentEnv, 'NODE_AGENT_ALLOW_FLOATING_IMAGES'>
+): boolean {
+    return (
+        env.NODE_AGENT_ALLOW_FLOATING_IMAGES === 'true' ||
+        env.NODE_AGENT_ALLOW_FLOATING_IMAGES === '1'
+    )
+}
+
+/**
+ * What to say once at boot about the door image, or null when it is pinned (or a developer opted into a floating tag).
+ *
+ * The agent cannot see whether it runs in production — a hand-started agent has no NODE_ENV — so this is the warning
+ * side of the pin. The refusal side is the API's boot parse (`productionImageProblems`), which refuses a floating
+ * `DEPLOYER_DOOR_IMAGE` before it can reach a node.
+ */
+export function doorImageWarning(
+    env: Pick<
+        NodeAgentEnv,
+        'NODE_AGENT_DOOR_IMAGE' | 'NODE_AGENT_ALLOW_FLOATING_IMAGES'
+    >
+): string | null {
+    return (
+        imagePinProblem(resolveDoorImage(env), {
+            allowFloating: allowFloatingImages(env),
+            production: false,
+        })?.reason ?? null
+    )
 }
 
 /** Who owns the local socket. Its permissions are the trust boundary, so its owner is a deployment decision. */
@@ -298,22 +463,33 @@ export function resolveSocketOwnership(
 }
 
 /**
- * What to say once at boot about the image, or null when there is nothing to say.
+ * What to say once at boot about this agent's own image, or null when there is nothing to say.
  *
- * A production node on an unset or `:dev` image is a node running a developer's build: it works, and it is not the
- * image the deployment pinned. That is a warning, never a failure — refusing to start would take a working node down
- * over a tag.
+ * A production node on an unset or floating image is a node running a build nobody pinned: it works, and it is not the
+ * image the release named. That is a warning, never a failure here — refusing to start would take a working node down
+ * over a tag. The refusal belongs to the API's boot parse (`productionImageProblems`), which chooses the image before
+ * any node starts one.
  */
 export function productionImageWarning(env: {
     readonly NODE_ENV?: string | undefined
     readonly NODE_AGENT_IMAGE?: string | undefined
+    readonly NODE_AGENT_ALLOW_FLOATING_IMAGES?: string | undefined
 }): string | null {
     if (env.NODE_ENV !== 'production') return null
     const image = env.NODE_AGENT_IMAGE
     if (image === undefined || image === '') {
         return 'NODE_ENV=production with NODE_AGENT_IMAGE unset: this node runs whichever agent image it was started with'
     }
-    return image.endsWith(':dev')
-        ? `NODE_ENV=production with NODE_AGENT_IMAGE=${image}: a dev tag on a production node, not the image the deployment pinned`
-        : null
+    const problem = imagePinProblem(image, {
+        allowFloating: allowFloatingImages({
+            NODE_AGENT_ALLOW_FLOATING_IMAGES:
+                env.NODE_AGENT_ALLOW_FLOATING_IMAGES,
+        }),
+        production: true,
+        // The agent image is the platform's own build: a build tag (`local`) is pinned enough.
+        requireVersion: false,
+    })
+    return problem === null
+        ? null
+        : `NODE_ENV=production with NODE_AGENT_IMAGE=${image}: ${problem.reason}`
 }

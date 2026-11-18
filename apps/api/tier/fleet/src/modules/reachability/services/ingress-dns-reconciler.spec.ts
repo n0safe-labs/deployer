@@ -27,7 +27,7 @@ function fakeHost() {
 }
 
 function fakeIngress() {
-    const reconcileDns = vi.fn(() => Effect.void)
+    const reconcileDns = vi.fn(() => Effect.succeed([]))
     const service = { reconcileDns } as unknown as Over<
         IngressEdgeServiceShape,
         IngressEdgePorts

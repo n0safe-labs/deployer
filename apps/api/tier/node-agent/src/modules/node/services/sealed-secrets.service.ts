@@ -26,8 +26,10 @@ import {
     SealedSecretUnreadable,
 } from '../sealed-secret.errors'
 
+import { nextStamp, stampOf } from '../../mesh/rules/roster-clock'
 import { NodeAgents } from '../../mesh/services/node-agents.service'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
+import { SettingSigner } from '../../mesh/services/setting-signer.service'
 
 export type SealedSecretsShape = {
     /**
@@ -54,7 +56,7 @@ export type SealedSecretsShape = {
         | SealedSecretNotFound
         | SealedSecretUnreadable
         | SealedSecretRefused,
-        AgentStore | NodeIdentity | NodeAgents
+        AgentStore | NodeIdentity | NodeAgents | SettingSigner
     >
 }
 
@@ -191,7 +193,34 @@ export class SealedSecrets extends Context.Service<
                         reason: 'This node cannot open the current secret, so it cannot re-seal it for the remaining nodes.',
                     })
 
-                yield* store.putSetting(key, JSON.stringify(next), Date.now())
+                // F-01: a re-sealed box is replicated state like any other, signed by the node that rewrapped it.
+                const signer = yield* SettingSigner
+                const current = (yield* store.settings()).find(
+                    (entry) => entry.key === key
+                )
+                const stamp = nextStamp(
+                    current === undefined ? null : stampOf(current),
+                    Date.now(),
+                    identity.nodeId
+                )
+                const setting = yield* signer.sign({
+                    key,
+                    value: JSON.stringify(next),
+                    updatedAt: stamp.wall,
+                    counter: stamp.counter,
+                    // NET-049: the rewrap is a compare-and-set on the setting's revision, like every other replicated
+                    // value; a concurrent rewrap must not be silently replaced by this one.
+                    revision: (current?.revision ?? 0) + 1,
+                    writer: identity.nodeId,
+                })
+                const written = yield* store.compareAndSetSetting(
+                    current?.revision ?? null,
+                    setting
+                )
+                if (!written.applied)
+                    return yield* new SealedSecretRefused({
+                        reason: 'The secret changed while it was being re-sealed; retry.',
+                    })
                 return {
                     id: next.id,
                     revokedNodeId,

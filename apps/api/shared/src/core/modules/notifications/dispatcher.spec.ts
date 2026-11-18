@@ -331,4 +331,77 @@ describe('NotificationDispatcher', () => {
 
         expect(outcome.delivered).toBe(false)
     })
+
+    it('fires a mesh link alert once and resolves it when the link returns', async () => {
+        const { repository, incidents, deliveries } = makeRepository([
+            channel(),
+        ])
+        const { dispatcher, send } = makeDispatcher(repository)
+        const link = {
+            aggregateType: 'mesh-link',
+            aggregateId: 'member-b',
+            payload: {
+                memberId: 'member-b',
+                name: 'member-b',
+                health: 'down',
+                latestHandshakeAt: null,
+            },
+        }
+
+        await Effect.runPromise(
+            dispatcher.handle(event({ ...link, eventType: 'mesh.link.down' }))
+        )
+        await Effect.runPromise(
+            dispatcher.handle(
+                event({
+                    ...link,
+                    eventId: '44444444-4444-4444-8444-444444444444',
+                    eventType: 'mesh.link.up',
+                    payload: { ...link.payload, health: 'fresh' },
+                })
+            )
+        )
+
+        expect(send).toHaveBeenCalledTimes(2)
+        expect(incidents[0]?.state).toBe('resolved')
+        expect([...deliveries.values()].map(({ status }) => status)).toEqual([
+            'delivered',
+            'delivered',
+        ])
+    })
+
+    it('resolves a certificate expiry alert when the certificate is renewed', async () => {
+        const { repository, incidents, deliveries } = makeRepository([
+            channel(),
+        ])
+        const { dispatcher, send } = makeDispatcher(repository)
+        const certificate = {
+            aggregateType: 'certificate',
+            aggregateId: 'cert-1',
+            payload: { host: 'app.example.com', status: 'expiring' },
+        }
+
+        await Effect.runPromise(
+            dispatcher.handle(
+                event({ ...certificate, eventType: 'certificate.expiring' })
+            )
+        )
+        await Effect.runPromise(
+            dispatcher.handle(
+                event({
+                    ...certificate,
+                    eventId: '55555555-5555-4555-8555-555555555555',
+                    eventType: 'certificate.renewed',
+                    payload: { host: 'app.example.com', status: 'valid' },
+                })
+            )
+        )
+
+        expect(send).toHaveBeenCalledTimes(2)
+        expect(incidents[0]?.state).toBe('resolved')
+        expect([...deliveries.values()].map(({ status }) => status)).toEqual([
+            'delivered',
+            'delivered',
+        ])
+    })
 })

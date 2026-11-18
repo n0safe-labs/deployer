@@ -193,7 +193,24 @@ export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
                             rescueRoutes(apiTarget())
                         ),
                     })
-                    yield* settings.write(NODE_DOORS_SETTING_KEY, doors)
+                    // NET-049: the doors plan is a compare-and-set write like any other cluster setting. Two API replicas
+                    // can publish at once; the loser re-reads the revision and retries, because the plan is derived from
+                    // this node's own Traefik service, not from operator input.
+                    const writeDoors = Effect.gen(function* () {
+                        const current = yield* settings.readEntry(
+                            NODE_DOORS_SETTING_KEY
+                        )
+                        yield* settings.write(
+                            NODE_DOORS_SETTING_KEY,
+                            doors,
+                            current?.revision ?? null
+                        )
+                    })
+                    yield* writeDoors.pipe(
+                        Effect.catchTag('ClusterSettingsConflict', () =>
+                            writeDoors
+                        )
+                    )
                 }),
         },
     })

@@ -1,5 +1,8 @@
-import { request } from './api'
-import { readCredentials, writeCredentials } from './credentials'
+import { chmod, mkdir, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+
+import { apiBase, publicRequest, request } from './api'
+import { meshProfilePath, readCredentials, writeCredentials } from './credentials'
 import { loginWithDeviceFlow } from './device-flow'
 
 import type { Credentials } from './credentials'
@@ -111,6 +114,45 @@ export async function rollback(
         { method: 'POST', body: { targetDeploymentId: target } }
     )
     return `Rolled back to ${target}`
+}
+
+/** The admission this node is on now, as `node.status` reports it (NET-059). */
+export async function meshAdmission(): Promise<string> {
+    const credentials = await requireCredentials()
+    const result = await request<MeshAdmission | null>(
+        credentials,
+        '/mesh/overlay-admission'
+    )
+    if (result === null) {
+        return 'No overlay admission to report: this node has no agent, or its agent predates the field.'
+    }
+    return result.admitted
+        ? `Admitted ${result.address} on salt ${String(result.salt)} after ${String(result.attempts)} attempt(s)`
+        : `Not admitted: ${String(result.attempts)} salts are all held by a lower node id (kept ${result.address}). Run \`deployer mesh retry-admission\`.`
+}
+
+/** What an overlay address admission came to, as `node.status`/`retryAdmission` report it (NET-059). */
+type MeshAdmission = {
+    salt: number
+    address: string
+    attempts: number
+    admitted: boolean
+}
+
+/**
+ * `mesh retry-admission`: settles this node's overlay address from the salt after the one it holds. The automatic pass
+ * already retries a collision; this is the operator's way out when the peer that holds the address has not gossiped yet.
+ */
+export async function retryMeshAdmission(): Promise<string> {
+    const credentials = await requireCredentials()
+    const result = await request<MeshAdmission>(
+        credentials,
+        '/mesh/overlay-admission/retry',
+        { method: 'POST', body: {} }
+    )
+    return result.admitted
+        ? `Admitted ${result.address} on salt ${String(result.salt)} after ${String(result.attempts)} attempt(s)`
+        : `No free address after ${String(result.attempts)} salts: kept ${result.address}. Retry again, or check the roster.`
 }
 
 type EnvList = {
@@ -250,4 +292,149 @@ export async function exec(
         }).catch(() => undefined)
     }
     return chunks.join('')
+}
+
+/** What a join token would admit, as the public API answers it. */
+export type AdmissionPreview = {
+    readonly kind: 'node' | 'operator'
+    readonly scope: readonly string[]
+    /** Epoch ms. */
+    readonly expiresAt: number
+    readonly issuer: string
+}
+
+export type Admission = Omit<AdmissionPreview, 'expiresAt'> & {
+    readonly nodeId: string
+    /** Epoch ms; null on a node admission, which never expires. */
+    readonly expiresAt: number | null
+}
+
+export type AdmissionEvent = {
+    readonly at: number
+    readonly action: 'issue' | 'redeem' | 'expire' | 'revoke'
+    readonly subject: string
+    readonly actor: string
+}
+
+const remaining = (expiresAt: number): string => {
+    const ms = expiresAt - Date.now()
+    if (ms <= 0) return 'expired'
+    const hours = Math.floor(ms / 3_600_000)
+    const minutes = Math.floor((ms % 3_600_000) / 60_000)
+    return hours > 0 ? `${String(hours)}h ${String(minutes)}m` : `${String(minutes)}m`
+}
+
+export function formatAdmission(admission: AdmissionPreview): string {
+    const scope =
+        admission.scope.length === 0 ? 'unscoped' : admission.scope.join(', ')
+    return `${admission.kind} (${scope}) expires ${new Date(admission.expiresAt).toISOString()} — ${remaining(admission.expiresAt)} left`
+}
+
+/**
+ * `mesh connect <token>`: what the invite grants, before the laptop tries to build a tunnel.
+ *
+ * The token is presented to the public API, which asks its own agent; nothing is consumed, so a mistyped invite is a
+ * refusal rather than a spent grant. The admission is written to `mesh.json` for the userspace WireGuard sidecar: this
+ * command does not bring the interface up on its own.
+ */
+export async function meshConnect(
+    token: string,
+    options: { apiUrl?: string; profilePath?: string } = {}
+): Promise<string> {
+    const apiUrl = options.apiUrl ?? apiBase(null)
+    const described = await publicRequest<{
+        admission: AdmissionPreview | null
+        address: string | null
+    }>(apiUrl, '/mesh/admissions/describe', {
+        method: 'POST',
+        body: { token },
+    })
+    if (described.admission === null) {
+        throw new Error(
+            'This invite is not valid for that deployment — it may have expired, been revoked or been mistyped.'
+        )
+    }
+    if (described.admission.expiresAt <= Date.now()) {
+        throw new Error('This invite has expired.')
+    }
+    const profile = {
+        apiUrl,
+        address: described.address,
+        admission: described.admission,
+        connectedAt: new Date().toISOString(),
+    }
+    const path = options.profilePath ?? meshProfilePath()
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+    await writeFile(path, `${JSON.stringify(profile, null, 2)}\n`, {
+        encoding: 'utf8',
+        mode: 0o600,
+    })
+    await chmod(path, 0o600)
+    return [
+        `Admitted: ${formatAdmission(described.admission)}`,
+        described.address === null
+            ? 'No agent address in the invite; ask the operator for one.'
+            : `Agent: ${described.address}`,
+        `Wrote ${path}. Start the userspace WireGuard sidecar against it (it is not started by this command).`,
+    ].join('\n')
+}
+
+/** Issues an operator admission: a time-boxed, scoped guest. Defaults to four hours on the private lane. */
+export async function meshIssueAdmission(options: {
+    ttlMs?: number
+    scope?: readonly string[]
+    nodeId?: string
+}): Promise<string> {
+    const credentials = await requireCredentials()
+    const issued = await request<{ token: string; expiresAt: number }>(
+        credentials,
+        '/mesh/admissions/issue',
+        {
+            method: 'POST',
+            body: {
+                ttlMs: options.ttlMs ?? 4 * 60 * 60 * 1000,
+                scope: options.scope ?? [],
+                nodeId: options.nodeId,
+            },
+        }
+    )
+    return [
+        `Admission token (shown once): ${issued.token}`,
+        `Expires ${new Date(issued.expiresAt).toISOString()} — ${remaining(issued.expiresAt)} left`,
+        'Hand it to the guest; they run `deployer mesh connect <token>`.',
+    ].join('\n')
+}
+
+/** Every admission the operator's node knows of, and its admissions audit. */
+export async function meshListAdmissions(): Promise<string> {
+    const credentials = await requireCredentials()
+    const listed = await request<{
+        admissions: Admission[]
+        events: AdmissionEvent[]
+    }>(credentials, '/mesh/admissions')
+    if (listed.admissions.length === 0) return 'No admissions.'
+    const rows = listed.admissions.map(
+        (admission) =>
+            `${admission.nodeId}  ${admission.kind}  ${admission.scope.join(',') || '-'}  ${
+                admission.expiresAt === null
+                    ? 'never'
+                    : new Date(admission.expiresAt).toISOString()
+            }`
+    )
+    const trail = listed.events.map(
+        (event) =>
+            `${new Date(event.at).toISOString()}  ${event.action}  ${event.subject}  by ${event.actor}`
+    )
+    return [...rows, '', 'Audit:', ...trail].join('\n')
+}
+
+/** Ends an admission now. The member is blocked swarm-wide, not merely dropped here. */
+export async function meshRevokeAdmission(nodeId: string): Promise<string> {
+    const credentials = await requireCredentials()
+    const result = await request<{ blocked: string[] }>(
+        credentials,
+        '/mesh/admissions/revoke',
+        { method: 'POST', body: { nodeId } }
+    )
+    return `Revoked ${nodeId}. Blocked now: ${result.blocked.length === 0 ? 'none' : result.blocked.join(', ')}`
 }

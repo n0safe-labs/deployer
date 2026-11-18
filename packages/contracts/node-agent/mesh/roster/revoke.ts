@@ -5,9 +5,10 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 /**
  * Revoking a join token before it expires.
  *
- * The operator has the token (it is shown once, when it is issued), so the token itself is the key: the agent remembers
- * it and both `roster.check` and `roster.join` refuse it from then on. Revoking an unknown or expired token is a no-op,
- * which keeps the call idempotent.
+ * The operator holds the token (it is shown once, when it is issued), so the token is the proof it may be revoked: the
+ * agent verifies its signature, records its `jti` as revoked, and both `roster.check` and a redemption refuse it from
+ * then on. Gossip carries the revocation to the rest of the swarm. Revoking an expired token is a no-op record that
+ * ages out, which keeps the call idempotent; a token whose signature this swarm did not make is refused.
  */
 export const meshRevokeInput = z.object({
     token: z.string().min(1).max(4096),

@@ -17,6 +17,10 @@ type EventPayload = {
     readonly status?: unknown
     readonly host?: unknown
     readonly notAfter?: unknown
+    readonly memberId?: unknown
+    readonly nodeId?: unknown
+    readonly name?: unknown
+    readonly latestHandshakeAt?: unknown
     readonly indicators?: readonly {
         readonly name?: unknown
         readonly status?: unknown
@@ -42,6 +46,13 @@ const labelFor = (
         return asString(payload.deploymentId) ?? event.aggregateId
     if (event.aggregateType === 'certificate')
         return asString(payload.host) ?? event.aggregateId
+    if (event.aggregateType === 'mesh-link')
+        return (
+            asString(payload.nodeId) ??
+            asString(payload.name) ??
+            asString(payload.memberId) ??
+            event.aggregateId
+        )
     return event.aggregateId
 }
 
@@ -59,10 +70,20 @@ const titleFor = (eventType: string, label: string): string => {
             return `Node down — ${label}`
         case 'node.up':
             return `Node recovered — ${label}`
+        case 'mesh.link.down':
+            return `Mesh link down — ${label}`
+        case 'mesh.link.up':
+            return `Mesh link recovered — ${label}`
+        case 'mesh.link.relayed':
+            return `Mesh link relayed — ${label}`
+        case 'mesh.handshake.stale':
+            return `Mesh handshake stale — ${label}`
         case 'certificate.expiring':
             return `Certificate expiring — ${label}`
         case 'certificate.expired':
             return `Certificate expired — ${label}`
+        case 'certificate.renewed':
+            return `Certificate renewed — ${label}`
         default:
             return `${eventType} — ${label}`
     }
@@ -71,6 +92,8 @@ const titleFor = (eventType: string, label: string): string => {
 const severityFor = (eventType: string): NotificationSeverity => {
     if (isRecoveryEvent(eventType)) return 'resolved'
     if (eventType === 'certificate.expiring') return 'warning'
+    if (eventType === 'mesh.handshake.stale') return 'warning'
+    if (eventType === 'mesh.link.relayed') return 'warning'
     if (eventType.endsWith('.failed') || eventType.endsWith('.down'))
         return 'critical'
     if (eventType.endsWith('.expired')) return 'critical'
@@ -91,6 +114,9 @@ const bodyFor = (
     if (status !== null) facts.push(`status: ${status}`)
     const notAfter = asString(payload.notAfter)
     if (notAfter !== null) facts.push(`expires: ${notAfter}`)
+    const latestHandshakeAt = asString(payload.latestHandshakeAt)
+    if (latestHandshakeAt !== null)
+        facts.push(`last handshake: ${latestHandshakeAt}`)
 
     const failing = (payload.indicators ?? [])
         .filter((indicator) => asString(indicator.status) !== 'up')

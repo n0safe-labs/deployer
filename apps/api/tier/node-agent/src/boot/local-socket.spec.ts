@@ -55,7 +55,8 @@ describe("a service on the node, through the agent's local socket", () => {
         })
 
     beforeAll(async () => {
-        agent = await bootAgent()
+        // The replica answers on loopback, which is the prefix this agent admits.
+        agent = await bootAgent({ env: { MESH_SWARM_CIDR: '127.0.0.0/8' } })
 
         replicaServer = createServer()
         await new Promise<void>((resolve) =>
@@ -144,7 +145,8 @@ describe("a service on the node, through the agent's local socket", () => {
                     open: () =>
                         Promise.resolve(
                             openWebSocketConnection({
-                                url: `${grant.address}?credential=${grant.token}`,
+                                url: grant.address,
+                                credential: grant.token,
                                 reconnectDelayMs: 20,
                             })
                         ),
@@ -168,7 +170,8 @@ describe("a service on the node, through the agent's local socket", () => {
             open: () =>
                 Promise.resolve(
                     openWebSocketConnection({
-                        url: `${replicaWs}?credential=guess`,
+                        url: replicaWs,
+                        credential: 'guess',
                         reconnectDelayMs: 10,
                     })
                 ),

@@ -1,11 +1,16 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { MeshRosterView } from '@deployer/node-agent-contracts'
+import type { AgentInfo, MeshRosterView } from '@deployer/node-agent-contracts'
 
 import { AgentStore } from '../../../local/agent-store'
-import { OVERLAY_SELF_SECRET } from '../../../network/overlay'
+import {
+    MESH_REVOKED_SECRET,
+    OVERLAY_SELF_SECRET,
+} from '../../../network/overlay'
 import { NodeLabels } from '../../node/services/node-labels.service'
+import { nextStamp } from '../rules/roster-clock'
+import { verifyCheckpoint } from '../rules/roster-checkpoint'
 import {
     meshFixture,
     replicaRecord,
@@ -15,7 +20,9 @@ import {
 import { MeshDirectory } from './directory.service'
 import { NodeAgents } from './node-agents.service'
 import { PendingSeeds } from './pending-seeds.service'
+import { RosterCheckpoints } from './roster-checkpoints.service'
 import { RosterGossip } from './roster-gossip.service'
+import { SettingSigner } from './setting-signer.service'
 
 import type { ClientContext, ClientLink } from '@orpc/client'
 
@@ -25,6 +32,12 @@ type Link = ClientLink<ClientContext>
 const linkInto = (mesh: ReturnType<typeof meshFixture>): Link => ({
     call: (_path, input) =>
         mesh.run(new RosterGossip.live().exchange(input as MeshRosterView)),
+})
+
+/** The same, for two fixtures that name each other's address before both exist. */
+const lazyLinkInto = (mesh: () => ReturnType<typeof meshFixture>): Link => ({
+    call: (_path, input) =>
+        mesh().run(new RosterGossip.live().exchange(input as MeshRosterView)),
 })
 
 const runtime = (replicaId: string, nodeId: string, overrides = {}) =>
@@ -39,7 +52,66 @@ const knownNodes = async (mesh: ReturnType<typeof meshFixture>) =>
 const readSetting = (mesh: ReturnType<typeof meshFixture>, key: string) =>
     mesh.run(Effect.flatMap(AgentStore, (store) => store.setting(key)))
 
+/**
+ * Writes a setting the way a node's own API does: stamped with the given clock and signed with the node's key (F-01).
+ * A spec that needs an older value than the node already holds passes the stamp it wants; production uses the HLC.
+ */
+const publish = (
+    mesh: ReturnType<typeof meshFixture>,
+    key: string,
+    value: string,
+    updatedAt: number
+) => mesh.signedSetting(key, value, { updatedAt })
+
 describe('RosterGossip', () => {
+    it('reports when it last heard from a member, and never invents a time for one it was only told about', async () => {
+        const b = meshFixture({
+            nodeId: 'B',
+            now: 1_000,
+            advertise: 'ws://b',
+            nodes: {
+                C: {
+                    call: () => Promise.reject(new Error('not used')),
+                },
+            },
+        })
+        const a = meshFixture({
+            nodeId: 'A',
+            now: 1_000,
+            addresses: { 'ws://b': linkInto(b) },
+        })
+
+        await a.run(new RosterGossip.live().seed('ws://b'))
+
+        // Ask A for its own view: D is the sender of this exchange, not an agent A knows.
+        const view = await a.run(
+            new RosterGossip.live().exchange({
+                from: {
+                    nodeId: 'D',
+                    address: 'ws://d',
+                    overlay: null,
+                    labels: {},
+                    signingKey: '',
+                    freshLinks: [],
+                },
+                replicas: [],
+                agents: [],
+                settings: [],
+                blocks: [],
+                joinTokenRejections: [],
+                credentialEpoch: 0,
+            })
+        )
+
+        expect(
+            view.agents.find((agent) => agent.nodeId === 'B')?.lastSeenAt
+        ).toBe(1_000)
+        // C was learned through B's view; B never proved it answered, so there is no timestamp.
+        expect(
+            view.agents.find((agent) => agent.nodeId === 'C')?.lastSeenAt
+        ).toBeUndefined()
+    })
+
     it('replicates settings to a peer, newest stamp wins', async () => {
         const b = meshFixture({ nodeId: 'B', advertise: 'ws://b' })
         const a = meshFixture({
@@ -47,31 +119,172 @@ describe('RosterGossip', () => {
             addresses: { 'ws://b': linkInto(b) },
         })
 
-        await a.run(
-            Effect.flatMap(AgentStore, (store) =>
-                store.putSetting('node.doors', '{"v":1}', 1_000)
-            )
-        )
+        await publish(a, 'node.doors', '{"v":1}', 1_000)
         await a.run(new RosterGossip.live().seed('ws://b'))
         expect(await readSetting(b, 'node.doors')).toBe('{"v":1}')
 
         // An older stamp must not overwrite the newer local one.
-        await b.run(
-            Effect.flatMap(AgentStore, (store) =>
-                store.putSetting('node.doors', '{"v":2}', 2_000)
-            )
-        )
+        await publish(b, 'node.doors', '{"v":2}', 2_000)
         await a.run(new RosterGossip.live().seed('ws://b'))
         expect(await readSetting(b, 'node.doors')).toBe('{"v":2}')
 
         // A newer one does, in either direction.
-        await a.run(
-            Effect.flatMap(AgentStore, (store) =>
-                store.putSetting('node.doors', '{"v":3}', 3_000)
-            )
-        )
+        await publish(a, 'node.doors', '{"v":3}', 3_000)
         await a.run(new RosterGossip.live().seed('ws://b'))
         expect(await readSetting(b, 'node.doors')).toBe('{"v":3}')
+    })
+
+    it('refuses an unsigned setting and says who sent it (F-01)', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        try {
+            const b = meshFixture({ nodeId: 'B', advertise: 'ws://b' })
+            const a = meshFixture({
+                nodeId: 'A',
+                addresses: { 'ws://b': linkInto(b) },
+            })
+            // A row written straight into the store has no writer and no signature: exactly what a pre-signing peer
+            // would gossip, and what a member rewriting its own store would look like.
+            await a.run(
+                Effect.flatMap(AgentStore, (store) =>
+                    store.putSetting('ingress.lanes', '{"v":1}', 1_000)
+                )
+            )
+
+            await a.run(new RosterGossip.live().seed('ws://b'))
+
+            expect(await readSetting(b, 'ingress.lanes')).toBeUndefined()
+            expect(warn.mock.calls.flat().join('\n')).toContain(
+                'refused setting ingress.lanes'
+            )
+            expect(warn.mock.calls.flat().join('\n')).toContain(
+                'carries no writer or signature'
+            )
+        } finally {
+            warn.mockRestore()
+        }
+    })
+
+    it('rejects a setting tampered with after signing (F-01)', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        try {
+            const b = meshFixture({ nodeId: 'B', advertise: 'ws://b' })
+            const a = meshFixture({
+                nodeId: 'A',
+                addresses: { 'ws://b': linkInto(b) },
+            })
+            const signed = await publish(a, 'dns.records', '{"v":1}', 1_000)
+            // Same writer, same stamp, same signature, different value: the signature covers the value.
+            await a.run(
+                Effect.flatMap(AgentStore, (store) =>
+                    store.putSetting(
+                        'dns.records',
+                        '{"v":9}',
+                        signed.updatedAt,
+                        signed.writer,
+                        signed.signature,
+                        signed.counter,
+                        signed.revision
+                    )
+                )
+            )
+
+            await a.run(new RosterGossip.live().seed('ws://b'))
+
+            expect(await readSetting(b, 'dns.records')).toBeUndefined()
+            expect(warn.mock.calls.flat().join('\n')).toContain(
+                'the signature does not hold for the writer'
+            )
+        } finally {
+            warn.mockRestore()
+        }
+    })
+
+    it('ignores a replayed older signed value (F-01)', async () => {
+        const b = meshFixture({ nodeId: 'B', advertise: 'ws://b' })
+        const a = meshFixture({
+            nodeId: 'A',
+            addresses: { 'ws://b': linkInto(b) },
+        })
+        await publish(a, 'node.doors', '{"v":1}', 1_000)
+        await publish(b, 'node.doors', '{"v":2}', 2_000)
+
+        // A still holds the older value and re-sends it: B keeps the newer one it already signed.
+        await a.run(new RosterGossip.live().seed('ws://b'))
+        expect(await readSetting(b, 'node.doors')).toBe('{"v":2}')
+
+        // And the newer value reaches A on the same exchange.
+        expect(await readSetting(a, 'node.doors')).toBe('{"v":2}')
+    })
+
+    it('publishes the key it signs with, and a peer keeps it (F-01)', async () => {
+        const b = meshFixture({ nodeId: 'B', advertise: 'ws://b' })
+        const a = meshFixture({
+            nodeId: 'A',
+            advertise: 'ws://a',
+            addresses: { 'ws://b': linkInto(b) },
+        })
+        const key = await a.run(
+            Effect.flatMap(SettingSigner, (signer) => signer.publicKey())
+        )
+
+        await a.run(new RosterGossip.live().seed('ws://b'))
+
+        expect(key).toContain('BEGIN PUBLIC KEY')
+        // B learned A's key from A's own entry, and will verify A's settings against exactly this one.
+        expect(
+            await b.run(
+                Effect.flatMap(NodeAgents, (agents) =>
+                    agents.signingKeyOf('A')
+                )
+            )
+        ).toBe(key)
+    })
+
+    it('converges concurrent writers to one value, whatever the gossip order (NET-049)', async () => {
+        const converge = async (order: 'a-first' | 'b-first') => {
+            let a!: ReturnType<typeof meshFixture>
+            let b!: ReturnType<typeof meshFixture>
+            b = meshFixture({
+                nodeId: 'B',
+                now: 1_000,
+                advertise: 'ws://b',
+                addresses: { 'ws://a': lazyLinkInto(() => a) },
+            })
+            a = meshFixture({
+                nodeId: 'A',
+                now: 1_000,
+                advertise: 'ws://a',
+                addresses: { 'ws://b': lazyLinkInto(() => b) },
+            })
+            // The same revision and millisecond on both nodes: only the writer id can break the tie, and every
+            // member must break it the same way.
+            await a.signedSetting('ingress.lanes', '{"from":"A"}', {
+                updatedAt: 1_000,
+                counter: 0,
+                revision: 1,
+            })
+            await b.signedSetting('ingress.lanes', '{"from":"B"}', {
+                updatedAt: 1_000,
+                counter: 0,
+                revision: 1,
+            })
+
+            if (order === 'a-first') {
+                await a.run(new RosterGossip.live().seed('ws://b'))
+                await b.run(new RosterGossip.live().seed('ws://a'))
+            } else {
+                await b.run(new RosterGossip.live().seed('ws://a'))
+                await a.run(new RosterGossip.live().seed('ws://b'))
+            }
+
+            return [
+                await readSetting(a, 'ingress.lanes'),
+                await readSetting(b, 'ingress.lanes'),
+            ]
+        }
+
+        expect(await converge('a-first')).toEqual(['{"from":"B"}', '{"from":"B"}'])
+        expect(await converge('b-first')).toEqual(['{"from":"B"}', '{"from":"B"}'])
     })
 
     it('refuses a setting from a member with no capability for its prefix (IDEA-004)', async () => {
@@ -94,11 +307,7 @@ describe('RosterGossip', () => {
                 )
             )
         )
-        await a.run(
-            Effect.flatMap(AgentStore, (store) =>
-                store.putSetting('node.doors', '{"v":1}', 2_000)
-            )
-        )
+        await publish(a, 'node.doors', '{"v":1}', 2_000)
 
         await a.run(new RosterGossip.live().seed('ws://b'))
 
@@ -114,20 +323,8 @@ describe('RosterGossip', () => {
                 nodeId: 'A',
                 addresses: { 'ws://b': linkInto(b) },
             })
-            await a.run(
-                Effect.flatMap(AgentStore, (store) =>
-                    store.putSetting(
-                        'edge.cloudflare-tunnel',
-                        '{"token":"secret"}',
-                        1_000
-                    )
-                )
-            )
-            await a.run(
-                Effect.flatMap(AgentStore, (store) =>
-                    store.putSetting('node.doors', '{"v":1}', 1_000)
-                )
-            )
+            await publish(a, 'edge.cloudflare-tunnel', '{"token":"secret"}', 1_000)
+            await publish(a, 'node.doors', '{"v":1}', 1_000)
 
             await a.run(new RosterGossip.live().seed('ws://b'))
 
@@ -311,11 +508,14 @@ describe('RosterGossip', () => {
                         address: `ws://${nodeId.toLowerCase()}`,
                         overlay: null,
                         labels: {},
+                        signingKey: '',
                         freshLinks: [],
                     },
                     replicas: [],
                     agents: [],
                     settings: [],
+                    blocks: [],
+                    joinTokenRejections: [],
                     credentialEpoch: 0,
                 })
             )
@@ -349,6 +549,7 @@ describe('RosterGossip', () => {
                 address: 'ws://a',
                 overlay,
                 labels: {},
+                signingKey: '',
                 freshLinks: [],
             })
             expect(advertised.agents).toContainEqual({
@@ -356,6 +557,7 @@ describe('RosterGossip', () => {
                 address: 'ws://a',
                 overlay,
                 labels: {},
+                signingKey: '',
                 freshLinks: [],
             })
             expect(advertised.agents).toContainEqual({
@@ -363,6 +565,7 @@ describe('RosterGossip', () => {
                 address: 'ws://B',
                 overlay: null,
                 labels: {},
+                signingKey: '',
                 freshLinks: [],
             })
         })
@@ -385,6 +588,7 @@ describe('RosterGossip', () => {
                 address: 'ws://B',
                 overlay,
                 labels: {},
+                signingKey: '',
                 freshLinks: [],
             })
 
@@ -448,11 +652,14 @@ describe('RosterGossip', () => {
                         address: `ws://${nodeId.toLowerCase()}`,
                         overlay: null,
                         labels: {},
+                        signingKey: '',
                         freshLinks: [],
                     },
                     replicas: [],
                     agents: [],
                     settings: [],
+                    blocks: [],
+                    joinTokenRejections: [],
                     credentialEpoch: 0,
                 })
             )
@@ -503,11 +710,14 @@ describe('RosterGossip', () => {
                         address: `ws://${nodeId.toLowerCase()}`,
                         overlay: null,
                         labels: {},
+                        signingKey: '',
                         freshLinks: [],
                     },
                     replicas: [],
                     agents: [],
                     settings: [],
+                    blocks: [],
+                    joinTokenRejections: [],
                     credentialEpoch: 0,
                 })
             )
@@ -563,6 +773,140 @@ describe('RosterGossip', () => {
             await a.run(new RosterGossip.live().seed('ws://b'))
 
             expect(await knownNodes(a)).toEqual([])
+        })
+
+        const blockedOf = (mesh: ReturnType<typeof meshFixture>) =>
+            mesh.run(
+                Effect.flatMap(AgentStore, (store) => store.blockedNodes())
+            )
+
+        it('propagates a block to every member, and the unblock that is newer than it', async () => {
+            const a = meshFixture({
+                nodeId: 'A',
+                advertise: 'ws://a',
+                now: 1_000,
+            })
+            const c = meshFixture({
+                nodeId: 'C',
+                advertise: 'ws://c',
+                addresses: { 'ws://a': linkInto(a) },
+            })
+            await Effect.runPromise(a.store.blockNode('B', 'A'))
+
+            // C is never told by an operator: A's view carries the entry and C applies it.
+            await c.run(new RosterGossip.live().seed('ws://a'))
+            expect(await blockedOf(c)).toEqual(['B'])
+            expect(
+                (await selfView(c, 'C')).blocks.map((entry) => ({
+                    nodeId: entry.nodeId,
+                    blocked: entry.blocked,
+                }))
+            ).toEqual([{ nodeId: 'B', blocked: true }])
+
+            // The tombstone is a newer entry for the same node, so it wins on C without anybody deleting history.
+            a.clock.now = 2_000
+            await Effect.runPromise(a.store.unblockNode('B', 'A'))
+            await c.run(new RosterGossip.live().seed('ws://a'))
+            expect(await blockedOf(c)).toEqual([])
+        })
+
+        it('marks itself revoked from the replicated block and clears the flag on unblock (NET-062)', async () => {
+            const a = meshFixture({ nodeId: 'A', advertise: 'ws://a' })
+            const b = meshFixture({
+                nodeId: 'B',
+                advertise: 'ws://b',
+                addresses: { 'ws://a': linkInto(a) },
+            })
+            await Effect.runPromise(a.store.blockNode('B', 'A'))
+
+            await b.run(new RosterGossip.live().seed('ws://a'))
+
+            expect(
+                await b.run(
+                    Effect.flatMap(AgentStore, (store) =>
+                        store.secret(MESH_REVOKED_SECRET)
+                    )
+                )
+            ).toBeDefined()
+
+            // The unblock is a newer entry for the same node: it lifts the flag, and the next overlay pass may converge.
+            a.clock.now = 2_000
+            await Effect.runPromise(a.store.unblockNode('B', 'A'))
+            await b.run(new RosterGossip.live().seed('ws://a'))
+            expect(
+                await b.run(
+                    Effect.flatMap(AgentStore, (store) =>
+                        store.secret(MESH_REVOKED_SECRET)
+                    )
+                )
+            ).toBeUndefined()
+        })
+
+        it('refuses a block from a member that holds no revoke capability (IDEA-004)', async () => {
+            const a = meshFixture({ nodeId: 'A', advertise: 'ws://a' })
+            const c = meshFixture({
+                nodeId: 'C',
+                advertise: 'ws://c',
+                addresses: { 'ws://a': linkInto(a) },
+            })
+            await c.run(
+                Effect.flatMap(AgentStore, (store) =>
+                    store.putSetting(
+                        'roster.authority',
+                        JSON.stringify({
+                            version: 1,
+                            capabilities: {
+                                C: ['settings:node'],
+                                A: ['settings:node'],
+                            },
+                            quorum: { revoke: 1 },
+                        }),
+                        1_000
+                    )
+                )
+            )
+            // A can block locally even without the capability; it is C's own policy that refuses to apply it.
+            await Effect.runPromise(a.store.blockNode('B', 'A'))
+
+            await c.run(new RosterGossip.live().seed('ws://a'))
+
+            expect(await blockedOf(c)).toEqual([])
+        })
+
+        it('answers a blocked member with nothing but its own block, and takes it back on unblock', async () => {
+            const a = meshFixture({
+                nodeId: 'A',
+                advertise: 'ws://a',
+                now: 1_000,
+            })
+            await a.seed(runtime('runtime-a', 'A'))
+            const b = meshFixture({
+                nodeId: 'B',
+                advertise: 'ws://b',
+                addresses: { 'ws://a': linkInto(a) },
+            })
+            await Effect.runPromise(a.store.blockNode('B', 'A'))
+
+            // The seed answers, so B is not "unreachable": it is cut off. It gets no replica, no other agent and no
+            // setting — only the entry that says it is blocked, which is what makes it fence itself off.
+            expect(await b.run(new RosterGossip.live().seed('ws://a'))).toEqual(
+                { reached: true, learned: true }
+            )
+            expect(await b.run(new MeshDirectory.live().snapshot())).toEqual([])
+            expect(await blockedOf(b)).toEqual(['B'])
+            expect(await resolve(b)).toMatchObject({
+                error: { _tag: 'MeshNoReplica' },
+            })
+
+            // The unblock is a newer entry on the same channel, so a retry gets back in without an operator touching B.
+            a.clock.now = 2_000
+            await Effect.runPromise(a.store.unblockNode('B', 'A'))
+            expect(await b.run(new RosterGossip.live().seed('ws://a'))).toEqual(
+                { reached: true, learned: false }
+            )
+            expect(await resolve(b)).toMatchObject({
+                value: { replica: { replicaId: 'runtime-a', nodeId: 'A' } },
+            })
         })
     })
 
@@ -654,6 +998,79 @@ describe('RosterGossip', () => {
                 value: { replica: { replicaId: 'runtime-c', nodeId: 'C' } },
             })
             expect((await knownNodes(a)).sort()).toEqual(['B', 'C'])
+        })
+    })
+
+    describe('roster TTL', () => {
+        it('refreshes the last seen on every successful round, so an answering member outlives the TTL', async () => {
+            const b = meshFixture({ nodeId: 'B', advertise: 'ws://b', now: 1_000 })
+            const a = meshFixture({
+                nodeId: 'A',
+                now: 1_000,
+                addresses: { 'ws://b': linkInto(b) },
+                gossip: { agentTtlMs: 5_000 },
+            })
+
+            await a.run(new RosterGossip.live().seed('ws://b'))
+            a.clock.now = 4_000
+            await a.run(new RosterGossip.live().round())
+            // 7 s after the seed but only 3 s after that round: B answered, so its TTL restarted.
+            a.clock.now = 7_000
+            await a.run(new RosterGossip.live().round())
+
+            expect(await knownNodes(a)).toEqual(['B'])
+            expect(
+                (await a.run(Effect.flatMap(NodeAgents, (agents) => agents.seenAt('B'))))
+            ).toBe(7_000)
+        })
+
+        it('prunes a member that stops answering and never dials it again', async () => {
+            const calls: string[] = []
+            const a = meshFixture({
+                nodeId: 'A',
+                now: 1_000,
+                gossip: { agentTtlMs: 5_000 },
+                nodes: {
+                    B: {
+                        call: () => {
+                            calls.push('B')
+                            return Promise.reject(new Error('offline'))
+                        },
+                    },
+                },
+            })
+            await Effect.runPromise(a.nodeAgents.touch('B', 1_000))
+
+            await a.run(new RosterGossip.live().round())
+            expect(calls).toEqual(['B'])
+
+            a.clock.now = 10_000
+            await a.run(new RosterGossip.live().round())
+
+            expect(calls).toEqual(['B'])
+            expect(await knownNodes(a)).toEqual([])
+        })
+
+        it('learns a node again after it was pruned, and reaches it from then on', async () => {
+            const b = meshFixture({ nodeId: 'B', advertise: 'ws://b', now: 1_000 })
+            const a = meshFixture({
+                nodeId: 'A',
+                now: 1_000,
+                addresses: { 'ws://b': linkInto(b) },
+                gossip: { agentTtlMs: 5_000 },
+            })
+            await a.run(new RosterGossip.live().seed('ws://b'))
+            a.clock.now = 10_000
+            await a.run(new RosterGossip.live().round())
+            expect(await knownNodes(a)).toEqual([])
+
+            a.clock.now = 11_000
+            await a.run(new RosterGossip.live().seed('ws://b'))
+
+            expect(await knownNodes(a)).toEqual(['B'])
+            expect(
+                (await a.run(Effect.flatMap(NodeAgents, (agents) => agents.seenAt('B'))))
+            ).toBe(11_000)
         })
     })
 
@@ -775,11 +1192,14 @@ describe('RosterGossip', () => {
                 address: `ws://${from.toLowerCase()}`,
                 overlay: null,
                 labels: {},
+                signingKey: '',
                 freshLinks: [],
             },
             replicas: [],
             agents: [],
             settings: [],
+            blocks: [],
+            joinTokenRejections: [],
             credentialEpoch: epoch,
         })
 
@@ -883,6 +1303,262 @@ describe('RosterGossip', () => {
                 expect.stringContaining('credential')
             )
             warn.mockRestore()
+        })
+    })
+})
+
+/**
+ * NET-076: hybrid logical clocks and signed checkpoints.
+ *
+ * Everything here goes through the real gossip path (one agent's exchange delivered to another), so the merge, the
+ * signature check and the checkpoint fence are exercised as they run in the mesh — not only as pure rules.
+ */
+describe('RosterGossip hybrid clocks and checkpoints (NET-076)', () => {
+    const aInfo = (signingKey: string): AgentInfo => ({
+        nodeId: 'A',
+        address: 'ws://a',
+        overlay: null,
+        labels: {},
+        signingKey,
+        freshLinks: [],
+    })
+
+    /** A view from a node, with only the fields that matter for one case. */
+    const rosterView = (
+        from: AgentInfo,
+        extra: Partial<MeshRosterView> = {}
+    ): MeshRosterView => ({
+        from,
+        replicas: [],
+        agents: [],
+        settings: [],
+        blocks: [],
+        joinTokenRejections: [],
+        credentialEpoch: 0,
+        ...extra,
+    })
+
+    const publicKeyOf = (mesh: ReturnType<typeof meshFixture>) =>
+        mesh.run(Effect.flatMap(SettingSigner, (signer) => signer.publicKey()))
+
+    const latestCheckpoint = (mesh: ReturnType<typeof meshFixture>) =>
+        mesh.run(Effect.flatMap(RosterCheckpoints, (store) => store.latest()))
+
+    it('signs a checkpoint a joining node can verify, and it attests the settings it absorbed', async () => {
+        const b = meshFixture({ nodeId: 'B', advertise: 'ws://b', now: 1_000 })
+        const a = meshFixture({
+            nodeId: 'A',
+            advertise: 'ws://a',
+            now: 1_000,
+            addresses: { 'ws://b': linkInto(b) },
+        })
+        await a.signedSetting('node.doors', '{"v":1}', { updatedAt: 500 })
+
+        await a.run(new RosterGossip.live().seed('ws://b'))
+
+        const checkpoint = await latestCheckpoint(b)
+        expect(checkpoint?.signer).toBe('A')
+        expect(checkpoint?.settings.map((setting) => setting.key)).toEqual([
+            'node.doors',
+        ])
+        // The joiner holds A's key from the exchange, and the signature covers the whole body.
+        expect(verifyCheckpoint(checkpoint, await publicKeyOf(a))).toEqual({
+            ok: true,
+        })
+    })
+
+    it('refuses a replayed setting older than the checkpoint it holds', async () => {
+        const b = meshFixture({ nodeId: 'B', advertise: 'ws://b', now: 1_000 })
+        const a = meshFixture({
+            nodeId: 'A',
+            advertise: 'ws://a',
+            now: 1_000,
+            addresses: { 'ws://b': linkInto(b) },
+        })
+        await a.signedSetting('node.doors', '{"v":2}', { updatedAt: 4_000 })
+        await a.run(new RosterGossip.live().seed('ws://b'))
+        expect(await readSetting(b, 'node.doors')).toBe('{"v":2}')
+
+        // A correctly signed but BACKDATED record: older than the stamp B's newest checkpoint attests.
+        const backdated = await a.signSetting('node.doors', '{"v":1}', {
+            updatedAt: 3_000,
+        })
+        await b.run(
+            new RosterGossip.live().exchange(
+                rosterView(aInfo(await publicKeyOf(a)), {
+                    settings: [backdated],
+                })
+            )
+        )
+
+        expect(await readSetting(b, 'node.doors')).toBe('{"v":2}')
+    })
+
+    it('rejects a setting whose value was changed after it was signed (tamper)', async () => {
+        const b = meshFixture({ nodeId: 'B', advertise: 'ws://b', now: 1_000 })
+        const a = meshFixture({ nodeId: 'A', advertise: 'ws://a', now: 1_000 })
+        await a.signedSetting('node.doors', '{"v":1}', { updatedAt: 500 })
+        const genuine = await a.signSetting('node.doors', '{"v":9}', {
+            updatedAt: 9_000,
+        })
+
+        await b.run(
+            new RosterGossip.live().exchange(
+                rosterView(aInfo(await publicKeyOf(a)), {
+                    settings: [{ ...genuine, value: '{"v":"evil"}' }],
+                })
+            )
+        )
+
+        expect(await readSetting(b, 'node.doors')).toBeUndefined()
+    })
+
+    it('refuses a setting stamped further in the future than the skew bound', async () => {
+        const b = meshFixture({ nodeId: 'B', advertise: 'ws://b', now: 1_000 })
+        const a = meshFixture({ nodeId: 'A', advertise: 'ws://a', now: 1_000 })
+        const ahead = await a.signSetting('node.doors', '{"v":1}', {
+            updatedAt: 1_000 + 60 * 60_000,
+        })
+
+        await b.run(
+            new RosterGossip.live().exchange(
+                rosterView(aInfo(await publicKeyOf(a)), { settings: [ahead] })
+            )
+        )
+
+        expect(await readSetting(b, 'node.doors')).toBeUndefined()
+    })
+
+    it('lets a node whose clock is behind still write above what it already holds (monotonic merge)', async () => {
+        const b = meshFixture({ nodeId: 'B', advertise: 'ws://b', now: 1_000 })
+        const a = meshFixture({
+            nodeId: 'A',
+            advertise: 'ws://a',
+            now: 4_000,
+            addresses: { 'ws://b': linkInto(b) },
+        })
+        await a.signedSetting('node.doors', '{"v":1}', { updatedAt: 4_000 })
+        await a.run(new RosterGossip.live().seed('ws://b'))
+        expect(await readSetting(b, 'node.doors')).toBe('{"v":1}')
+
+        // B's wall clock is 3 s behind A's, but its write is stamped from the row it holds: same wall, next counter.
+        const stamp = nextStamp(
+            { wall: 4_000, counter: 0, nodeId: 'A' },
+            1_000,
+            'B'
+        )
+        expect(stamp).toEqual({ wall: 4_000, counter: 1, nodeId: 'B' })
+        await b.signedSetting('node.doors', '{"v":2}', {
+            updatedAt: stamp.wall,
+            counter: stamp.counter,
+        })
+
+        // B answers A's exchange with its own view, as the websocket would.
+        const bView = await b.run(
+            new RosterGossip.live().exchange(
+                rosterView({
+                    nodeId: 'Z',
+                    address: 'ws://z',
+                    overlay: null,
+                    labels: {},
+                    signingKey: '',
+                    freshLinks: [],
+                })
+            )
+        )
+        await a.run(new RosterGossip.live().exchange(bView))
+
+        expect(await readSetting(a, 'node.doors')).toBe('{"v":2}')
+    })
+
+    it('drops an expired operator admission on ingest, exactly like a revoked member', async () => {
+        const b = meshFixture({ nodeId: 'B', now: 1_000, advertise: 'ws://b' })
+        await b.run(
+            Effect.flatMap(AgentStore, (store) =>
+                store.putAdmission({
+                    nodeId: 'B',
+                    kind: 'operator',
+                    scope: ['mesh'],
+                    issuedAt: 0,
+                    expiresAt: 500,
+                    issuer: 'A',
+                })
+            )
+        )
+        const a = meshFixture({
+            nodeId: 'A',
+            now: 1_000,
+            addresses: { 'ws://b': linkInto(b) },
+        })
+
+        await a.run(new RosterGossip.live().seed('ws://b'))
+
+        // The guest's own view arrived, and every member refused it on the deadline it carries.
+        expect(await knownNodes(a)).toEqual([])
+    })
+
+    it('publishes a live operator admission with its scope, and derives the expiry in the audit', async () => {
+        const b = meshFixture({ nodeId: 'B', now: 1_000, advertise: 'ws://b' })
+        await b.run(
+            Effect.flatMap(AgentStore, (store) =>
+                store.putAdmission({
+                    nodeId: 'B',
+                    kind: 'operator',
+                    scope: ['console'],
+                    issuedAt: 100,
+                    expiresAt: 5_000,
+                    issuer: 'A',
+                })
+            )
+        )
+        const a = meshFixture({
+            nodeId: 'A',
+            now: 1_000,
+            addresses: { 'ws://b': linkInto(b) },
+        })
+
+        await a.run(new RosterGossip.live().seed('ws://b'))
+        const live = await a.run(new RosterGossip.live().admissions())
+
+        expect(await knownNodes(a)).toEqual(['B'])
+        expect(live.admissions).toContainEqual({
+            nodeId: 'B',
+            kind: 'operator',
+            scope: ['console'],
+            issuedAt: 100,
+            expiresAt: 5_000,
+            issuer: 'A',
+        })
+        expect(live.events).toEqual([])
+
+        // Once the deadline passes, the same admission is still listed (the trail says what was true) but the expiry
+        // is derived from `expiresAt`, so it appears without anyone writing an entry.
+        await a.run(
+            Effect.flatMap(AgentStore, (store) =>
+                store.putAdmission({
+                    nodeId: 'A',
+                    kind: 'operator',
+                    scope: ['mesh'],
+                    issuedAt: 0,
+                    expiresAt: 500,
+                    issuer: 'A',
+                })
+            )
+        )
+        const expired = await a.run(new RosterGossip.live().admissions())
+        expect(expired.admissions).toContainEqual({
+            nodeId: 'A',
+            kind: 'operator',
+            scope: ['mesh'],
+            issuedAt: 0,
+            expiresAt: 500,
+            issuer: 'A',
+        })
+        expect(expired.events).toContainEqual({
+            at: 500,
+            action: 'expire',
+            subject: 'A',
+            actor: 'system',
         })
     })
 })

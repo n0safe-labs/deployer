@@ -1,14 +1,22 @@
 import { Context, Effect } from 'effect'
 
+import { isAgentDraining } from '@deployer/mesh-client'
+
 import { AgentStore, type AgentStoreError } from '../local/agent-store'
 import { NodeAgents } from '../modules/mesh/services/node-agents.service'
 import { NodeIdentity } from '../modules/mesh/services/node-identity.service'
 import { RelayMetrics } from '../modules/mesh/services/relay-metrics.service'
 import { AdvertisedAddress } from '../modules/mesh/services/roster-gossip.service'
 
-import { chooseEndpoint, discoverReflexiveAddress } from './endpoint-discovery'
+import {
+    type ReflexiveCandidate,
+    chooseEndpoint,
+    discoverReflexiveEndpoint,
+    judgeDeclaredAddresses,
+} from './endpoint-discovery'
 import { lanAddresses } from './host-addresses'
 import {
+    MESH_REVOKED_SECRET,
     OVERLAY_PREFIX_LENGTH,
     OVERLAY_SALT_SECRET,
     OVERLAY_SELF_SECRET,
@@ -16,8 +24,9 @@ import {
     WIREGUARD_KEEPALIVE_SECONDS,
     WIREGUARD_PRIVATE_KEY_SECRET,
     WIREGUARD_PUBLIC_KEY_SECRET,
+    type OverlayAdmission,
     type OverlaySelf,
-    settleOverlayAddress,
+    admitOverlayAddress,
 } from './overlay'
 import { RelayForwarder } from './relay-forwarder'
 import { RELAY_MTU, chooseRelay, relayedEndpoint } from './relay-plan'
@@ -48,8 +57,85 @@ export class OverlaySettings extends Context.Service<
 /** A reflexive lookup is best-effort and off the critical path only barely: a pass must not wait on the internet. */
 const REFLEXIVE_TIMEOUT_MS = 2_000
 
-/** The last address a STUN server answered with: a flaky server must not drop the endpoint on a later pass. */
-let cachedReflexive: string | null = null
+/** The last endpoint a STUN server answered with: a flaky server must not drop the endpoint on a later pass. */
+let cachedReflexive: ReflexiveCandidate | null = null
+
+/** Declared addresses already reported as not-this-node: the pass runs every few seconds and must not flood the log. */
+const refusedDeclared = new Set<string>()
+
+/** A failed STUN lookup is retried after this long, not on every pass: a dead server must not stall each convergence. */
+const REFLEXIVE_RETRY_MS = 60_000
+let reflexiveRetryAt = 0
+
+/**
+ * The endpoint this node advertises, discovered rather than only configured.
+ *
+ * STUN is asked when its answer can change the decision: no other source names an endpoint, or a declared address is not
+ * on this host, so only the NAT's answer can vouch for it. A node with a usable local address never waits on the
+ * internet, and a cached answer survives a server that stops answering.
+ *
+ * A declared address that neither an interface nor STUN vouches for is refused here (NET-057) instead of being
+ * advertised: peers would dial a machine that is not this node, and the node would lose its link with no visible cause.
+ */
+const chooseSelfEndpoint = Effect.fn('WireguardTick.chooseSelfEndpoint')(
+    function* (advertisedUrl: string, settings: OverlaySettings['Service']) {
+        const lan = lanAddresses()
+        const unconfirmed = settings.declared.filter(
+            (address) => !lan.includes(address)
+        )
+        const needsReflexive =
+            chooseEndpoint({
+                advertisedUrl,
+                declared: [],
+                lan,
+                reflexive: null,
+                listenPort: settings.listenPort,
+            }) === null
+        const wanted = unconfirmed.length > 0 || needsReflexive
+
+        let reflexive = cachedReflexive
+        if (
+            wanted &&
+            settings.stunServers.length > 0 &&
+            reflexive === null &&
+            Date.now() >= reflexiveRetryAt
+        ) {
+            reflexiveRetryAt = Date.now() + REFLEXIVE_RETRY_MS
+            reflexive = yield* Effect.promise(() =>
+                discoverReflexiveEndpoint(
+                    settings.stunServers,
+                    settings.listenPort,
+                    REFLEXIVE_TIMEOUT_MS
+                ).catch(() => null)
+            )
+            if (reflexive !== null) cachedReflexive = reflexive
+        }
+
+        const verdicts = judgeDeclaredAddresses({
+            declared: settings.declared,
+            lan,
+            reflexive: reflexive?.address ?? null,
+        })
+        for (const verdict of verdicts) {
+            if (verdict.accepted || refusedDeclared.has(verdict.address))
+                continue
+            refusedDeclared.add(verdict.address)
+            yield* Effect.logWarning(
+                `Refusing declared address ${verdict.address}: STUN reports ${reflexive?.address ?? 'nothing'} for this node, so the declared address belongs to another host`
+            )
+        }
+
+        return chooseEndpoint({
+            advertisedUrl,
+            declared: verdicts
+                .filter((verdict) => verdict.accepted)
+                .map((verdict) => verdict.address),
+            lan,
+            reflexive,
+            listenPort: settings.listenPort,
+        })
+    }
+)
 
 export type WireguardConvergence =
     | {
@@ -58,7 +144,10 @@ export type WireguardConvergence =
           readonly peers: number
           readonly salt: number
       }
-    | { readonly applied: false; readonly reason: 'no-keys' | 'no-endpoint' }
+    | {
+          readonly applied: false
+          readonly reason: 'no-keys' | 'no-endpoint' | 'revoked'
+      }
 
 /**
  * The endpoint this node advertises, discovered rather than only configured.
@@ -69,7 +158,7 @@ export type WireguardConvergence =
 const chooseSelfEndpoint = Effect.fn('WireguardTick.chooseSelfEndpoint')(
     function* (advertisedUrl: string, settings: OverlaySettings['Service']) {
         const lan = lanAddresses()
-        const pick = (reflexive: string | null) =>
+        const pick = (reflexive: ReflexiveCandidate | null) =>
             chooseEndpoint({
                 advertisedUrl,
                 declared: settings.declared,
@@ -82,8 +171,9 @@ const chooseSelfEndpoint = Effect.fn('WireguardTick.chooseSelfEndpoint')(
         if (local !== null || settings.stunServers.length === 0) return local
 
         const reflexive = yield* Effect.promise(() =>
-            discoverReflexiveAddress(
+            discoverReflexiveEndpoint(
                 settings.stunServers,
+                settings.listenPort,
                 REFLEXIVE_TIMEOUT_MS
             ).catch(() => null)
         )
@@ -116,17 +206,96 @@ export class WireguardTick extends Context.Service<
             | RelayForwarder
             | RelayMetrics
         >
+        /**
+         * Settle this node's overlay address against the roster as it stands now (NET-059), starting from `startSalt` or
+         * from the stored salt, and persist the salt it lands on. The join path calls this so a collision is retried when
+         * the node joins, not only on the next pass.
+         */
+        readonly admit: (
+            startSalt?: number
+        ) => Effect.Effect<
+            OverlayAdmission,
+            AgentStoreError,
+            AgentStore | NodeIdentity | NodeAgents
+        >
+        /**
+         * The operator's "retry admission" (NET-059): abandon the current salt and settle from the next one, so a node
+         * stuck on an address a lower id holds (or whose peer has not gossiped yet) gets a different address. The next
+         * overlay pass applies it to the interface.
+         */
+        readonly retryAdmission: () => Effect.Effect<
+            OverlayAdmission,
+            AgentStoreError,
+            AgentStore | NodeIdentity | NodeAgents
+        >
     }
 >()('node-agent/WireguardTick') {
     static readonly live = class WireguardTickImpl {
-        convergeOnce() {
+        admit(startSalt?: number) {
             return Effect.gen(function* () {
+                const store = yield* AgentStore
+                const identity = yield* NodeIdentity
+                const agents = yield* NodeAgents
+
+                const stored = Number(
+                    yield* store.secret(OVERLAY_SALT_SECRET)
+                )
+                const current = Number.isFinite(stored) ? stored : 0
+                const taken = new Map(
+                    (yield* agents.known()).flatMap((agent) =>
+                        agent.nodeId !== identity.nodeId &&
+                        agent.overlay !== null
+                            ? [
+                                  [
+                                      agent.nodeId,
+                                      agent.overlay.meshAddress,
+                                  ] as const,
+                              ]
+                            : []
+                    )
+                )
+
+                const admission = admitOverlayAddress(
+                    identity.nodeId,
+                    startSalt ?? current,
+                    taken
+                )
+                if (admission.salt !== current || !Number.isFinite(stored))
+                    yield* store.putSecret(
+                        OVERLAY_SALT_SECRET,
+                        String(admission.salt)
+                    )
+                return admission
+            })
+        }
+
+        retryAdmission() {
+            return Effect.gen({ self: this }, function* () {
+                const store = yield* AgentStore
+                const stored = Number(
+                    yield* store.secret(OVERLAY_SALT_SECRET)
+                )
+                const current = Number.isFinite(stored) ? stored : 0
+                return yield* this.admit(current + 1)
+            })
+        }
+
+        convergeOnce() {
+            return Effect.gen({ self: this }, function* () {
                 const store = yield* AgentStore
                 const driver = yield* WireguardDriver
                 const identity = yield* NodeIdentity
                 const agents = yield* NodeAgents
                 const advertised = yield* AdvertisedAddress
                 const settings = yield* OverlaySettings
+
+                // NET-062: a revoked member never brings the overlay back. The gossip pass sets this flag when the
+                // replicated roster carries this node's own block; the pass that reads it removes the interface. A
+                // restarted agent reads the same flag, so the teardown survives the process.
+                if ((yield* store.secret(MESH_REVOKED_SECRET)) !== undefined) {
+                    yield* driver.removeInterface()
+                    return { applied: false, reason: 'revoked' } as const
+                }
 
                 const endpoint = yield* chooseSelfEndpoint(
                     advertised.address,
@@ -166,44 +335,35 @@ export class WireguardTick extends Context.Service<
                 const known = yield* agents.known()
                 const others = known.flatMap((agent) =>
                     agent.nodeId !== identity.nodeId && agent.overlay !== null
-                        ? [{ nodeId: agent.nodeId, overlay: agent.overlay }]
+                        ? [
+                              {
+                                  nodeId: agent.nodeId,
+                                  overlay: agent.overlay,
+                                  labels: agent.labels,
+                              },
+                          ]
                         : []
                 )
-                const taken = new Map(
-                    others.map((agent) => [
-                        agent.nodeId,
-                        agent.overlay.meshAddress,
-                    ])
-                )
-
-                const storedSalt = Number(
-                    yield* store.secret(OVERLAY_SALT_SECRET)
-                )
-                const salt = Number.isFinite(storedSalt) ? storedSalt : 0
-                const settled = settleOverlayAddress(
-                    identity.nodeId,
-                    salt,
-                    taken
-                )
-                if (settled.salt !== salt)
-                    yield* store.putSecret(
-                        OVERLAY_SALT_SECRET,
-                        String(settled.salt)
-                    )
+                const settled = yield* this.admit()
 
                 // NET-073: a peer this node cannot reach directly is dialled through a member that is fresh to both.
                 // The candidate set is every other known member; `chooseRelay` refuses chains and picks by node id.
+                // NET-047: a member draining for an agent replacement is never a relay — it may lose its process (not
+                // its interface) mid-call, and a relay that disappears takes the relayed path with it.
                 const freshById = new Map(
                     known.map((agent) => [agent.nodeId, agent.freshLinks])
                 )
-                const candidates = others.map((agent) => ({
-                    nodeId: agent.nodeId,
-                    meshAddress: agent.overlay.meshAddress,
-                    freshLinks: freshById.get(agent.nodeId) ?? [],
-                }))
+                const candidates = others
+                    .filter((agent) => !isAgentDraining(agent.labels))
+                    .map((agent) => ({
+                        nodeId: agent.nodeId,
+                        meshAddress: agent.overlay.meshAddress,
+                        freshLinks: freshById.get(agent.nodeId) ?? [],
+                    }))
+                // Using a relay and serving as one are separate roles: a member that does not forward for others still
+                // dials an unreachable peer through one. Coupling them left such a node with a silently dead link.
                 const relayed = new Map<string, string>()
                 for (const agent of others) {
-                    if (!settings.relayForwarder) break
                     const relay = chooseRelay({
                         selfId: identity.nodeId,
                         targetId: agent.nodeId,

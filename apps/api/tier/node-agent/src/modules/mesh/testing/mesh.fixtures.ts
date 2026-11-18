@@ -17,9 +17,12 @@ import {
     agentLinkFactoryOver,
 } from '../services/agent-link-factory.service'
 import { AgentLoad } from '../services/agent-load.service'
+import { AuditTrail } from '../services/audit-trail.service'
+import { RosterCheckpoints } from '../services/roster-checkpoints.service'
 import { MeshBroker } from '../services/broker.service'
 import { CredentialRotation } from '../services/credential-rotation.service'
 import { MeshDirectory } from '../services/directory.service'
+import { MeshDns } from '../services/mesh-dns.service'
 import { JoinTokens } from '../services/join-tokens.service'
 import { KeyHints } from '../services/key-hints.service'
 import { LeaseSigner, leaseSignerOver } from '../services/lease-signer.service'
@@ -27,6 +30,8 @@ import { MeshClock } from '../services/mesh-clock.service'
 import { NodeAgents } from '../services/node-agents.service'
 import { NodeIdentity } from '../services/node-identity.service'
 import { PendingSeeds } from '../services/pending-seeds.service'
+import { AgentMetrics } from '../../../observability/agent-metrics.service'
+import { NodeState } from '../../node/services/node-state.service'
 import {
     RelayMetrics,
     type RelayMetricsShape,
@@ -47,6 +52,12 @@ import {
     GossipSettings,
     RosterGossip,
 } from '../services/roster-gossip.service'
+import { WireguardTick } from '../../../network/wireguard-tick.service'
+import {
+    WireguardDriver,
+    type WireguardDriverShape,
+} from '../../../network/wireguard.service'
+import { SettingSigner } from '../services/setting-signer.service'
 
 import type { ReplicaRecord } from '../rules/replica-record'
 import type { ClientContext, ClientLink } from '@orpc/client'
@@ -56,6 +67,7 @@ export type MeshServices =
     | NodeIdentity
     | MeshClock
     | MeshDirectory
+    | MeshDns
     | KeyHints
     | MeshBroker
     | MeshRelay
@@ -78,6 +90,13 @@ export type MeshServices =
     | NodeLabels
     | RosterAuthority
     | RosterQuorum
+    | WireguardTick
+    | WireguardDriver
+    | AuditTrail
+    | SettingSigner
+    | RosterCheckpoints
+    | AgentMetrics
+    | NodeState
 
 export const LEASE_SECRET = 'mesh-fixture-secret-of-at-least-32-characters'
 
@@ -114,8 +133,12 @@ export function meshFixture(
         overlays?: Record<string, AgentOverlay | null>
         /** The link to each other node's agent. A node listed here is already known, with this fake transport. */
         nodes?: Record<string, Link>
-        /** How many peers one gossip round reaches, and how long one exchange may take. Defaults to the agent's settings. */
-        gossip?: { readonly fanout?: number; readonly callTimeoutMs?: number }
+        /** How many peers one gossip round reaches, how long one exchange may take, and the roster TTL. */
+        gossip?: {
+            readonly fanout?: number
+            readonly callTimeoutMs?: number
+            readonly agentTtlMs?: number
+        }
         /** The agent a link to each address reaches: how this agent connects to an agent it learned of by address. */
         addresses?: Record<string, Link>
         /** Where this agent says it can be reached. */
@@ -132,6 +155,8 @@ export function meshFixture(
         }>
         /** The relay's deployment settings: hops, next-hop attempts, and how long a dead link is remembered. */
         relay?: Partial<RelaySettingsShape>
+        /** The kernel side: an overlay ticker test injects a fake; a gossip test asserts the revoked flag (NET-062). */
+        wireguard?: WireguardDriverShape
     } = {}
 ) {
     const clock = { now: options.now ?? 1_000 }
@@ -161,6 +186,7 @@ export function meshFixture(
                     address: `ws://${nodeId}`,
                     overlay: options.overlays?.[nodeId] ?? null,
                     labels: {},
+                    signingKey: '',
                     freshLinks: [],
                 },
             ])
@@ -242,21 +268,90 @@ export function meshFixture(
         )
         .pipe(
             Context.add(NodeLabels, new NodeLabels.live()),
+            Context.add(MeshDns, new MeshDns.live()),
             Context.add(GossipSettings, {
                 fanout:
                     options.gossip?.fanout ?? new GossipSettings.live().fanout,
                 callTimeoutMs:
                     options.gossip?.callTimeoutMs ??
                     new GossipSettings.live().callTimeoutMs,
+                agentTtlMs:
+                    options.gossip?.agentTtlMs ??
+                    new GossipSettings.live().agentTtlMs,
             }),
             Context.add(RelaySettings, relaySettings),
             Context.add(RelayMetrics, metrics),
             Context.add(RosterAuthority, new RosterAuthority.live()),
-            Context.add(RosterQuorum, new RosterQuorum.live())
+            Context.add(RosterQuorum, new RosterQuorum.live()),
+            Context.add(AuditTrail, new AuditTrail.live()),
+            Context.add(AgentMetrics, new AgentMetrics.live()),
+            Context.add(NodeState, new NodeState.live()),
+            Context.add(RosterCheckpoints, new RosterCheckpoints.live()),
+            Context.add(SettingSigner, new SettingSigner.live()),
+            Context.add(
+                WireguardDriver,
+                options.wireguard ?? WireguardDriver.observeOnly
+            ),
+            Context.add(WireguardTick, new WireguardTick.live())
         )
 
     const provide = <A, E>(effect: Effect.Effect<A, E, MeshServices>) =>
         Effect.provide(effect, context)
+
+    /**
+     * Signs a setting the way this agent's own write path does, WITHOUT storing it: a spec can produce a backdated,
+     * replayed or future-dated record on purpose and hand it to another agent in a view.
+     */
+    const signSetting = (
+        key: string,
+        value: string,
+        at: {
+            readonly updatedAt?: number
+            readonly counter?: number
+            readonly revision?: number
+            readonly writer?: string
+        } = {}
+    ) =>
+        Effect.runPromise(
+            provide(
+                Effect.gen(function* () {
+                    const signer = yield* SettingSigner
+                    return yield* signer.sign({
+                        key,
+                        value,
+                        updatedAt: at.updatedAt ?? clock.now,
+                        counter: at.counter ?? 0,
+                        revision: at.revision ?? 0,
+                        writer: at.writer ?? options.nodeId ?? 'A',
+                    })
+                })
+            )
+        )
+
+    /** Signs and stores a setting, as the agent's own write path does. */
+    const signedSetting = async (
+        key: string,
+        value: string,
+        at: Parameters<typeof signSetting>[2] = {}
+    ) => {
+        const setting = await signSetting(key, value, at)
+        await Effect.runPromise(
+            provide(
+                Effect.flatMap(AgentStore, (store) =>
+                    store.putSetting(
+                        setting.key,
+                        setting.value,
+                        setting.updatedAt,
+                        setting.writer,
+                        setting.signature,
+                        setting.counter,
+                        setting.revision
+                    )
+                )
+            )
+        )
+        return setting
+    }
 
     return {
         clock,
@@ -276,6 +371,10 @@ export function meshFixture(
                     Effect.runPromise(repository.upsert(record))
                 )
             ),
+        /** A signed setting, written at the stamp the test asks for. */
+        signedSetting,
+        /** A signed setting envelope only (not stored), for a view a test hands to another agent. */
+        signSetting,
         run: <A, E>(effect: Effect.Effect<A, E, MeshServices>) =>
             Effect.runPromise(provide(effect)),
         /** The effect's success as `{ value }` or its typed failure as `{ error }`. */

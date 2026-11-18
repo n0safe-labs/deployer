@@ -12,7 +12,10 @@ function store(overrides: Record<string, unknown> = {}) {
         read: vi.fn((_key: string, _schema: unknown, fallback: unknown) =>
             Effect.succeed(fallback)
         ),
-        write: vi.fn((_key: string, _value: unknown) => Effect.void),
+        readEntry: vi.fn(() => Effect.succeed(null)),
+        write: vi.fn((_key: string, _value: unknown, _revision: unknown) =>
+            Effect.void
+        ),
         ...overrides,
     }
     return { settings, store: new EdgeStateStore.live(settings as never) }
@@ -36,11 +39,15 @@ describe('EdgeStateStore', () => {
     it('validates before writing, and clears with null so the removal replicates', async () => {
         const t = store()
         await Effect.runPromise(t.store.write('p', schema, { tunnelId: 't1' }))
-        expect(t.settings.write).toHaveBeenCalledWith('edge.p', {
-            tunnelId: 't1',
-        })
+        expect(t.settings.write).toHaveBeenCalledWith(
+            'edge.p',
+            {
+                tunnelId: 't1',
+            },
+            null
+        )
         await Effect.runPromise(t.store.clear('p'))
-        expect(t.settings.write).toHaveBeenLastCalledWith('edge.p', null)
+        expect(t.settings.write).toHaveBeenLastCalledWith('edge.p', null, null)
     })
 
     it('fails with EdgeStateFailure for an invalid value (nothing is written) and for a cluster that refuses the write', async () => {

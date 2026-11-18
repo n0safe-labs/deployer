@@ -21,6 +21,20 @@ export type ServiceReadinessPort = {
 export const SERVICE_READINESS = Symbol('api-server:service-readiness')
 
 /**
+ * The phase a process is in when it is shutting down.
+ *
+ * Distinct from readiness on purpose: "not ready yet" means come back later, "draining" means do not come back — the
+ * work is already there and the process is finishing it. A node agent reports it so the load balancer stops sending new
+ * calls while the ones in flight drain.
+ */
+export type ServiceDrainPort = {
+    readonly draining: boolean
+}
+
+/** DI token for {@link ServiceDrainPort}. Optional: only a process with long-lived work in flight binds it. */
+export const SERVICE_DRAIN = Symbol('api-server:service-drain')
+
+/**
  * The probes, as a module a service imports.
  *
  * ── WHY THE READINESS PROVIDER IS OPTIONAL ──────────────────────────────────
@@ -47,7 +61,10 @@ export class ServiceHealthController {
     constructor(
         @Optional()
         @Inject(SERVICE_READINESS)
-        private readonly readiness: ServiceReadinessPort | null
+        private readonly readiness: ServiceReadinessPort | null,
+        @Optional()
+        @Inject(SERVICE_DRAIN)
+        private readonly drain: ServiceDrainPort | null = null
     ) {}
 
     /**
@@ -72,6 +89,14 @@ export class ServiceHealthController {
      */
     @Get('ready')
     async ready(@Res() res: Response): Promise<void> {
+        // ── DRAINING IS ITS OWN ANSWER ────────────────────────────────────────
+        // A process that is finishing the work it already accepted is not "ready" (no new call should start here) and
+        // is not "not-ready" either (it is not waiting for a dependency): the orchestrator and the operator need to
+        // tell those apart, so the body names the phase and the status is 503 for both.
+        if (this.drain?.draining === true) {
+            res.status(503).json({ status: 'draining' })
+            return
+        }
         // ── WHY THIS FALLBACK IS `true`, AND WHY IT IS NO LONGER A LIE ───────
         // `?? true` only applies when nothing bound `SERVICE_READINESS` — i.e. an
         // app that declared no dependencies, so there is nothing to prove.

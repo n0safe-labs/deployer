@@ -118,9 +118,9 @@ describe('serviceLink', () => {
             agent,
             service: 'project',
             contract,
+            // The spec's replica answers on loopback; production replicas answer in the swarm's overlay.
+            swarmCidr: '127.0.0.0/8',
         })
-
-        // Nothing listens there, so the direct call fails; what matters is that it was tried and the failure is the caller's.
         await expect(
             link.call(['crud', 'findById'], {}, { context: {} })
         ).rejects.toBeDefined()

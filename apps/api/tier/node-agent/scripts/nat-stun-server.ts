@@ -5,11 +5,14 @@
  * running it inside `wan` on two addresses is enough to ask a NAT two questions from ONE client socket: a full-cone
  * and a port-restricted NAT answer with the same mapped port, a symmetric NAT with a different one.
  *
- * Usage: `bun nat-stun-server.ts [port]`
+ * Usage: `bun nat-stun-server.ts [port] [bindAddress]`
  */
 import { createSocket } from 'node:dgram'
 
 const PORT = Number(process.argv[2] ?? 34_780)
+// Bind the address the client dials, not 0.0.0.0: a wildcard socket answers with the interface's primary address,
+// so a second server on another address of the same interface would look like the first and the probe would reject it.
+const BIND = process.argv[3] ?? '0.0.0.0'
 const MAGIC_COOKIE = 0x2112a442
 const BINDING_REQUEST = 0x0001
 const BINDING_SUCCESS = 0x0101
@@ -40,7 +43,7 @@ socket.on('message', (message, rinfo) => {
     socket.send(response, rinfo.port, rinfo.address)
 })
 
-socket.bind(PORT, '0.0.0.0', () => {
+socket.bind(PORT, BIND, () => {
     const bound = socket.address()
     console.log(`stun server on ${String(bound.address)}:${String(bound.port)}`)
 })

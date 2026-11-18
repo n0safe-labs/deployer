@@ -6,6 +6,9 @@ on:
   push:
     branches: [main, rewrite-v3]
   pull_request:
+  # NET-099: the NAT traversal e2e is privileged and scheduled, not part of every PR.
+  schedule:
+    - cron: '0 4 * * *'
   # The prod handover E2E is opt-in (see `e2e-prod`): dispatch this workflow with
   # the `DEPLOYER_E2E_PROD` repository variable set to run it.
   workflow_dispatch:
@@ -97,6 +100,26 @@ jobs:
           args: >-
             -color .github/workflows/ci.yml
             .github/workflows-disabled/deploy.yml.disabled
+
+  # NET-099: real NAT traversal under Linux netns + iptables for cone, port-restricted and symmetric NAT. Asserts the
+  # STUN candidate port per profile, the agent's link/relay planning over the observed mapping, that a stranger's
+  # datagram is filtered everywhere but a full-cone NAT, and that the relay fallback is reachable on every profile.
+  # Privileged and too slow for every PR: main pushes, the nightly schedule and manual dispatch.
+  nat-e2e:
+    name: nat-e2e
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: NAT e2e (cone, port-restricted, symmetric)
+        run: |
+          sudo env "PATH=${PATH}" "HOME=${HOME}" "BUN=$(command -v bun)" \
+            NAT_E2E_REQUIRE_ROOT=1 NAT_PROFILE=all \
+            bash apps/api/tier/node-agent/scripts/nat-e2e.sh
 
   # Working-tree secret scan. The full-history scan waits for the approved
   # history rewrite in OPS-001; running it now would fail on the removed file

@@ -71,6 +71,7 @@ function ops(
                 Effect.provideService(GossipSettings, {
                     fanout: 0,
                     callTimeoutMs: 50,
+                    agentTtlMs: 60_000,
                 })
                 // The fakes need nothing from the link factory, the store or the identity: those requirements are only types here.
             ) as unknown as Effect.Effect<

@@ -293,7 +293,30 @@ class ServicesTierProvisionerImpl {
             containerLabels: {},
             mounts: this.appMounts(app.name),
             networks: [{ target: overlay, aliases: [app.name] }],
-            healthcheck: null,
+            // ── LIVENESS OF THIS APP, NOT OF THE TIER ─────────────────────────────
+            // `/health` is registered on Express BEFORE Nest boots (see `mountLiveness`), so it answers from the moment
+            // the port is bound and a slow module graph is not a dead process. `/health/ready` is deliberately NOT used:
+            // it stays 503 until the app's own dependencies pass, and the BFF's aggregate (`/health/platform/ready`) is
+            // 503 whenever ANY service is down — health-checking either would fail and roll back a service for a
+            // neighbour's fault. The engine needs a health state at all so an update can roll back a task that starts
+            // but cannot serve, instead of counting it as a successful rollout.
+            healthcheck: {
+                test: [
+                    'CMD',
+                    'wget',
+                    '--no-verbose',
+                    '--tries=1',
+                    '--spider',
+                    `http://127.0.0.1:${String(app.port)}/health`,
+                ],
+                intervalMs: 10_000,
+                timeoutMs: 5_000,
+                retries: 3,
+                startPeriodMs: 30_000,
+            },
+            // start-first + rollback: the replacement starts before the old task stops, and the engine restores the
+            // previous task when the new one does not come up. `parallelism: 1` keeps the tier convergent one app at a
+            // time instead of rolling every failed image at once.
             updateConfig: {
                 parallelism: 1,
                 delayMs: 0,

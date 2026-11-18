@@ -142,7 +142,18 @@ export const meshMemberViewSchema = z.object({
     labels: z.record(z.string(), z.string()),
     /** Addresses peers may try to reach it on (LAN, declared, STUN-reflexive). */
     endpoints: z.array(z.object({ kind: z.string(), address: z.string() })),
-    /** `self` for the node answering; `direct` when a WireGuard handshake is fresh. */
+    /**
+     * When the agent answering last completed an exchange with this member, or null when it only knows of it through
+     * someone else. Absent on an older server: then the roster is all it has (NET-072).
+     */
+    lastSeenAt: z.string().nullable().optional(),
+    /** The member has not answered within the roster window: still listed, but not evidence of a live node. */
+    stale: z.boolean().optional(),
+    /**
+     * `self` for the node answering; `direct` when a WireGuard handshake is fresh and the peer is not relayed;
+     * `relay` when the agent plans the peer through another member's UDP relay (degraded until an end-to-end relay
+     * path is proven); `trying` when the last handshake is stale; `passive` when the peer has not dialled us yet.
+     */
     link: z.object({
         path: z.enum(['self', 'direct', 'trying', 'relay', 'passive']),
         endpoint: z.string().nullable(),
@@ -197,6 +208,13 @@ export const ingressStateSchema = z.object({
     /** The mesh as seen by the agent on the node serving this request. */
     mesh: z.object({
         available: z.boolean(),
+        /**
+         * One state for the mesh itself: `unavailable` when the agent did not answer, `degraded` when it answered but
+         * the overlay is not up or a member went stale, `healthy` otherwise. Absent on an older server.
+         */
+        health: z
+            .enum(['healthy', 'degraded', 'unavailable'])
+            .optional(),
         clusterId: z.string().nullable(),
         cidr: z.string().nullable(),
         address: z.string().nullable(),

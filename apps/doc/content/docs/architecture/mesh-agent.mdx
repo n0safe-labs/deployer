@@ -56,7 +56,10 @@ flowchart LR
 One network door and two unix sockets, three trust levels:
 
 - **The peer door** is the agent's HTTP port, with a websocket at `/mesh/ws`. It serves the other agents and is
-  guarded by the swarm's credential, checked when the socket is opened. It never serves the `node` router.
+  guarded by the swarm's credential, checked when the socket is opened. It never serves the `node` router. It binds
+  **one** interface (`NODE_AGENT_BIND_ADDRESS`): the deployment pins the node's LAN address, or its overlay address to
+  keep the door behind WireGuard; unset serves loopback, and the wildcard is never used. A plaintext address outside the
+  overlay is refused at boot unless the deployment sets `NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true` (F-04).
 - **The service door** is a unix socket (`run/agent.sock` in the agent's data directory, overridable with
   `NODE_AGENT_SOCKET`). It is an **allowlist** (`SERVICE_DOOR_PROCEDURES` in
   `apps/api/tier/node-agent/src/transport/service-door.ts:14`): registry, relay, credential verification, roster
@@ -295,10 +298,13 @@ flowchart TD
   clocks must be kept in sync.
 - **Environment variables are dev-only.** `MESH_NODE_ID`, `NODE_AGENT_SECRET`, `MESH_SEEDS` and `MESH_ADVERTISE_URL` let
   a developer or a test pin a value or form a stack without a token. A real node sets none of them.
-- **Deployment variables.** `NODE_AGENT_BIND_ADDRESS` binds the peer door to the node's LAN/overlay address instead of
-  every interface; `NODE_AGENT_DOCKER_SOCKET` and `NODE_AGENT_STATE_DIR` say where the engine socket and the WireGuard
-  config live. `node.status.advertiseAddress` is the address this agent advertises, and every tier replica advertises
-  `ws://<that host>:<its port>/mesh/ws` (`MESH_ADVERTISE_URL`), which is what makes a replica resolvable by name.
+- **Deployment variables.** `NODE_AGENT_BIND_ADDRESS` pins the peer door to one interface: unset serves loopback, or the
+  host's LAN address when the deployment sets `NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true`; the node's overlay address
+  (`10.88.x.y`) puts the door behind WireGuard and needs `MESH_AGENT_DATAPLANE=wireguard`. The wildcard is refused, and
+  with it any non-loopback address the deployment did not explicitly allow. `NODE_AGENT_DOCKER_SOCKET` and
+  `NODE_AGENT_STATE_DIR` say where the engine socket and the WireGuard config live. `node.status.advertiseAddress` is the
+  address this agent advertises, and every tier replica advertises `ws://<that host>:<its port>/mesh/ws`
+  (`MESH_ADVERTISE_URL`), which is what makes a replica resolvable by name.
 
 ## Adding a node to a fleet
 

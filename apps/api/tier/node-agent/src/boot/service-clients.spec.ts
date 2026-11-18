@@ -114,6 +114,8 @@ describe('service clients over the mesh', () => {
                     service,
                     contract: boundContract,
                     headers: () => ({ cookie }),
+                    // Everything in this spec answers on loopback, which is the prefix it admits.
+                    swarmCidr: '127.0.0.0/8',
                 }),
         })
     }, 60_000)

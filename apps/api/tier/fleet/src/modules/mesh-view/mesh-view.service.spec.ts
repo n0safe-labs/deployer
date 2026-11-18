@@ -69,8 +69,8 @@ describe('MeshView', () => {
         )
 
         expect((await Effect.runPromise(service.peers())).items).toEqual([
-            { nodeId: 'node-a', address: 'a:1', local: true },
-            { nodeId: 'node-b', address: 'b:1', local: false },
+            { nodeId: 'node-a', address: 'a:1', local: true, version: '' },
+            { nodeId: 'node-b', address: 'b:1', local: false, version: '' },
         ])
     })
 
@@ -96,6 +96,7 @@ describe('MeshView', () => {
             nodeId: platformId,
             address: 'a:1',
             local: true,
+            version: '',
         })
         const snapshot = await Effect.runPromise(service.snapshot())
         expect(snapshot.nodes[0]?.nodeId).toBe(platformId)
@@ -122,6 +123,75 @@ describe('MeshView', () => {
         )
     })
 
+    it('reports the current admission from node.status, and nothing when the agent predates it', async () => {
+        const service = meshViewOver(() =>
+            agentAnswering({
+                'node.status': {
+                    overlayAdmission: {
+                        salt: 2,
+                        address: '10.88.0.9',
+                        attempts: 3,
+                        admitted: false,
+                    },
+                },
+            })
+        )
+        expect(await Effect.runPromise(service.overlayAdmission())).toEqual({
+            salt: 2,
+            address: '10.88.0.9',
+            attempts: 3,
+            admitted: false,
+        })
+
+        const older = meshViewOver(() =>
+            agentAnswering({ 'node.status': {} })
+        )
+        expect(await Effect.runPromise(older.overlayAdmission())).toBeNull()
+
+        const none = meshViewOver(() => undefined)
+        expect(await Effect.runPromise(none.overlayAdmission())).toBeNull()
+    })
+
+    it('retries the overlay admission over the admin door and surfaces the attempt and outcome', async () => {
+        const serviceLink = agentAnswering({})
+        const adminLink = agentAnswering({
+            'node.retryOverlayAdmission': {
+                salt: 3,
+                address: '10.88.1.7',
+                attempts: 2,
+                admitted: true,
+            },
+        })
+        const service = meshViewOver(
+            () => serviceLink,
+            () => adminLink
+        )
+
+        expect(await Effect.runPromise(service.retryOverlayAdmission())).toEqual({
+            salt: 3,
+            address: '10.88.1.7',
+            attempts: 2,
+            admitted: true,
+        })
+        expect(adminLink.call).toHaveBeenCalledWith(
+            ['node', 'retryOverlayAdmission'],
+            {},
+            expect.anything()
+        )
+        expect(serviceLink.call).not.toHaveBeenCalled()
+    })
+
+    it('refuses a retry with no admin door instead of pretending it moved', async () => {
+        const service = meshViewOver(
+            () => agentAnswering({}),
+            () => undefined
+        )
+
+        expect(await failureOf(service.retryOverlayAdmission())).toBeInstanceOf(
+            FleetInvalid
+        )
+    })
+
     it('is a swarm of one without an agent', async () => {
         const service = meshViewOver(() => undefined)
 
@@ -129,6 +199,7 @@ describe('MeshView', () => {
             nodeId: 'alone',
             address: '',
             local: true,
+            version: '',
         })
         expect((await Effect.runPromise(service.snapshot())).replicas).toEqual(
             []
@@ -238,6 +309,33 @@ describe('MeshView', () => {
         })
     })
 
+    it('says the agent is unreachable in a snapshot instead of emitting nothing', async () => {
+        vi.useFakeTimers()
+        const answers: Record<string, unknown> = {
+            'roster.view': view,
+            'directory.snapshot': { replicas: [] },
+        }
+        const service = meshViewOver(() => agentAnswering(answers))
+        const topology = await Effect.runPromise(service.topology(1000))
+        const seen: (boolean | undefined)[] = []
+
+        const fiber = Effect.runFork(
+            Stream.runForEach(topology, (snapshot) =>
+                Effect.sync(() => seen.push(snapshot.available))
+            )
+        )
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(seen).toEqual([true])
+
+        // The agent process dies: the next tick is an explicit unavailable snapshot, not the end of the stream.
+        answers['roster.view'] = new Error('socket closed')
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(seen).toEqual([true, false])
+
+        fiber.interruptUnsafe()
+        vi.useRealTimers()
+    })
+
     it('sends a topology snapshot, and another only when something changed', async () => {
         vi.useFakeTimers()
         const answers: Record<string, unknown> = {
@@ -263,5 +361,149 @@ describe('MeshView', () => {
 
         fiber.interruptUnsafe()
         vi.useRealTimers()
+    })
+
+    it('issues an operator admission over the admin door, with the operator kind and its scope', async () => {
+        const serviceLink = agentAnswering({})
+        const adminLink = agentAnswering({
+            'roster.token': { token: 'guest', expiresAt: 99 },
+        })
+        const service = meshViewOver(
+            () => serviceLink,
+            () => adminLink
+        )
+
+        expect(
+            await Effect.runPromise(
+                service.issueAdmission({
+                    ttlMs: 14_400_000,
+                    scope: ['console'],
+                })
+            )
+        ).toEqual({ token: 'guest', expiresAt: 99 })
+        expect(adminLink.call).toHaveBeenCalledWith(
+            ['roster', 'token'],
+            {
+                ttlMs: 14_400_000,
+                nodeId: undefined,
+                kind: 'operator',
+                scope: ['console'],
+            },
+            expect.anything()
+        )
+        expect(serviceLink.call).not.toHaveBeenCalled()
+    })
+
+    it('lists admissions and their audit, and refuses to invent one without an agent', async () => {
+        const adminLink = agentAnswering({
+            'roster.admissions': {
+                admissions: [
+                    {
+                        nodeId: 'guest-1',
+                        kind: 'operator',
+                        scope: ['console'],
+                        issuedAt: 1,
+                        expiresAt: 2,
+                        issuer: 'node-a',
+                    },
+                ],
+                events: [
+                    {
+                        at: 1,
+                        action: 'issue',
+                        subject: 'token:t1',
+                        actor: 'node-a',
+                    },
+                ],
+            },
+        })
+        const service = meshViewOver(
+            () => agentAnswering({}),
+            () => adminLink
+        )
+
+        expect(await Effect.runPromise(service.listAdmissions())).toEqual({
+            admissions: [
+                {
+                    nodeId: 'guest-1',
+                    kind: 'operator',
+                    scope: ['console'],
+                    issuedAt: 1,
+                    expiresAt: 2,
+                    issuer: 'node-a',
+                },
+            ],
+            events: [
+                {
+                    at: 1,
+                    action: 'issue',
+                    subject: 'token:t1',
+                    actor: 'node-a',
+                },
+            ],
+        })
+
+        const standalone = meshViewOver(() => undefined)
+        expect(await Effect.runPromise(standalone.listAdmissions())).toEqual({
+            admissions: [],
+            events: [],
+        })
+    })
+
+    it('revokes an admission through the replicated block, over the admin door', async () => {
+        const adminLink = agentAnswering({
+            'roster.block': { blocked: ['guest-1'] },
+        })
+        const service = meshViewOver(
+            () => agentAnswering({}),
+            () => adminLink
+        )
+
+        expect(
+            await Effect.runPromise(service.revokeAdmission({ nodeId: 'guest-1' }))
+        ).toEqual({ blocked: ['guest-1'] })
+        expect(adminLink.call).toHaveBeenCalledWith(
+            ['roster', 'block'],
+            { nodeId: 'guest-1' },
+            expect.anything()
+        )
+    })
+
+    it('describes an invite without consuming it, and answers "nothing" rather than failing', async () => {
+        const adminLink = agentAnswering({
+            'roster.describeAdmission': {
+                admission: {
+                    kind: 'operator',
+                    scope: ['mesh'],
+                    expiresAt: 9,
+                    issuer: 'node-a',
+                },
+                address: 'ws://a:1',
+            },
+        })
+        const service = meshViewOver(
+            () => agentAnswering({}),
+            () => adminLink
+        )
+
+        expect(
+            await Effect.runPromise(service.describeAdmission({ token: 't' }))
+        ).toEqual({
+            admission: {
+                kind: 'operator',
+                scope: ['mesh'],
+                expiresAt: 9,
+                issuer: 'node-a',
+            },
+            address: 'ws://a:1',
+        })
+
+        const refusing = meshViewOver(
+            () => agentAnswering({}),
+            () => agentAnswering({ 'roster.describeAdmission': new Error('no') })
+        )
+        expect(
+            await Effect.runPromise(refusing.describeAdmission({ token: 'bad' }))
+        ).toEqual({ admission: null, address: null })
     })
 })

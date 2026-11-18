@@ -56,11 +56,20 @@ import { FleetInvalid } from '../../../core/fleet.errors'
 import { NodeAgentUnsupported } from '../reachability.errors'
 import { HostnamesPort, NodeAgentPort } from '../reachability.ports'
 
-import { EdgeDnsService } from './edge-dns.service'
+import { EdgeDnsService, type LaneDnsResult } from './edge-dns.service'
 import { isPubliclyResolvable, planLaneDnsRecords } from './lane-dns-plan'
+import { deriveMeshLink } from './mesh-link'
 
 /** Converge DNS on this cadence too: mesh addresses and public addresses change. */
 export const DNS_RECONCILE_INTERVAL_MS = 10 * 60_000
+
+/**
+ * How long a member may go without answering the agent before the roster calls it stale.
+ *
+ * Gossip runs every few seconds and reaches the whole roster in a few rounds, so a minute is generous. It is not a
+ * liveness proof (`NET-063`/`NET-087` own that): it only stops a listed member from being shown as active forever.
+ */
+export const MEMBER_STALE_MS = 60_000
 
 type MeshView = IngressState['mesh']
 
@@ -103,6 +112,12 @@ export type IngressEdgeServiceShape = {
         unknown,
         IngressEdgePorts
     >
+    /** The mesh as this node's agent sees it, without the lanes/edge/DNS reads `getState` also does. */
+    readonly mesh: () => Effect.Effect<
+        IngressState['mesh'],
+        never,
+        IngressEdgePorts
+    >
     /** Apply a partial lanes change; only the fields sent change. */
     readonly update: (
         input: UpdateIngressInput
@@ -118,10 +133,10 @@ export type IngressEdgeServiceShape = {
         memberId: string,
         reason: string
     ) => Effect.Effect<IngressState, unknown, IngressEdgePorts>
-    /** Converge the DNS records the lanes need. Never fails. */
+    /** Converge the DNS records the lanes need; returns what each record came to (empty when nothing could run). */
     readonly reconcileDns: (
         retired?: readonly RetiredDnsName[]
-    ) => Effect.Effect<void, never, IngressEdgePorts>
+    ) => Effect.Effect<readonly LaneDnsResult[], never, IngressEdgePorts>
 }
 
 /**
@@ -175,6 +190,10 @@ export class IngressEdgeService extends Context.Service<
      * The periodic DNS reconcile is `startIngressDnsReconciler`'s job: an instance has no lifetime of its own.
      */
     static readonly live = class IngressEdgeServiceImpl implements IngressEdgeServiceShape {
+        mesh(): ReturnType<IngressEdgeServiceShape['mesh']> {
+            return this.meshView()
+        }
+
         /**
          * What this node's agent answers on its door: the kernel's view of the interface (`status`)
          * and the roster it knows (`view`). Both are null when the node runs no new agent — that is
@@ -324,10 +343,13 @@ export class IngressEdgeService extends Context.Service<
                     // Counts NODE members only: an operator laptop is a member but serves no entry.
                     entryPoints: joinEntryPoints({
                         lanes,
+                        // A member the agent has not heard from cannot serve an entry: the roster naming it is not
+                        // evidence that it is up (NET-072).
                         memberCount: mesh_.members.filter(
                             (member) =>
                                 member.kind === 'node' &&
-                                member.state === 'active'
+                                member.state === 'active' &&
+                                member.stale !== true
                         ).length,
                         publicPath,
                     }),
@@ -494,12 +516,12 @@ export class IngressEdgeService extends Context.Service<
                     if (!planned.has(old.name.toLowerCase()))
                         yield* dns.removeRecords(old.name, old.accountId)
                 }
-                yield* dns.reconcile(plans)
+                return yield* dns.reconcile(plans)
             }).pipe(
                 Effect.catch((error) =>
                     Effect.logWarning(
                         `DNS reconcile skipped: ${describe(error)}`
-                    )
+                    ).pipe(Effect.as([] as readonly LaneDnsResult[]))
                 )
             )
         }
@@ -513,54 +535,91 @@ export class IngressEdgeService extends Context.Service<
  * cluster id, no advertised CIDR, no door inventory, no gossip clock and no per-member signing key on this agent. Those
  * fields stay `null`/empty — a fabricated cluster id would be worse than an absent one.
  *
- * `link.path` has no "unknown" member: a peer the kernel holds with no handshake yet is `passive` ("it must dial us"),
- * which is exactly what a missing handshake means.
+ * `link.path` is derived by `deriveMeshLink`: a peer the agent plans through a relay is `relay` (degraded, never
+ * `direct`), and a handshake older than the freshness window is `trying`, not a live link. `passive` is the honest
+ * answer for a peer that has not dialled us yet (both sides behind NAT with no relay to reach them).
  */
 function toMeshView(
     status: NodeDoorStatus | null,
-    view: NodeDoorView | null
+    view: NodeDoorView | null,
+    now: number = Date.now()
 ): MeshView {
     const peers = status?.peers ?? []
+    const members = (view?.agents ?? []).map((agent) => {
+        const peer =
+            peers.find((candidate) => candidate.nodeId === agent.nodeId) ??
+            null
+        const self = agent.nodeId === view?.self.nodeId
+        // A member learned through someone else has no `lastSeenAt`; one that answered long ago is stale. Both stay
+        // listed, but neither is reported as active just because the roster names it.
+        const lastSeenAt = agent.lastSeenAt ?? null
+        const stale =
+            !self && (lastSeenAt === null || now - lastSeenAt > MEMBER_STALE_MS)
+        return {
+            memberId: agent.nodeId,
+            name: agent.nodeId,
+            kind: 'node' as const,
+            // Its overlay address is what other nodes reach it on; the roster address is where its agent answers.
+            address: agent.overlay?.meshAddress ?? agent.address,
+            state: 'active' as const,
+            self,
+            labels: { ...agent.labels },
+            endpoints: [{ kind: 'declared', address: agent.address }],
+            lastSeenAt:
+                lastSeenAt === null ? null : new Date(lastSeenAt).toISOString(),
+            stale,
+            link: {
+                path: deriveMeshLink({
+                    self,
+                    // `path` is the agent's explicit state; `relayed` is what an agent that predates it reports.
+                    relayed:
+                        peer?.path === 'relayed' || peer?.relayed === true,
+                    hasOverlay: agent.overlay !== null,
+                    latestHandshakeAt: peer?.latestHandshakeAt ?? null,
+                    now,
+                }),
+                endpoint: peer?.endpoint ?? agent.overlay?.endpoint ?? null,
+                latestHandshakeAt:
+                    peer?.latestHandshakeAt == null
+                        ? null
+                        : new Date(peer.latestHandshakeAt).toISOString(),
+            },
+        }
+    })
+    // The last time this agent heard from any other member: the roster's own freshness, not a fabricated clock.
+    const seen = members
+        .filter((member) => !member.self && member.lastSeenAt !== null)
+        .map((member) => member.lastSeenAt as string)
+        .sort()
+    const lastGossipAt = seen.at(-1) ?? null
+    const lastError =
+        view === null
+            ? "This node's mesh agent did not answer."
+            : status === null
+              ? "This node's mesh agent answered the roster but not its status."
+              : null
+    // One health state: an agent that did not answer is unavailable; an answered agent with a down overlay or a stale
+    // member is degraded rather than healthy.
+    const health =
+        view === null
+            ? ('unavailable' as const)
+            : status === null ||
+                !status.interfaceUp ||
+                members.some((member) => member.stale)
+              ? ('degraded' as const)
+              : ('healthy' as const)
     return {
         available: view !== null,
+        health,
         clusterId: null,
         cidr: null,
         address: status?.meshAddress ?? view?.self.overlay?.meshAddress ?? null,
         listenPort:
             status?.listenPort ?? view?.self.overlay?.listenPort ?? null,
         interfaceUp: status?.interfaceUp ?? false,
-        members: (view?.agents ?? []).map((agent) => {
-            const peer =
-                peers.find((candidate) => candidate.nodeId === agent.nodeId) ??
-                null
-            const self = agent.nodeId === view?.self.nodeId
-            return {
-                memberId: agent.nodeId,
-                name: agent.nodeId,
-                kind: 'node' as const,
-                // Its overlay address is what other nodes reach it on; the roster address is where its agent answers.
-                address: agent.overlay?.meshAddress ?? agent.address,
-                state: 'active' as const,
-                self,
-                labels: { ...agent.labels },
-                endpoints: [{ kind: 'declared', address: agent.address }],
-                link: {
-                    path: self
-                        ? ('self' as const)
-                        : peer?.latestHandshakeAt != null
-                          ? ('direct' as const)
-                          : ('passive' as const),
-                    endpoint: peer?.endpoint ?? agent.overlay?.endpoint ?? null,
-                    latestHandshakeAt:
-                        peer?.latestHandshakeAt == null
-                            ? null
-                            : new Date(peer.latestHandshakeAt).toISOString(),
-                },
-            }
-        }),
+        members,
         doors: [],
-        lastGossipAt: null,
-        lastError:
-            view === null ? "This node's mesh agent did not answer." : null,
+        lastGossipAt,
+        lastError,
     }
 }

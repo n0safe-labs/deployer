@@ -222,6 +222,102 @@ export class MeshDelegationController {
             })
     }
 
+    @Implement(meshContract.overlayAdmission)
+    overlayAdmission() {
+        return procedure(meshContract.overlayAdmission)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', meshContract)
+                    .overlayAdmission(input)
+            })
+    }
+
+    @Implement(meshContract.retryOverlayAdmission)
+    retryOverlayAdmission() {
+        return procedure(meshContract.retryOverlayAdmission)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', meshContract)
+                    .retryOverlayAdmission(input)
+            })
+    }
+
+    @Implement(meshContract.issueAdmission)
+    issueAdmission() {
+        return procedure(meshContract.issueAdmission)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', meshContract)
+                    .issueAdmission(input)
+            })
+    }
+
+    @Implement(meshContract.listAdmissions)
+    listAdmissions() {
+        return procedure(meshContract.listAdmissions)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', meshContract)
+                    .listAdmissions(input)
+            })
+    }
+
+    @Implement(meshContract.revokeAdmission)
+    revokeAdmission() {
+        return procedure(meshContract.revokeAdmission)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', meshContract)
+                    .revokeAdmission(input)
+            })
+    }
+
+    @Implement(meshContract.describeAdmission)
+    describeAdmission() {
+        return procedure(meshContract.describeAdmission)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', meshContract)
+                    .describeAdmission(input)
+            })
+    }
+
     @Implement(meshContract.getNodeConfig)
     getNodeConfig() {
         return procedure(meshContract.getNodeConfig)

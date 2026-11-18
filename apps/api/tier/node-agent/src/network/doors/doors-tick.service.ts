@@ -1,5 +1,6 @@
 import { Context, Effect } from 'effect'
 
+import { doorImageMismatch } from '@deployer/env'
 import { primaryLanAddress } from '@deployer/node-agent-container'
 
 import { AgentStore, type AgentStoreError } from '../../local/agent-store'
@@ -89,11 +90,14 @@ export class DoorsTick extends Context.Service<DoorsTick, DoorsTickShape>()(
                 }
                 if (setting === null) return []
 
-                if (setting.image !== pinned.image) {
+                // The setting names the image it wants; only the deployment's pin may run. A digest is compared as a
+                // digest, so a setting that appends or drops one is refused even when the tag reads the same.
+                const mismatch = doorImageMismatch(pinned.image, setting.image)
+                if (mismatch !== null) {
                     if (!refusedImages.has(setting.image)) {
                         refusedImages.add(setting.image)
                         console.warn(
-                            `[node-agent] refusing ${NODE_DOORS_SETTING_KEY}: image ${setting.image} is not the configured door image (${pinned.image})`
+                            `[node-agent] refusing ${NODE_DOORS_SETTING_KEY}: ${mismatch}`
                         )
                     }
                     return []

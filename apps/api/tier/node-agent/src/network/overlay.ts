@@ -26,13 +26,18 @@ export const WIREGUARD_PUBLIC_KEY_SECRET = 'wireguard.public-key'
  * the relay's candidate fact (NET-073): a member may relay for two peers only when it is fresh to both.
  */
 export const RELAY_FRESH_LINKS_SECRET = 'relay.fresh-links'
+/**
+ * NET-062: set once a peer's roster stops listing this node, which is how a revoked member learns it was revoked. The
+ * overlay pass refuses to bring the interface back while it is present, so a revoked agent stays off the mesh.
+ */
+export const MESH_REVOKED_SECRET = 'mesh.revoked'
 
 /** Below Ethernet by WireGuard's own overhead; the interface MTU every node uses. */
 export const DEFAULT_WIREGUARD_PORT = 51820
 /** NAT keepalive: often enough that a NAT mapping does not expire between two quiet nodes. */
 export const WIREGUARD_KEEPALIVE_SECONDS = 25
 /** How many salts a node may try before it keeps the address it has: a bound, never a loop. */
-const MAX_ADDRESS_ATTEMPTS = 64
+export const MAX_ADDRESS_ATTEMPTS = 64
 
 /**
  * What this node advertises to the swarm about its overlay membership.
@@ -66,17 +71,31 @@ export function overlayAddressFor(nodeId: string, salt: number): string {
 }
 
 /**
+ * What one admission attempt came to (NET-059): the address this node settles on, how many salts it spent getting
+ * there, and whether one was free at all.
+ */
+export type OverlayAdmission = {
+    readonly salt: number
+    readonly address: string
+    /** Salts tried: 1 when the first one was free, more when a lower id already held it. */
+    readonly attempts: number
+    /** False when every salt in the window was held by a lower id: the node keeps the address it started on. */
+    readonly admitted: boolean
+}
+
+/**
  * The address and salt this node settles on, given what the other nodes advertise.
  *
  * A collision is only resolved against a node with a LOWER id: that node keeps the address and this one moves. Two
  * nodes computing at the same time therefore never move together, and a node that already moved (its salt is stored)
- * stays where it is.
+ * stays where it is. At most `MAX_ADDRESS_ATTEMPTS` salts are tried, and the outcome says whether that was enough —
+ * silence here is what left a loser "not admitted" with no trace to read.
  */
-export function settleOverlayAddress(
+export function admitOverlayAddress(
     nodeId: string,
     salt: number,
     taken: ReadonlyMap<string, string>
-): { readonly salt: number; readonly address: string } {
+): OverlayAdmission {
     for (
         let attempt = salt;
         attempt < salt + MAX_ADDRESS_ATTEMPTS;
@@ -90,9 +109,35 @@ export function settleOverlayAddress(
                 break
             }
         }
-        if (!contested) return { salt: attempt, address }
+        if (!contested) {
+            return {
+                salt: attempt,
+                address,
+                attempts: attempt - salt + 1,
+                admitted: true,
+            }
+        }
     }
-    return { salt, address: overlayAddressFor(nodeId, salt) }
+    return {
+        salt,
+        address: overlayAddressFor(nodeId, salt),
+        attempts: MAX_ADDRESS_ATTEMPTS,
+        admitted: false,
+    }
+}
+
+/** The salt and address alone: the part the WireGuard pass applies to the interface. */
+export function settleOverlayAddress(
+    nodeId: string,
+    salt: number,
+    taken: ReadonlyMap<string, string>
+): { readonly salt: number; readonly address: string } {
+    const { salt: settledSalt, address } = admitOverlayAddress(
+        nodeId,
+        salt,
+        taken
+    )
+    return { salt: settledSalt, address }
 }
 
 /** `host:port` to dial for WireGuard, from the websocket address this agent advertises. Null when it names no host. */

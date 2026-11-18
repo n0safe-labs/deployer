@@ -1,5 +1,9 @@
 export { createMeshClient } from './mesh-client'
-export { grantFollowingLink, type GrantLinkOptions } from './grant-link'
+export {
+    ReplicaDialRefused,
+    grantFollowingLink,
+    type GrantLinkOptions,
+} from './grant-link'
 export {
     pooledLink,
     type PooledConnection,
@@ -22,6 +26,14 @@ export {
     type ReplicaHeartbeatOptions,
 } from './replica-heartbeat'
 export { contractId } from './contract-id'
+export {
+    AGENT_DRAIN_LABEL,
+    AGENT_UPGRADE_FAILED_LABEL,
+    AGENT_VERSION_LABEL,
+    agentVersionOf,
+    isAgentDraining,
+} from './agent-labels'
+export { SWARM_CIDR, inSwarmCidr } from './swarm-cidr'
 export {
     NODE_DOORS_SETTING_KEY,
     doorContainerName,
@@ -47,12 +59,14 @@ export {
     nodeDoor,
     nodeDoorFromEnv,
     type NodeDoorAgent,
+    type NodeDoorBlock,
     type NodeDoorClient,
     type NodeDoorJoinResult,
     type NodeDoorJoinToken,
     type NodeDoorOptions,
     type NodeDoorRelay,
     type NodeDoorSetting,
+    type NodeDoorWriteResult,
     type NodeDoorStatus,
     type NodeDoorStatusPeer,
     type NodeDoorView,

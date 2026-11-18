@@ -187,22 +187,158 @@ describe('agent store setting stamps', () => {
         await run(store.putSetting('a', '1', 10))
 
         expect(await run(store.settings())).toEqual([
-            { key: 'a', value: '1', updatedAt: 10 },
-            { key: 'b', value: '2', updatedAt: 20 },
+            {
+                key: 'a',
+                value: '1',
+                updatedAt: 10,
+                counter: 0,
+                revision: 0,
+                writer: '',
+                signature: '',
+            },
+            {
+                key: 'b',
+                value: '2',
+                updatedAt: 20,
+                counter: 0,
+                revision: 0,
+                writer: '',
+                signature: '',
+            },
         ])
         await run(store.close())
     })
 })
 
-describe('agent store revoked tokens', () => {
-    it('remembers a revoked token, idempotently', async () => {
+describe('agent store compare-and-set (NET-049)', () => {
+    const envelope = (revision: number, value: string) => ({
+        key: 'ingress.lanes',
+        value,
+        updatedAt: 1_000 + revision,
+        counter: 0,
+        revision,
+        writer: 'A',
+        signature: `sig-${String(revision)}`,
+    })
+
+    it('applies a write whose expected revision matches and stores the signed revision', async () => {
         const store = await openAgentStore(freshDir())
 
-        expect(await run(store.isTokenRevoked('token-a'))).toBe(false)
-        await run(store.revokeToken('token-a'))
-        await run(store.revokeToken('token-a'))
-        expect(await run(store.isTokenRevoked('token-a'))).toBe(true)
-        expect(await run(store.isTokenRevoked('token-b'))).toBe(false)
+        const first = await run(
+            store.compareAndSetSetting(null, envelope(1, '{"v":1}'))
+        )
+        expect(first).toMatchObject({
+            applied: true,
+            setting: { value: '{"v":1}', revision: 1 },
+        })
+        expect(await run(store.setting('ingress.lanes'))).toBe('{"v":1}')
+
+        const second = await run(
+            store.compareAndSetSetting(1, envelope(2, '{"v":2}'))
+        )
+        expect(second).toMatchObject({
+            applied: true,
+            setting: { value: '{"v":2}', revision: 2 },
+        })
+        await run(store.close())
+    })
+
+    it('refuses a stale revision, keeps the newer value and answers it', async () => {
+        const store = await openAgentStore(freshDir())
+        await run(store.compareAndSetSetting(null, envelope(1, '{"v":1}')))
+        await run(store.compareAndSetSetting(1, envelope(2, '{"v":2}')))
+
+        const stale = await run(
+            store.compareAndSetSetting(1, envelope(2, '{"v":"lost"}'))
+        )
+        expect(stale).toMatchObject({
+            applied: false,
+            current: { value: '{"v":2}', revision: 2 },
+        })
+        expect(await run(store.setting('ingress.lanes'))).toBe('{"v":2}')
+        await run(store.close())
+    })
+
+    it('refuses "must not exist" when the key already exists', async () => {
+        const store = await openAgentStore(freshDir())
+        await run(store.compareAndSetSetting(null, envelope(1, '{"v":1}')))
+
+        const refused = await run(
+            store.compareAndSetSetting(null, envelope(1, '{"v":"other"}'))
+        )
+        expect(refused).toMatchObject({
+            applied: false,
+            current: { value: '{"v":1}', revision: 1 },
+        })
+        await run(store.close())
+    })
+
+    it('lets exactly one of two concurrent writers at the same revision win', async () => {
+        const store = await openAgentStore(freshDir())
+        await run(store.compareAndSetSetting(null, envelope(1, '{"v":0}')))
+
+        const results = await run(
+            Effect.all(
+                [
+                    store.compareAndSetSetting(1, envelope(2, '{"v":"a"}')),
+                    store.compareAndSetSetting(1, envelope(2, '{"v":"b"}')),
+                ],
+                { concurrency: 'unbounded' }
+            )
+        )
+
+        expect(results.filter((result) => result.applied)).toHaveLength(1)
+        const loser = results.find((result) => !result.applied)
+        expect(loser).toMatchObject({ current: { revision: 2 } })
+        expect(['{"v":"a"}', '{"v":"b"}']).toContain(
+            await run(store.setting('ingress.lanes'))
+        )
+        await run(store.close())
+    })
+})
+
+describe('agent store join-token refusals', () => {
+    it('records a revoked or spent token by its id, idempotently, and reports which', async () => {
+        const store = await openAgentStore(freshDir())
+
+        expect(await run(store.joinTokenRejection('jti-a', 1_000))).toBe(
+            undefined
+        )
+        expect(
+            await run(store.rejectJoinToken({ jti: 'jti-a', kind: 'revoked', expiresAt: 10_000 }))
+        ).toBe(true)
+        expect(
+            await run(store.rejectJoinToken({ jti: 'jti-a', kind: 'used', expiresAt: 10_000 }))
+        ).toBe(false)
+
+        expect(await run(store.joinTokenRejection('jti-a', 1_000))).toBe(
+            'revoked'
+        )
+        expect(await run(store.joinTokenRejection('jti-b', 1_000))).toBe(
+            undefined
+        )
+        await run(store.close())
+    })
+
+    it('forgets a refusal once the token it names is expired, so the list stays bounded', async () => {
+        const store = await openAgentStore(freshDir())
+
+        await run(store.rejectJoinToken({ jti: 'jti-old', kind: 'used', expiresAt: 10_000 }))
+        await run(store.rejectJoinToken({ jti: 'jti-live', kind: 'used', expiresAt: 30_000 }))
+
+        expect(
+            (await run(store.joinTokenRejections(20_000))).map((entry) => entry.jti)
+        ).toEqual(['jti-live'])
+        // Reading an expired refusal as if it were live is never allowed, even before a prune runs.
+        expect(await run(store.joinTokenRejection('jti-old', 20_000))).toBe(
+            undefined
+        )
+
+        await run(store.pruneJoinTokenRejections(20_000))
+
+        expect(
+            (await run(store.joinTokenRejections(0))).map((entry) => entry.jti)
+        ).toEqual(['jti-live'])
         await run(store.close())
     })
 })

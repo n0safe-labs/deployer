@@ -6,6 +6,7 @@ import { declareProcedures, MeshController } from '@deployer/nest-mesh'
 import { nodeAgentContract } from '@deployer/node-agent-contracts'
 
 import { serveMeshPeer } from '../../../core/orpc/serve'
+import { parseTraceparent } from '../../../observability/trace'
 import { MeshRelay, relayEvents } from '../services/relay.service'
 
 const relay = nodeAgentContract.relay
@@ -27,7 +28,16 @@ export class RelayController extends MeshController {
             const outcome = yield* serveMeshPeer(context)(
                 Effect.gen(function* () {
                     const meshRelay = yield* MeshRelay
-                    return yield* meshRelay.relay(input)
+                    // A forwarded call carries its trace in the CALL context; the relay's input carries the headers to
+                    // forward on. Joining the two is what makes hop N a child of hop N-1. Only `traceparent` is taken:
+                    // the upgrade's credential must never be forwarded to a replica.
+                    const traceparent = context.request?.headers?.traceparent
+                    const headers =
+                        typeof traceparent === 'string' &&
+                        parseTraceparent(traceparent) !== null
+                            ? { ...input.headers, traceparent }
+                            : input.headers
+                    return yield* meshRelay.relay({ ...input, headers })
                 })
             )
             return relayEvents(outcome)

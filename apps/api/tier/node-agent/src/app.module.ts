@@ -6,14 +6,13 @@ import {
 } from '@deployer/nest-effect'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
 import {
-    PreflightModule,
-    DEPENDENCIES,
     ServiceHealthModule,
     createMeshOrpcModule,
 } from '@deployer/shared/server'
 
 import { AgentLocalModule } from './local/agent-local.module'
 import { MeshDomainModule } from './modules/mesh/mesh.module'
+import { NodeAgentObservabilityModule } from './observability/observability.module'
 import { NodeAgentTransportModule } from './transport/mesh-transport.module'
 
 /**
@@ -30,8 +29,8 @@ export class NodeAgentServiceModule extends createModuleContext({
     imports: [
         AgentLocalModule,
         AppLifecycleModule.forRoot(),
-        PreflightModule.forRoot({ dependencies: DEPENDENCIES.none }),
         ServiceHealthModule,
+        NodeAgentObservabilityModule,
         EffectHostModule,
         createMeshOrpcModule({
             extraContext: {

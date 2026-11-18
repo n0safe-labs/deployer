@@ -1,6 +1,8 @@
 export {
+    SERVICE_DRAIN,
     SERVICE_READINESS,
     ServiceHealthModule,
+    type ServiceDrainPort,
     type ServiceReadinessPort,
 } from './service-health'
 export { createOrpcModule, type ApiRouter } from './orpc-host'

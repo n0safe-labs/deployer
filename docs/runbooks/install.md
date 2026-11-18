@@ -13,6 +13,9 @@ builds) the images, starts the stack, and prints how to reach the wizard.
   `infra/docker/compose/docker-compose.prod.yml`. The image tags come from
   `.env`; a release host sets the `DEPLOYER_*_IMAGE` variables from
   `release-manifest.json` instead of building.
+- If a firewall is active: UDP 51820 (mesh) and, only when the `direct` edge
+  serves the public lane, TCP 80/443. `scripts/install.sh --firewall-check`
+  reports the missing rules and the exact command for each.
 
 ## Install
 
@@ -25,9 +28,10 @@ scripts/install.sh
 What it does, in order:
 
 1. **Preflight** — Docker/Compose present and reachable, OS, RAM, disk, ports
-   80/443/2377/7946/4789, WireGuard, and the exact `ufw` rules to add if a
-   firewall is active. It never changes the firewall and never runs
-   `apt-get upgrade`.
+   80/443/2377/7946/4789, WireGuard, and the exact `ufw` commands for every
+   missing rule (mesh UDP 51820, `direct` edge TCP 80/443, swarm). It never
+   changes the firewall and never runs `apt-get upgrade`. See
+   [firewall.md](firewall.md) for the rule list and what a closed port breaks.
 2. **Secrets** — creates `.env` once (mode 0600) with
    `COMPOSE_PROJECT_NAME`, `AUTH_SECRET` (48 random bytes, base64) and
    `MANAGED_GLOBAL_DB_PASSWORD`. A re-run keeps the file: rotating
@@ -121,6 +125,21 @@ you added TLS and a firewall rule. Before completing the wizard:
 
 Do not "fix" the wizard by binding the bootstrap ingress to `0.0.0.0`: that
 puts an unauthenticated first-admin form on the internet.
+
+## Firewall
+
+The installer reports rules and never changes them. To ask the node a yes/no
+question before (or after) installing:
+
+```bash
+scripts/install.sh --firewall-check
+```
+
+It exits non-zero while a required rule is missing and prints the exact command
+for each: UDP 51820 for the mesh, TCP 80/443 for the `direct` edge and the swarm
+ports. A `cloudflare-tunnel` edge needs no inbound port. Full list, nftables and
+iptables equivalents, and the Docker-bypasses-ufw caveat:
+[firewall.md](firewall.md).
 
 ## After the wizard
 

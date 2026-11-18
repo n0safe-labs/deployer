@@ -53,6 +53,22 @@ const asRole = (role: string) => ({
 const call = (implementation: unknown, input: unknown, role: string) =>
     callProcedure(implementation, input, asRole(role))
 
+/** No resolved session: the role gate is the last middleware, so it refuses before any provider is touched. */
+const anonymous = {
+    ...effectContext(
+        Context.make(AccessPolicy, {
+            store: {
+                capabilities: () =>
+                    Promise.resolve({ permissions: [], sources: [] }),
+            },
+            mode: 'off' as const,
+        }).pipe(Context.add(CurrentActor, Actor.user('anon', 'viewer')))
+    ),
+}
+
+const callAnonymous = (implementation: unknown, input: unknown) =>
+    callProcedure(implementation, input, anonymous)
+
 const cloudflare = new CloudflareController()
 const providers = new DnsProvidersController()
 
@@ -116,6 +132,22 @@ const cloudflareCalls: [string, () => unknown, unknown][] = [
     ],
 ]
 
+const providerCalls: [string, () => unknown, unknown][] = [
+    ['list', () => providers.list(), {}],
+    ['checkState', () => providers.checkState(), { params: { id: 'a1' } }],
+    [
+        'create',
+        () => providers.create(),
+        { name: 'cf', providerType: 'cloudflare', apiToken: 't' },
+    ],
+    [
+        'update',
+        () => providers.update(),
+        { params: { id: 'a1' }, body: { name: 'cf2' } },
+    ],
+    ['delete', () => providers.delete(), { params: { id: 'a1' } }],
+]
+
 describe('DNS provider authorization', () => {
     it.each(cloudflareCalls)(
         'refuses %s to a viewer (403)',
@@ -135,26 +167,31 @@ describe('DNS provider authorization', () => {
         }
     )
 
-    it.each([
-        ['list', () => providers.list(), {}],
-        ['checkState', () => providers.checkState(), { params: { id: 'a1' } }],
-        [
-            'create',
-            () => providers.create(),
-            { name: 'cf', providerType: 'cloudflare', apiToken: 't' },
-        ],
-        [
-            'update',
-            () => providers.update(),
-            { params: { id: 'a1' }, body: { name: 'cf2' } },
-        ],
-        ['delete', () => providers.delete(), { params: { id: 'a1' } }],
-    ])(
+    it.each(providerCalls)(
         'refuses provider-account %s to a viewer (403)',
         async (_name, build, input) => {
             await expect(call(build(), input, 'viewer')).rejects.toMatchObject({
                 code: 'FORBIDDEN',
             })
+        }
+    )
+
+    it.each(providerCalls)(
+        'refuses provider-account %s to a developer (403)',
+        async (_name, build, input) => {
+            await expect(
+                call(build(), input, 'developer')
+            ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        }
+    )
+
+    // A tunnel token, a zone edit and a provider account are all refused before authentication too.
+    it.each([...cloudflareCalls, ...providerCalls])(
+        'refuses %s anonymously (401)',
+        async (_name, build, input) => {
+            await expect(
+                callAnonymous(build(), input)
+            ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
         }
     )
 })

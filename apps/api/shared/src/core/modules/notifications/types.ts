@@ -15,8 +15,13 @@ export const NOTIFIABLE_EVENT_TYPES = [
     'service.up',
     'node.down',
     'node.up',
+    'mesh.link.down',
+    'mesh.link.up',
+    'mesh.link.relayed',
+    'mesh.handshake.stale',
     'certificate.expiring',
     'certificate.expired',
+    'certificate.renewed',
 ] as const
 
 export type NotifiableEventType = (typeof NOTIFIABLE_EVENT_TYPES)[number]
@@ -26,6 +31,8 @@ export const RECOVERY_EVENT_TYPES: readonly string[] = [
     'service.up',
     'deployment.recovered',
     'node.up',
+    'mesh.link.up',
+    'certificate.renewed',
 ]
 
 export type ChannelKind = 'slack' | 'discord' | 'webhook' | 'push'

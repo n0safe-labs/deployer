@@ -8,7 +8,7 @@ import {
     type IngressLanes,
 } from '@deployer/contracts-entities/entities/ingress/index'
 
-import { ClusterSettings } from '../../mesh-node/cluster-settings'
+import { ClusterSettings, ClusterSettingsConflict } from '../../mesh-node/cluster-settings'
 
 import {
     INGRESS_LANES_SETTING,
@@ -21,6 +21,18 @@ const settings = (stored: IngressLanes | undefined) =>
     ({
         read: vi.fn((_key: string, _schema: unknown, fallback: IngressLanes) =>
             Effect.succeed(stored ?? fallback)
+        ),
+        readEntry: vi.fn(() =>
+            Effect.succeed(
+                stored === undefined
+                    ? null
+                    : {
+                          value: stored,
+                          revision: 1,
+                          updatedAt: 1,
+                          writer: 'A',
+                      }
+            )
         ),
         write: vi.fn(() => Effect.void),
     }) as unknown as ClusterSettingsShape
@@ -60,7 +72,11 @@ describe('IngressLanesService', () => {
         const store = settings(undefined)
         const lanes = defaultIngressLanes(80)
         await Effect.runPromise(serviceOver(store).setLanes(lanes))
-        expect(store.write).toHaveBeenCalledWith(INGRESS_LANES_SETTING, lanes)
+        expect(store.write).toHaveBeenCalledWith(
+            INGRESS_LANES_SETTING,
+            lanes,
+            null
+        )
     })
 
     const publicLane = (domain: string) => ({
@@ -111,6 +127,42 @@ describe('IngressLanesService', () => {
             public: publicLane('apps.example.com'),
         }
         await Effect.runPromise(serviceOver(store).setLanes(lanes))
-        expect(store.write).toHaveBeenCalledWith(INGRESS_LANES_SETTING, lanes)
+        expect(store.write).toHaveBeenCalledWith(
+            INGRESS_LANES_SETTING,
+            lanes,
+            null
+        )
+    })
+
+    it('tells a stale writer the lanes changed instead of overwriting a newer plan', async () => {
+        const lanes = defaultIngressLanes(80)
+        const store = {
+            ...settings(lanes),
+            write: vi.fn(() =>
+                Effect.fail(
+                    new ClusterSettingsConflict({
+                        key: INGRESS_LANES_SETTING,
+                        expectedRevision: 1,
+                        current: {
+                            value: lanes,
+                            revision: 2,
+                            updatedAt: 1,
+                            writer: 'B',
+                        },
+                    })
+                )
+            ),
+        } as unknown as ClusterSettingsShape
+
+        const failure = await Effect.runPromise(
+            Effect.flip(
+                serviceOver(store).setLanes({
+                    ...lanes,
+                    entryPort: 8080,
+                })
+            )
+        )
+        expect(failure._tag).toBe('IngressLanesConflict')
+        expect(failure).toMatchObject({ currentRevision: 2 })
     })
 })

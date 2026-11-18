@@ -11,8 +11,12 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 export const meshNodeSettingSchema = z.object({
     key: z.string().min(1),
     value: z.string(),
-    /** The writer's clock, in epoch milliseconds: the newest value per key wins. */
+    /** The writer's clock, in epoch milliseconds. */
     updatedAt: z.number().int(),
+    /** The per-key revision; the value a compare-and-set writer must expect next. */
+    revision: z.number().int().nonnegative().default(0),
+    /** The node that wrote the revision. */
+    writer: z.string().max(128).default(''),
 })
 
 export const meshNodeSettingsSchema = z.object({

@@ -47,6 +47,8 @@ export type SwarmPlacementMaxReplicasPerNode = z.infer<
 export const swarmResourcesShapeSchema = z.object({
     nanoCpus: z.number().nonnegative().optional(),
     memoryBytes: z.number().nonnegative().optional(),
+    /** `Limits.Pids` — the process ceiling (`--pids-limit`). Limits accept it; reservations do not. */
+    pids: z.number().int().positive().optional(),
 })
 export type SwarmResourcesShape = z.infer<typeof swarmResourcesShapeSchema>
 
@@ -108,12 +110,32 @@ export type SwarmRestartPolicy = z.infer<typeof swarmRestartPolicySchema>
 
 // ─── Mounts (named-volume storage bindings) ──────────────────────────────────
 
-export const swarmMountSchema = z.object({
-    type: z.enum(['bind', 'volume', 'tmpfs']).default('volume'),
-    source: z.string().min(1),
-    target: z.string().min(1),
-    readOnly: z.boolean().default(false),
-})
+export const swarmMountSchema = z
+    .object({
+        type: z.enum(['bind', 'volume', 'tmpfs']).default('volume'),
+        /**
+         * The host path for a bind, the volume name for a volume, and EMPTY for a tmpfs (which has no source: the
+         * engine mounts a fresh in-memory filesystem at `target`).
+         */
+        source: z.string().default(''),
+        target: z.string().min(1),
+        readOnly: z.boolean().default(false),
+        /** tmpfs only: the size ceiling and mode of the mounted filesystem. Ignored for binds and volumes. */
+        tmpfs: z
+            .object({
+                sizeBytes: z
+                    .number()
+                    .int()
+                    .positive()
+                    .default(64 * 1024 * 1024),
+                mode: z.number().int().min(0).max(0o7777).default(0o1777),
+            })
+            .optional(),
+    })
+    .refine((mount) => mount.type === 'tmpfs' || mount.source.length > 0, {
+        message: 'source is required for bind and volume mounts',
+        path: ['source'],
+    })
 export type SwarmMount = z.infer<typeof swarmMountSchema>
 
 // ─── Endpoint ports ──────────────────────────────────────────────────────
@@ -238,11 +260,26 @@ export const swarmServiceSpecInputSchema = z.object({
      */
     placementMaxReplicasPerNode: swarmPlacementMaxReplicasPerNodeSchema,
     resourcesLimits: swarmResourcesShapeSchema.default({}),
-    resourcesReservations: swarmResourcesShapeSchema.default({}),
+    resourcesReservations: swarmResourcesShapeSchema
+        .omit({ pids: true })
+        .default({}),
     /** Task restart behaviour. Omitted = the engine's own default ("any", unlimited). */
     restartPolicy: swarmRestartPolicySchema.optional(),
     /** Overlay networks the task attaches to (created via `ensureOverlayNetwork`). */
     networks: z.array(swarmNetworkAttachmentSchema).default([]),
+    /**
+     * The user the task runs as (`1001:1001`), or `name`. Unset = the image's own user, which is root for most.
+     *
+     * A platform service that does not need root must set it: a compromised container running as root can write every
+     * mounted volume and open the Docker socket outright, so "not root" is the single largest reduction in blast radius.
+     */
+    user: z.string().min(1).optional(),
+    /** Supplementary groups (`Groups`): how a non-root task joins the Docker socket's group without being root. */
+    groups: z.array(z.string().min(1)).optional(),
+    /** `ReadonlyRootfs`: the image filesystem is immutable, so a compromise cannot rewrite the running code. */
+    readOnlyRootfs: z.boolean().optional(),
+    /** Linux capabilities DROPPED first (`CapabilityDrop`), normally `['ALL']` before an explicit `capabilitiesAdd`. */
+    capabilitiesDrop: z.array(z.string().min(1)).optional(),
     /** Linux capabilities ADDED to the task container (e.g. `NET_ADMIN`). */
     capabilitiesAdd: z.array(z.string().min(1)).optional(),
     healthcheck: swarmHealthcheckConfigSchema,

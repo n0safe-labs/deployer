@@ -7,6 +7,7 @@
  * (`unless-stopped`).
  */
 
+import { chownSync, readdirSync, statSync } from 'node:fs'
 import { hostname, networkInterfaces, type NetworkInterfaceInfo } from 'node:os'
 
 import { Effect } from 'effect'
@@ -41,6 +42,30 @@ export const NODE_AGENT_ADMIN_SOCKET_PATH = `${NODE_AGENT_ADMIN_RUN_DIR}/admin.s
 export const NODE_AGENT_ROLE_LABEL = 'deployer.platform.role'
 export const NODE_AGENT_ROLE = 'node-agent'
 
+/**
+ * The build a node's agent runs, as its deployment names it (`NODE_AGENT_VERSION`).
+ *
+ * The image reference is the version the platform can act on (NET-047): it is what a rollout sets, what the agent reports
+ * on its status, and what the API stamps as the `deployer.agent-version` member label so the mesh view can tell which
+ * member still runs the old build. Empty means "not declared" — an agent started by hand, never a value to compare.
+ */
+export const NODE_AGENT_VERSION_ENV = 'NODE_AGENT_VERSION'
+
+/** The version an agent process reports: its deployment's `NODE_AGENT_VERSION`, or empty when it declares none. */
+export function nodeAgentVersion(): string {
+    return process.env[NODE_AGENT_VERSION_ENV] ?? ''
+}
+
+/**
+ * The container sandbox revision (F-05), as a marker env var.
+ *
+ * `ensureNodeAgentContainer` replaces a container only when its image or env differs, so a posture change needs a
+ * visible env change or an existing root container is kept forever. Bump `NODE_AGENT_SANDBOX` whenever the spec's
+ * hardening changes, and every node replaces exactly once.
+ */
+export const NODE_AGENT_SANDBOX_ENV = 'NODE_AGENT_SANDBOX'
+export const NODE_AGENT_SANDBOX = 'nonroot-v1'
+
 /** The agent's named volume: identity, roster and its own settings. */
 export const NODE_AGENT_DATA_VOLUME = 'deployer-node-agent-data'
 /** Where the agent keeps its store inside its container. */
@@ -53,12 +78,72 @@ const NODE_AGENT_WEBSOCKET_PATH = '/mesh/ws'
 export const NODE_AGENT_WIREGUARD_PORT = 51_820
 /**
  * The only image a node door may run. The deployment pins it (`DEPLOYER_DOOR_IMAGE`), the agent refuses a `node.doors`
- * setting that names another one, and this is the default both sides agree on.
+ * setting that names another one, and this is the default both sides agree on. Versioned, not `nginx:alpine`: a movable
+ * label lets a rebuild change what a running platform serves (NET-045). Kept in step with `PINNED_DOOR_IMAGE` in
+ * `@deployer/env`.
  */
-export const DEFAULT_DOOR_IMAGE = 'nginx:alpine'
+export const DEFAULT_DOOR_IMAGE = 'nginx:1.27-alpine'
 
 /** `NODE_AGENT_SWARM_MODE` (default false): the swarm runs the agent as a GLOBAL service instead of the host container. */
 export const NODE_AGENT_SWARM_MODE_ENV = 'NODE_AGENT_SWARM_MODE'
+
+/**
+ * The agent's own user. Nothing it does needs root: the doors go through the Docker socket (group access), the overlay
+ * through `NET_ADMIN`, and its state through volumes it owns.
+ *
+ * Pinned rather than inherited from the image, because the node door's owner (`NODE_AGENT_SOCKET_UID`, also 1001) is
+ * only reachable when the agent runs as that user or root — and root is what this replaced.
+ */
+export const NODE_AGENT_UID = 1001
+export const NODE_AGENT_GID = 1001
+/** `User` for the container/service spec: `1001:1001`. */
+export const NODE_AGENT_USER = `${String(NODE_AGENT_UID)}:${String(NODE_AGENT_GID)}`
+
+/**
+ * Resource ceilings. The agent relays bytes and holds one websocket per peer; 512 MiB and one CPU are well above what it
+ * uses, and low enough that a leak in the relay cannot take the node down with it. `PidsLimit` is the cheapest guard
+ * against a fork storm from a compromised or looping agent.
+ */
+export const NODE_AGENT_MEMORY_BYTES = 512 * 1024 * 1024
+export const NODE_AGENT_NANO_CPUS = 1_000_000_000
+export const NODE_AGENT_PIDS_LIMIT = 256
+
+/** `/tmp` is the only writable path the read-only rootfs keeps (a tmpfs): Bun and its deps use it for scratch files. */
+export const NODE_AGENT_TMPFS_DIR = '/tmp'
+export const NODE_AGENT_TMPFS_SIZE_BYTES = 64 * 1024 * 1024
+export const NODE_AGENT_TMPFS_MODE = 0o1777
+
+/** The liveness probe, as a shell test both shapes can run: `wget` is in the image (`alpine`/`busybox`). */
+export function nodeAgentHealthcheck(): string[] {
+    return [
+        'CMD-SHELL',
+        `wget -qO- http://127.0.0.1:${String(NODE_AGENT_PORT)}/health >/dev/null || exit 1`,
+    ]
+}
+
+/** Healthcheck timings in milliseconds; the swarm mapper turns them into nanoseconds. */
+export const NODE_AGENT_HEALTHCHECK_INTERVAL_MS = 15_000
+export const NODE_AGENT_HEALTHCHECK_TIMEOUT_MS = 5_000
+export const NODE_AGENT_HEALTHCHECK_START_PERIOD_MS = 30_000
+export const NODE_AGENT_HEALTHCHECK_RETRIES = 3
+
+/**
+ * The capabilities the agent needs, and no others: `CapDrop: ALL` first, then these back.
+ *
+ *   - `NET_ADMIN` — WireGuard is `wg` + `ip link` against the HOST namespace; without it the overlay never comes up.
+ *     Only when the overlay is enabled: a deployment that runs the mesh without WireGuard gets nothing back.
+ *   - `NET_BIND_SERVICE` — the mesh DNS stub defaults to `:53`, which a non-root process may not bind without it.
+ *     Binding the stub is opt-in (addresses empty = off), but the capability is cheap and the alternative is a node
+ *     whose DNS silently never binds after this hardening.
+ */
+export function nodeAgentCapabilitiesAdd(options: {
+    readonly wireguard?: boolean | undefined
+}): string[] {
+    return [
+        ...(options.wireguard === false ? [] : ['NET_ADMIN']),
+        'NET_BIND_SERVICE',
+    ]
+}
 
 /**
  * Who owns the agent's socket: the prod tier's `USER nestjs`.
@@ -82,8 +167,39 @@ export function isNodeAgentSwarmMode(value: unknown): boolean {
     return value === true || value === 'true' || value === '1'
 }
 
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
+
+/** `value` when it is an IPv4 literal, null otherwise: a WireGuard endpoint must be an address, not a name. */
+export function declaredIpv4Address(value: string | null): string | null {
+    if (value === null) return null
+    const address = value.trim()
+    const match = IPV4.exec(address)
+    if (match === null) return null
+    return match.slice(1).every((octet) => Number(octet) <= 255) ? address : null
+}
+
+/**
+ * The declared public address of a `node_network_config` row, or null (NET-057).
+ *
+ * One rule for every caller: only an `ip` row names a WireGuard endpoint, and a value that is not an IPv4 literal is
+ * refused here rather than baked into the container for the agent to drop again.
+ */
+export function declaredPublicAddress(
+    row: {
+        readonly publicAddress: string | null
+        /** `ip` | `hostname` | null: only `ip` names a WireGuard endpoint. */
+        readonly addressKind: string | null
+    } | null
+): string | null {
+    return row?.addressKind === 'ip'
+        ? declaredIpv4Address(row.publicAddress)
+        : null
+}
+
 export type NodeAgentContainerOptions = {
     image: string
+    /** The build this container runs, stamped as `NODE_AGENT_VERSION`. Defaults to the image reference. */
+    version?: string
     /** Where the other agents reach this one. Defaults to this host's primary LAN address on the agent port. */
     advertiseUrl?: string
     /** Host path of the Docker socket (the agent converges the node's doors). */
@@ -97,10 +213,40 @@ export type NodeAgentContainerOptions = {
     socketGid?: number
     /** Whether the agent also converges the WireGuard overlay. Defaults to on: the deployment opted in. */
     wireguard?: boolean
+    /** The deployment's mode stamped on the agent, so its production dataplane guard can fire. Defaults to the creator's. */
+    nodeEnv?: string
     /** The WireGuard listener port. */
     port?: number
     /** The one image the agent may run a node door with. Defaults to `DEPLOYER_DOOR_IMAGE`, then `nginx:alpine`. */
     doorImage?: string
+    /**
+     * The public IPv4 peers reach this node's WireGuard listener on, when the operator declared one
+     * (`node_network_config.publicAddress`). A hostname is not a WireGuard endpoint and is dropped.
+     */
+    declaredAddress?: string | null
+    /**
+     * The interface the agent's peer door binds (F-04). Unset lets the agent pin its own LAN address, or serve loopback
+     * when `allowPlaintextPeerDoor` is `false`; pass the node's overlay address to keep the door behind WireGuard.
+     */
+    bindAddress?: string
+    /** Whether the deployment accepts a plaintext peer door on that interface. `false` keeps the agent's refusal. */
+    allowPlaintextPeerDoor?: boolean
+    /**
+     * The GID that owns the Docker socket, added to the agent's supplementary groups so a non-root agent can open it.
+     *
+     * Defaults to the socket file's own group, read here (setup/API mount the same host socket, so the inode's gid IS
+     * the host's docker group). Undefined when the socket is absent — the agent then reports the engine as unreachable
+     * instead of silently losing the doors.
+     */
+    dockerSocketGid?: number
+    /** The user the agent runs as. Defaults to `1001:1001`; the image must own its state paths as that user. */
+    user?: string
+    /** Memory ceiling in bytes. Defaults to 512 MiB. */
+    memoryBytes?: number
+    /** CPU ceiling in nano-CPUs (`1e9` = one CPU). Defaults to one CPU. */
+    nanoCpus?: number
+    /** Process ceiling. Defaults to 256. */
+    pidsLimit?: number
 }
 
 /**
@@ -112,20 +258,57 @@ export type NodeAgentContainerOptions = {
  *
  * `MESH_ADVERTISE_URL` is resolved HERE, on the HOST: a host-network container still has its own UTS namespace, so
  * `hostname()` inside it is the container id — an address no peer can dial. The LAN address is the one peers reach.
+ *
+ * `advertiseUrl: null` OMITS the variable instead, and the agent resolves its own address at task start. That is the
+ * only right answer for a swarm GLOBAL service: ONE env block is handed to EVERY node's task, so an address resolved
+ * here would make each task advertise the RECONCILER's host — a peer would dial the wrong machine, or the right
+ * machine on another app's port.
  */
 export function nodeAgentContainerEnv(options: {
-    advertiseUrl?: string
+    advertiseUrl?: string | null
     dataDir?: string
     socketPath?: string
     /** The admin socket: its own volume, mounted only into the operator-facing processes. */
     adminSocketPath?: string
+    /** Ownership of the socket the services open. */
     socketUid?: number
     socketGid?: number
     wireguard?: boolean
     port?: number
     doorImage?: string
+    /**
+     * The operator's declared public address for this node (`MESH_DECLARED_ADDRESSES`). Omitted when there is none, so
+     * the agent falls back to its LAN and STUN candidates instead of advertising an address nobody declared.
+     */
+    declaredAddress?: string | null
+    /**
+     * The interface the agent's peer door binds (F-04). Unset is the normal case: the agent pins its own LAN address,
+     * and it is the process that sees the host's interfaces. A deployment that knows the node's overlay address passes
+     * it here to put the door behind WireGuard.
+     */
+    bindAddress?: string | null
+    /**
+     * The explicit allow for a plaintext peer door (F-04). Defaults to on, because that is what today's deployment is:
+     * a pinned LAN address. A deployment that puts the door on the overlay address passes `false` so the agent keeps
+     * refusing anything off the tunnel.
+     */
+    allowPlaintextPeerDoor?: boolean
+    /**
+     * The deployment's mode, stamped on the container: the agent is created by a process in this mode and gets no
+     * `NODE_ENV` of its own otherwise, so its production dataplane guard would never fire. Defaults to the creating
+     * process's.
+     */
+    nodeEnv?: string
+    /** The build this container runs; the agent reports it and a rollout compares it to the desired image. */
+    version?: string
 }): string[] {
+    const declared = declaredIpv4Address(options.declaredAddress ?? null)
+    // F-04: only what the deployment NAMED is passed. The agent resolves its own LAN address otherwise, and it is the
+    // one process that sees the host's interfaces: a value computed by the creating container would be its bridge IP,
+    // and the host-network agent would fail to bind an address that does not exist on the host.
+    const bind = options.bindAddress?.trim() ?? ''
     return [
+        `NODE_ENV=${options.nodeEnv ?? process.env.NODE_ENV ?? 'development'}`,
         `NODE_AGENT_DATA_DIR=${options.dataDir ?? NODE_AGENT_DATA_DIR}`,
         `NODE_AGENT_SOCKET=${options.socketPath ?? NODE_AGENT_SOCKET_PATH}`,
         `NODE_AGENT_ADMIN_SOCKET=${options.adminSocketPath ?? NODE_AGENT_ADMIN_SOCKET_PATH}`,
@@ -133,11 +316,34 @@ export function nodeAgentContainerEnv(options: {
         // cannot reach, and one only the agent can open is the same file with the wrong trust boundary.
         `NODE_AGENT_SOCKET_UID=${String(options.socketUid ?? DEFAULT_SOCKET_UID)}`,
         `NODE_AGENT_SOCKET_GID=${String(options.socketGid ?? DEFAULT_SOCKET_GID)}`,
-        `MESH_ADVERTISE_URL=${options.advertiseUrl ?? defaultAdvertiseUrl()}`,
-        `MESH_WIREGUARD_ENABLED=${options.wireguard === false ? 'false' : 'true'}`,
+        // The rootfs is read-only, so anything resolving `~` (Bun's scratch paths included) must land in the writable
+        // tmpfs instead of `/root`.
+        `HOME=${NODE_AGENT_TMPFS_DIR}`,
+        ...(options.advertiseUrl === null
+            ? []
+            : [
+                  `MESH_ADVERTISE_URL=${options.advertiseUrl ?? defaultAdvertiseUrl()}`,
+              ]),
+        ...(bind === '' ? [] : [`NODE_AGENT_BIND_ADDRESS=${bind}`]),
+        // F-04: the address above is plaintext on the node's LAN unless it is the overlay one, so the deployment states
+        // that it accepts it. Without this the agent refuses a non-loopback bind at boot instead of leaking silently.
+        `NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=${options.allowPlaintextPeerDoor === false ? 'false' : 'true'}`,
+        // NET-057: the operator's declared public address is an endpoint candidate, not a discovery. Only a real IPv4
+        // literal is emitted: a hostname cannot be dialled by WireGuard, and the agent would drop it again.
+        ...(declared === null ? [] : [`MESH_DECLARED_ADDRESSES=${declared}`]),
+        // The one dataplane switch: the agent refuses `observe` in production (NET-044), so a deployment must ask for the
+        // kernel interface here rather than rely on a boolean default.
+        `MESH_AGENT_DATAPLANE=${options.wireguard === false ? 'observe' : 'wireguard'}`,
         `MESH_WIREGUARD_PORT=${String(options.port ?? NODE_AGENT_WIREGUARD_PORT)}`,
         // The agent refuses a `node.doors` setting that names any other image, so this is what pins the doors.
         `NODE_AGENT_DOOR_IMAGE=${options.doorImage ?? configuredDoorImage()}`,
+        // Part of the env on purpose: a changed build is a changed container, which is how a rolling upgrade replaces
+        // exactly the members that still run the old one.
+        `${NODE_AGENT_VERSION_ENV}=${options.version ?? ''}`,
+        // Same mechanism for the SANDBOX, not the build. `ensureNodeAgentContainer` replaces a container only when its
+        // env differs, so without this marker an agent started as root would keep its root container forever — the
+        // hardened spec would exist and never be applied. Bump the suffix when the posture changes again.
+        `${NODE_AGENT_SANDBOX_ENV}=${NODE_AGENT_SANDBOX}`,
     ]
 }
 
@@ -147,15 +353,47 @@ export function nodeAgentContainerSpec(
 ): Record<string, unknown> {
     const socket = options.dockerSocket ?? NODE_AGENT_DOCKER_SOCKET
     const dataDir = options.dataDir ?? NODE_AGENT_DATA_DIR
+    const socketGid = options.dockerSocketGid ?? dockerSocketGroupId(socket)
+    const memory = options.memoryBytes ?? NODE_AGENT_MEMORY_BYTES
     return {
         Image: options.image,
-        Env: nodeAgentContainerEnv(options),
+        Env: nodeAgentContainerEnv({
+            ...options,
+            version: options.version ?? options.image,
+        }),
         Labels: { [NODE_AGENT_ROLE_LABEL]: NODE_AGENT_ROLE },
         HostConfig: {
             // The mesh interface must be a HOST interface: Swarm advertises it and
             // the private door binds it. A container namespace would hide it from both.
             NetworkMode: 'host',
-            CapAdd: ['NET_ADMIN'],
+            // ── Not root, and no capability it does not use ─────────────────────
+            // The socket is group-accessible, so the agent runs as its own user and only joins the socket's group.
+            User: options.user ?? NODE_AGENT_USER,
+            // Docker evaluates `CapDrop` before `CapAdd`: ALL first, then the explicit returns.
+            CapDrop: ['ALL'],
+            CapAdd: nodeAgentCapabilitiesAdd(options),
+            // No privilege escalation from a setuid binary, and the daemon's default seccomp profile rather than the
+            // host's (`unconfined` would be the other option, and this is the one that keeps the syscall filter on).
+            SecurityOpt: ['no-new-privileges=true', 'seccomp=default'],
+            // The image and its code are immutable at runtime; only /tmp and the three volumes are writable.
+            ReadonlyRootfs: true,
+            Tmpfs: {
+                [NODE_AGENT_TMPFS_DIR]: `rw,noexec,nosuid,nodev,size=${String(NODE_AGENT_TMPFS_SIZE_BYTES / 1024 / 1024)}m,mode=${NODE_AGENT_TMPFS_MODE.toString(8)}`,
+            },
+            // One ceiling per dimension: memory (and swap, so it cannot spill past it), CPU, and processes.
+            Memory: memory,
+            MemorySwap: memory,
+            NanoCpus: options.nanoCpus ?? NODE_AGENT_NANO_CPUS,
+            PidsLimit: options.pidsLimit ?? NODE_AGENT_PIDS_LIMIT,
+            // Liveness only: the agent answers `/health` as soon as the HTTP server is up. Readiness is the door's
+            // answer (`node.status`), not something a container probe can gate on without a cycle.
+            Healthcheck: {
+                Test: nodeAgentHealthcheck(),
+                Interval: NODE_AGENT_HEALTHCHECK_INTERVAL_MS * 1_000_000,
+                Timeout: NODE_AGENT_HEALTHCHECK_TIMEOUT_MS * 1_000_000,
+                StartPeriod: NODE_AGENT_HEALTHCHECK_START_PERIOD_MS * 1_000_000,
+                Retries: NODE_AGENT_HEALTHCHECK_RETRIES,
+            },
             RestartPolicy: { Name: 'unless-stopped' },
             Binds: [
                 `${NODE_AGENT_DATA_VOLUME}:${dataDir}`,
@@ -163,9 +401,29 @@ export function nodeAgentContainerSpec(
                 `${NODE_AGENT_ADMIN_VOLUME}:${NODE_AGENT_ADMIN_RUN_DIR}`,
                 `${socket}:${NODE_AGENT_DOCKER_SOCKET}`,
             ],
+            // The socket is root:docker 0660 on the host; a non-root agent opens it through this supplementary group.
+            ...(socketGid === undefined ? {} : { GroupAdd: [String(socketGid)] }),
         },
     }
 }
+
+/**
+ * The group that owns the Docker socket, or undefined when there is no socket at this path.
+ *
+ * Read from the INODE rather than guessed or configured: setup and the API mount the host's socket at this path, so the
+ * file's gid IS the host's docker group. A hardcoded 999 is right on Debian and wrong on the nodes where the socket is
+ * `root:docker` with another gid — and wrong silently, as a door the agent simply cannot open.
+ */
+export function dockerSocketGroupId(
+    socketPath: string = NODE_AGENT_DOCKER_SOCKET
+): number | undefined {
+    try {
+        return statSync(socketPath).gid
+    } catch {
+        return undefined
+    }
+}
+
 
 /** The few engine calls `ensureNodeAgentContainer` needs; dockerode satisfies them via a thin adapter. */
 export type NodeAgentEngine = {
@@ -257,6 +515,7 @@ export async function ensureNodeAgentContainer(
     engine: NodeAgentEngine,
     options: NodeAgentContainerOptions
 ): Promise<EnsureAgentOutcome> {
+    prepareAgentVolumes()
     const env = nodeAgentContainerEnv(options)
     return await converge(
         engine,
@@ -264,6 +523,59 @@ export async function ensureNodeAgentContainer(
         env,
         nodeAgentContainerSpec(options)
     )
+}
+
+/**
+ * Hands the agent's volume paths to the agent's user, when the CALLER can.
+ *
+ * The agent no longer runs as root, so a volume whose top-level directory is `root:root` is a node with nowhere to bind
+ * its sockets. Two ways that happens, both closed here:
+ *
+ *   - a FRESH install: compose mounts the run/admin volumes into setup and the API before any agent exists, so Docker
+ *     creates them empty and root-owned (a new named volume is only seeded from the image path if the agent mounts it
+ *     first — which the boot order forbids);
+ *   - an UPGRADE: the volumes, and the SQLite file inside them, were written by the previous root agent.
+ *
+ * Setup runs as root and mounts those volumes, so the chown succeeds exactly where it is needed; the API runs as 1001, so
+ * the same call there is a no-op on its own files. Every step is best-effort — a caller without the mount gets `ENOENT`
+ * and the agent reports the socket it could not bind instead of the boot failing.
+ */
+function prepareAgentVolumes(): void {
+    for (const dir of [
+        NODE_AGENT_RUN_DIR,
+        NODE_AGENT_ADMIN_RUN_DIR,
+        NODE_AGENT_DATA_DIR,
+    ]) {
+        try {
+            chownTree(dir, NODE_AGENT_UID, NODE_AGENT_GID)
+        } catch {
+            // Not mounted in this process, or not ours to change (a non-root caller): the agent will say so.
+        }
+    }
+}
+
+/** Recursive chown of the entries a previous (root) agent left behind; symlinks are never followed. */
+function chownTree(path: string, uid: number, gid: number): void {
+    const entries = readdirSync(path, { withFileTypes: true })
+    chownSync(path, uid, gid)
+    for (const entry of entries) {
+        const child = `${path}/${entry.name}`
+        if (entry.isDirectory()) chownTree(child, uid, gid)
+        else if (entry.isFile()) chownSync(child, uid, gid)
+    }
+}
+
+/**
+ * The image the platform's agent container currently runs, or null when this node has none.
+ *
+ * A rollout reads this before replacing so it can put the old build back when the new one never becomes ready (NET-047).
+ * A container squatting the name that the platform does not manage reads as null: it is not the agent.
+ */
+export async function currentNodeAgentImage(
+    engine: NodeAgentEngine
+): Promise<string | null> {
+    const existing = await engine.inspect(NODE_AGENT_CONTAINER_NAME)
+    return existing !== null && existing.managed ? existing.image : null
 }
 
 async function converge(
@@ -293,7 +605,7 @@ async function converge(
 /**
  * Whether a running container already matches what we would create.
  *
- * ENV COUNTS, not just the image: `MESH_WIREGUARD_ENABLED` decides whether the agent creates the kernel interface at
+ * ENV COUNTS, not just the image: `MESH_AGENT_DATAPLANE` decides whether the agent creates the kernel interface at
  * all, so an operator who flips it must get a container that actually reflects it. Comparing the image alone would leave
  * the old process running with the old setting — a change that silently does nothing, which is worse than one that fails.
  */

@@ -32,6 +32,8 @@ function makeEnv(overrides: Partial<Record<string, unknown>> = {}): EnvService {
 function setup(envOverrides: Partial<Record<string, unknown>> = {}) {
     const reconciled: ReconciledSpec[] = []
     const removeIfExists = vi.fn(() => Effect.void)
+    const stop = vi.fn(() => Effect.void)
+    const start = vi.fn(() => Effect.void)
     const hostContainer = vi.fn(() =>
         Effect.fail(new DockerNotFound({ resource: 'deployer-node-agent' }))
     )
@@ -52,7 +54,7 @@ function setup(envOverrides: Partial<Record<string, unknown>> = {}) {
                     { NodeID: 'n1', Status: { State: 'running' } },
                 ]),
         },
-        containers: { inspect: hostContainer, removeIfExists },
+        containers: { inspect: hostContainer, stop, start, removeIfExists },
     } as unknown as DockerEngineShape
 
     const orchestrator = {
@@ -68,6 +70,8 @@ function setup(envOverrides: Partial<Record<string, unknown>> = {}) {
         orchestrator,
         reconciled,
         removeIfExists,
+        stop,
+        start,
         hostContainer,
     }
 }
@@ -93,21 +97,30 @@ describe('mesh agent swarm registration', () => {
             mode: 'global',
             image: 'agent:test',
             networks: [{ target: 'host' }],
-            capabilitiesAdd: ['NET_ADMIN'],
+            capabilitiesDrop: ['ALL'],
+            capabilitiesAdd: ['NET_ADMIN', 'NET_BIND_SERVICE'],
+            readOnlyRootfs: true,
         })
     })
 
-    it('removes the platform-managed host container it replaces', async () => {
-        const { supervisor, hostContainer, removeIfExists } = setup({
+    it('stops the platform-managed host container it replaces, then removes it once the task runs', async () => {
+        const { supervisor, hostContainer, stop, removeIfExists } = setup({
             NODE_AGENT_SWARM_MODE: true,
         })
         hostContainer.mockReturnValue(
             Effect.succeed({
                 Config: { Labels: { 'deployer.platform.role': 'node-agent' } },
+                State: { Running: true },
             }) as never
         )
         await supervisor.ensureDesiredState()
+        expect(stop).toHaveBeenCalledWith('deployer-node-agent')
         expect(removeIfExists).toHaveBeenCalledWith('deployer-node-agent')
+        const [stoppedAt] = stop.mock.invocationCallOrder
+        const [removedAt] = removeIfExists.mock.invocationCallOrder
+        expect(stoppedAt).toBeDefined()
+        expect(removedAt).toBeDefined()
+        expect(stoppedAt ?? 0).toBeLessThan(removedAt ?? 0)
     })
 
     it("reports this node's task as its health", async () => {

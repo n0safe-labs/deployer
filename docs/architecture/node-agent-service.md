@@ -43,8 +43,11 @@ with a LOWER node id holds it, otherwise it moves to the next salt and persists 
 `{wireguardKey, meshAddress, endpoint, listenPort}` in the roster (`AgentInfo.overlay`), so the rest of the swarm can
 plan against it. `WireguardTick.convergeOnce` then persists its own identity, `ensureInterface(address, /16)` and
 `wg syncconf`s a config of every peer (allowed IP `/32`, keepalive 25 s), and reports `interfaceUp`/handshakes through
-`node.status`. The pass is **opt-in** (`MESH_WIREGUARD_ENABLED`, set by the container spec because it writes the host
-kernel); the port is `MESH_WIREGUARD_PORT` (51820).
+`node.status`. The pass is **opt-in** (`MESH_AGENT_DATAPLANE`, set by the container spec because it writes the host
+kernel); the port is `MESH_WIREGUARD_PORT` (51820). Production **requires** `MESH_AGENT_DATAPLANE=wireguard` and fails
+boot on `observe` (or on unset): an agent that answers but carries no overlay is a silent no-mesh node. Outside
+production the default is `observe`, and the boot log says so loudly — a developer who wants the overlay sets
+`MESH_AGENT_DATAPLANE=wireguard` (NET-044).
 
 **The service door answers what the old control API did.** `node.status` (interface state, mesh address, peers and their
 last handshake), `node.settings` (the replicated settings, read-only) and `node.state` are served on the `0660` service
@@ -80,10 +83,14 @@ relay link uses). The old agent, its image and its package are deleted; there is
 **The agent can also be a swarm service, opt-in.** `NODE_AGENT_SWARM_MODE=true` registers
 `node-agent-swarm` (package `@deployer/platform-supervisors`, one GLOBAL task per node, scope `node-local`):
 the same image, host network, `NET_ADMIN`, the same data/run volumes and `docker.sock`, and the env from
-`nodeAgentContainerEnv` — so the two shapes cannot drift into two different agents. When it registers, the
-supervisor removes a platform-managed `deployer-node-agent` container it is replacing, so the ON direction
-is safe; the reverse is not automatic: **turn the flag off only after `docker service rm deployer-node-agent-swarm`**,
-or the launcher will start a container beside the running task.
+`nodeAgentContainerEnv` — so the two shapes cannot drift into two different agents. Taking over is ordered:
+the supervisor converges the service FIRST, stops a platform-managed `deployer-node-agent` container it is
+replacing (the stop releases the agent's port, and a stopped container is still recoverable), waits until
+this node's task runs, and only then REMOVES the container — a node whose predecessor was deleted before its
+replacement existed had no agent at all. If the task does not come up within the budget the container is
+restarted, so the node keeps an agent and the next pass retries. The reverse is not automatic: **turn the flag
+off only after `docker service rm deployer-node-agent-swarm`**, or the launcher will start a container beside the
+running task.
 
 The host container remains the DEFAULT, and the two are mutually exclusive — one owner of the run volume's
 socket and of the `deployer-mesh` interface. The reason is ordering: the agent must exist before Swarm, which
@@ -93,10 +100,18 @@ the swarm is founded without the mesh address — set the flag on a node whose m
 
 `MESH_ADVERTISE_URL` is resolved by the container spec (`ws://<host's LAN IP or hostname>:3106/mesh/ws`), never inside the
 container: a host-network container still has its own UTS namespace, so `hostname()` in there is the container id.
+The SWARM service is the exception: one GLOBAL spec hands the same env to every node's task, so the variable is
+OMITTED there and each task resolves its own LAN address at start (`resolveAdvertisedAddress`). Baking the
+reconciler's host would make every peer dial the wrong machine. The swarm task is health-checked on
+`http://127.0.0.1:3106/health` (task liveness, not mesh health) and updates `start-first` with
+`failureAction: rollback`, so a bad image leaves the previous task in place instead of an agent-less node.
 
 **Enrollment is token-only on the default path.** The joiner (`remote-initialization`) calls `roster.join` with the token it
 was given, through the new door; the fleet's enrollment asks its own agent's `roster.check` whether a presented token is
-valid. `MeshAdmissionService` delegates `redeem` and `adopt` onto the token flow, and `createJoinRequest` mints no signed
+valid. The token carries no secret (F-10): it is signed with the swarm's credential, short-lived, bound to the node when
+the issuer knows it, and single-use. The joiner exchanges it for the credential over one plain-HTTP route on the issuing
+agent (`POST /mesh/join`, authenticated by the token itself), because a node with no credential cannot open the peer
+websocket. `MeshAdmissionService` delegates `redeem` and `adopt` onto the token flow, and `createJoinRequest` mints no signed
 entry once a token covers the join. `admit` cannot hand back the token it issues: the joiner receives
 `meshAdmission: { roster }` and nothing else, so a `{ token }` variant of that field is the contract change that removes
 `/v1/join-request` / `/v1/admissions` for good.
@@ -105,6 +120,13 @@ entry once a token covers the join. `admit` cannot hand back the token it issues
 (`MESH_ADVERTISE_URL`, a deployment choice), the first address in `MESH_DECLARED_ADDRESSES`, the first non-Docker LAN
 address, then a STUN reflexive address (`MESH_STUN_SERVERS`, unset by default so a LAN-only node never waits). It is
 recomputed per pass with a 2 s STUN timeout and the last answer cached, so one failed lookup does not drop the endpoint.
+
+`MESH_DECLARED_ADDRESSES` is written by the API from the operator's `node_network_config.publicAddress` (an `ip` row;
+a hostname is not a WireGuard endpoint) and reaches the agent through its container env. The pass compares the env, so
+writing or clearing the address replaces the agent. A declared address is checked before it is advertised: one that is
+neither on an interface nor the address STUN reports for this node is refused, the node falls back to its LAN/reflexive
+candidate, and `node.status` reports `declaredAddresses` with `declaredAddressInUse: false` so the mismatch is visible
+(NET-057).
 
 **The old agent is gone.** `apps/mesh-agent` and `packages/infrastructure/mesh-network` are deleted, and so is the
 shared `mesh-agent` module (`MeshAgentClient`, `MeshAdmissionService`, `MeshEnrollmentService`, `ClusterSettingsService`,
@@ -287,17 +309,46 @@ result. The target's own errors reach the caller with their code and data.
 
 Built and tested over real oRPC RPC peers (in-memory ports): unary, streams, redirects, errors, node pinning and grants.
 
+## Mesh DNS, as built
+
+The private lane has names now. Every agent can serve a small authoritative resolver for the overlay: `MeshDns`
+(`modules/mesh/services/mesh-dns.service.ts`) builds one plan and `dns.records` (a replicated, signed setting) supplies
+the names the API knows.
+
+- **Members.** `<label>.mesh` resolves to the member's overlay address from the roster; the label is
+  `deployer.node-id` when published, else the agent id, and the node id is an alias. Two members that derive the same
+  label are disambiguated deterministically: the lowest node id keeps the bare label, the other gets
+  `<label>-<hash(nodeId)>`, so every agent makes the same choice. A member with no overlay is not published.
+- **Lanes and services.** `dns.records` carries `domains` (the names the platform serves over the mesh, including a
+  public lane domain that members should reach privately), optional `wildcard` door addresses and exact `hosts`
+  (one per service). The agent derives none of them, so a partitioned member keeps answering from the last value.
+- **Split horizon.** Exact record, then the most specific wildcard. A name inside a served domain with no record is
+  NXDOMAIN, and a name outside every domain is REFUSED. The agent holds no public record and never forwards, so a member
+  cannot get a public answer through it.
+- **The listener.** `MESH_DNS_ADDRESSES` (comma separated IPv4, unset = off) plus `MESH_DNS_PORT` (default 53) turn on
+  the UDP stub (`network/dns/`). It answers A/IN only: no EDNS, no recursion. The host resolver wiring
+  (`resolvectl dns/domain`, Docker `--dns`) is an operator step, not done by the agent.
+
 ## The transport and the roster, as built
 
 - **Websocket.** `@deployer/mesh-server` serves an oRPC router over a persistent websocket on the service's own HTTP
-  port, at `MESH_WEBSOCKET_PATH` (`/mesh/ws`). The mesh credential travels in the `credential` query parameter and is
-  checked at the upgrade, so an unauthenticated peer never holds a socket. Silent peers are pinged and dropped, and the
-  oRPC context is read per call, not per connection. The agent serves its directory, relay and roster procedures on it
-  with the same controllers that serve HTTP, so the two surfaces cannot drift.
+  port, at `MESH_WEBSOCKET_PATH` (`/mesh/ws`). The mesh credential travels in the `Authorization: Bearer` upgrade header
+  — never in the URL — and is checked at the upgrade, so an unauthenticated peer never holds a socket. A `401` carries
+  `WWW-Authenticate: Bearer realm="mesh"` and nothing about why. Silent peers are pinged and dropped, and the oRPC
+  context is read per call, not per connection. The agent serves its directory, relay and roster procedures on it with
+  the same controllers that serve HTTP, so the two surfaces cannot drift.
+- **Shutdown drains.** A stopping agent stops its loops, refuses new websocket upgrades (`503` at the upgrade, whatever
+  the credential proves) and lets the calls and streams already open finish, bounded by `NODE_AGENT_DRAIN_TIMEOUT_MS`
+  (default 10 s); whatever is still running then is cut and the gateways close. `/health/ready` answers `503
+  {"status":"draining"}` for the whole window instead of `ready`, and `main.ts` awaits the same stop promise as Nest's
+  shutdown hook, so the process outlives its last in-flight call.
 - **Client links.** `@deployer/mesh-client` opens those websockets (`openWebSocketConnection`), pools them
   (`pooledLink`), follows grants (`grantFollowingLink`), relays (`relayLink`), builds Effect clients
   (`createMeshClient`) and keeps a replica registered (`replicaHeartbeat`). A refused handshake counts as a failed
-  attempt and fails the waiting calls after a bounded number of tries.
+  attempt and fails the waiting calls after a bounded number of tries. A gossiped replica address is dialled only when
+  its host is inside `MESH_SWARM_CIDR` (the `10.88.0.0/16` overlay by default); an address outside it, or one whose
+  link just failed, sits in a negative cache with the reason (`address-outside-swarm-cidr`, `link-failed`) so the next
+  call fails fast instead of dialling a stranger or paying the same connect timeout again.
 - **Roster gossip.** Agents exchange what they know every few seconds (`roster.exchange`): the replicas and the agents
   each one can reach. One reachable seed (`MESH_SEEDS`) is enough, because an exchange also carries the agents the peer
   knows of, so a fresh agent finds the whole mesh through it. A node's own replicas are never taken from gossip, only
@@ -356,9 +407,12 @@ agent link factory), and the in-memory windows are capped: 10 000 samples in `Ag
 **The node's own state and the doors are pinned.** The store opens in WAL with `busy_timeout=5000` and
 `synchronous=NORMAL`, its file is `0600` in a `0700` directory, and the local socket is chowned to
 `NODE_AGENT_SOCKET_UID`/`NODE_AGENT_SOCKET_GID` (default root) and kept `0660`: its permissions are the trust boundary. A
-`node.doors` setting may only name the image the deployment pinned (`NODE_AGENT_DOOR_IMAGE`, default `nginx:alpine`,
-passed by the host container from `DEPLOYER_DOOR_IMAGE`); a setting naming another image is refused and logged once per
-distinct image, and nothing converges. `MESH_ADVERTISE_URL` stays authoritative; without it the agent advertises this
+`node.doors` setting may only name the image the deployment pinned (`NODE_AGENT_DOOR_IMAGE`, default
+`nginx:1.27-alpine`, passed by the host container from `DEPLOYER_DOOR_IMAGE`); a setting naming another image — or the
+same repository with another (or a dropped) digest — is refused and logged once per distinct image, and nothing
+converges. Production refuses a floating image tag at the API's boot parse (`productionImageProblems`), and the agent
+logs the pins it runs with (`pinned images: agent=… door=…`); `NODE_AGENT_ALLOW_FLOATING_IMAGES` is the
+development-only escape hatch and is itself refused in production. `MESH_ADVERTISE_URL` stays authoritative; without it the agent advertises this
 host's primary LAN address (`primaryLanAddress()`), falling back to `hostname()` only on a node with no LAN interface.
 STUN answers are accepted only from the server that was asked.
 
@@ -379,16 +433,23 @@ redirected between each other and relayed, exactly as in a cluster; there is sim
 
 **Joining.** An agent that is already in a swarm, or a standalone one (which becomes the first node of a new swarm,
 under a fresh swarm id, by issuing a token), issues a join token with `roster.token`. The new node redeems it with
-`roster.join { token }`. The token carries the address of an agent of the swarm, the swarm's credential and an expiry
-(an hour by default, a day at most); it is the swarm's secret, so it is shown once. Redeeming it:
+`roster.join { token }`. The token is a grant, not a secret (F-10): it carries the address of an agent of the swarm, the
+swarm id, the node it is bound to when the issuer knows it, and an expiry (15 min by default, an hour at most); it is
+signed with the swarm's credential, so any member can verify it and no one can read a secret out of it. Redeeming it:
 
-1. decodes and checks the token (a malformed or expired one is refused and changes nothing);
-2. installs the swarm's credential in the store first, then in force, so the very first connection already carries it;
-3. remembers the seed in the store, so a restarted node rejoins by itself;
-4. gossips with the seed at once: everything the agent already holds is sent, everything the swarm knows comes back.
+1. decodes it and checks the shape and expiry locally;
+2. refuses a node-bound token presented by another node, and a token its local refusal list already knows;
+3. exchanges it over `POST /mesh/join` on the agent it names — the one unauthenticated route, authenticated by the token
+   itself — which verifies the signature, refuses a replay (it records the `jti` as `used` before answering), and returns
+   the credential in force;
+4. installs that credential in the store first, then in force, so the very first connection already carries it;
+5. remembers the seed in the store, so a restarted node rejoins by itself;
+6. gossips with the seed at once: everything the agent already holds is sent, everything the swarm knows comes back.
 
-The seed is retried every round until it answers, so the swarm does not have to be up yet. A node's own replicas are
-only ever taken from registration, never from a peer, so joining cannot overwrite what the agent knows first-hand.
+The seed is retried every round until it answers, so the swarm does not have to be up once the credential has been
+handed over. A node's own replicas are only ever taken from registration, never from a peer, so joining cannot overwrite
+what the agent knows first-hand. A refusal is typed (`MeshJoinRejected` with `expired`, `used`, `wrong-node`, `revoked`,
+`bad-signature`, `wrong-swarm`, `unreachable`), never a message to parse.
 
 **Rotating the swarm credential.** The swarm's secret can be replaced without dropping the swarm. `roster.rotate`
 with no secret mints a new one (32 random bytes) and an epoch, broadcasts `{secret, validUntil, epoch}` to every agent
@@ -399,10 +460,10 @@ the transport verifier accepts it until that deadline (**24 h**, `ROTATION_GRACE
 against the current secret or the previous one inside its window. A peer that did not answer the broadcast converges
 during that window: its view reports `credentialEpoch` (the stored `installed_at`), and when a peer's epoch is ahead it
 fetches `roster.credential` from that peer and adopts `{secret, validUntil, epoch}`; an epoch at or below the one in
-force is stale and changes nothing, so a late duplicate is idempotent. Join tokens still carry the current secret, so a
-token minted before a rotation is accepted during the window (`roster.check` uses the same grace-aware verifier) and
-fails closed once it closes — `roster.join` then installs a secret no peer will accept, so the join dies at the first
-connection.
+force is stale and changes nothing, so a late duplicate is idempotent. Join tokens are signed, not encrypted: a token
+minted before a rotation still verifies during the window (`roster.check` and the admission route try the previous
+secret while its grace lasts) and is refused once it closes. The credential itself never travels in a token, so there is
+nothing in an old token to expire.
 
 **The environment is dev-only.** `MESH_NODE_ID`, `NODE_AGENT_SECRET`, `MESH_SEEDS` and `MESH_ADVERTISE_URL` exist so a
 developer or a test can pin a value or form a stack without a token; a node that is plug and play sets none of them.
@@ -411,7 +472,7 @@ the store holds an identity the store wins — removing the variable later does 
 future CLI will drive the same `roster.token` and `roster.join` procedures.
 
 **Who owns the node-local database.** The agent, because it is the only service on every node. It holds the node's
-identity, credential and seeds, the replicated settings and the revoked join tokens — and, since 2026-10-30, the node's
+identity, credential and seeds, the replicated settings and the refused join-token ids — and, since 2026-10-30, the node's
 own record: `node.state` and `node.configure` are served only on a local unix socket and never on the peer door, so a
 peer agent can neither read nor write another node's configuration. They are split by socket: `node.state` is on the
 service door (readable by the node's own services), `node.configure` is admin-only — it is absent from
@@ -486,11 +547,13 @@ that socket:
   remembered for 30 seconds, and an agent that cannot be reached refuses the peer: unknown is not trusted.
 
 Known limits, stated plainly: rotating the swarm credential is implemented (`roster.rotate`, with a 24 h grace on the
-previous secret), a join token can be revoked before it expires (`roster.revoke` writes it to the agent's
-`revoked_tokens` store and `roster.check`/`roster.join` refuse it), and the advertised address is resolved from
-`MESH_ADVERTISE_URL`, then the declared addresses, then the primary LAN address (`hostname()` only on a node with no LAN
-interface). What remains limited: revoking the swarm credential of a node the platform no longer trusts is a roster
-operation with its own authorization quorum, and no surface measures link latency, jitter or loss.
+previous secret), a join token is signed with the credential in force, short-lived (15 min by default, at most an hour),
+spent by its first redemption and revocable before it expires (`roster.revoke` records its `jti` as revoked, gossip
+carries the refusal to the rest of the swarm, and `roster.check`/`admission` refuse it), and the advertised address is
+resolved from `MESH_ADVERTISE_URL`, then the declared addresses, then the primary LAN address (`hostname()` only on a node
+with no LAN interface). What remains limited: revoking the swarm credential of a node the platform no longer trusts is a
+roster operation with its own authorization quorum, the token exchange crosses plaintext HTTP until F-04's transport
+encryption lands, and no surface measures link latency, jitter or loss.
 
 ## Runtime on the mesh
 
@@ -523,6 +586,106 @@ the stream breaks, with the set of nodes re-read every few seconds, so a node th
 stream and nothing is buffered for it. Every event carries the id of the node it happened on. The deployment mesh no
 longer exists: a deployment's streams are served from the node that runs it.
 
+## Container hardening (F-05 / F-31)
+
+The agent is the node's most privileged long-running process, so it is also the one whose compromise must cost the least.
+Both shapes — the host container (`nodeAgentContainerSpec`) and the opt-in swarm GLOBAL task (`nodeAgentSwarmSpec`) — are
+built from the same constants and carry the same posture:
+
+| Control | Value | Why |
+|---|---|---|
+| User | `1001:1001` (`NODE_AGENT_USER`) | Nothing it does needs root. Its data, run and admin volumes are seeded owned by 1001 by the image, so a fresh node writes as non-root. |
+| Docker socket access | supplementary group = the socket inode's gid | A non-root process opens a `root:docker 0660` socket through the group. Read from the inode at spec-build time (`dockerSocketGroupId`), not guessed: a hardcoded 999 is right on Debian and wrong elsewhere, silently. |
+| Capabilities | `CapDrop: ['ALL']`, then `CapAdd: ['NET_ADMIN','NET_BIND_SERVICE']` | `NET_ADMIN` only because WireGuard is `wg`/`ip` in the host namespace, and only when the overlay is on (`MESH_AGENT_DATAPLANE=wireguard`). `NET_BIND_SERVICE` so the mesh DNS stub can bind `:53` as non-root. |
+| Rootfs | read-only, `/tmp` a tmpfs (`noexec,nosuid,nodev,size=64m`) | The running code cannot be rewritten by the running process. `HOME=/tmp`, so `~` resolves into the writable filesystem. |
+| Seccomp | `seccomp=default` + `no-new-privileges=true` (host container) | The daemon's default profile stays on, explicitly, and no setuid binary can lift the process. |
+| Limits | 512 MiB memory (swap pinned to the same), 1 CPU, 256 pids | A relay leak or a fork storm costs the node a container, not the node. |
+| Healthcheck | `wget -qO- http://127.0.0.1:3106/health` every 15 s, 3 retries | Liveness of the task, not of the mesh: a node whose peer or overlay is down must still be reported running. Readiness is the door's `node.status`, which a probe cannot gate on without a cycle. |
+
+Two deliberate asymmetries, stated rather than hidden:
+
+- **Seccomp is not pinnable on a swarm task.** Docker's service `ContainerSpec` has no `SecurityOpt`, so the swarm shape
+  gets the daemon's default profile (the same filter `seccomp=default` names) and cannot be told to keep it if the daemon
+  is ever run with a relaxed default. The host container — the default shape — pins it.
+- **`NET_ADMIN` is still host-wide.** Host networking is not optional (Swarm advertises the interface the agent
+  creates), so the capability governs the whole host network namespace, not a container one. A compromise can therefore
+  change host routes and interfaces; the mitigation is the narrowed Docker surface below, not a namespace boundary that
+  the design does not have.
+
+**Upgrading an existing node.** The image creates `/var/lib/deployer/node-agent`, `/run/deployer-node` and
+`/run/deployer-node-admin` owned by 1001, and Docker seeds a FRESH named volume from that path — ownership included. The
+boot order defeats that for the run/admin volumes (compose creates them, root-owned, before any agent exists), so
+`ensureNodeAgentContainer` chowns the three paths recursively before creating the container: setup runs as root and mounts
+them, which makes a fresh install and an upgrade self-healing; the API's own call is a no-op on its files. If setup never
+runs, fix them by hand:
+
+```bash
+docker run --rm -v deployer-node-agent-data:/d -v deployer-node-agent-run:/r \
+  -v deployer-node-agent-admin:/a alpine \
+  chown -R 1001:1001 /d /r /a
+```
+
+A node whose volumes are still root-owned fails visibly — no SQLite write, no socket, no `/health` — instead of running
+with a partial door.
+
+The posture is stamped on the container (`NODE_AGENT_SANDBOX`), because a container is replaced only when its image or
+env differs: without that marker a node started as root would keep its root container forever. In `NODE_AGENT_SWARM_MODE`
+the same env change makes the service update, and the start-first update cannot bind the host's `3106` while the old task
+runs — the engine rolls it back (see the CEILING note in `nodeAgentSwarmSpec`). A swarm-mode node adopts the hardened task
+after the old one is released, which is the drain step F-17 still owes.
+
+### The Docker API surface that still needs the socket
+
+The agent talks to the engine through dockerode over `/var/run/docker.sock` (`NODE_AGENT_DOCKER_SOCKET`). The full
+surface it uses is eight endpoints, all for the **doors** (`src/network/doors/docker-engine.ts`):
+
+| Method + path | Used for |
+|---|---|
+| `GET /containers/{name}/json` | inspect a door (image, labels, networks, published ports) |
+| `GET /containers/json` | find the container holding a door's `address:port` |
+| `POST /containers/create` | create a door with the pinned image |
+| `POST /containers/{id}/start` | start it |
+| `DELETE /containers/{id}?force=1` | remove a replaced or disabled door |
+| `GET /images/{name}/json` | is the pinned door image present |
+| `POST /images/create?fromImage=…&tag=…` | pull it |
+| `GET /networks/{name}` | is the door's network there |
+
+Nothing else: no exec, no build, no volumes, no swarm, no system calls. That list is the whole reason a proxy is
+feasible, and it is the contract the proxy must be limited to.
+
+**The socket is still equivalent to root on the host.** The mounts and the group above narrow *who* can open it, not
+*what* an opened socket can do. The upgrade path, in order of value:
+
+1. **A filtering Docker API proxy** (e.g. `tecnativa/docker-socket-proxy`) in front of the socket, with only
+   `CONTAINERS`, `IMAGES`, `NETWORKS`, `POST` and `DELETE` enabled (read-only inspection plus create/start/remove) and
+   `EXEC`, `BUILD`, `SWARM`, `SYSTEM`, `VOLUMES`, `SECRETS` off. The agent points `NODE_AGENT_DOCKER_SOCKET` at the
+   proxy's socket (`/run/docker-proxy/docker.sock`, a shared volume) and its mount of the real socket disappears:
+
+   ```yaml
+   docker-proxy:
+     image: tecnativa/docker-socket-proxy
+     environment:
+       CONTAINERS: 1
+       IMAGES: 1
+       NETWORKS: 1
+       POST: 1
+       DELETE: 1
+     volumes:
+       - /var/run/docker.sock:/var/run/docker.sock:ro
+       - deployer-docker-proxy:/run/docker-proxy
+   ```
+
+   This removes the root-equivalent socket from the agent's mount namespace. It does **not** constrain parameters: a
+   `POST /containers/create` through the proxy can still ask for `Privileged: true` or a different image. The door image
+   is pinned in the agent's own settings (F-01) and the *proxy* cannot enforce it.
+2. **A brokered, per-operation API** (the real fix): a small service that exposes `door.ensure(plan)` and
+   `door.remove(name)`, validates the image against the pin and the HostConfig against a template, and owns the socket
+   itself. The agent then holds no Docker access at all, only that API's socket, and F-05's "narrow Docker API proxy"
+   ends where the parameter surface ends.
+
+Until (2), the honest statement is: non-root, `CapDrop ALL`, read-only rootfs and limits shrink the blast radius of a
+compromised *process*, and the socket remains a full-host escalation path for a compromised *agent logic*.
+
 ## The dashboard's view of the mesh
 
 Fleet serves the mesh surface the dashboard reads (`meshContract`, delegated by the BFF), and it reads it from the agent
@@ -544,12 +707,13 @@ event-stream procedures.
 ## Enrollment: how a node joins a fleet
 
 The operator brings one thing: a join token. On a node of the fleet, the dashboard issues it (`issueJoinToken`, which is
-`roster.token`); it carries where to find the swarm, the swarm's credential and an expiry, so it is shown once. On the new
+`roster.token`); it carries where to find the swarm and an expiry, is signed, and is spent by its first redemption, so it
+is shown once. On the new
 node's setup wizard the operator pastes it, and nothing else is typed: no address, no account.
 
-1. **`agent_join`**: the setup flow gives the token to this node's own agent (`roster.join`). The agent adopts the swarm's
-   credential, remembers the seed so it rejoins by itself after a restart, and gossips; this node's id is the one its agent
-   generated on first boot.
+1. **`agent_join`**: the setup flow gives the token to this node's own agent (`roster.join`). The agent exchanges it for the
+   swarm's credential at the agent the token names, remembers the seed so it rejoins by itself after a restart, and gossips;
+   this node's id is the one its agent generated on first boot.
 2. **`mesh_handshake`**: the node asks the fleet to describe itself through the mesh (`enrollment.describe`, a mesh-only
    contract fleet serves next to its own). The agent finds a fleet replica as gossip teaches it where they are, so the
    flow waits for that rather than failing at once. The answer is the fleet's version and the WireGuard mesh the

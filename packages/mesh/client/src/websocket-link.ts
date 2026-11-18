@@ -8,6 +8,14 @@ export type WebSocketConnectionOptions = {
     /** The websocket to open. With `socketPath`, only its path and query are used; the host is the socket. */
     readonly url: string
     /**
+     * The mesh credential, sent on the upgrade as `Authorization: Bearer <credential>`.
+     *
+     * A header, never a query parameter: a URL ends up in logs, proxy access logs, error messages and metrics, and a
+     * credential that travels there cannot be rotated away from what already recorded it. `ws` can set upgrade headers,
+     * so the network path carries it out of band; the unix socket door needs none.
+     */
+    readonly credential?: string
+    /**
      * Connect through a unix domain socket instead of the network. The socket's file permissions are the trust boundary,
      * which is how a service on the same node reaches its agent without ever holding the swarm's credential.
      */
@@ -23,10 +31,15 @@ export type WebSocketConnectionOptions = {
  * iterators share a single long-lived connection instead of paying a setup per request.
  */
 /** `ws` is the one client that can dial a unix socket, under Node and under Bun alike; it speaks the same events. */
-function openOverSocket(socketPath: string, url: string): WebSocket {
+function openOverSocket(
+    socketPath: string,
+    url: string,
+    headers: Readonly<Record<string, string>> | undefined
+): WebSocket {
     const target = new URL(url)
     return new NodeWebSocket(
-        `ws+unix://${socketPath}:${target.pathname}${target.search}`
+        `ws+unix://${socketPath}:${target.pathname}${target.search}`,
+        headers === undefined ? undefined : { headers }
     ) as unknown as WebSocket
 }
 
@@ -34,15 +47,26 @@ export function openWebSocketConnection<C extends ClientContext>(
     options: WebSocketConnectionOptions
 ): PooledConnection<C> {
     let socket: WebSocket | undefined
+    const headers =
+        options.credential === undefined
+            ? undefined
+            : { authorization: `Bearer ${options.credential}` }
+    const open = (): WebSocket => {
+        if (options.socketPath !== undefined) {
+            return openOverSocket(options.socketPath, options.url, headers)
+        }
+        if (headers === undefined) return new WebSocket(options.url)
+        // `ws` sets the upgrade headers under Node and Bun alike; the global client has no way to.
+        return new NodeWebSocket(options.url, {
+            headers,
+        }) as unknown as WebSocket
+    }
     // Resolves once the socket is open and rejects when the handshake fails. A refused handshake (a wrong credential, a
     // replica that is gone) reports an `error` and, in some runtimes, never a `close`; the transport counts attempts on
     // a failed `connect`, so rejecting here is what makes a refusal a failed attempt instead of a call that waits forever.
     const connect = () =>
         new Promise<WebSocket>((resolve, reject) => {
-            const next =
-                options.socketPath === undefined
-                    ? new WebSocket(options.url)
-                    : openOverSocket(options.socketPath, options.url)
+            const next = open()
             next.addEventListener(
                 'open',
                 () => {

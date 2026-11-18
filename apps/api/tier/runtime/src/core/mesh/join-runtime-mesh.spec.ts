@@ -230,7 +230,8 @@ describe('joinRuntimeMesh', () => {
             open: () =>
                 Promise.resolve(
                     openWebSocketConnection({
-                        url: `${address}?credential=${SWARM_SECRET}`,
+                        url: address,
+                        credential: SWARM_SECRET,
                         reconnectDelayMs: 20,
                     })
                 ),
@@ -263,7 +264,8 @@ describe('joinRuntimeMesh', () => {
             open: () =>
                 Promise.resolve(
                     openWebSocketConnection({
-                        url: `${address}?credential=guess`,
+                        url: address,
+                        credential: 'guess',
                         reconnectDelayMs: 20,
                     })
                 ),

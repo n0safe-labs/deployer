@@ -67,6 +67,24 @@ export class NodeNetworkConfigPort extends Context.Service<
     }
 >()('fleet/NodeNetworkConfigPort') {}
 
+/**
+ * NET-062: re-converge the lane DNS after the removed node's public address is gone, so the `direct` edge's A record set
+ * no longer contains it. The ingress service owns the lanes and the provider, so the saga only asks it to reconcile.
+ */
+export class IngressDnsPort extends Context.Service<
+    IngressDnsPort,
+    {
+        readonly reconcileDns: () => Effect.Effect<
+            readonly {
+                readonly name: string
+                readonly status: 'synced' | 'manual' | 'error'
+                readonly detail: string | null
+            }[],
+            never
+        >
+    }
+>()('fleet/IngressDnsPort') {}
+
 /** The event bus, so a removal is announced (and audited downstream) instead of silent. */
 export class NodeEventPort extends Context.Service<
     NodeEventPort,

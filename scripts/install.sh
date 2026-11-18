@@ -8,7 +8,8 @@
 # WHAT IT DELIBERATELY DOES NOT DO
 #   - no `apt-get install` / `apt-get upgrade` (the host's packages are not
 #     ours to change mid-install);
-#   - no firewall changes (it PRINTS the rules ufw needs, see `--help`);
+#   - no firewall changes (it reports the rules ufw is missing and the exact
+#     command for each, see `--help` and docs/runbooks/firewall.md);
 #   - no image registry credentials, no `down -v`, no volume deletion.
 #
 # IDEMPOTENT: `.env` is created once and never rewritten; secrets already
@@ -25,11 +26,17 @@
 #   --dry-run     print every command without changing the host
 #   --check       preflight + create/validate .env + validate compose, then exit
 #                 (no pull, no backup, no `up`; a safe second run for CI)
+#   --firewall-check
+#                 report missing ufw rules for the mesh (UDP 51820) and the
+#                 `direct` edge (TCP 80/443), then exit non-zero if any is
+#                 missing. Never changes the firewall.
 #   --env-file P  deployment env file (default: <product>/.env)
 # =====================================================================
 set -euo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib/firewall.sh
+. "${SCRIPT_DIR}/lib/firewall.sh"
 PRODUCT_DIR=$(cd -- "${SCRIPT_DIR}/.." && pwd)
 COMPOSE_FILE="${PRODUCT_DIR}/infra/docker/compose/docker-compose.prod.yml"
 ENV_FILE="${PRODUCT_DIR}/.env"
@@ -40,6 +47,7 @@ DRY_RUN=0
 FORCE_BUILD=0
 SKIP_BACKUP=0
 CHECK_ONLY=0
+FIREWALL_CHECK=0
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m warn\033[0m %s\n' "$*" >&2; }
@@ -60,6 +68,9 @@ Options:
   --no-backup      do not snapshot an existing install before `up`
   --dry-run        print the commands without executing them
   --check          preflight + .env + compose validation only, then exit
+  --firewall-check report missing ufw rules for the mesh (UDP 51820, TCP 3106 on
+                   the mesh interface) and the direct edge (TCP 80/443); exits
+                   non-zero if one is missing, never changes the firewall
   --env-file PATH  deployment env file (default: <product>/.env)
   -h, --help       this text
 
@@ -80,6 +91,7 @@ while [ "$#" -gt 0 ]; do
         --no-backup) SKIP_BACKUP=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         --check) CHECK_ONLY=1; shift ;;
+        --firewall-check) FIREWALL_CHECK=1; shift ;;
         --env-file) ENV_FILE=${2:?"--env-file needs a value"}; shift 2 ;;
         --env-file=*) ENV_FILE=${1#*=}; shift ;;
         --join) die "--join is reserved for OPS-007 and is not implemented yet" ;;
@@ -134,20 +146,50 @@ preflight() {
         warn "kernel WireGuard is not available; the mesh will fall back to a host interface and this node will not join peers"
     fi
 
-    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
-        cat >&2 <<'EOF'
-ufw is active. This node needs (allow them yourself — the installer changes no firewall):
-  ufw allow 80/tcp
-  ufw allow 443/tcp
-  ufw allow 2377/tcp
-  ufw allow 7946/tcp
-  ufw allow 7946/udp
-  ufw allow 4789/udp
-  ufw allow 51820/udp
-EOF
+    # NET-046: every missing rule is named with the exact command. The installer
+    # never changes the firewall; it reports and continues (a single node runs
+    # without the mesh, and the `direct` edge is chosen later in the wizard).
+    # `--firewall-check` turns the same report into a refusal for `doctor`.
+    if command -v ufw >/dev/null 2>&1; then
+        local ufw_status
+        ufw_status=$(ufw status 2>/dev/null || true)
+        if printf '%s\n' "$ufw_status" | grep -q '^Status: active'; then
+            log "Firewall (ufw)"
+            if ! firewall_report all <<<"$ufw_status"; then
+                warn "rules are missing (above). This install continues; the mesh and the direct edge stay unreachable until they are added."
+            fi
+        else
+            log "ufw is installed but inactive; no rules to check"
+        fi
+    else
+        warn "no ufw found; if another firewall is active, allow udp/51820 (mesh), tcp/3106 on the mesh interface (peer door) and tcp/80 + tcp/443 (direct edge) — see docs/runbooks/firewall.md"
     fi
 
     [ -f "$COMPOSE_FILE" ] || die "compose file not found: $COMPOSE_FILE"
+}
+
+# `--firewall-check`: the same report, but the answer is a verdict. Read-only.
+firewall_check() {
+    if ! command -v ufw >/dev/null 2>&1; then
+        warn "no ufw found; cannot verify rules. Allow udp/51820, tcp/3106 on the mesh interface (peer door) and tcp/80 + tcp/443 in whatever firewall is active (nftables, iptables or a cloud security group)."
+        return 1
+    fi
+
+    local ufw_status
+    ufw_status=$(ufw status 2>/dev/null || true)
+    if ! printf '%s\n' "$ufw_status" | grep -q '^Status: active'; then
+        warn "ufw is not active; cannot verify rules (check nftables, iptables or the cloud security group)"
+        return 1
+    fi
+
+    log "Firewall (ufw)"
+    if firewall_report all <<<"$ufw_status"; then
+        log "Every required rule is present"
+        return 0
+    fi
+
+    warn "firewall rules are missing — add the commands above (and check the cloud security group)"
+    return 1
 }
 
 # ── secrets and .env ───────────────────────────────────────────────────────
@@ -305,6 +347,11 @@ backup_existing() {
 }
 
 # ── main ───────────────────────────────────────────────────────────────────
+if [ "$FIREWALL_CHECK" -eq 1 ]; then
+    firewall_check || die "the firewall check failed (see the missing rules above)"
+    exit 0
+fi
+
 preflight
 ensure_env
 [ -n "$PROJECT_NAME" ] || PROJECT_NAME=nextjs-nestjs

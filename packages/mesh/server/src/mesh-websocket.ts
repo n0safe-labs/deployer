@@ -49,13 +49,40 @@ export type MeshCall = {
     readonly headers: Readonly<Record<string, string | string[] | undefined>>
 }
 
+/** The bytes oRPC's message decoder accepts: `ws` hands them over as `Buffer`, `ArrayBuffer` or a fragment list. */
+type MeshFrame<T extends Context> = Parameters<RPCHandler<T>['message']>[1]
+
 export type MeshWebSocket = {
     readonly close: () => Promise<void>
     /** Connections currently open. */
     readonly size: () => number
+    /** Calls and streams the peers have open on this gateway right now. */
+    readonly inFlight: () => number
+    /**
+     * Stop accepting upgrades and wait for the calls and streams already open to finish.
+     *
+     * Resolves `true` when they all finished, `false` when `deadlineMs` passed first. New calls are refused from the
+     * moment this returns (and from the moment it is called): a peer retries elsewhere instead of starting work this
+     * process is about to lose.
+     */
+    readonly drain: (deadlineMs: number) => Promise<boolean>
 }
 
-const CREDENTIAL_PARAM = 'credential'
+const CREDENTIAL_HEADER = 'authorization'
+const BEARER = /^Bearer\s+(.+)$/i
+
+/**
+ * The credential a peer presented on the upgrade.
+ *
+ * `Authorization: Bearer <credential>` and nothing else: a query parameter lands in access logs, proxies and error
+ * reports, and a credential recorded there cannot be un-recorded. A URL that still carries `?credential=` is not read.
+ */
+function credentialOf(request: IncomingMessage): string | undefined {
+    const presented = request.headers[CREDENTIAL_HEADER]
+    const value = Array.isArray(presented) ? presented[0] : presented
+    if (value === undefined) return undefined
+    return BEARER.exec(value.trim())?.[1]
+}
 
 /** Size of a frame as it arrives or leaves, whatever buffer type `ws` hands over. */
 function byteLength(data: RawData): number {
@@ -66,9 +93,16 @@ function byteLength(data: RawData): number {
     return data.byteLength
 }
 
-function refuse(socket: Duplex, status: string): void {
+function refuse(
+    socket: Duplex,
+    status: string,
+    headers: Readonly<Record<string, string>> = {}
+): void {
+    const lines = Object.entries(headers)
+        .map(([name, value]) => `${name}: ${value}\r\n`)
+        .join('')
     socket.write(
-        `HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`
+        `HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n${lines}\r\n`
     )
     socket.destroy()
 }
@@ -90,6 +124,16 @@ export function attachMeshWebSocket<T extends Context>(
     })
     const maxConnections = options.maxConnections ?? DEFAULT_MAX_CONNECTIONS
     const alive = new WeakSet()
+    // Calls and streams are multiplexed on one connection, so "in flight" is counted per call, not per socket: `ws`
+    // only knows when a connection closed, which is what cut streams in half before.
+    let inFlight = 0
+    let draining = false
+    const idle: ((drained: boolean) => void)[] = []
+
+    const settle = (): void => {
+        if (inFlight !== 0) return
+        for (const resolve of idle.splice(0)) resolve(true)
+    }
 
     const isTrusted = async (
         credential: string | undefined
@@ -114,12 +158,16 @@ export function attachMeshWebSocket<T extends Context>(
             }
             return
         }
-        if (
-            !(await isTrusted(
-                url.searchParams.get(CREDENTIAL_PARAM) ?? undefined
-            ))
-        ) {
-            refuse(socket, '401 Unauthorized')
+        if (draining) {
+            // Shutting down: no new work, whatever the credential proves. The peer retries on another node instead.
+            refuse(socket, '503 Service Unavailable')
+            return
+        }
+        if (!(await isTrusted(credentialOf(request)))) {
+            // The challenge names the scheme, never the reason: a peer that guessed wrong learns nothing it can use.
+            refuse(socket, '401 Unauthorized', {
+                'WWW-Authenticate': 'Bearer realm="mesh"',
+            })
             return
         }
         // Authenticated, but the peer already holds all it may: the credential is not a licence to exhaust this process.
@@ -142,8 +190,26 @@ export function attachMeshWebSocket<T extends Context>(
                     return send(data, ...rest)
                 }) as typeof ws.send
             }
-            handler.upgrade(ws, {
-                context: (call) => options.context(request, call),
+            // Same wiring as oRPC's `upgrade`, but each message's completion is tracked: that promise is what "in
+            // flight" means, and it lasts for a stream until the stream ends — a connection count cannot see that.
+            ws.on('message', (data: RawData) => {
+                inFlight += 1
+                const done = (): void => {
+                    inFlight -= 1
+                    settle()
+                }
+                void handler
+                    .message(ws, data as MeshFrame<T>, {
+                        context: (call) => options.context(request, call),
+                    })
+                    .then(done, done)
+            })
+            ws.on('close', () => {
+                // Aborts what the peer still had open on this socket, so a dropped connection cannot hold the drain.
+                void handler.close(ws).catch(() => undefined)
+            })
+            ws.on('error', () => {
+                // A socket error is reported by the close that follows it; an unhandled 'error' would throw.
             })
             wss.emit('connection', ws, request)
         })
@@ -166,8 +232,33 @@ export function attachMeshWebSocket<T extends Context>(
 
     return {
         size: () => wss.clients.size,
+        inFlight: () => inFlight,
+        drain: (deadlineMs: number) =>
+            new Promise<boolean>((resolve) => {
+                draining = true
+                if (inFlight === 0) {
+                    resolve(true)
+                    return
+                }
+                let timer: ReturnType<typeof setTimeout>
+                const waiting = (drained: boolean): void => {
+                    clearTimeout(timer)
+                    resolve(drained)
+                }
+                timer = setTimeout(() => {
+                    // The deadline is an answer, not a leak: the waiter is gone, so a later settle does not call it.
+                    const at = idle.indexOf(waiting)
+                    if (at !== -1) idle.splice(at, 1)
+                    resolve(false)
+                }, Math.max(0, deadlineMs))
+                timer.unref()
+                idle.push(waiting)
+            }),
         close: () =>
             new Promise<void>((resolve) => {
+                draining = true
+                // A close during a drain is the deadline arriving: anyone waiting stops waiting, and says so.
+                for (const waiting of idle.splice(0)) waiting(false)
                 clearInterval(keepAlive)
                 options.server.off('upgrade', listener)
                 for (const ws of wss.clients) {

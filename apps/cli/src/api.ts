@@ -61,6 +61,37 @@ export async function request<T>(
     return parsed as T
 }
 
+/**
+ * One call a caller with no session may make, keyed by the token in its body (a laptop redeeming an invite).
+ * It is the same transport: only the auth headers are absent because there are none to send.
+ */
+export async function publicRequest<T>(
+    apiUrl: string,
+    path: string,
+    init: { method?: string; body?: unknown; signal?: AbortSignal } = {}
+): Promise<T> {
+    const response = await fetch(`${apiUrl.replace(/\/+$/, '')}${path}`, {
+        method: init.method ?? 'GET',
+        headers: {
+            accept: 'application/json',
+            ...(init.body === undefined
+                ? {}
+                : { 'content-type': 'application/json' }),
+        },
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+        signal: init.signal,
+    })
+    const text = await response.text()
+    const parsed = text.length === 0 ? undefined : safeJson(text)
+    if (!response.ok) {
+        const message =
+            extractMessage(parsed) ??
+            `${String(response.status)} ${response.statusText} — ${text.slice(0, 200)}`
+        throw new ApiError(response.status, message, parsed)
+    }
+    return parsed as T
+}
+
 function safeJson(text: string): unknown {
     try {
         return JSON.parse(text)

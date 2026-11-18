@@ -25,6 +25,7 @@ import { ReachabilityModule } from '@/modules/reachability/reachability.module'
 import { IngressEdgeService } from '@/modules/reachability/services/ingress-edge.service'
 
 import {
+    IngressDnsPort,
     MeshMemberRevokePort,
     NodeEventPort,
     NodeInventoryPort,
@@ -75,6 +76,11 @@ export class ClusterModule extends createModuleContext({
         {
             provide: NodeNetworkConfigPort,
             useExisting: NodeNetworkConfigRepository,
+        },
+        // NET-062: the DNS half of the removal — the lanes' A records are re-planned from the nodes that remain.
+        {
+            provide: IngressDnsPort,
+            useExisting: IngressEdgeService,
         },
         {
             provide: NodeEventPort,

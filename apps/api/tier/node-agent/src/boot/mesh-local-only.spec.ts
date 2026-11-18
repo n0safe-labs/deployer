@@ -69,7 +69,8 @@ describe('privileged roster procedures over the wrong door', () => {
                 open: () =>
                     Promise.resolve(
                         openWebSocketConnection({
-                            url: `${agent.ws}?credential=${credential}`,
+                            url: agent.ws,
+                            credential,
                             reconnectDelayMs: 20,
                         })
                     ),
@@ -136,8 +137,9 @@ describe('privileged roster procedures over the wrong door', () => {
             await expect(
                 Effect.runPromise(
                     peer(agent, secret).roster.setting({
-                        key: 'spec.setting',
+                        key: 'ingress.lanes',
                         value: '"peer"',
+                        expectedRevision: null,
                     })
                 )
             ).rejects.toMatchObject({ code: 'FORBIDDEN' })
@@ -152,19 +154,26 @@ describe('privileged roster procedures over the wrong door', () => {
 
             const written = await Effect.runPromise(
                 local(agent).roster.setting({
-                    key: 'spec.setting',
+                    key: 'ingress.lanes',
                     value: '"local"',
+                    expectedRevision: null,
                 })
             )
 
-            expect(written).toMatchObject({
-                key: 'spec.setting',
-                value: '"local"',
+            expect(written).toEqual({
+                applied: true,
+                setting: expect.objectContaining({
+                    key: 'ingress.lanes',
+                    value: '"local"',
+                    revision: 1,
+                }),
             })
             expect(
                 (await Effect.runPromise(local(agent).node.settings({})))
                     .settings
-            ).toMatchObject([{ key: 'spec.setting', value: '"local"' }])
+            ).toMatchObject([
+                { key: 'ingress.lanes', value: '"local"', revision: 1 },
+            ])
         })
     })
 
@@ -272,6 +281,8 @@ describe('privileged roster procedures over the wrong door', () => {
                 () => service.roster.unblock({ nodeId: 'node-b' }),
                 () => service.roster.exchange({} as never),
                 () => service.node.configure({}),
+                // NET-059: moving this node's own overlay address is an operator act like the rest.
+                () => service.node.retryOverlayAdmission({}),
             ]
             for (const call of calls) {
                 // Not a procedure at all on this door: oRPC answers that no procedure matched, which is the door refusing by
