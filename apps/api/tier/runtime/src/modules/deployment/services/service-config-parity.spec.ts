@@ -1,0 +1,253 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+    resolveDeploymentRequest,
+    type SavedServiceConfig,
+} from './deployment-request-resolution'
+import {
+    SERVICE_CONFIG_PARITY,
+    storedServiceConfigKeys,
+} from './service-config-parity'
+
+/**
+ * PROJ-040 parity spec.
+ *
+ * The saved service config is the single source a deploy reads, so the parity
+ * table is either true or the item is not done:
+ *  1. every stored key (service DTO + provider config + runner config) is
+ *     classified — a new field cannot be added without a verdict;
+ *  2. every `plan` field provably changes the resolved plan;
+ *  3. every field listed as consumed elsewhere stays out of it (so a claim
+ *     cannot rot into a lie, and a new reader forces the table to be updated);
+ *  4. every `pending` field names the roadmap item that owns it.
+ */
+
+const baseline = (): SavedServiceConfig => ({
+    providerId: 'github',
+    providerConfig: {
+        providerAppId: '',
+        sourceUrl: 'https://github.com/saved/repo',
+        branch: 'release',
+        rootPath: '/app',
+        buildContext: './service',
+        dockerfilePath: 'docker/Dockerfile',
+        image: '',
+        autoSyncEnabled: true,
+        webhookEnabled: true,
+        authSecretRef: 'default',
+    },
+    builderId: 'manual',
+    builderConfig: {
+        strategy: 'rolling',
+        networkMode: 'overlay',
+        gracefulShutdownSeconds: 30,
+        startCommand: 'bun run start',
+        args: ['--port', '8080'],
+        ports: [8080],
+        volumeMounts: ['/data:/app/data'],
+        secretRefs: ['env:API_TOKEN'],
+    },
+    port: 8080,
+    replicas: 2,
+    restartPolicy: { condition: 'on-failure', maxAttempts: 3 },
+    processes: [{ name: 'web', role: 'web', replicas: 1 }],
+    portMappings: [{ containerPort: 9090, protocol: 'tcp' }],
+    healthCheckPath: '/ready',
+    healthCheckInterval: 15,
+    healthCheckTimeout: 5,
+    healthCheckRetries: 4,
+    healthCheckMethod: 'GET',
+    healthCheckScheme: 'http',
+    healthCheckHost: 'localhost',
+    healthCheckPort: 8080,
+    healthCheckStartPeriod: 10,
+    healthCheckExpectedStatus: 200,
+    healthCheckExpectedText: 'ok',
+    healthCheckCommand: 'curl -f localhost',
+    environmentVariables: { API_TOKEN: 'super-secret' },
+    resourceLimits: { cpu: '0.5', memory: '512m' },
+    metadata: null,
+})
+
+/** The resolved plan, canonicalised: everything deploy reads from the service. */
+function planOf(service: SavedServiceConfig): string {
+    const resolved = resolveDeploymentRequest({ service })
+    return JSON.stringify({
+        source: resolved.source,
+        builder: resolved.builder,
+        runner: resolved.runner,
+        runtimeRunnerOptions: resolved.runtimeRunnerOptions,
+        lifecycleCommands: resolved.lifecycleCommands,
+        effectiveConfig: resolved.effectiveConfig,
+    })
+}
+
+function withField(
+    key: string,
+    value: unknown,
+    service: SavedServiceConfig = baseline()
+): SavedServiceConfig {
+    return { ...service, [key]: value } as SavedServiceConfig
+}
+
+function withNested(
+    section: 'providerConfig' | 'builderConfig',
+    key: string,
+    value: unknown
+): SavedServiceConfig {
+    const service = baseline()
+    const config = service[section] ?? {}
+    return {
+        ...service,
+        [section]: { ...config, [key]: value },
+    } as SavedServiceConfig
+}
+
+const baselinePlan = planOf(baseline())
+
+/** A mutation for every field whose verdict is `plan`. */
+const PLAN_CASES: Readonly<Record<string, () => SavedServiceConfig>> = {
+    providerId: () => withField('providerId', 'gitlab'),
+    builderId: () => withField('builderId', 'compose'),
+    port: () => withField('port', 8081),
+    replicas: () => withField('replicas', 3),
+    restartPolicy: () =>
+        withField('restartPolicy', { condition: 'any', maxAttempts: 5 }),
+    processes: () =>
+        withField('processes', [{ name: 'web', role: 'web', replicas: 2 }]),
+    portMappings: () =>
+        withField('portMappings', [{ containerPort: 9091, protocol: 'tcp' }]),
+    resourceLimits: () => withField('resourceLimits', { cpu: '1', memory: '1g' }),
+    healthCheckPath: () => withField('healthCheckPath', '/healthz'),
+    healthCheckInterval: () => withField('healthCheckInterval', 16),
+    healthCheckTimeout: () => withField('healthCheckTimeout', 6),
+    healthCheckRetries: () => withField('healthCheckRetries', 5),
+    healthCheckMethod: () => withField('healthCheckMethod', 'POST'),
+    healthCheckScheme: () => withField('healthCheckScheme', 'https'),
+    healthCheckHost: () => withField('healthCheckHost', 'probe.local'),
+    healthCheckPort: () => withField('healthCheckPort', 8081),
+    healthCheckStartPeriod: () => withField('healthCheckStartPeriod', 11),
+    healthCheckExpectedStatus: () => withField('healthCheckExpectedStatus', 204),
+    healthCheckExpectedText: () => withField('healthCheckExpectedText', 'ready'),
+    healthCheckCommand: () => withField('healthCheckCommand', 'wget -qO- localhost'),
+    'providerConfig.sourceUrl': () =>
+        withNested('providerConfig', 'sourceUrl', 'https://github.com/other/repo'),
+    'providerConfig.branch': () =>
+        withNested('providerConfig', 'branch', 'main'),
+    'providerConfig.rootPath': () => withNested('providerConfig', 'rootPath', '/srv'),
+    'providerConfig.buildContext': () =>
+        withNested('providerConfig', 'buildContext', './other'),
+    'providerConfig.dockerfilePath': () =>
+        withNested('providerConfig', 'dockerfilePath', 'Dockerfile.release'),
+    'providerConfig.image': () =>
+        withNested('providerConfig', 'image', 'ghcr.io/acme/app:1.2.3'),
+    'providerConfig.watchPaths': () =>
+        withNested('providerConfig', 'watchPaths', ['apps/api/**']),
+    'builderConfig.startCommand': () =>
+        withNested('builderConfig', 'startCommand', 'bun run serve'),
+    'builderConfig.args': () =>
+        withNested('builderConfig', 'args', ['--port', '9090']),
+    'builderConfig.ports': () => withNested('builderConfig', 'ports', [9090]),
+    'builderConfig.volumeMounts': () =>
+        withNested('builderConfig', 'volumeMounts', ['/cache:/app/cache']),
+    'builderConfig.secretRefs': () =>
+        withNested('builderConfig', 'secretRefs', ['env:OTHER_TOKEN']),
+    'builderConfig.networkMode': () =>
+        withNested('builderConfig', 'networkMode', 'host'),
+    'builderConfig.preDeployCommand': () =>
+        withNested('builderConfig', 'preDeployCommand', 'bun run migrate'),
+    'builderConfig.postDeployCommand': () =>
+        withNested('builderConfig', 'postDeployCommand', 'bun run notify'),
+    'builderConfig.lifecycleCommandTimeoutSeconds': () =>
+        withNested('builderConfig', 'lifecycleCommandTimeoutSeconds', 120),
+}
+
+/** Fields that must be irrelevant to the plan (their consumer is elsewhere). */
+const NOT_PLAN_CASES: Readonly<Record<string, () => SavedServiceConfig>> = {
+    name: () => withField('name', 'renamed'),
+    description: () => withField('description', 'renamed'),
+    environmentVariables: () =>
+        withField('environmentVariables', { API_TOKEN: 'another', EXTRA: '1' }),
+    metadata: () => withField('metadata', { resources: { cpus: 4 } }),
+    isActive: () => withField('isActive', false),
+    deploymentRetention: () =>
+        withField('deploymentRetention', { maxSuccessfulDeployments: 20 }),
+    customDomains: () => withField('customDomains', ['app.example.com']),
+    'providerConfig.autoSyncEnabled': () =>
+        withNested('providerConfig', 'autoSyncEnabled', false),
+    'providerConfig.webhookEnabled': () =>
+        withNested('providerConfig', 'webhookEnabled', false),
+    'providerConfig.providerAppId': () =>
+        withNested('providerConfig', 'providerAppId', 'app_123'),
+    'providerConfig.authSecretRef': () =>
+        withNested('providerConfig', 'authSecretRef', 'platform-github'),
+    'builderConfig.buildArgs': () =>
+        withNested('builderConfig', 'buildArgs', { VERSION: '2' }),
+    'builderConfig.buildSecrets': () =>
+        withNested('builderConfig', 'buildSecrets', ['NPM_TOKEN']),
+}
+
+describe('service config parity (PROJ-040)', () => {
+    it('classifies every stored service/provider/runner config key', () => {
+        expect([...Object.keys(SERVICE_CONFIG_PARITY)].sort()).toEqual(
+            storedServiceConfigKeys()
+        )
+    })
+
+    it('gives every verdict a reason and every pending field an owner', () => {
+        for (const [key, verdict] of Object.entries(SERVICE_CONFIG_PARITY)) {
+            switch (verdict.kind) {
+                case 'plan':
+                case 'deploy-other':
+                case 'project':
+                    expect(verdict.readBy.trim(), key).not.toBe('')
+                    break
+                case 'refused':
+                    expect(verdict.reason.trim(), key).not.toBe('')
+                    break
+                case 'pending':
+                    expect(verdict.item, key).toMatch(
+                        /^(PROJ|DEPLOY|CLUSTER|SEC|WEB|FEAT|IDEA)-\d+$/
+                    )
+                    expect(verdict.reason.trim(), key).not.toBe('')
+                    break
+            }
+        }
+    })
+
+    it('resolves every field it declares as a deploy input', () => {
+        for (const [key, mutate] of Object.entries(PLAN_CASES)) {
+            expect(SERVICE_CONFIG_PARITY[key]?.kind, key).toBe('plan')
+            expect(planOf(mutate()), key).not.toBe(baselinePlan)
+        }
+    })
+
+    it('leaves the plan untouched for fields whose consumer is elsewhere', () => {
+        for (const [key, mutate] of Object.entries(NOT_PLAN_CASES)) {
+            expect(SERVICE_CONFIG_PARITY[key]?.kind, key).not.toBe('plan')
+            expect(planOf(mutate()), key).toBe(baselinePlan)
+        }
+    })
+
+    it('declares every plan field a differential case (no unproven gain)', () => {
+        const proven = new Set(Object.keys(PLAN_CASES))
+        const declared = Object.entries(SERVICE_CONFIG_PARITY)
+            .filter(([, verdict]) => verdict.kind === 'plan')
+            .map(([key]) => key)
+        for (const key of declared) {
+            // The container objects are proven through their nested keys.
+            if (key === 'providerConfig' || key === 'builderConfig') continue
+            expect(proven.has(key), `${key} is declared plan but not proven`).toBe(
+                true
+            )
+        }
+    })
+
+    it('refuses a provider the runtime cannot build', () => {
+        expect(() =>
+            resolveDeploymentRequest({
+                service: { ...baseline(), providerId: 'bitbucket' },
+            })
+        ).toThrowError(/Bitbucket/)
+    })
+})
