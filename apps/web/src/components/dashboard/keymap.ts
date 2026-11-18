@@ -5,6 +5,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { can, type Permission } from '@deployer/auth/authz'
 
 import { visibleHomeRows, visibleSections, type Destination } from './sections'
+import { copyViewLink } from './view-link'
 
 /**
  * The shell keymap — ONE registry for every keyboard binding and palette verb.
@@ -71,7 +72,7 @@ export const CHORD_WINDOW_MS = 600
 
 /**
  * Global bindings, in sheet order. `⌘B` is bound by `SidebarProvider`; `⌘.`
- * (focus mode) is deliberately absent until the shell layout owns it.
+ * is executed by the keydown listener (`focus-mode.tsx` owns the state).
  */
 export const GLOBAL_BINDINGS: readonly KeyBinding[] = [
     {
@@ -84,6 +85,18 @@ export const GLOBAL_BINDINGS: readonly KeyBinding[] = [
         id: 'global.rail',
         keys: '⌘B',
         label: 'Toggle the sidebar',
+        scope: 'global',
+    },
+    {
+        id: 'global.focus',
+        keys: '⌘.',
+        label: 'Toggle focus mode (Esc exits)',
+        scope: 'global',
+    },
+    {
+        id: 'global.copy-view',
+        keys: 'y',
+        label: 'Copy this view’s link',
         scope: 'global',
     },
     {
@@ -102,10 +115,10 @@ export const SHELL_ACTIONS: readonly ActionDef[] = [
     {
         id: 'shell.copy-link',
         label: 'Copy link to this view',
-        description: 'Copies the current URL, filters included.',
+        description: 'Copies the current URL, filters and panes included.',
         keywords: ['copy', 'url', 'share', 'link'],
         run: async () => {
-            await navigator.clipboard.writeText(window.location.href)
+            await copyViewLink()
         },
     },
 ]

@@ -2,7 +2,12 @@
 
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { Fragment, type KeyboardEvent, type ReactNode } from 'react'
+import {
+    Fragment,
+    useCallback,
+    type KeyboardEvent,
+    type ReactNode,
+} from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Checkbox } from '@n0safe-labs/ui/components/shadcn/checkbox'
@@ -23,6 +28,7 @@ import { failureCopy, isRecoverable } from '@/lib/orpc/failure'
 import { cn } from '@/lib/utils'
 
 import { useListCursor } from './use-list-cursor'
+import { TABLE_WINDOW_ABOVE, useTableWindow } from './use-table-window'
 
 /** Sort state owned by the caller (the URL); the shell only renders it. */
 export interface DataTableSort {
@@ -120,6 +126,12 @@ export interface DataTableShellProps<T> {
     subRow?: (row: T) => ReactNode
     /** Cap the region and pin the header while the body scrolls. */
     stickyHeader?: boolean
+    /**
+     * Mount only the rows inside the scrollport once the list is long
+     * (`wave-3/17`). On by default; a caller that needs every row in the DOM
+     * (print, a test harness) turns it off. Windowing caps the region.
+     */
+    virtualize?: boolean
     /** `↵` opens this row. Rows stay one tab stop; the cursor is the way in. */
     rowHref?: (row: T) => string | undefined
     /** Layer-2 list cursor on the region. Default on: a list is one stop. */
@@ -196,6 +208,10 @@ function sortIcon(
  * stale-after-failed-refresh, rows). Header survives every state, so the page
  * never jumps, and a failed refetch over existing rows says so instead of
  * reading as fresh data.
+ *
+ * A long list is windowed (`useTableWindow`): the shell is handed the whole set
+ * and mounts the rows near the scrollport, so a 5 000-event ledger costs the
+ * same as a 50-event one without a second read.
  */
 export function DataTableShell<T>({
     label,
@@ -221,6 +237,7 @@ export function DataTableShell<T>({
     rowActionsHeader = 'Actions',
     subRow,
     stickyHeader = false,
+    virtualize = true,
     rowHref,
     cursor = true,
     skeletonRows = 6,
@@ -254,6 +271,17 @@ export function DataTableShell<T>({
     const skeletonVisible = useDeferredBusy(showSkeleton)
     const showEmpty = isEmpty && !showError && !showSkeleton
 
+    const windowed = virtualize && rows.length > TABLE_WINDOW_ABOVE
+    const tableWindow = useTableWindow({
+        count: rows.length,
+        enabled: windowed,
+        rowHeight: density === 'compact' ? 32 : 40,
+        rowKey: (index) => {
+            const row = rows[index]
+            return row === undefined ? `row-${String(index)}` : rowKey(row)
+        },
+    })
+
     const {
         activeIndex: cursorIndex,
         registerRegion,
@@ -262,6 +290,9 @@ export function DataTableShell<T>({
         keys: rows.map(rowKey),
         enabled: cursor && rows.length > 0,
         rowActions: rowActions !== undefined,
+        // A windowed table mounts a row only when it is near the scrollport, so
+        // the cursor moves the window before `↵`/`a` can reach the row.
+        onReveal: tableWindow.reveal,
         onActivate:
             rowHref === undefined
                 ? undefined
@@ -284,6 +315,14 @@ export function DataTableShell<T>({
                       selection.onChange(next)
                   },
     })
+    // The region is both the shell's scrollport and the virtualizer's.
+    const setScrollport = useCallback(
+        (node: HTMLDivElement | null) => {
+            registerRegion(node)
+            tableWindow.registerScrollport(node)
+        },
+        [registerRegion, tableWindow.registerScrollport]
+    )
 
     const selectable = selection
         ? rows.filter((row) => selection.isSelectable?.(row) ?? true)
@@ -407,7 +446,7 @@ export function DataTableShell<T>({
         </>
     )
 
-    const bodyRows = rows.map((row, index) => {
+    const renderRow = (row: T, index: number) => {
         const detail = subRow?.(row)
         const selected = selection?.selected.has(rowKey(row)) ?? false
         const active = index === cursorIndex
@@ -429,6 +468,8 @@ export function DataTableShell<T>({
         return (
             <Fragment key={rowKey(row)}>
                 <TableRow
+                    ref={tableWindow.measureRow}
+                    data-index={windowed ? index : undefined}
                     data-row-index={index}
                     data-cursor={active ? '' : undefined}
                     data-state={selected ? 'selected' : undefined}
@@ -467,6 +508,12 @@ export function DataTableShell<T>({
                         </TableCell>
                     ) : null}
                 </TableRow>
+                {/*
+                 * An open detail is not measured: windowing keeps the row height
+                 * estimate, so a panel that scrolls out of the window leaves the
+                 * spacers one panel short (a gap at the very bottom). Measure the
+                 * pair if a list keeps details open.
+                 */}
                 {detail ? (
                     <TableRow>
                         <TableCell
@@ -479,8 +526,40 @@ export function DataTableShell<T>({
                 ) : null}
             </Fragment>
         )
-    })
+    }
 
+    /**
+     * A spacer row stands in for the rows outside the window, so the scrollbar
+     * keeps the full height. It carries no cell content and is hidden from the
+     * accessibility tree — the row count comes from the table, not the DOM.
+     */
+    const spacer = (height: number, key: string) =>
+        height > 0 ? (
+            <TableRow
+                key={key}
+                aria-hidden
+                className="border-0 hover:bg-transparent"
+            >
+                <TableCell
+                    colSpan={columnCount}
+                    className="p-0"
+                    style={{ height }}
+                />
+            </TableRow>
+        ) : null
+
+    const bodyRows = [
+        spacer(tableWindow.paddingStart, 'window-start'),
+        ...tableWindow.indices.map((index) => {
+            const row = rows[index]
+            return row === undefined ? null : renderRow(row, index)
+        }),
+        spacer(tableWindow.paddingEnd, 'window-end'),
+    ]
+
+    // Cards are the `md` projection and stay one list; the browser skips the
+    // off-screen articles (`content-visibility`) instead of laying out a
+    // thousand of them.
     const cards =
         showCards && !isEmpty
             ? rows.map((row) => (
@@ -492,6 +571,10 @@ export function DataTableShell<T>({
                               : undefined
                       }
                       className="border-border/70 bg-card rounded-lg border p-3"
+                      style={{
+                          contentVisibility: 'auto',
+                          containIntrinsicSize: 'auto 6rem',
+                      }}
                   >
                       <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 flex-1">
@@ -626,7 +709,7 @@ export function DataTableShell<T>({
             ) : null}
 
             <div
-                ref={registerRegion}
+                ref={setScrollport}
                 role="region"
                 aria-label={`${label} (scrolls horizontally)`}
                 aria-busy={isFetching || undefined}
@@ -635,7 +718,7 @@ export function DataTableShell<T>({
                 className={cn(
                     'focus-visible:outline-ring max-w-full overflow-auto rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-2',
                     showCards && 'hidden md:block',
-                    stickyHeader && 'max-h-[70vh]',
+                    (stickyHeader || windowed) && 'max-h-[70vh]',
                     isFetching && !showSkeleton && 'opacity-60 transition-opacity',
                     showSkeleton &&
                         !skeletonVisible &&
@@ -646,7 +729,7 @@ export function DataTableShell<T>({
                 )}
             >
                 <Table
-                    stickyHeader={stickyHeader}
+                    stickyHeader={stickyHeader || windowed}
                     containerClassName="max-h-none overflow-visible"
                 >
                     <caption
@@ -760,7 +843,7 @@ export function DataTableShell<T>({
                             ) : null}
                         </TableRow>
                     </TableHeader>
-                    <TableBody>
+                    <TableBody ref={tableWindow.registerBody}>
                         {showError
                             ? errorCell
                             : showSkeleton

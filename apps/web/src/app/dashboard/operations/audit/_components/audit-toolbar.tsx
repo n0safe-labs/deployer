@@ -5,7 +5,10 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { AUTH_AUDIT_ACTIONS } from '@deployer/auth/audit'
 
+import { SavedViewPicker } from '@/components/dashboard/filters/SavedViewPicker'
 import { FormField } from '@/components/forms'
+
+import type { ViewRegistry } from '@/lib/query'
 
 /** The four free-text facets of the toolbar; the date range is separate. */
 export interface AuditToolbarDraft {
@@ -13,6 +16,15 @@ export interface AuditToolbarDraft {
     action: string
     actorId: string
     targetId: string
+}
+
+/**
+ * A date input accepts `YYYY-MM-DD` only. A saved view may carry an instant
+ * (`last-24h`), which the ledger applies but the field cannot print — the
+ * picker names that view instead of an invalid value.
+ */
+function dayValue(value: string): string {
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : ''
 }
 
 /**
@@ -31,6 +43,9 @@ export function AuditToolbar({
     onRangeChange,
     active,
     onClear,
+    views,
+    view,
+    onViewChange,
 }: {
     draft: AuditToolbarDraft
     onDraftChange: (patch: Partial<AuditToolbarDraft>) => void
@@ -39,6 +54,9 @@ export function AuditToolbar({
     onRangeChange: (patch: { from?: string; to?: string }) => void
     active: boolean
     onClear: () => void
+    views: ViewRegistry
+    view: string
+    onViewChange: (slug: string) => void
 }) {
     return (
         <div className="flex flex-wrap items-start gap-3">
@@ -102,7 +120,7 @@ export function AuditToolbar({
                 <FormField label="From" hint="Inclusive, UTC day.">
                     <Input
                         type="date"
-                        value={from}
+                        value={dayValue(from)}
                         onChange={(event) => {
                             onRangeChange({ from: event.target.value })
                         }}
@@ -113,13 +131,18 @@ export function AuditToolbar({
                 <FormField label="To" hint="Inclusive, UTC day.">
                     <Input
                         type="date"
-                        value={to}
+                        value={dayValue(to)}
                         onChange={(event) => {
                             onRangeChange({ to: event.target.value })
                         }}
                     />
                 </FormField>
             </div>
+            <SavedViewPicker
+                registry={views}
+                value={view}
+                onChange={onViewChange}
+            />
             {active ? (
                 <Button
                     variant="ghost"

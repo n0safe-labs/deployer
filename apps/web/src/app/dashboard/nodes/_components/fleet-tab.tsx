@@ -27,8 +27,8 @@ import type { NodeLifecycleAction } from '../_utils/node-lifecycle-guard'
  * Fleet — "is this machine present, and how much room does it have".
  *
  * One quorum line, presence chips in the URL (`?presence=`, replace), then the
- * risk-sorted table. Capacity arithmetic lives on the Capacity tab; this surface
- * only prints the narrowest headroom in the header sentence.
+ * risk-sorted table. Capacity arithmetic — including the narrowest-headroom
+ * sentence — lives on the Capacity tab.
  */
 export function FleetTab({
     rows,

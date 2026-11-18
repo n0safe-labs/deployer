@@ -289,4 +289,36 @@ describe('DataTableShell', () => {
             screen.getAllByRole('button', { name: /try again/i }).length
         ).toBeGreaterThan(0)
     })
+
+    it('mounts a window over a long list but keeps every row selectable', () => {
+        const long: Row[] = Array.from({ length: 400 }, (_, index) => ({
+            id: `row-${String(index)}`,
+            name: `row ${String(index)}`,
+            status: 'live',
+            owner: 'ana',
+        }))
+        const onChange = vi.fn<(next: ReadonlySet<string>) => void>()
+        render(
+            <DataTableShell
+                label="Events"
+                rows={long}
+                columns={columns}
+                rowKey={(row) => row.id}
+                selection={{ selected: new Set(), onChange }}
+                empty={null}
+            />
+        )
+
+        // The window mounts a slice, not 400 rows: the spacers keep the height.
+        const mounted = screen.getAllByRole('row').length - 1
+        expect(mounted).toBeGreaterThan(0)
+        expect(mounted).toBeLessThan(long.length)
+        expect(screen.getByText('row 0')).toBeInTheDocument()
+
+        // Select-all is a fact about the set, never about what is mounted.
+        fireEvent.click(
+            screen.getByRole('checkbox', { name: /select all events/i })
+        )
+        expect(onChange.mock.calls[0]?.[0]?.size).toBe(long.length)
+    })
 })

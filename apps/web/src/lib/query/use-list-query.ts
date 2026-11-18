@@ -26,8 +26,10 @@ export interface UseListQueryResult<P extends ListQuery = ListQuery> {
     /** The URL, validated by the list's schema (grammar + that list's facets). */
     params: P
     /**
-     * Filters write with `replace`; `page` and `view` write with `push`.
-     * Changing a filter from page > 1 returns to page 1 in the same write.
+     * Filters write with `replace`; `page` and a *selected* view write with
+     * `push`. Changing a filter from page > 1 returns to page 1 in the same
+     * write. Clearing the view (`view: ''`) is a filter write, not a
+     * navigation, so it does not add a history entry of its own.
      */
     set: (patch: Partial<P>) => void
     /** Every key back to its default. */
@@ -77,13 +79,25 @@ export function useListQuery<S extends AnyListSchema>(
 
     const set = useCallback(
         (patch: Partial<z.infer<S> & ListQuery>) => {
-            const isNavigation = 'page' in patch || 'view' in patch
+            const keys = Object.keys(patch)
+            if (keys.length === 0) return
+            const isNavigation =
+                'page' in patch ||
+                ('view' in patch &&
+                    patch.view !== '' &&
+                    patch.view !== undefined)
             if (isNavigation) {
                 setPush(patch)
                 return
             }
-            if (Object.keys(patch).length === 0) return
-            write(params.page > 1 ? { ...patch, page: 1 } : { ...patch })
+            // `sel` is a selection, not a filter: checking a row on page 3 must
+            // not throw the reader back to page 1.
+            const keepsPage = keys.every((key) => key === 'sel')
+            write(
+                keepsPage || params.page === 1
+                    ? patch
+                    : { ...patch, page: 1 }
+            )
         },
         [params.page, setPush, write]
     )

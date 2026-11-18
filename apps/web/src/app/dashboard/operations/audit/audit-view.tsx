@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, Download, History } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
@@ -26,7 +26,7 @@ import { formatTime } from '@/lib/format/date'
 import { formatAbsolute, formatRelative } from '@/lib/format/time'
 import { notify } from '@/lib/notify'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
-import { useListQuery } from '@/lib/query'
+import { relativeInstant, resolveView, useListQuery } from '@/lib/query'
 import { AuthDashboardOperations } from '@/routes'
 
 import { AuditActorCell } from './_components/audit-actor-cell'
@@ -40,6 +40,7 @@ import { auditFilters } from './_utils/audit-filter'
 import {
     AUDIT_EXPORT_CAP,
     AUDIT_FRAME_DESCRIPTION,
+    AUDIT_VIEWS,
     auditInfiniteOptions,
     auditListQuerySchema,
 } from './_utils/audit-query'
@@ -73,9 +74,45 @@ function OperationsAuditPage() {
     const canRead = useCan('audit:read')
     const canExport = useCan('audit:export')
     const at = useNow()
-    const { params, set, clearFilters } = useListQuery(auditListQuerySchema, {
-        mode: 'ledger',
-    })
+    const { params: urlParams, set, clearFilters } = useListQuery(
+        auditListQuerySchema,
+        {
+            mode: 'ledger',
+        }
+    )
+    // A saved view is a named filter map resolved against this ledger's schema,
+    // read-only: the URL keeps the slug (F2). A relative window is materialised
+    // here, once per slug change, so the API gets an instant and the link stays
+    // shareable.
+    const view = useMemo(
+        () => resolveView(AUDIT_VIEWS, urlParams.view, auditListQuerySchema),
+        [urlParams.view]
+    )
+    const params = useMemo(() => {
+        if (view === null) return urlParams
+        const from = view.params.from
+        return {
+            ...urlParams,
+            ...view.params,
+            ...(typeof from === 'string' && from !== ''
+                ? { from: relativeInstant(from, at) ?? from }
+                : {}),
+        }
+    }, [urlParams, view, at])
+    // The filter fields leave the preset; sort, page and the row History target
+    // do not, so opening a row's history keeps the view it was opened from.
+    // Clearing the view is a filter edit in the hook, not a push.
+    const setFilters = useCallback(
+        (patch: Partial<typeof urlParams>) => {
+            const keepsView = Object.keys(patch).every(
+                (key) => key === 'sort' || key === 'page' || key === 'history'
+            )
+            set(
+                keepsView || 'view' in patch ? patch : { ...patch, view: '' }
+            )
+        },
+        [set]
+    )
     // Expanded rows show the redacted evidence; the history view is `?history=`.
     const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set())
 
@@ -142,7 +179,7 @@ function OperationsAuditPage() {
             draft.targetId !== params.targetId
         if (!changed) return
         const id = window.setTimeout(() => {
-            set({
+            setFilters({
                 q: draft.q,
                 action: draft.action,
                 actorId: draft.actorId,
@@ -158,7 +195,7 @@ function OperationsAuditPage() {
         params.action,
         params.actorId,
         params.targetId,
-        set,
+        setFilters,
     ])
 
     const filtersActive =
@@ -282,7 +319,7 @@ function OperationsAuditPage() {
                 <AuditActorCell
                     actor={auditActor(row)}
                     onFilter={(actorId) => {
-                        set({ actorId })
+                        setFilters({ actorId })
                     }}
                 />
             ),
@@ -302,7 +339,7 @@ function OperationsAuditPage() {
                         title={targetId}
                         className="focus-visible:ring-ring/60 rounded-sm font-mono text-xs underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:outline-none"
                         onClick={() => {
-                            set({ targetId })
+                            setFilters({ targetId })
                         }}
                     >
                         {targetId.length > 12
@@ -433,10 +470,15 @@ function OperationsAuditPage() {
                 from={params.from}
                 to={params.to}
                 onRangeChange={(patch) => {
-                    set(patch)
+                    setFilters(patch)
                 }}
                 active={filtersActive}
                 onClear={clearFilters}
+                views={AUDIT_VIEWS}
+                view={params.view}
+                onViewChange={(slug) => {
+                    setFilters({ view: slug })
+                }}
             />
 
             <p className="text-muted-foreground text-xs tabular-nums">
@@ -512,7 +554,7 @@ function OperationsAuditPage() {
                                     size="sm"
                                     variant="outline"
                                     onClick={() => {
-                                        set({ history: targetId })
+                                        setFilters({ history: targetId })
                                     }}
                                 >
                                     <History
@@ -548,7 +590,7 @@ function OperationsAuditPage() {
                 targetId={params.history === '' ? null : params.history}
                 open={params.history !== ''}
                 onOpenChange={(open) => {
-                    if (!open) set({ history: '' })
+                    if (!open) setFilters({ history: '' })
                 }}
             />
         </PageFrame>

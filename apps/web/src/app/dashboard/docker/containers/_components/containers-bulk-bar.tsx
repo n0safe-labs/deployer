@@ -18,6 +18,7 @@ import {
 export function ContainersBulkBar({
     selectedCount,
     matchingCount,
+    maxSelection,
     applicableCounts,
     busy,
     onAction,
@@ -26,6 +27,8 @@ export function ContainersBulkBar({
 }: {
     selectedCount: number
     matchingCount: number
+    /** The `?sel=` cap: the mutation takes one container per call, not a predicate. */
+    maxSelection: number
     applicableCounts: Partial<Record<ContainerAction, number>>
     busy: boolean
     onAction: (action: ContainerAction) => void
@@ -36,6 +39,7 @@ export function ContainersBulkBar({
     const bulkActions = CONTAINER_ACTION_IDS.filter(
         (action) => CONTAINER_ACTION_META[action].bulk
     )
+    const capped = matchingCount > maxSelection
 
     return (
         <div className="border-border/60 bg-muted/30 flex flex-wrap items-center gap-2 border-b px-3 py-2 text-sm">
@@ -52,8 +56,17 @@ export function ContainersBulkBar({
                     className="h-auto p-0"
                     onClick={onSelectAllMatching}
                 >
-                    Select all {matchingCount}
+                    {capped
+                        ? `Select first ${String(maxSelection)} of ${String(matchingCount)}`
+                        : `Select all ${String(matchingCount)}`}
                 </Button>
+            ) : null}
+            {capped ? (
+                <span className="text-muted-foreground text-xs">
+                    Bulk actions run one container at a time, up to{' '}
+                    {String(maxSelection)} at once — narrow the filter for the
+                    rest.
+                </span>
             ) : null}
             <div className="ml-auto flex flex-wrap items-center gap-1.5">
                 {bulkActions.map((action) => {

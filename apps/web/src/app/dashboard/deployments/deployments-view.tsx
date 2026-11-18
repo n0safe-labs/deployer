@@ -1,7 +1,7 @@
 'use client'
 
 import { RefreshCw } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
@@ -30,7 +30,7 @@ import {
 } from '@/domains/deployment/hooks'
 import { useServiceList } from '@/domains/service/hooks'
 import { installStage } from '@/lib/first-run/install-stage'
-import { listQuerySchema, useListQuery } from '@/lib/query'
+import { listQuerySchema, resolveView, useListQuery } from '@/lib/query'
 import {
     AuthDashboardProjects,
     AuthDashboardServices,
@@ -51,6 +51,7 @@ import {
 import { deployAgainSource } from './_utils/deployment-run'
 import {
     DEPLOYMENT_PAGE_SIZE,
+    DEPLOYMENT_VIEWS,
     ENV_FILTERS,
     SORT_FILTERS,
     STATUS_FILTERS,
@@ -114,7 +115,33 @@ export function DeploymentsSkeleton() {
 
 export function DeploymentsView() {
     const query = useListQuery(ledgerQuerySchema, { mode: 'ledger' })
-    const params = query.params
+    const urlParams = query.params
+    // A saved view is resolved read-only against this list's schema: the URL
+    // keeps the slug, the read gets the params, and nothing rewrites the link
+    // the operator pasted (AUDIT F2).
+    const view = useMemo(
+        () => resolveView(DEPLOYMENT_VIEWS, urlParams.view, ledgerQuerySchema),
+        [urlParams.view]
+    )
+    const params = useMemo(
+        () => (view === null ? urlParams : { ...urlParams, ...view.params }),
+        [urlParams, view]
+    )
+    // Editing a facet leaves the named preset: the view is cleared in the same
+    // write, and the hook treats a cleared view as a filter edit (no push).
+    const setFilters = useCallback(
+        (patch: Partial<z.infer<typeof ledgerQuerySchema>>) => {
+            const orderingOnly = Object.keys(patch).every(
+                (key) => key === 'sort' || key === 'page'
+            )
+            query.set(
+                orderingOnly || 'view' in patch
+                    ? patch
+                    : { ...patch, view: '' }
+            )
+        },
+        [query.set]
+    )
     const now = useNow(30_000)
 
     const input = useMemo(() => ledgerListInput(params), [params])
@@ -280,7 +307,7 @@ export function DeploymentsView() {
                         next.dir === 'desc'
                             ? `${next.key}.desc`
                             : next.key
-                    query.set({
+                    setFilters({
                         sort:
                             SORT_FILTERS.find(
                                 (value) => value === requested
@@ -293,7 +320,7 @@ export function DeploymentsView() {
                     pageSize: DEPLOYMENT_PAGE_SIZE,
                     total,
                     onPageChange: (page) => {
-                        query.set({ page })
+                        setFilters({ page })
                     },
                 }}
                 mobileFamily="B"
@@ -312,7 +339,7 @@ export function DeploymentsView() {
                                 ? {
                                       label: empty.action.label,
                                       onClick: () => {
-                                          query.set({ node: '' })
+                                          setFilters({ node: '' })
                                       },
                                   }
                                 : {
@@ -364,7 +391,7 @@ export function DeploymentsView() {
             <FilterBar
                 query={{
                     params,
-                    set: query.set,
+                    set: setFilters,
                     clearFilters: query.clearFilters,
                     activeFilters: query.activeFilters.map((filter) => ({
                         ...filter,
@@ -373,6 +400,7 @@ export function DeploymentsView() {
                 }}
                 searchPlaceholder="Search service or container"
                 facets={FACETS}
+                views={DEPLOYMENT_VIEWS}
             />
             {body}
 

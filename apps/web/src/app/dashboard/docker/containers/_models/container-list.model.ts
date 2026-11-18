@@ -3,10 +3,32 @@ import { z } from 'zod'
 import type { DockerContainer } from '@deployer/contracts-entities'
 
 import { listQuerySchema } from '@/lib/query'
-
+import { defineViews } from '@/lib/query/view-registry'
 
 /** One page size. The live snapshot is authoritative; there is nothing to re-slice. */
 export const CONTAINER_PAGE_SIZE = 50
+
+/**
+ * Saved views (`wave-4/22 §3.4`): a slug is a named filter map, resolved against
+ * this list's schema. `unhealthy` uses the attention flag — the ladder in
+ * `container-rows.ts` (dead, unhealthy, restart loop, stopped deployment) is not
+ * one status, so pinning `status=exited` would hide the dead and the unhealthy.
+ */
+export const CONTAINER_VIEWS = defineViews(
+    [
+        {
+            slug: 'orphans',
+            label: 'Unmanaged',
+            params: { ownership: 'orphan' },
+        },
+        {
+            slug: 'unhealthy',
+            label: 'Needs attention',
+            params: { attention: 'true' },
+        },
+    ],
+    ['orphans', 'unhealthy']
+)
 
 /**
  * URL state of the containers list. Grammar keys (`q`, `status`, `env`, `sort`,

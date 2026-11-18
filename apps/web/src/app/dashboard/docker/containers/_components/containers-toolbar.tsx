@@ -6,10 +6,14 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { environmentLabel, statusLabel } from '@/components/dashboard'
+import { SavedViewPicker } from '@/components/dashboard/filters/SavedViewPicker'
 
 import { DockerExportActions } from '../../_components/docker-page-utilities'
 
-import type { ContainerListQuery } from '../_models/container-list.model'
+import {
+    CONTAINER_VIEWS,
+    type ContainerListQuery,
+} from '../_models/container-list.model'
 import type { ReactNode } from 'react'
 
 function FilterSelect({
@@ -50,6 +54,7 @@ export function ContainersToolbar({
     filtersActive,
     isRefreshing,
     onQueryChange,
+    onViewChange,
     onClearFilters,
     onRefresh,
 }: {
@@ -60,6 +65,7 @@ export function ContainersToolbar({
     filtersActive: boolean
     isRefreshing: boolean
     onQueryChange: (patch: Partial<ContainerListQuery>) => void
+    onViewChange: (slug: string) => void
     onClearFilters: () => void
     onRefresh: () => void
 }) {
@@ -139,6 +145,11 @@ export function ContainersToolbar({
                 <TriangleAlert aria-hidden />
                 Needs attention
             </Button>
+            <SavedViewPicker
+                registry={CONTAINER_VIEWS}
+                value={query.view}
+                onChange={onViewChange}
+            />
             {filtersActive ? (
                 <Button
                     type="button"

@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { orpc } from '@/lib/orpc'
 
+import { INCIDENT_REFRESH_MS } from './_utils/strip'
+
 /** The contract takes the id as a path param, never in a query string. */
 const input = (incidentId: string) => ({ params: { incidentId } })
 
@@ -18,7 +20,9 @@ export function useIncident(incidentId: string) {
     return useQuery({
         ...orpc.incident.get.queryOptions({ input: input(incidentId) }),
         refetchInterval: (query) =>
-            query.state.data?.incident.state === 'open' ? 15_000 : false,
+            query.state.data?.incident.state === 'open'
+                ? INCIDENT_REFRESH_MS
+                : false,
     })
 }
 

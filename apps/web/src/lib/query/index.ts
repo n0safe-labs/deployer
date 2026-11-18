@@ -26,6 +26,7 @@ export {
     findView,
     MAX_PINNED_VIEWS,
     parseViewParams,
+    relativeInstant,
     resolveView,
     serializeViewParams,
     type ResolvedView,

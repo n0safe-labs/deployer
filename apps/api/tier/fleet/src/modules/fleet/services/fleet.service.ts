@@ -168,16 +168,9 @@ export class FleetServiceImpl {
         maxMemoryMb: number | null
     }) {
         return Effect.gen({ self: this }, function* () {
-            const row = yield* this.repository.updateServerCapacity(
-                input.serverNodeId,
-                input.maxCpuMillicores,
-                input.maxMemoryMb
-            )
-            if (!row) {
-                return yield* new FleetNotFound({
-                    reason: `Cluster node ${input.serverNodeId} not found`,
-                })
-            }
+            // Committed is Σ enabled allocations — the same arithmetic the
+            // console's capacity ledger prints. A ceiling below it is refused
+            // here so the CLI cannot record what the UI would refuse.
             const allocations = yield* this.repository.listEnabledAllocations()
             const allocationSummary = allocations.reduce(
                 (summary, allocation) => {
@@ -190,6 +183,27 @@ export class FleetServiceImpl {
                 },
                 { services: 0, cpuMillicores: 0, memoryMb: 0 }
             )
+            const cpuOver =
+                input.maxCpuMillicores !== null &&
+                allocationSummary.cpuMillicores > input.maxCpuMillicores
+            const memoryOver =
+                input.maxMemoryMb !== null &&
+                allocationSummary.memoryMb > input.maxMemoryMb
+            if (cpuOver || memoryOver) {
+                return yield* new FleetInvalid({
+                    reason: `Ceiling ${input.maxCpuMillicores ?? '—'} mCPU · ${input.maxMemoryMb ?? '—'} MiB on node ${input.serverNodeId} is below the ${allocationSummary.cpuMillicores} mCPU · ${allocationSummary.memoryMb} MiB committed by ${allocationSummary.services} allocation(s)`,
+                })
+            }
+            const row = yield* this.repository.updateServerCapacity(
+                input.serverNodeId,
+                input.maxCpuMillicores,
+                input.maxMemoryMb
+            )
+            if (!row) {
+                return yield* new FleetNotFound({
+                    reason: `Cluster node ${input.serverNodeId} not found`,
+                })
+            }
             return toServerSummary(row, null, allocationSummary)
         })
     }
@@ -316,6 +330,28 @@ export class FleetServiceImpl {
         isEnabled?: boolean
     }) {
         return Effect.gen({ self: this }, function* () {
+            // An allocation above the node's own ceiling can never be met; the
+            // console refuses it too. No ceiling recorded means no check.
+            // ponytail: this reads the whole registry; add `findServer(nodeId)`
+            // when the fleet outgrows a single page.
+            const servers = yield* this.repository.listServersWithMetrics()
+            const server = servers.find(
+                (entry) => entry.nodeId === input.serverNodeId
+            )
+            if (server) {
+                const cpuOver =
+                    server.maxCpuMillicores !== null &&
+                    input.cpuMillicores > server.maxCpuMillicores
+                const memoryOver =
+                    server.maxMemoryMb !== null &&
+                    input.memoryMb > server.maxMemoryMb
+                if (cpuOver || memoryOver) {
+                    return yield* new FleetInvalid({
+                        reason: `Allocation ${input.cpuMillicores} mCPU · ${input.memoryMb} MiB exceeds the ceiling ${server.maxCpuMillicores ?? '—'} mCPU · ${server.maxMemoryMb ?? '—'} MiB on node ${input.serverNodeId}`,
+                    })
+                }
+            }
+
             const [existing] = yield* this.repository.findAllocation(
                 input.serverNodeId
             )

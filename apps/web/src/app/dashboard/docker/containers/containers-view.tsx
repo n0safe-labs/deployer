@@ -1,13 +1,14 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 
 import { EmptyState, PageFrame, StatusDot } from '@/components/dashboard'
 import { StaleMarker } from '@/components/dashboard/PageStates'
 import { Time } from '@/components/dashboard/relative-time'
+import { useTableSelection } from '@/components/data-table/use-table-selection'
 import { useDockerRuntimeSseState } from '@/domains/docker/hooks'
 import { formatNumber } from '@/lib/format'
-import { formatSort, parseSort, useListQuery } from '@/lib/query'
+import { formatSort, parseSort, resolveView, useListQuery } from '@/lib/query'
 import { AuthDashboardProjects } from '@/routes'
 
 import { useDockerNode } from '../_components/docker-node-context'
@@ -23,6 +24,7 @@ import {
     CONTAINER_ACTION_META,
     CONTAINER_LIST_QUERY_SCHEMA,
     CONTAINER_PAGE_SIZE,
+    CONTAINER_VIEWS,
     isContainerSortKey,
 } from './_models/container-list.model'
 import {
@@ -36,6 +38,7 @@ import {
 
 import type {
     ContainerAction,
+    ContainerListQuery,
     ContainerSortKey,
 } from './_models/container-list.model'
 
@@ -47,12 +50,38 @@ import type {
  * second read.
  */
 export function ContainersView() {
-    const { params: query, set } = useListQuery(
+    const { params: urlParams, set } = useListQuery(
         CONTAINER_LIST_QUERY_SCHEMA,
         { mode: 'inventory' }
     )
-    const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
-        () => new Set()
+    // `?view=` is resolved against this list's schema, read-only: the URL keeps
+    // the slug, the snapshot is filtered by the params (`wave-4/22 §3.4`).
+    const view = useMemo(
+        () =>
+            resolveView(
+                CONTAINER_VIEWS,
+                urlParams.view,
+                CONTAINER_LIST_QUERY_SCHEMA
+            ),
+        [urlParams.view]
+    )
+    const query = useMemo(
+        () => (view === null ? urlParams : { ...urlParams, ...view.params }),
+        [urlParams, view]
+    )
+    // A facet edit leaves the preset: the view is cleared in the same write.
+    const setQuery = useCallback(
+        (patch: Partial<ContainerListQuery>) => {
+            const orderingOnly = Object.keys(patch).every(
+                (key) => key === 'sort' || key === 'page'
+            )
+            set(
+                orderingOnly || 'view' in patch
+                    ? patch
+                    : { ...patch, view: '' }
+            )
+        },
+        [set]
     )
     const sse = useDockerRuntimeSseState()
     // The fleet read is already in the docker layout (`DockerScopeNotice`); the
@@ -88,6 +117,27 @@ export function ContainersView() {
     const filtersActive = hasActiveFilters(query)
     const summary = useMemo(() => summarizeContainers(filtered), [filtered])
 
+    /**
+     * Selection lives in `?sel=` (`wave-4/21 §3`): it survives reload and Back,
+     * and the read prunes it. The mutation is per container, so a selection is
+     * capped instead of being sent as a predicate.
+     */
+    const availableIds = useMemo(
+        () => new Set(allRows.map((row) => row.id)),
+        [allRows]
+    )
+    const writeSelection = useCallback(
+        (ids: string[]) => {
+            set({ sel: ids })
+        },
+        [set]
+    )
+    const selection = useTableSelection({
+        ids: query.sel,
+        onChange: writeSelection,
+        available: availableIds,
+    })
+
     const parsedSort = parseSort(query.sort)
     const sortKey: ContainerSortKey =
         parsedSort !== null && isContainerSortKey(parsedSort.key)
@@ -108,16 +158,20 @@ export function ContainersView() {
     // Selection only counts rows still visible: a filter change must not leave
     // invisible containers inside a bulk action. It is not limited to the page.
     const selectedRows = useMemo(
-        () => filtered.filter((row) => selectedIds.has(row.id)),
-        [filtered, selectedIds]
+        () => filtered.filter((row) => selection.selected.has(row.id)),
+        [filtered, selection.selected]
     )
 
-    const removeFromSelection = useCallback((ids: string[]) => {
-        setSelectedIds(
-            (previous) =>
-                new Set([...previous].filter((id) => !ids.includes(id)))
-        )
-    }, [])
+    const removeFromSelection = useCallback(
+        (ids: string[]) => {
+            selection.setSelected(
+                new Set(
+                    [...selection.selected].filter((id) => !ids.includes(id))
+                )
+            )
+        },
+        [selection]
+    )
     // A failed refresh is a read failure: the table's own error row reports it
     // (§3.4 — no toast without a mutation).
     const refresh = useCallback(async () => {
@@ -145,26 +199,23 @@ export function ContainersView() {
     )
 
     const clearAllFilters = () => {
-        set({
+        setQuery({
             q: '',
             status: '',
             env: '',
             ownership: '',
             attention: false,
+            view: '',
             page: 1,
         })
     }
 
     const handleSort = (key: ContainerSortKey, direction: 'asc' | 'desc') => {
-        set({ sort: formatSort(key, direction) })
+        setQuery({ sort: formatSort(key, direction) })
     }
 
     const selectAllMatching = () => {
-        setSelectedIds(new Set(filtered.map((row) => row.id)))
-    }
-
-    const setIsSelected = (next: ReadonlySet<string>) => {
-        setSelectedIds(next)
+        selection.selectAllMatching(filtered.map((row) => row.id))
     }
 
     // A count read while the engine has not answered is unknown, not zero.
@@ -188,7 +239,10 @@ export function ContainersView() {
                     exportRows={exportRows}
                     filtersActive={filtersActive}
                     isRefreshing={data.isRefreshing}
-                    onQueryChange={set}
+                    onQueryChange={setQuery}
+                    onViewChange={(slug) => {
+                        setQuery({ view: slug })
+                    }}
                     onClearFilters={clearAllFilters}
                     onRefresh={() => {
                         void refresh()
@@ -200,15 +254,14 @@ export function ContainersView() {
                 <ContainersBulkBar
                     selectedCount={selectedRows.length}
                     matchingCount={filtered.length}
+                    maxSelection={selection.cap}
                     applicableCounts={applicableCounts}
                     busy={actions.isBusy}
                     onAction={(action) => {
                         actions.request(action, selectedRows)
                     }}
                     onSelectAllMatching={selectAllMatching}
-                    onClearSelection={() => {
-                        setSelectedIds(new Set())
-                    }}
+                    onClearSelection={selection.clear}
                 />
 
                 {data.hasError && allRows.length > 0 ? (
@@ -228,7 +281,7 @@ export function ContainersView() {
 
                 <ContainersTable
                     rows={pageRows}
-                    selectedIds={selectedIds}
+                    selectedIds={selection.selected}
                     sort={{ key: sortKey, dir: sortDirection }}
                     isLoading={data.isLoading}
                     isFetching={data.isRefreshing}
@@ -255,10 +308,10 @@ export function ContainersView() {
                     pageSize={CONTAINER_PAGE_SIZE}
                     total={filtered.length}
                     actionsDisabled={actions.isBusy}
-                    onSelectionChange={setIsSelected}
+                    onSelectionChange={selection.setSelected}
                     onSortChange={handleSort}
                     onPageChange={(page) => {
-                        set({ page })
+                        setQuery({ page })
                     }}
                     onAction={(action, rows) => {
                         actions.request(action, rows)

@@ -70,6 +70,18 @@ export default defineConfig([
         },
     },
     {
+        // TanStack Virtual returns ref-backed accessors and the React Compiler
+        // explicitly skips it as an incompatible library, so `react-hooks/refs`
+        // reports phantom render-time ref reads for the windowed table shell.
+        files: [
+            'src/components/data-table/DataTableShell.tsx',
+            'src/components/data-table/use-table-window.ts',
+        ],
+        rules: {
+            'react-hooks/refs': 'off',
+        },
+    },
+    {
         extends: [nextjsConfig.configs.test()],
         files: [
             '**/__tests__/**/*.{ts,tsx,js,jsx}',

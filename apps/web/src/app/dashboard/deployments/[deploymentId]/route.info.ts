@@ -1,8 +1,8 @@
 import { z } from 'zod'
 
 // Auto-generated flags - DO NOT EDIT manually, these are synced by dr:build
-export const page = true;
-export const layout = true;
+export const page = true
+export const layout = true
 export const Route = {
     name: 'AuthDashboardDeploymentsDeploymentId',
     params: z.object({
@@ -19,5 +19,9 @@ export const Route = {
         status: z.string().optional(),
         q: z.string().optional(),
         sort: z.string().optional(),
+        // The pane pair (`lib/query/panes.ts`): `<kind>:<id>` beside this run,
+        // and the success this run is compared with. Both survive reload.
+        pane: z.string().optional(),
+        compare: z.string().optional(),
     }),
 }

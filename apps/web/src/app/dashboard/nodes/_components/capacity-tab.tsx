@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 
+import { Status } from '@/components/dashboard/status/Status'
 import { DataTableShell } from '@/components/data-table/DataTableShell'
 import { formatNumber } from '@/lib/format'
 import { AuthDashboardNodesNodeId, AuthDashboardOperations } from '@/routes'
@@ -113,12 +114,25 @@ export function CapacityTab({
                         header: 'Node',
                         priority: 1,
                         cell: (row) => (
-                            <Link
-                                href={`${AuthDashboardNodesNodeId({ nodeId: row.nodeId })}?tab=capacity`}
-                                className="text-foreground max-w-56 truncate font-medium underline-offset-4 hover:underline"
-                            >
-                                {nodeLabel(row)}
-                            </Link>
+                            <div className="flex flex-wrap items-baseline gap-1.5">
+                                <Link
+                                    href={`${AuthDashboardNodesNodeId({ nodeId: row.nodeId })}?tab=capacity`}
+                                    className="text-foreground max-w-56 truncate font-medium underline-offset-4 hover:underline"
+                                >
+                                    {nodeLabel(row)}
+                                </Link>
+                                {/* A drained or paused node keeps its ledger row;
+                                    the headroom it prints is simply not
+                                    schedulable, which the word names. */}
+                                {row.status.scheduling === 'drained' ||
+                                row.status.scheduling === 'paused' ? (
+                                    <Status
+                                        model="nodeScheduling"
+                                        value={row.status.scheduling}
+                                        form="inline"
+                                    />
+                                ) : null}
+                            </div>
                         ),
                     },
                     {

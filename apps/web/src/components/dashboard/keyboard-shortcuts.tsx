@@ -7,6 +7,7 @@ import { FormSheet } from '@/components/forms'
 import { useCapabilities } from '@/lib/access/permissions'
 
 import { openCommandPalette } from './command-palette-store'
+import { exitFocusMode, focusModeActive, toggleFocusMode } from './focus-mode'
 import {
     CHORD_WINDOW_MS,
     availableActions,
@@ -18,6 +19,8 @@ import {
     type KeyBinding,
     type KeymapContext,
 } from './keymap'
+import { useAnnounce } from './PageAnnouncer'
+import { copyViewLink } from './view-link'
 
 function isTypingTarget(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) return false
@@ -67,6 +70,8 @@ function ShortcutRow({ binding }: { binding: KeyBinding }) {
  * KeyboardShortcutsProvider — the global keyboard layer, and the `?` sheet.
  *
  *   ⌘K / Ctrl K → open the command palette
+ *   ⌘.          → focus mode; Esc restores the rail/header and the last focus
+ *   y           → copy this view's URL (filters and pane included)
  *   g <key>     → jump to a section (with a HUD listing the targets)
  *   ?           → this sheet, derived from `keymap.ts`
  *   <key>       → a page verb registered through `usePaletteActions`
@@ -79,6 +84,7 @@ export function KeyboardShortcutsProvider() {
     const pathname = usePathname()
     const capabilities = useCapabilities()
     const registered = useRegisteredKeymap()
+    const announce = useAnnounce()
 
     const [helpOpen, setHelpOpen] = useState(false)
     const [pendingG, setPendingG] = useState(false)
@@ -117,7 +123,38 @@ export function KeyboardShortcutsProvider() {
                 return
             }
 
-            if (isTypingTarget(event.target) || mod || event.altKey) return
+            if (event.altKey) return
+
+            // A text field swallows every key except the two that leave it:
+            // `⌘K` above, and `Esc` when focus mode is the layer underneath.
+            if (isTypingTarget(event.target)) {
+                if (
+                    event.key === 'Escape' &&
+                    focusModeActive() &&
+                    !hasOpenLayer()
+                ) {
+                    event.preventDefault()
+                    exitFocusMode()
+                    announce('Focus mode off')
+                }
+                return
+            }
+
+            // `⌘.` (and `⌘⇧.` on layouts where shift changes `key`) leaves the
+            // rail and header behind. Executed here rather than in the sheet, so
+            // the mode is available on every route the shell renders.
+            if (mod) {
+                if (event.code === 'Period' || event.key === '.') {
+                    event.preventDefault()
+                    const on = toggleFocusMode()
+                    announce(
+                        on
+                            ? 'Focus mode on. Rail and header hidden. Escape exits.'
+                            : 'Focus mode off'
+                    )
+                }
+                return
+            }
 
             // An overlay (dialog, menu, palette, select) owns the keyboard.
             if (hasOpenLayer()) {
@@ -137,6 +174,28 @@ export function KeyboardShortcutsProvider() {
                     event.preventDefault()
                     router.push(binding.href)
                 }
+                return
+            }
+
+            // Esc unwinds exactly one layer: an overlay above already returned,
+            // so the next layer down is focus mode.
+            if (event.key === 'Escape' && focusModeActive()) {
+                event.preventDefault()
+                exitFocusMode()
+                announce('Focus mode off')
+                return
+            }
+
+            // Layer 0: the view is the URL, so a copy needs no serialiser.
+            if (event.key.toLowerCase() === 'y') {
+                event.preventDefault()
+                void copyViewLink().then((copied) => {
+                    announce(
+                        copied
+                            ? 'View link copied'
+                            : 'Could not copy the view link'
+                    )
+                })
                 return
             }
 
@@ -175,7 +234,7 @@ export function KeyboardShortcutsProvider() {
             window.removeEventListener('keydown', onKeyDown)
             cancelG()
         }
-    }, [router, cancelG, index, ctx, registered])
+    }, [router, cancelG, index, ctx, registered, announce])
 
     return (
         <>

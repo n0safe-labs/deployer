@@ -7,11 +7,20 @@ import type {
 
 import { exportFilename, exportRows } from '@/lib/export'
 import { formatDateTime } from '@/lib/format/date'
+import { formatDuration } from '@/lib/format/time'
 
 export type IncidentDetail = IncidentDetailView
 export type IncidentDelivery = IncidentDetailView['deliveries'][number]
 export type IncidentTone = IncidentTimelineEntry['tone']
 export type IncidentKind = IncidentTimelineEntry['kind']
+
+/**
+ * How often an open incident is re-read (`35 §4 #4`).
+ *
+ * A resolved incident is a record, not a live surface, so the poll stops there.
+ * One constant: the strip prints it and the hook schedules it.
+ */
+export const INCIDENT_REFRESH_MS = 15_000
 
 /**
  * The four tones the server assigns (`35 §1`), mapped to the one dot palette.
@@ -85,6 +94,46 @@ export function verificationDetail(
 }
 
 /**
+ * The run that opened the incident: the first blocking deploy entry.
+ *
+ * The server assigns the tone, so this is a lookup, not a judgement about a
+ * status. A later blocking run is a second failure, never the cause.
+ */
+export function causalRunId(
+    entries: readonly IncidentTimelineEntry[]
+): string | null {
+    for (const entry of entries) {
+        if (
+            entry.kind === 'deploy' &&
+            entry.tone === 'blocking' &&
+            entry.runId !== undefined
+        ) {
+            return entry.runId
+        }
+    }
+    return null
+}
+
+/** Open→close in ms; null while the incident is still open or a time is unreadable. */
+export function incidentDurationMs(incident: Incident): number | null {
+    if (incident.closedAt === null) return null
+    const opened = Date.parse(incident.openedAt)
+    const closed = Date.parse(incident.closedAt)
+    if (!Number.isFinite(opened) || !Number.isFinite(closed)) return null
+    return Math.max(0, closed - opened)
+}
+
+/**
+ * The audit ledger filtered to this incident's own actions.
+ *
+ * Built as a path so the same value can go into a `<Link>` and the postmortem
+ * without one importing the other.
+ */
+export function auditTrailPath(incidentId: string): string {
+    return `/dashboard/operations/audit?targetId=${encodeURIComponent(incidentId)}`
+}
+
+/**
  * Split ordered entries at the last hour, measured back from the newest entry
  * rather than the wall clock — the same rule the `Timeline` primitive uses, so
  * a record read tomorrow keeps its final hour expanded.
@@ -146,7 +195,7 @@ export function postmortemDocuments(
     detail: IncidentDetail,
     generated: Date
 ): PostmortemDocuments {
-    const { incident, timeline, deliveries } = detail
+    const { incident, timeline, deliveries, verification } = detail
     const rows = timeline.map((entry) => ({
         at: entry.at,
         kind: entry.kind,
@@ -156,6 +205,7 @@ export function postmortemDocuments(
         runId: entry.runId ?? '',
         tone: entry.tone,
     }))
+    const duration = incidentDurationMs(incident)
 
     const facts: [string, string][] = [
         ['Incident', incident.id],
@@ -164,12 +214,21 @@ export function postmortemDocuments(
         ['State', incident.state],
         ['Opened', formatDateTime(incident.openedAt)],
         ['Closed', formatDateTime(incident.closedAt)],
+        ['Duration', duration === null ? 'still open' : formatDuration(duration)],
         ['Owner', incident.ownerId ?? 'unacknowledged'],
+        ['Acknowledged', formatDateTime(incident.acknowledgedAt)],
+        [
+            'Recovery',
+            verification === null
+                ? 'not verified — no health probe recorded'
+                : verificationDetail(verification),
+        ],
         [
             'Delivery',
             `${String(incident.channelCount)} channel(s), ${String(incident.notifyCount)} notification(s)`,
         ],
         ['Notes', String(incident.noteCount)],
+        ['Read at', formatDateTime(detail.generatedAt)],
         ['Generated', generated.toISOString()],
     ]
 
@@ -203,6 +262,14 @@ export function postmortemDocuments(
             `- ${formatDateTime(delivery.createdAt)} · ${delivery.channelName ?? delivery.channelId} · ${DELIVERY_WORD[delivery.status]}${delivery.statusCode === null ? '' : ` · HTTP ${String(delivery.statusCode)}`}${delivery.error === null ? '' : ` · ${delivery.error}`}`
         )
     }
+
+    lines.push(
+        '',
+        '## Record',
+        '',
+        `Audit trail for this incident (acknowledgements, notes, close): ${auditTrailPath(incident.id)}`,
+        ''
+    )
 
     const csv = exportRows(rows, {
         route: `operations/incidents/${incident.id}`,

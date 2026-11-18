@@ -28,8 +28,12 @@ import { DecisionDialog } from '@/components/forms/decision-dialog'
 import { Form } from '@/components/forms/form'
 import { FormField } from '@/components/forms/form-field'
 import { downloadText } from '@/lib/export'
+import { formatDuration } from '@/lib/format/time'
 import { getErrorMessage, isDomainError } from '@/lib/orpc/typed-errors'
-import { AuthDashboardOperationsIncidentsIncidentId } from '@/routes'
+import {
+    AuthDashboardOperationsAudit,
+    AuthDashboardOperationsIncidentsIncidentId,
+} from '@/routes'
 import { useParams } from '@/routes/hooks'
 
 import {
@@ -43,7 +47,10 @@ import { DeliveryTable } from './_components/delivery-table'
 import { IncidentTimeline } from './_components/incident-timeline'
 import { RecoveryBlock } from './_components/recovery-block'
 import {
+    causalRunId,
     decodeIncidentId,
+    incidentDurationMs,
+    INCIDENT_REFRESH_MS,
     postmortemDocuments,
     SEVERITY_LABEL,
     type IncidentDetail,
@@ -140,18 +147,19 @@ function IncidentStrip({
     const [body, setBody] = useState('')
     const [closing, setClosing] = useState(false)
     const [live, setLive] = useState<IncidentVerification | null>(null)
-    // `ack` and `verify` inherit the entity body from `.create()`; the server
-    // ignores it, so the current snapshot is the honest thing to send.
-    const snapshot = incident
 
     const failed = sections.filter((section) => !section.ok)
     const open = incident.state === 'open'
-    // The alert entry's `href` is this record's own URL; linking a page to itself
-    // is not a destination. The export keeps the server value, where the
-    // self-reference is useful provenance.
+    const duration = incidentDurationMs(incident)
+    // The alert entry's `href` is this record's own URL and its title repeats the
+    // resource id; the header already carries the resolved title. Linking a page to
+    // itself is not a destination. The export keeps the server values.
     const entries = timeline.map((entry) =>
-        entry.kind === 'alert' ? { ...entry, href: null } : entry
+        entry.kind === 'alert'
+            ? { ...entry, title: incident.title, href: null }
+            : entry
     )
+    const causal = causalRunId(entries)
 
     const submitNote = () => {
         const text = body.trim()
@@ -172,7 +180,7 @@ function IncidentStrip({
 
     const acknowledge = () => {
         ack.mutate(
-            { params: { incidentId }, body: snapshot },
+            { params: { incidentId }, body: incident },
             {
                 onSuccess: () => {
                     toast.success('Acknowledged')
@@ -186,7 +194,7 @@ function IncidentStrip({
 
     const runCheck = () => {
         verify.mutate(
-            { params: { incidentId }, body: snapshot },
+            { params: { incidentId }, body: incident },
             {
                 onSuccess: (result) => {
                     setLive(result)
@@ -248,7 +256,11 @@ function IncidentStrip({
             ]}
             description={
                 <>
-                    Opened <Time iso={incident.openedAt} /> ·{' '}
+                    Opened <Time iso={incident.openedAt} />
+                    {duration === null ? null : (
+                        <> · resolved in {formatDuration(duration)}</>
+                    )}
+                    {' · '}
                     {incident.channelCount === 1
                         ? '1 channel'
                         : `${String(incident.channelCount)} channels`}
@@ -341,7 +353,17 @@ function IncidentStrip({
                         >
                             Timeline
                         </h2>
-                        <IncidentTimeline entries={entries} />
+                        {open ? (
+                            <p className="text-muted-foreground text-xs">
+                                Live: this record is re-read every{' '}
+                                {String(INCIDENT_REFRESH_MS / 1000)} s while it
+                                is open, so a recovery appears without a reload.
+                            </p>
+                        ) : null}
+                        <IncidentTimeline
+                            entries={entries}
+                            causalRunId={causal}
+                        />
 
                         <Form
                             onSubmit={submitNote}
@@ -429,6 +451,11 @@ function IncidentStrip({
                                 />
                             )}
                         </Fact>
+                        <Fact label="Duration">
+                            {duration === null
+                                ? 'still open'
+                                : formatDuration(duration)}
+                        </Fact>
                         <Fact label="Owner">
                             {incident.ownerId === null ? (
                                 'Unacknowledged'
@@ -436,6 +463,16 @@ function IncidentStrip({
                                 <span className="font-mono text-xs">
                                     {incident.ownerId.slice(0, 8)}
                                 </span>
+                            )}
+                        </Fact>
+                        <Fact label="Acknowledged">
+                            {incident.acknowledgedAt === null ? (
+                                '—'
+                            ) : (
+                                <Time
+                                    iso={incident.acknowledgedAt}
+                                    className="font-mono text-xs tabular-nums"
+                                />
                             )}
                         </Fact>
                         <Fact label="Notes">
@@ -454,6 +491,12 @@ function IncidentStrip({
                         owner and notes; each run link owns the run; the audit
                         trail owns the immutable record.
                     </p>
+                    <AuthDashboardOperationsAudit.Link
+                        search={{ targetId: incidentId }}
+                        className="block text-sm underline underline-offset-4"
+                    >
+                        Audit rows for this incident
+                    </AuthDashboardOperationsAudit.Link>
                     <Link
                         href={QUEUE_HREF}
                         className="text-sm underline underline-offset-4"
@@ -474,12 +517,16 @@ function IncidentStrip({
                     consequence="closing resolves the notification campaign, so paging stops for this outage. The timeline and its notes stay."
                     pending={close.isPending}
                     onConfirm={async () => {
-                        await close.mutateAsync({
-                            params: { incidentId },
-                            body: {},
-                        })
-                        setClosing(false)
-                        toast.success('Incident closed')
+                        try {
+                            await close.mutateAsync({
+                                params: { incidentId },
+                                body: {},
+                            })
+                            setClosing(false)
+                            toast.success('Incident closed')
+                        } catch (error) {
+                            toast.error(getErrorMessage(error))
+                        }
                     }}
                 />
             ) : null}

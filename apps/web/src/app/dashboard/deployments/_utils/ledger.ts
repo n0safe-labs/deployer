@@ -15,6 +15,25 @@ import type {
 
 import { formatNumber } from '@/lib/format/number'
 import { parseSort } from '@/lib/query/grammar'
+import { defineViews } from '@/lib/query/view-registry'
+
+/**
+ * The ledger's saved views (`wave-4/22 §3.4`). A slug is a named filter map,
+ * never a page, and every reader resolves the same params against the same
+ * schema — nothing is replayed from localStorage (AUDIT F1/F2).
+ *
+ * `failed-7d` and `mine` are absent on purpose: the list contract declares
+ * `from`/`to` and the deployment row carries `triggeredBy`, but
+ * `deployment.repository.ts` applies neither, so a chip labelled "7 days" or
+ * "mine" would show every failed run / everyone's runs. Report, don't fake.
+ */
+export const DEPLOYMENT_VIEWS = defineViews(
+    [
+        { slug: 'prod', label: 'Production', params: { env: 'production' } },
+        { slug: 'failed', label: 'Failed runs', params: { status: 'failed' } },
+    ],
+    ['prod']
+)
 
 /** Rows per request. The contract's ceiling is 100; one page is what a table shows. */
 export const DEPLOYMENT_PAGE_SIZE = 20

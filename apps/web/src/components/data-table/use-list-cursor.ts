@@ -31,6 +31,11 @@ export interface ListCursorOptions {
     onActivate?: (index: number) => void
     /** `x` — toggle the active row's selection. */
     onToggleSelect?: (index: number) => void
+    /**
+     * Called with the new index before `↵`/`a` can reach it: a windowed table
+     * mounts rows on demand, so the cursor moves the window with it.
+     */
+    onReveal?: (index: number) => void
     /** `a` — the row renders actions inside `[data-row-actions]`. */
     rowActions?: boolean
 }
@@ -99,6 +104,7 @@ export function useListCursor({
     owner = 'list-cursor',
     onActivate,
     onToggleSelect,
+    onReveal,
     rowActions = false,
 }: ListCursorOptions): ListCursor {
     const count = keys.length
@@ -123,9 +129,10 @@ export function useListCursor({
             const from = activeIndex < 0 ? 0 : activeIndex
             const next = Math.min(count - 1, Math.max(0, from + delta))
             setActiveKey(keys[next] ?? null)
+            onReveal?.(next)
             announce(`Row ${String(next + 1)} of ${String(count)}`)
         },
-        [activeIndex, announce, count, keys]
+        [activeIndex, announce, count, keys, onReveal]
     )
 
     const focusFilter = useCallback(() => {

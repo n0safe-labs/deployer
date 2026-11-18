@@ -273,6 +273,23 @@ describe('FleetService', () => {
             expect(summary.nodeId).toBe('node-1')
         })
 
+        it('refuses a ceiling below the committed budget without writing it', async () => {
+            repo.listEnabledAllocations.mockResolvedValue([
+                { serverNodeId: 'node-1', cpuMillicores: 2000, memoryMb: 4096 },
+            ])
+
+            await expect(
+                run(
+                    service.setServerCapacity({
+                        serverNodeId: 'node-1',
+                        maxCpuMillicores: 1000,
+                        maxMemoryMb: 8192,
+                    })
+                )
+            ).rejects.toBeInstanceOf(FleetInvalid)
+            expect(repo.updateServerCapacity).not.toHaveBeenCalled()
+        })
+
         it('throws NotFound when the server does not exist', async () => {
             repo.updateServerCapacity.mockResolvedValue(null)
 
@@ -588,6 +605,29 @@ describe('FleetService', () => {
 
             expect(repo.updateAllocation).not.toHaveBeenCalled()
             expect(repo.insertAllocation).toHaveBeenCalledOnce()
+        })
+
+        it('refuses an allocation above the node ceiling', async () => {
+            repo.listServersWithMetrics.mockResolvedValue([
+                mkServerRow({
+                    nodeId: 'node-1',
+                    maxCpuMillicores: 2000,
+                    maxMemoryMb: 4096,
+                }),
+            ])
+
+            await expect(
+                run(
+                    service.upsertAllocation({
+                        serverNodeId: 'node-1',
+                        allocationMode: 'dedicated_slice',
+                        cpuMillicores: 4000,
+                        memoryMb: 2048,
+                    })
+                )
+            ).rejects.toBeInstanceOf(FleetInvalid)
+            expect(repo.insertAllocation).not.toHaveBeenCalled()
+            expect(repo.updateAllocation).not.toHaveBeenCalled()
         })
 
         it('throws BadRequest when neither update nor insert returns a row', async () => {

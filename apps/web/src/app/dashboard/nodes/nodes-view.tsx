@@ -235,14 +235,16 @@ export function NodesView() {
         return `${nodeLabel(least)} has the least room: ${room} headroom`
     }, [allocationsKnown, rows])
 
+    // The ledger sentence belongs on the ledger: the fleet tab states presence,
+    // the capacity tab states headroom (wave-3 37 §3).
     const description =
         tab === 'fleet'
-            ? `${formatNumber(liveCount)} live of ${formatNumber(rows.length)} registered · ${narrowest}`
+            ? `${formatNumber(liveCount)} live of ${formatNumber(rows.length)} registered`
             : tab === 'membership'
               ? 'One roster across the WireGuard mesh, the Swarm and the platform registry.'
               : !allocationsKnown
                 ? 'The allocation list has not loaded, so committed and headroom are unavailable'
-                : `${formatNumber(overCommitted)} over-committed · ${formatNumber(noCeiling)} without a ceiling · committed is allocation, usage is the engine's sample`
+                : `${formatNumber(overCommitted)} over-committed · ${formatNumber(noCeiling)} without a ceiling · ${narrowest}`
 
     const membership = useMemo(
         () =>

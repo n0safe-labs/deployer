@@ -1,8 +1,8 @@
 import { z } from 'zod'
 
 // Auto-generated flags - DO NOT EDIT manually, these are synced by dr:build
-export const page = true;
-export const layout = true;
+export const page = true
+export const layout = true
 export const Route = {
     name: 'AuthDashboardDockerLogs',
     params: z.object({}),
@@ -20,5 +20,7 @@ export const Route = {
         follow: z.string().optional(),
         wrap: z.string().optional(),
         time: z.string().optional(),
+        /** The second console (`lib/query/panes.ts`), never the primary target. */
+        pane: z.string().optional(),
     }),
 }

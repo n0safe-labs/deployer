@@ -1,13 +1,14 @@
 'use client'
 
 import { ExternalLink } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 
 import type { Deployment, DeploymentStatus } from '@deployer/contracts-entities'
 
 import { EmptyState } from '@/components/dashboard/EmptyState'
 import { EnvironmentBadge } from '@/components/dashboard/env-badge'
 import { PageFrame } from '@/components/dashboard/PageFrame'
+import { PaneGrid } from '@/components/dashboard/panes'
 import { PageError } from '@/components/dashboard/PageStates'
 import { Status } from '@/components/dashboard/status/Status'
 import { Timeline } from '@/components/dashboard/timeline'
@@ -22,6 +23,7 @@ import {
 import { useService } from '@/domains/service/hooks'
 import { formatAbsolute, formatDuration } from '@/lib/format/time'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
+import { usePaneQuery } from '@/lib/query/panes'
 import {
     AuthDashboardDeployments,
     AuthDashboardProjectsProjectIdServicesServiceId,
@@ -39,6 +41,7 @@ import { commitUrl, compareRuns } from '../_utils/deployment-run'
 
 import { RunActions } from './_components/run-actions'
 import { RunConsole } from './_components/run-console'
+import { RunPane } from './_components/run-pane'
 import { RunVerification } from './_components/run-verification'
 import { liveStatus, runTimeline, shortRunId } from './_utils/run'
 import { AuthDashboardDeploymentsDeploymentId as RunRoute } from '@/routes'
@@ -70,13 +73,7 @@ function Section({
     )
 }
 
-function Fact({
-    label,
-    children,
-}: {
-    label: string
-    children: ReactNode
-}) {
+function Fact({ label, children }: { label: string; children: ReactNode }) {
     return (
         <div className="min-w-0">
             <dt className="text-muted-foreground text-xs">{label}</dt>
@@ -187,32 +184,32 @@ export function RunView() {
     )
 
     const siblings = useMemo(
-        () =>
-            run === null ? [] : [run, ...(successes.data?.data ?? [])],
+        () => (run === null ? [] : [run, ...(successes.data?.data ?? [])]),
         [run, successes.data]
     )
     const previous = useMemo(
         () => (run === null ? null : resolveRollbackTarget(siblings, run.id)),
         [siblings, run]
     )
-    const [compareId, setCompareId] = useState<string | null>(null)
+    const { pane, compare, setCompare, setPane } = usePaneQuery()
     const compared =
-        compareId === null
+        compare === null
             ? previous
             : (siblings.find(
                   (candidate) =>
-                      candidate.id === compareId && candidate.status === 'success'
+                      candidate.id === compare && candidate.status === 'success'
               ) ?? previous)
+    const paneRunId =
+        pane !== null && pane.kind === 'deployment' && pane.id !== run?.id
+            ? pane.id
+            : null
 
     const routeSearch = useSearchParams(RunRoute)
     const backSearch = carried(routeSearch)
 
     if (!isDeploymentId(deploymentId)) {
         return (
-            <RunMissing
-                deploymentId={deploymentId}
-                backSearch={backSearch}
-            />
+            <RunMissing deploymentId={deploymentId} backSearch={backSearch} />
         )
     }
 
@@ -234,10 +231,7 @@ export function RunView() {
         return runQuery.isPending ? (
             <RunSkeleton />
         ) : (
-            <RunMissing
-                deploymentId={deploymentId}
-                backSearch={backSearch}
-            />
+            <RunMissing deploymentId={deploymentId} backSearch={backSearch} />
         )
     }
 
@@ -252,7 +246,10 @@ export function RunView() {
             template="detail"
             eyebrow="Workloads"
             title={`Run ${shortRunId(run.id)}`}
-            chips={[<Status key="status" model="deployment" value={status} />, <EnvironmentBadge key="env" environment={run.environment} />]}
+            chips={[
+                <Status key="status" model="deployment" value={status} />,
+                <EnvironmentBadge key="env" environment={run.environment} />,
+            ]}
             description={`Started ${formatAbsolute(started)} · ${running ? `${duration} and counting` : `took ${duration}`}`}
             actions={
                 <RunActions
@@ -264,186 +261,224 @@ export function RunView() {
                 />
             }
         >
-            <div className="space-y-6">
-                <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <Fact label="Service">
-                        {service === null ? (
-                            <Missing label="name unavailable" />
-                        ) : (
-                            <AuthDashboardProjectsProjectIdServicesServiceId.Link
-                                projectId={service.projectId}
-                                serviceId={run.serviceId}
-                                className="underline underline-offset-4"
-                            >
-                                {service.name}
-                            </AuthDashboardProjectsProjectIdServicesServiceId.Link>
-                        )}
-                    </Fact>
-                    <Fact label="Actor">
-                        {run.triggeredBy ?? <Missing label="not recorded" />}
-                    </Fact>
-                    <Fact label="Source">
-                        <Source run={run} />
-                    </Fact>
-                    <Fact label="Image">
-                        {run.containerImage === null ? (
-                            <Missing label="not recorded" />
-                        ) : (
-                            <code className="font-mono text-xs">
-                                {run.containerImage}
-                            </code>
-                        )}
-                    </Fact>
-                    <Fact label="Run id">
-                        <IdChip id={run.id} label="Copy run id" />
-                    </Fact>
-                    <Fact label="Container">
-                        {run.containerName === null ? (
-                            <Missing label="not recorded" />
-                        ) : (
-                            <code className="font-mono text-xs">
-                                {run.containerName}
-                            </code>
-                        )}
-                    </Fact>
-                </dl>
-
-                <Section id="run-timeline" title="Recorded phases">
-                    <Timeline
-                        entries={runTimeline(run)}
-                        label="Phases this run recorded"
-                    />
-                </Section>
-
-                <Section id="run-evidence" title="Serving evidence">
-                    <RunVerification run={run} status={status} />
-                </Section>
-
-                <Section
-                    id="run-compare"
-                    title="Compare with a success"
-                    aside={
-                        (successes.data?.data.length ?? 0) > 1 &&
-                        compared !== null ? (
-                            <label
-                                className="text-muted-foreground flex items-center gap-2 text-xs"
-                                htmlFor="run-compare-with"
-                            >
-                                Compare with
-                                <select
-                                    id="run-compare-with"
-                                    value={compared.id}
-                                    onChange={(event) => {
-                                        setCompareId(event.target.value)
-                                    }}
-                                    className="border-border bg-background text-foreground rounded-md border px-2 py-1 text-xs"
+            <PaneGrid
+                secondary={
+                    paneRunId === null ? null : (
+                        <RunPane
+                            id={paneRunId}
+                            onClose={() => {
+                                setPane(null)
+                            }}
+                        />
+                    )
+                }
+            >
+                <div className="space-y-6">
+                    <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <Fact label="Service">
+                            {service === null ? (
+                                <Missing label="name unavailable" />
+                            ) : (
+                                <AuthDashboardProjectsProjectIdServicesServiceId.Link
+                                    projectId={service.projectId}
+                                    serviceId={run.serviceId}
+                                    className="underline underline-offset-4"
                                 >
-                                    {(successes.data?.data ?? []).map((row) => (
-                                        <option key={row.id} value={row.id}>
-                                            {`${shortRunId(row.id)} · ${formatAbsolute(row.createdAt)}`}
-                                        </option>
-                                    ))}
-                                </select>
-                            </label>
-                        ) : undefined
-                    }
-                >
-                    {compared === null ? (
-                        <p className="text-muted-foreground text-sm">
-                            {successes.isPending
-                                ? 'Looking for an earlier success of this service in this environment…'
-                                : successes.isError
-                                  ? 'The earlier successes could not be loaded, so there is nothing to compare this run with.'
-                                  : `No successful run of this service in ${run.environment} is older than this one.`}
-                        </p>
-                    ) : (
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-sm">
-                                <caption className="text-muted-foreground mb-2 text-left text-xs">
-                                    This run against{' '}
-                                    <code className="font-mono">
-                                        {shortRunId(compared.id)}
-                                    </code>
-                                    .
-                                </caption>
-                                <thead>
-                                    <tr className="text-muted-foreground text-left text-xs">
-                                        <th
-                                            scope="col"
-                                            className="py-1 pr-3 font-normal"
-                                        >
-                                            Field
-                                        </th>
-                                        <th
-                                            scope="col"
-                                            className="py-1 pr-3 font-normal"
-                                        >
-                                            This run
-                                        </th>
-                                        <th
-                                            scope="col"
-                                            className="py-1 font-normal"
-                                        >
-                                            Compared run
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {compareRuns(run, compared, now).map(
-                                        (row) => (
-                                            <tr
-                                                key={row.label}
-                                                className="border-border/60 border-t"
-                                            >
-                                                <th
-                                                    scope="row"
-                                                    className="text-muted-foreground py-1 pr-3 text-left font-normal"
-                                                >
-                                                    {row.label}
-                                                </th>
-                                                <td className="py-1 pr-3 font-mono text-xs">
-                                                    {row.current}
-                                                    {row.changed ? (
-                                                        <span className="sr-only">
-                                                            {' '}
-                                                            (changed)
-                                                        </span>
-                                                    ) : null}
-                                                </td>
-                                                <td className="py-1 font-mono text-xs">
-                                                    {row.previous}
-                                                </td>
-                                            </tr>
-                                        )
-                                    )}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
-                </Section>
+                                    {service.name}
+                                </AuthDashboardProjectsProjectIdServicesServiceId.Link>
+                            )}
+                        </Fact>
+                        <Fact label="Actor">
+                            {run.triggeredBy ?? (
+                                <Missing label="not recorded" />
+                            )}
+                        </Fact>
+                        <Fact label="Source">
+                            <Source run={run} />
+                        </Fact>
+                        <Fact label="Image">
+                            {run.containerImage === null ? (
+                                <Missing label="not recorded" />
+                            ) : (
+                                <code className="font-mono text-xs">
+                                    {run.containerImage}
+                                </code>
+                            )}
+                        </Fact>
+                        <Fact label="Run id">
+                            <IdChip id={run.id} label="Copy run id" />
+                        </Fact>
+                        <Fact label="Container">
+                            {run.containerName === null ? (
+                                <Missing label="not recorded" />
+                            ) : (
+                                <code className="font-mono text-xs">
+                                    {run.containerName}
+                                </code>
+                            )}
+                        </Fact>
+                    </dl>
 
-                <Section id="run-rollbacks" title="Past restores">
-                    {history.isError ? (
-                        <PageError
-                            register="blocked"
-                            title="The restore history could not be loaded"
-                            details={getErrorMessage(history.error)}
-                            onRetry={() => void history.refetch()}
+                    <Section id="run-timeline" title="Recorded phases">
+                        <Timeline
+                            entries={runTimeline(run)}
+                            label="Phases this run recorded"
                         />
-                    ) : history.isPending ? (
-                        <p className="text-muted-foreground text-sm">
-                            Reading the restore history…
-                        </p>
-                    ) : restores.length === 0 ? (
-                        <EmptyState
-                            compact
-                            title="No restore recorded for this run"
-                            reason="No rollback has replaced this run, and this run has not restored an earlier one."
-                        />
-                    ) : (
-                        <ul className="space-y-2">
-                            {restores.map(
-                                (rollback) => (
+                    </Section>
+
+                    <Section id="run-evidence" title="Serving evidence">
+                        <RunVerification run={run} status={status} />
+                    </Section>
+
+                    <Section
+                        id="run-compare"
+                        title="Compare with a success"
+                        aside={
+                            (successes.data?.data.length ?? 0) > 1 &&
+                            compared !== null ? (
+                                <span className="flex flex-wrap items-center gap-3">
+                                    <label
+                                        className="text-muted-foreground flex items-center gap-2 text-xs"
+                                        htmlFor="run-compare-with"
+                                    >
+                                        Compare with
+                                        <select
+                                            id="run-compare-with"
+                                            value={compared.id}
+                                            onChange={(event) => {
+                                                setCompare(event.target.value)
+                                            }}
+                                            className="border-border bg-background text-foreground rounded-md border px-2 py-1 text-xs"
+                                        >
+                                            {(successes.data?.data ?? []).map(
+                                                (row) => (
+                                                    <option
+                                                        key={row.id}
+                                                        value={row.id}
+                                                    >
+                                                        {`${shortRunId(row.id)} · ${formatAbsolute(row.createdAt)}`}
+                                                    </option>
+                                                )
+                                            )}
+                                        </select>
+                                    </label>
+                                    {paneRunId === compared.id ? (
+                                        <span className="text-muted-foreground text-xs">
+                                            Shown in the second pane
+                                        </span>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setPane({
+                                                    kind: 'deployment',
+                                                    id: compared.id,
+                                                })
+                                            }}
+                                            className="focus-visible:ring-ring text-xs underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none"
+                                        >
+                                            Open in a pane
+                                        </button>
+                                    )}
+                                </span>
+                            ) : undefined
+                        }
+                    >
+                        {compared === null ? (
+                            <p className="text-muted-foreground text-sm">
+                                {successes.isPending
+                                    ? 'Looking for an earlier success of this service in this environment…'
+                                    : successes.isError
+                                      ? 'The earlier successes could not be loaded, so there is nothing to compare this run with.'
+                                      : `No successful run of this service in ${run.environment} is older than this one.`}
+                            </p>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-sm">
+                                    <caption className="text-muted-foreground mb-2 text-left text-xs">
+                                        This run against{' '}
+                                        <code className="font-mono">
+                                            {shortRunId(compared.id)}
+                                        </code>
+                                        .
+                                    </caption>
+                                    <thead>
+                                        <tr className="text-muted-foreground text-left text-xs">
+                                            <th
+                                                scope="col"
+                                                className="py-1 pr-3 font-normal"
+                                            >
+                                                Field
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="py-1 pr-3 font-normal"
+                                            >
+                                                This run
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="py-1 font-normal"
+                                            >
+                                                Compared run
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {compareRuns(run, compared, now).map(
+                                            (row) => (
+                                                <tr
+                                                    key={row.label}
+                                                    className="border-border/60 border-t"
+                                                >
+                                                    <th
+                                                        scope="row"
+                                                        className="text-muted-foreground py-1 pr-3 text-left font-normal"
+                                                    >
+                                                        {row.label}
+                                                    </th>
+                                                    <td className="py-1 pr-3 font-mono text-xs">
+                                                        {row.current}
+                                                        {row.changed ? (
+                                                            <span className="sr-only">
+                                                                {' '}
+                                                                (changed)
+                                                            </span>
+                                                        ) : null}
+                                                    </td>
+                                                    <td className="py-1 font-mono text-xs">
+                                                        {row.previous}
+                                                    </td>
+                                                </tr>
+                                            )
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </Section>
+
+                    <Section id="run-rollbacks" title="Past restores">
+                        {history.isError ? (
+                            <PageError
+                                register="blocked"
+                                title="The restore history could not be loaded"
+                                details={getErrorMessage(history.error)}
+                                onRetry={() => void history.refetch()}
+                            />
+                        ) : history.isPending ? (
+                            <p className="text-muted-foreground text-sm">
+                                Reading the restore history…
+                            </p>
+                        ) : restores.length === 0 ? (
+                            <EmptyState
+                                compact
+                                title="No restore recorded for this run"
+                                reason="No rollback has replaced this run, and this run has not restored an earlier one."
+                            />
+                        ) : (
+                            <ul className="space-y-2">
+                                {restores.map((rollback) => (
                                     <li
                                         key={rollback.id}
                                         className="border-border/60 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b py-2 last:border-b-0"
@@ -485,16 +520,16 @@ export function RunView() {
                                             </span>
                                         )}
                                     </li>
-                                )
-                            )}
-                        </ul>
-                    )}
-                </Section>
+                                ))}
+                            </ul>
+                        )}
+                    </Section>
 
-                <Section id="run-output" title="Output">
-                    <RunConsole deploymentId={run.id} status={status} />
-                </Section>
-            </div>
+                    <Section id="run-output" title="Output">
+                        <RunConsole deploymentId={run.id} status={status} />
+                    </Section>
+                </div>
+            </PaneGrid>
         </PageFrame>
     )
 }

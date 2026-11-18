@@ -67,8 +67,9 @@ export function RecoveryBlock({
 
             {shown === null ? (
                 <p className="text-muted-foreground text-sm">
-                    No recovery check is recorded. The deployment status alone is
-                    not evidence that the service is serving.
+                    {state === 'resolved'
+                        ? 'This incident was closed without a recovery check. The deployment status alone is not evidence that the service is serving — run the check to confirm it now.'
+                        : 'No recovery check is recorded. The deployment status alone is not evidence that the service is serving.'}
                 </p>
             ) : (
                 <div className="space-y-1">

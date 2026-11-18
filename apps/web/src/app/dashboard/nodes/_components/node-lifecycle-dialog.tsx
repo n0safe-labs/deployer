@@ -98,7 +98,9 @@ function NodeLifecycleDialogBody({
     )
 
     const moving = movingTaskCount(tasks.data ?? [])
-    const drainTargets: DrainTarget[] = allocationsKnown
+    // `undefined` means the headroom is unknown (the allocation read failed),
+    // which is not the same as "no node has room": only the second refuses.
+    const drainTargets: DrainTarget[] | undefined = allocationsKnown
         ? rows
               .filter((row) => row.swarmNodeId !== pending.node.nodeId)
               .map((row) => ({
@@ -106,7 +108,7 @@ function NodeLifecycleDialogBody({
                   cpuHeadroomMillicores: row.ledger.headroom.cpuMillicores,
                   memoryHeadroomMb: row.ledger.headroom.memoryMb,
               }))
-        : []
+        : undefined
     const confirmation = lifecycleConfirmation(
         pending.action,
         pending.node,
@@ -178,11 +180,15 @@ function NodeLifecycleDialogBody({
             title={confirmation.title}
             objectName={name}
             confirmLabel={confirmation.confirmLabel}
-            consequence={
-                tasksNote === null
-                    ? confirmation.consequence
-                    : `${confirmation.consequence} ${tasksNote}`
-            }
+            consequence={[
+                confirmation.consequence,
+                pending.action === 'drain' && !allocationsKnown
+                    ? 'The fleet’s allocations could not be read, so destination headroom was not checked.'
+                    : null,
+                tasksNote,
+            ]
+                .filter((part): part is string => part !== null)
+                .join(' ')}
             blockedReason={
                 canManage
                     ? refusal

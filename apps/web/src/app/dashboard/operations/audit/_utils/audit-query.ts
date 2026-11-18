@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { auditEndpoints } from '@/domains/audit/endpoints'
 import { listQuerySchema } from '@/lib/query'
+import { defineViews } from '@/lib/query/view-registry'
 
 import { auditFilters, type AuditFilterInput } from './audit-filter'
 
@@ -29,6 +30,21 @@ export const auditListQuerySchema = listQuerySchema.extend({
     targetId: z.string().default(''),
     history: z.string().default(''),
 })
+
+/**
+ * The audit ledger's saved views (`wave-4/22 §3.4`), resolved against
+ * `auditListQuerySchema`. `role-changes` is `q=role-` because the contract's
+ * `action` is exact-match while `q` is an ILIKE over action, actor and target —
+ * the only way to express the four `role-*` events as one view. `last-24h` pins
+ * a relative window, materialised by the page so the URL stays a slug (F2).
+ */
+export const AUDIT_VIEWS = defineViews(
+    [
+        { slug: 'role-changes', label: 'Role changes', params: { q: 'role-' } },
+        { slug: 'last-24h', label: 'Last 24 hours', params: { from: '-24h' } },
+    ],
+    ['role-changes', 'last-24h']
+)
 
 /** One page request: the shared filter payload plus the offset pager. */
 export function auditQueryInput(input: AuditFilterInput, offset = 0) {

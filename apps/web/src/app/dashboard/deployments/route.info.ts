@@ -19,6 +19,12 @@ export const Route = {
         sort: z.string().optional(),
         page: z.number().int().min(1).optional(),
         /**
+         * A saved-view slug (`wave-4/22 §3.4`), resolved by `_utils/ledger.ts`
+         * against the ledger schema. The slug stays in the URL; the params it
+         * names are never written back over the operator's link.
+         */
+        view: z.string().optional(),
+        /**
          * @deprecated Legacy aliases still emitted by the service and deploy
          * flows. The ledger reads `env` and the run route (`[deploymentId]`)
          * reads the id;

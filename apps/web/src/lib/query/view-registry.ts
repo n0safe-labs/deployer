@@ -62,6 +62,32 @@ export function parseViewParams(search: string): Record<string, string> {
     return Object.fromEntries(new URLSearchParams(search))
 }
 
+const RELATIVE_UNITS: Record<string, number> = {
+    h: 3_600_000,
+    d: 86_400_000,
+    w: 604_800_000,
+}
+
+/**
+ * `-7d`, `-24h`, `-2w` → an ISO instant, relative to `now`. A saved view pins
+ * the *window*, not the moment it was authored: every reader of `?view=last-24h`
+ * gets the last 24 hours (AUDIT F2 — a link that shows a different range per
+ * browser is not shareable).
+ *
+ * Returns `null` for anything else, so the caller can keep an absolute value.
+ */
+export function relativeInstant(
+    value: string,
+    now: number = Date.now()
+): string | null {
+    const match = /^-(\d+)([hdw])$/.exec(value)
+    if (match === null) return null
+    const [, amount = '', unit = ''] = match
+    const span = RELATIVE_UNITS[unit]
+    if (span === undefined) return null
+    return new Date(now - Number(amount) * span).toISOString()
+}
+
 /**
  * Resolve a `?view=` slug against the list's schema. Unknown slug, or a param
  * map the schema rejects, → `null` so the caller renders "view not found"
@@ -85,6 +111,12 @@ export function resolveView<S extends AnyListSchema>(
         const direct = field.safeParse(raw)
         if (direct.success) {
             next[key] = direct.data
+            continue
+        }
+        // A boolean facet (`attention=true`) arrives as a string from the URL.
+        if (raw === 'true' || raw === 'false') {
+            const boolean = field.safeParse(raw === 'true')
+            if (boolean.success) next[key] = boolean.data
             continue
         }
         // A numeric extension (`minFailed=1`) arrives as a string from the URL.

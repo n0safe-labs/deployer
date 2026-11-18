@@ -7,6 +7,7 @@ import {
     findView,
     MAX_PINNED_VIEWS,
     parseViewParams,
+    relativeInstant,
     resolveView,
     serializeViewParams,
 } from '../view-registry'
@@ -62,6 +63,35 @@ describe('saved views', () => {
         expect(resolveView(registry, 'failed', imagesSchema)?.params).toEqual({
             minFailed: 1,
         })
+    })
+
+    it('coerces a boolean facet that arrives as a string', () => {
+        const registry = defineViews([
+            {
+                slug: 'unhealthy',
+                label: 'Needs attention',
+                params: { attention: 'true' },
+            },
+        ])
+        const schema = listQuerySchema.extend({
+            attention: z.boolean().default(false),
+        })
+        expect(resolveView(registry, 'unhealthy', schema)?.params).toEqual({
+            attention: true,
+        })
+    })
+
+    it('materialises a relative window against the reader’s clock', () => {
+        const now = Date.parse('2026-11-18T12:00:00.000Z')
+        expect(relativeInstant('-24h', now)).toBe('2026-11-17T12:00:00.000Z')
+        expect(relativeInstant('-7d', now)).toBe('2026-11-11T12:00:00.000Z')
+        expect(relativeInstant('-2w', now)).toBe('2026-11-04T12:00:00.000Z')
+    })
+
+    it('leaves absolute dates and garbage alone', () => {
+        expect(relativeInstant('2026-11-01')).toBeNull()
+        expect(relativeInstant('role-')).toBeNull()
+        expect(relativeInstant('-7y')).toBeNull()
     })
 
     it('returns null for an unknown slug so the page keeps the plain filters', () => {

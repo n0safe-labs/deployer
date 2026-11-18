@@ -16,5 +16,7 @@ export const Route = {
         from: z.string().optional(),
         to: z.string().optional(),
         history: z.string().optional(),
+        /** A saved-view slug (`_utils/audit-query.ts`). */
+        view: z.string().optional(),
     }),
 }

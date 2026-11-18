@@ -11,9 +11,11 @@ import {
 } from '@/components/console'
 import { EmptyState } from '@/components/dashboard'
 import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
+import { PaneGrid, PaneHeader } from '@/components/dashboard/panes'
 import { PageError } from '@/components/dashboard/PageStates'
 import { useDockerContainerList } from '@/domains/docker/hooks'
 import { useDockerLiveRefetch } from '@/domains/docker/use-docker-live'
+import { usePaneQuery } from '@/lib/query/panes'
 import { AuthDashboardDockerContainers } from '@/routes'
 
 import { useDockerNode } from '../_components/docker-node-context'
@@ -58,6 +60,7 @@ export function DockerLogsView() {
     const searchParams = useSearchParams()
     const router = useRouter()
     const pathname = usePathname()
+    const { pane, setPane } = usePaneQuery()
 
     const containerListQuery = useDockerContainerList(CONTAINER_LIST_INPUT)
     const { refetch } = containerListQuery
@@ -116,6 +119,27 @@ export function DockerLogsView() {
     const since = toIso(searchParams.get('since'))
     const until = toIso(searchParams.get('until'))
     const source = useContainerLogSource(selected, nodeName, { since, until })
+
+    // `?pane=container:<id>` is the second console. An id outside the loaded
+    // page still streams, exactly like the primary target.
+    const paneRequestedId =
+        pane !== null && pane.kind === 'container' ? pane.id : ''
+    const paneTarget = useMemo<ContainerLogTarget | null>(() => {
+        if (paneRequestedId === '') return null
+        return (
+            containers.find(
+                (container) => container.id === paneRequestedId
+            ) ?? {
+                id: paneRequestedId,
+                name: shortId(paneRequestedId, 12),
+                status: 'unknown',
+            }
+        )
+    }, [containers, paneRequestedId])
+    const paneSource = useContainerLogSource(paneTarget, nodeName, {
+        since: null,
+        until: null,
+    })
 
     // The URL is the owner; `draft` only keeps typing responsive until the
     // debounced write lands, and is dropped the moment the URL moves elsewhere
@@ -223,36 +247,102 @@ export function DockerLogsView() {
     }
 
     return (
-        <div className="space-y-3">
-            {source.status === 'error' && source.error !== null ? (
-                <p className="text-muted-foreground text-sm">
-                    Stream disconnected: {source.error}
-                </p>
-            ) : null}
+        <PaneGrid
+            secondary={
+                paneTarget === null ? null : (
+                    <section
+                        aria-label={`Second console: ${paneTarget.name}`}
+                        className="space-y-2"
+                    >
+                        <PaneHeader
+                            title="Second console"
+                            onClose={() => {
+                                setPane(null)
+                            }}
+                        />
+                        <label className="text-muted-foreground flex items-center gap-2 text-xs">
+                            Container
+                            <select
+                                value={paneTarget.id}
+                                onChange={(event) => {
+                                    const next = event.target.value
+                                    setPane(
+                                        next === ''
+                                            ? null
+                                            : { kind: 'container', id: next }
+                                    )
+                                }}
+                                className="border-border bg-background text-foreground rounded-md border px-2 py-1 text-xs"
+                            >
+                                <option value="">Choose a container…</option>
+                                {targets.map((target) => (
+                                    <option key={target.id} value={target.id}>
+                                        {target.name} ({target.status})
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                        <LogConsole
+                            source={paneSource}
+                            state={state}
+                            onStateChange={write}
+                            label={`${paneTarget.name} on ${nodeName}`}
+                            height="calc(100dvh - 21rem)"
+                            className="min-h-[24rem]"
+                        />
+                    </section>
+                )
+            }
+        >
+            <div className="space-y-3">
+                {paneTarget === null && targets.length > 1 ? (
+                    <div className="flex justify-end">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                const other = targets.find(
+                                    (target) => target.id !== selected?.id
+                                )
+                                if (other !== undefined) {
+                                    setPane({ kind: 'container', id: other.id })
+                                }
+                            }}
+                            className="focus-visible:ring-ring text-xs underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none"
+                        >
+                            Open a second console
+                        </button>
+                    </div>
+                ) : null}
+                {source.status === 'error' && source.error !== null ? (
+                    <p className="text-muted-foreground text-sm">
+                        Stream disconnected: {source.error}
+                    </p>
+                ) : null}
 
-            <LogConsole
-                source={source}
-                state={state}
-                onStateChange={write}
-                label={
-                    selected !== null
-                        ? `${selected.name} on ${nodeName}`
-                        : `container logs on ${nodeName}`
-                }
-                target={
-                    <LogsTarget
-                        targets={targets}
-                        selectedId={selected?.id ?? ''}
-                        total={total}
-                        since={since}
-                        until={until}
-                        onSelect={selectContainer}
-                        onClearWindow={clearWindow}
-                    />
-                }
-                height="calc(100dvh - 21rem)"
-                className="min-h-[24rem]"
-            />
-        </div>
+                <LogConsole
+                    source={source}
+                    state={state}
+                    onStateChange={write}
+                    label={
+                        selected !== null
+                            ? `${selected.name} on ${nodeName}`
+                            : `container logs on ${nodeName}`
+                    }
+                    target={
+                        <LogsTarget
+                            targets={targets}
+                            selectedId={selected?.id ?? ''}
+                            total={total}
+                            since={since}
+                            until={until}
+                            onSelect={selectContainer}
+                            onClearWindow={clearWindow}
+                        />
+                    }
+                    height="calc(100dvh - 21rem)"
+                    className="min-h-[24rem]"
+                />
+            </div>
+        </PaneGrid>
     )
 }

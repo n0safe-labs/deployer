@@ -8,6 +8,7 @@ import { Time } from '@/components/dashboard/relative-time'
 import { RECENT_WINDOW_MS } from '@/components/dashboard/timeline'
 import { formatDateTime } from '@/lib/format/date'
 import { cn } from '@/lib/utils'
+import { AuthDashboardDeploymentsDeploymentId } from '@/routes'
 
 import {
     groupByHour,
@@ -26,17 +27,29 @@ import {
  * Done/Failed/Pending word and accepts no `href`, and an incident entry must
  * name its kind and link to the run it reports. Wave 3 can absorb both props
  * (`kindWord`, `href`) into the primitive and delete this.
+ *
+ * `causalRunId` is the server's first blocking deploy: it gets a word, not a
+ * colour, so the run that opened the incident is identifiable without decoding
+ * a dot. Runs link to the split run route (`REWORK §4.5`), not the old
+ * `?deploymentId=` panel.
  */
 export function IncidentTimeline({
     entries,
+    causalRunId,
 }: {
     entries: readonly IncidentTimelineEntry[]
+    /** The run that opened the incident, from `causalRunId(entries)`. */
+    causalRunId: string | null
 }) {
     const { recent, older } = splitAtWindow(entries, RECENT_WINDOW_MS)
 
     return (
         <div className="space-y-4">
-            <EntryList entries={recent} label="Incident timeline" />
+            <EntryList
+                entries={recent}
+                label="Incident timeline"
+                causalRunId={causalRunId}
+            />
             {older.length === 0 ? null : (
                 <details>
                     <summary className="text-muted-foreground cursor-pointer text-xs font-medium">
@@ -51,6 +64,8 @@ export function IncidentTimeline({
                                 <EntryList
                                     entries={group.entries}
                                     label={`Incident timeline: ${formatDateTime(group.hour)}`}
+                                    causalRunId={causalRunId}
+                                    compact
                                 />
                             </div>
                         ))}
@@ -64,9 +79,14 @@ export function IncidentTimeline({
 function EntryList({
     entries,
     label,
+    causalRunId,
+    compact = false,
 }: {
     entries: readonly IncidentTimelineEntry[]
     label: string
+    causalRunId: string | null
+    /** Older history is one line per entry; the detail stays in the DOM. */
+    compact?: boolean
 }) {
     return (
         <ol
@@ -74,13 +94,34 @@ function EntryList({
             className="border-border/60 space-y-4 border-l pl-5"
         >
             {entries.map((entry, index) => (
-                <Entry key={`${entry.at}-${entry.kind}-${String(index)}`} entry={entry} />
+                <Entry
+                    key={`${entry.at}-${entry.kind}-${String(index)}`}
+                    entry={entry}
+                    causalRunId={causalRunId}
+                    compact={compact}
+                />
             ))}
         </ol>
     )
 }
 
-function Entry({ entry }: { entry: IncidentTimelineEntry }) {
+function Entry({
+    entry,
+    causalRunId,
+    compact,
+}: {
+    entry: IncidentTimelineEntry
+    causalRunId: string | null
+    compact: boolean
+}) {
+    const runId = entry.runId ?? null
+    const causal = runId !== null && runId === causalRunId
+    const closing = entry.kind === 'recovery' && runId !== null
+    const href =
+        runId === null
+            ? entry.href
+            : AuthDashboardDeploymentsDeploymentId({ deploymentId: runId })
+
     return (
         <li className="relative">
             <span
@@ -94,11 +135,21 @@ function Entry({ entry }: { entry: IncidentTimelineEntry }) {
                 <span className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
                     {KIND_LABEL[entry.kind]}
                 </span>
-                {entry.href === null ? (
+                {causal ? (
+                    <span className="text-status-danger text-[11px] font-medium tracking-wide uppercase">
+                        Causal run
+                    </span>
+                ) : null}
+                {closing ? (
+                    <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+                        Closing run
+                    </span>
+                ) : null}
+                {href === null ? (
                     <span className="text-sm font-medium">{entry.title}</span>
                 ) : (
                     <Link
-                        href={entry.href}
+                        href={href}
                         className="text-sm font-medium underline-offset-4 hover:underline"
                     >
                         {entry.title}
@@ -106,7 +157,13 @@ function Entry({ entry }: { entry: IncidentTimelineEntry }) {
                 )}
             </div>
             {entry.detail === null ? null : (
-                <p className="text-muted-foreground mt-0.5 text-sm break-words whitespace-pre-line">
+                <p
+                    title={compact ? entry.detail : undefined}
+                    className={cn(
+                        'text-muted-foreground mt-0.5 text-sm break-words whitespace-pre-line',
+                        compact && 'line-clamp-1 whitespace-normal'
+                    )}
+                >
                     {entry.detail}
                 </p>
             )}
@@ -115,9 +172,9 @@ function Entry({ entry }: { entry: IncidentTimelineEntry }) {
                     iso={entry.at}
                     className="text-muted-foreground font-mono text-xs tabular-nums"
                 />
-                {entry.runId === undefined ? null : (
+                {runId === null ? null : (
                     <span className="text-muted-foreground font-mono text-xs">
-                        run {entry.runId.slice(0, 8)}
+                        run {runId.slice(0, 8)}
                     </span>
                 )}
             </p>

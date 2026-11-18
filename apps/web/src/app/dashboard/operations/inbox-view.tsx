@@ -407,6 +407,9 @@ function OperationsInboxPage() {
                 }}
             />
             <AdmissionSheet
+                // One mount per request: request B can never inherit A's
+                // placement, note or grant choice.
+                key={query.admission}
                 admissionId={query.admission === '' ? null : query.admission}
                 onClose={() => {
                     setQuery({ admission: '' })
