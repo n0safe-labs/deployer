@@ -53,6 +53,8 @@ rework must move.
 | Capabilities / system roles | 72 / 9 | 53 web gate expressions, 8 full-page denials |
 | Credential surfaces | 24 | 5 URL-borne tokens, **1** stripped after read |
 | Clipboard sites / export paths | 21 in 17 files / 15 | 4 copy components, 1 dead |
+| Target route map (wave-3 §2.2) | **29 ship · 8 ship with the contract missing · 21 absent** | slice 01 |
+| Page files still present behind the 11 deleted paths | **22**, and still linked | slice 01 |
 
 ## 2. Corrections to wave 3
 
@@ -263,6 +265,14 @@ Additions to `wave-3/PLAN.md`:
   sweep: `/admin/**` (12 shadowed pages), `/webhooks`, `/dev/components`,
   `/auth/error`, `/nodes` tabs.
 - **P3 gains** the naming pass (30) as a sweep, not a per-page edit.
+
+**The route work is bigger than it looks.** Of the target map, 29 routes ship,
+8 ship with their contract missing, and 21 are absent — but **22 page files behind
+the 11 deleted paths are still present and still linked**, and the `/admin/**`
+cluster is the largest single block (12 pages, 34 external references, 0
+reachable because a 308 shadows the whole tree). The sweep is therefore: delete
+the 11 paths *and* their 22 files *and* the 37 external links in one change, or
+the crawler keeps finding the same orphans.
 
 ## 6. Acceptance for the whole rework
 
