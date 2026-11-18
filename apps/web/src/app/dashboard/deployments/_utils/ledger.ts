@@ -7,6 +7,8 @@
  * Nothing here reads a component or localStorage, so the server loader and the
  * client hook can share one derivation and one query key.
  */
+import { z } from 'zod'
+
 import type {
     Deployment,
     DeploymentEnvironment,
@@ -14,7 +16,7 @@ import type {
 } from '@deployer/contracts-entities'
 
 import { formatNumber } from '@/lib/format/number'
-import { parseSort } from '@/lib/query/grammar'
+import { listQuerySchema, parseSort } from '@/lib/query/grammar'
 import { defineViews } from '@/lib/query/view-registry'
 
 /**
@@ -76,6 +78,25 @@ export type LedgerSortKey = 'createdAt' | 'status'
 
 /** The API's own default: newest first. */
 export const LEDGER_SORT_DEFAULT = 'createdAt.desc'
+
+/** The URL is the store: every facet below is read from it and written back. */
+export const ledgerQuerySchema = listQuerySchema.extend({
+    status: z.enum(STATUS_FILTERS).default(''),
+    env: z.enum(ENV_FILTERS).default(''),
+    sort: z.enum(SORT_FILTERS).default(''),
+})
+
+/**
+ * The route boundary's schema: the ledger plus the two deprecated aliases the
+ * service-creation flow still emits. `environment` is ignored by the ledger and
+ * `deploymentId` by this route; they stay declared so those links type-check.
+ * No filter control writes either, so they are deliberately absent from
+ * `ledgerQuerySchema`.
+ */
+export const ledgerRouteSearchSchema = ledgerQuerySchema.extend({
+    environment: z.string().optional(),
+    deploymentId: z.string().optional(),
+})
 
 /**
  * `?sort=` → the pair the contract takes. An unknown key falls back to the

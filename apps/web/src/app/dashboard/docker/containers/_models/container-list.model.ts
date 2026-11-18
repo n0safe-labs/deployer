@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import type { DockerContainer } from '@deployer/contracts-entities'
 
-import { listQuerySchema } from '@/lib/query'
+import { listQuerySchema } from '@/lib/query/grammar'
 import { defineViews } from '@/lib/query/view-registry'
 
 /** One page size. The live snapshot is authoritative; there is nothing to re-slice. */

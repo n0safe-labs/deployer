@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { listQuerySchema } from '@/lib/query'
+import { listQuerySchema } from '@/lib/query/grammar'
 
 /**
  * The environments ledger's URL state (`wave-4/22 §3.1`).

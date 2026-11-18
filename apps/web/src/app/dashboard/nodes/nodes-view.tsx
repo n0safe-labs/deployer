@@ -2,7 +2,6 @@
 
 import { Info, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { z } from 'zod'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
@@ -24,7 +23,7 @@ import { useMeshLocalNode, useMeshSseState } from '@/domains/mesh/hooks'
 import { useIngress } from '@/domains/reachability/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { formatNumber } from '@/lib/format'
-import { listQuerySchema, useListQuery } from '@/lib/query'
+import { useListQuery } from '@/lib/query'
 
 import { AddNodeDialog, AddNodePanel } from './_components/add-node-dialog'
 import { CapacityTab } from './_components/capacity-tab'
@@ -43,20 +42,12 @@ import {
     liveNodeIds,
     nodeStatus,
 } from './_utils/node-status'
+import { nodesQuerySchema } from './_utils/nodes-query'
 
 import type { LifecycleNode } from './_utils/node-lifecycle-guard'
 
 /** The tab is a navigation (push); every filter on it replaces history. */
-const tabSchema = z.object({
-    tab: z.enum(['fleet', 'membership', 'capacity']).default('fleet'),
-})
-
-/** `presence` is the fleet's own facet; `plane`/`join` belong to membership. */
-const nodesQuerySchema = listQuerySchema.extend({
-    presence: z.enum(['', 'live', 'stale', 'down', 'drained']).default(''),
-    plane: z.enum(['', 'mismatch']).default(''),
-    join: z.enum(['', '1']).default(''),
-})
+const tabSchema = nodesQuerySchema.pick({ tab: true })
 
 const TABS = [
     { id: 'fleet', label: 'Fleet' },

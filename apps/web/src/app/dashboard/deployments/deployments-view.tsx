@@ -30,7 +30,7 @@ import {
 } from '@/domains/deployment/hooks'
 import { useServiceList } from '@/domains/service/hooks'
 import { installStage } from '@/lib/first-run/install-stage'
-import { listQuerySchema, resolveView, useListQuery } from '@/lib/query'
+import { resolveView, useListQuery } from '@/lib/query'
 import {
     AuthDashboardProjects,
     AuthDashboardServices,
@@ -58,15 +58,9 @@ import {
     ledgerCaption,
     ledgerEmpty,
     ledgerListInput,
+    ledgerQuerySchema,
     ledgerSort,
 } from './_utils/ledger'
-
-/** The URL is the store: every facet below is read from it and written back. */
-const ledgerQuerySchema = listQuerySchema.extend({
-    status: z.enum(STATUS_FILTERS).default(''),
-    env: z.enum(ENV_FILTERS).default(''),
-    sort: z.enum(SORT_FILTERS).default(''),
-})
 
 const FACETS: readonly FilterFacet[] = [
     {

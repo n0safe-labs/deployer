@@ -3,7 +3,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { z } from 'zod'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
@@ -18,7 +17,7 @@ import { useDockerLiveRefetch } from '@/domains/docker/use-docker-live'
 import { formatBytes, formatNumber } from '@/lib/format'
 import { notify } from '@/lib/notify'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
-import { formatSort, listQuerySchema, useListQuery } from '@/lib/query'
+import { formatSort, useListQuery } from '@/lib/query'
 import {
     AuthDashboardDockerImagesImageId,
     AuthDashboardProjects,
@@ -33,19 +32,11 @@ import {
     IMAGE_PAGE_SIZE,
     PRUNE_PREVIEW_INPUT,
     imageListInput,
+    imageListQuerySchema,
     imageListSort,
     summarizePrunePreview,
     type DockerImageRow,
 } from './models'
-
-/**
- * The URL's four filters over the shared grammar (wave-4/22 §3.1): the grammar
- * keys keep their defaults, so a hand-edited `?status=` cannot become a typed
- * value this page would then claim to honour, and `view` keeps its enum.
- */
-const imageListQuery = listQuerySchema.extend({
-    view: z.enum(['all', 'dangling']).default('all'),
-})
 
 const HEADER = {
     eyebrow: 'Docker',
@@ -65,7 +56,7 @@ export function ImagesSkeleton() {
  */
 export function ImagesView() {
     // The URL is the only state: search, view, sort and page survive reload.
-    const query = useListQuery(imageListQuery, { mode: 'ledger' })
+    const query = useListQuery(imageListQuerySchema, { mode: 'ledger' })
     const view = query.params.view
     const order = imageListSort(query.params.sort)
     const input = useMemo(

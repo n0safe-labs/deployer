@@ -1,6 +1,8 @@
+import { z } from 'zod'
+
 import type { DockerImage } from '@deployer/contracts-entities'
 
-import { parseSort } from '@/lib/query/grammar'
+import { listQuerySchema, parseSort } from '@/lib/query/grammar'
 
 
 /**
@@ -30,6 +32,15 @@ export type ImageSortField = keyof typeof IMAGE_SORT_FIELDS
 
 /** One segmented control: everything the engine holds, or the untagged set. */
 export type ImageView = 'all' | 'dangling'
+
+/**
+ * The images URL over the shared grammar (`wave-4/22 §3.1`): the grammar keys
+ * keep their defaults, so a hand-edited `?status=` cannot become a typed value
+ * this page would then claim to honour, and `view` keeps its enum.
+ */
+export const imageListQuerySchema = listQuerySchema.extend({
+    view: z.enum(['all', 'dangling']).default('all'),
+})
 
 /**
  * `?sort=` → the API's `sortBy`/`sortDirection`. An unknown key falls back to

@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { environmentsQuerySchema } from './_models/environments-query'
+
 // Auto-generated flags - DO NOT EDIT manually, these are synced by dr:build
 export const page = true;
 export const layout = false;
@@ -8,13 +10,7 @@ export const Route = {
     params: z.object({
         projectId: z.string(),
     }),
-    search: z.object({
-        /** Left side of a comparison. */
-        env: z.string().optional(),
-        /** Right side of a comparison;
-         *         * the pair is in the URL so a link reproduces it. */
-        vs: z.string().optional(),
-        /** `coverage` — the service × environment matrix on the same route. */
-        view: z.string().optional(),
-    }),
+    // `env`/`vs` are the comparison pair and `view=coverage` the matrix on the
+    // same route; the schema owns them for the view and the boundary alike.
+    search: environmentsQuerySchema,
 }

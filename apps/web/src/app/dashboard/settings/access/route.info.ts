@@ -1,16 +1,13 @@
 import { z } from 'zod'
 
+import { accessQuerySchema } from './_utils/access-query'
+
+// Auto-generated flags - DO NOT EDIT manually, these are synced by dr:build
 export const page = true;
 export const layout = false;
 export const Route = {
     name: 'AuthDashboardSettingsAccess',
     params: z.object({}),
-    search: z.object({
-        view: z.enum(['people', 'review', 'invitations']).optional(),
-        q: z.string().optional(),
-        role: z.string().optional(),
-        status: z.string().optional(),
-        sort: z.string().optional(),
-        page: z.string().optional(),
-    }),
+    // `view` is the lens (narrowed by `accessView`), `role` the stored slug.
+    search: accessQuerySchema,
 }

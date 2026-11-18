@@ -2,7 +2,9 @@ import { z } from 'zod'
 
 import type { UserListInput } from '@deployer/identity-contracts'
 
-import { listQuerySchema, type UseListQueryResult } from '@/lib/query'
+import { listQuerySchema } from '@/lib/query/grammar'
+
+import type { UseListQueryResult } from '@/lib/query'
 
 /** The lenses of the access ledger. `roles` is a route, not a lens. */
 export const ACCESS_VIEWS = ['people', 'review', 'invitations'] as const
